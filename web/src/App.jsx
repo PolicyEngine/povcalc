@@ -366,46 +366,50 @@ export default function App() {
             <aside className="rail">
               <div className="section-title">Threshold</div>
               <div className="field">
-                <label>Threshold indexing</label>
-                <select
-                  value={spec.anchor_year === null ? "none" : String(spec.anchor_year)}
-                  onChange={(e) =>
-                    updateToggle(
-                      "anchor_year",
-                      e.target.value === "none" ? null : Number(e.target.value),
-                    )
-                  }
-                >
-                  <option value="none">
-                    {spec.threshold_base === "spm"
-                      ? "Contemporaneous (BLS CE)"
-                      : spec.threshold_base === "fpl"
-                        ? "Contemporaneous (HHS annual)"
-                        : spec.threshold_base === "ppm"
-                          ? "Contemporaneous (Policy standards)"
-                          : "Official annual (Census CPI-U)"}
-                  </option>
-                  {YEARS.map((yr) => (
-                    <option key={yr} value={String(yr)}>
-                      Anchored to {yr}
-                    </option>
-                  ))}
-                </select>
+                <label className="check-row" style={{ margin: 0, color: "var(--text)" }}>
+                  <input
+                    type="checkbox"
+                    checked={spec.anchor_year !== null}
+                    onChange={(e) =>
+                      updateToggle("anchor_year", e.target.checked ? 2021 : null)
+                    }
+                  />
+                  Anchor to fixed base year
+                </label>
               </div>
               {spec.anchor_year !== null && (
-                <div className="field">
-                  <label>Inflation index (24 BLS / BEA)</label>
-                  <select
-                    value={spec.inflation_index}
-                    onChange={(e) => updateToggle("inflation_index", e.target.value)}
-                  >
-                    {allIndices.map(([k, info]) => (
-                      <option key={k} value={k}>
-                        {info.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <>
+                  <div className="field">
+                    <label>Base year</label>
+                    <select
+                      value={String(spec.anchor_year)}
+                      onChange={(e) =>
+                        updateToggle("anchor_year", Number(e.target.value))
+                      }
+                    >
+                      {YEARS.map((yr) => (
+                        <option key={yr} value={String(yr)}>
+                          {yr}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Inflation index</label>
+                    <select
+                      value={spec.inflation_index}
+                      onChange={(e) =>
+                        updateToggle("inflation_index", e.target.value)
+                      }
+                    >
+                      {allIndices.map(([k, info]) => (
+                        <option key={k} value={k}>
+                          {info.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
               )}
               <div className="field">
                 <label>Multiplier</label>
