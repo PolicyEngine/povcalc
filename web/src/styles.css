@@ -189,7 +189,7 @@ select.clean-select {
   margin-bottom: 12px;
 }
 
-.field label {
+.field > label:not(.check-row) {
   display: block;
   font-size: 0.8rem;
   color: var(--muted);
