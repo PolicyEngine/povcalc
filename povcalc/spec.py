@@ -8,9 +8,9 @@ point in one orthogonal specification space with zero measure-named fields:
    partners, foster children, unrelated children <15)
 2. Resources (cash programs, in-kind transfers, taxes, refundable credits,
    nondiscretionary expenses, health-insurance benefits, homeowner net flows)
-   plus explicit data-source & microsimulation model provenance (reported vs.
-   modeled taxes and transfers: Census Tax Model, NBER TAXSIM, PolicyEngine US,
-   Census ASEC imputation, TRIM3)
+   plus explicit tax model and transfer source provenance (Census Tax Model,
+   NBER TAXSIM, PolicyEngine US; CPS ASEC reported receipt, reported dollars
+   only, or PolicyEngine US)
 3. Modular thresholds (structure, food standard, housing standard, CE clothing/
    telephone/internet/in-kind toggles, CE expenditure-band share, other-needs
    multiplier, health-insurance need, geographic adjustment, housing tenure
@@ -67,16 +67,13 @@ class PovertyMeasure:
     include_homeowner_net_flow: bool = False
     homeowner_mortgage_flow_share: float = 0.15
     homeowner_free_and_clear_flow_share: float = 0.70
-    # Axis 2f: Tax & transfer data source and microsimulation model
-    tax_source: str = "modeled"
-    # "modeled" | "reported" (requires administrative/external overlay in CPS ASEC)
+    # Axis 2f: Tax model & transfer data source
     tax_model: str = "census_tax_model"
     # "census_tax_model" | "taxsim" | "policyengine"
-    transfer_source: str = "reported"
-    # "reported" (survey-reported cash + HFDVAL SNAP + HENGVAL LIHEAP; $0 imputed)
-    # | "modeled" (survey + modeled/imputed transfers via transfer_model)
-    transfer_model: str = "census_asec"
-    # "census_asec" | "policyengine" | "trim3"
+    transfer_source: str = "reported_receipt"
+    # "reported_receipt" (CPS ASEC reported receipt + Census valuation of yes/no in-kind)
+    # | "reported_dollars_only" (cash + HFDVAL SNAP + HENGVAL LIHEAP; $0 for yes/no in-kind)
+    # | "policyengine" (PolicyEngine US microsimulation overlay)
     # Axis 3: Modular threshold construction
     threshold_structure: str = "orshansky_food_multiplier"
     # "orshansky_food_multiplier" | "component_basket" | "administrative_guideline"
@@ -178,8 +175,7 @@ class PovertyMeasure:
     def requires_cohabiting_unit_columns(self) -> bool:
         """True if any active component uses Census cohabiting-unit-only columns."""
         needs_census_inkind = (
-            self.transfer_source == "modeled"
-            and self.transfer_model == "census_asec"
+            self.transfer_source == "reported_receipt"
             and self.uses_any_inkind_transfer
         )
         return any(
@@ -214,10 +210,8 @@ def _after_tax_inkind_kwargs(**overrides) -> Dict[str, object]:
         "deduct_work_and_childcare": True,
         "deduct_medical_oop": True,
         "deduct_child_support_paid": True,
-        "tax_source": "modeled",
         "tax_model": "census_tax_model",
-        "transfer_source": "modeled",
-        "transfer_model": "census_asec",
+        "transfer_source": "reported_receipt",
         "threshold_structure": "component_basket",
         "food_standard": "ce_expenditures",
         "housing_standard": "ce_expenditures",
@@ -240,14 +234,12 @@ PRESETS: Dict[str, PovertyMeasure] = {
     "opm": PovertyMeasure(
         name="opm",
         label="Official Poverty Measure (OPM)",
-        transfer_source="reported",
         anchor_year=2021,
         inflation_index="cpi_u",
     ),
     "opm_deep_50pct": PovertyMeasure(
         name="opm_deep_50pct",
         label="Deep OPM Poverty (50% of OPM)",
-        transfer_source="reported",
         anchor_year=2021,
         inflation_index="cpi_u",
         threshold_multiplier=0.5,
@@ -255,7 +247,6 @@ PRESETS: Dict[str, PovertyMeasure] = {
     "opm_200pct": PovertyMeasure(
         name="opm_200pct",
         label="200% of OPM Threshold",
-        transfer_source="reported",
         anchor_year=2021,
         inflation_index="cpi_u",
         threshold_multiplier=2.0,
@@ -263,14 +254,12 @@ PRESETS: Dict[str, PovertyMeasure] = {
     "opm_pce_from_2021": PovertyMeasure(
         name="opm_pce_from_2021",
         label="OPM Uprated by BEA PCE (from 2021)",
-        transfer_source="reported",
         anchor_year=2021,
         inflation_index="pce",
     ),
     "opm_ccpi_from_2021": PovertyMeasure(
         name="opm_ccpi_from_2021",
         label="OPM Uprated by Chained CPI-U (from 2021)",
-        transfer_source="reported",
         anchor_year=2021,
         inflation_index="c_cpi_u",
     ),
@@ -288,8 +277,7 @@ PRESETS: Dict[str, PovertyMeasure] = {
         include_liheap=True,
         include_wic=True,
         include_broadband_subsidies=True,
-        transfer_source="modeled",
-        transfer_model="census_asec",
+        transfer_source="reported_receipt",
         threshold_structure="orshansky_food_multiplier",
         geographic_adjustment="none",
         equivalence_scale="orshansky_48cell",
@@ -352,8 +340,8 @@ PRESETS: Dict[str, PovertyMeasure] = {
     ),
     "spm_reported_transfers": PovertyMeasure(
         name="spm_reported_transfers",
-        label="SPM with Survey-Reported Transfers Only (No Imputed In-Kind)",
-        **_after_tax_inkind_kwargs(transfer_source="reported"),
+        label="SPM with Reported Dollar Transfers Only (No Census-Valued In-Kind)",
+        **_after_tax_inkind_kwargs(transfer_source="reported_dollars_only"),
     ),
     "spm_usda_tfp_food": PovertyMeasure(
         name="spm_usda_tfp_food",
@@ -380,7 +368,6 @@ PRESETS: Dict[str, PovertyMeasure] = {
     "fpl_100pct": PovertyMeasure(
         name="fpl_100pct",
         label="100% HHS Federal Poverty Guidelines (FPL, AK/HI Adjusted)",
-        transfer_source="reported",
         threshold_structure="administrative_guideline",
         geographic_adjustment="alaska_hawaii",
         housing_tenure_split=False,
@@ -390,7 +377,6 @@ PRESETS: Dict[str, PovertyMeasure] = {
     "fpl_130pct_snap": PovertyMeasure(
         name="fpl_130pct_snap",
         label="130% HHS FPL (SNAP Gross Income Guideline)",
-        transfer_source="reported",
         threshold_structure="administrative_guideline",
         geographic_adjustment="alaska_hawaii",
         equivalence_scale="linear_per_person",
@@ -399,7 +385,6 @@ PRESETS: Dict[str, PovertyMeasure] = {
     "fpl_138pct_medicaid": PovertyMeasure(
         name="fpl_138pct_medicaid",
         label="138% HHS FPL (ACA Medicaid Guideline)",
-        transfer_source="reported",
         threshold_structure="administrative_guideline",
         geographic_adjustment="alaska_hawaii",
         equivalence_scale="linear_per_person",
@@ -408,7 +393,6 @@ PRESETS: Dict[str, PovertyMeasure] = {
     "fpl_200pct": PovertyMeasure(
         name="fpl_200pct",
         label="200% HHS Federal Poverty Guidelines (FPL, AK/HI Adjusted)",
-        transfer_source="reported",
         threshold_structure="administrative_guideline",
         geographic_adjustment="alaska_hawaii",
         equivalence_scale="linear_per_person",

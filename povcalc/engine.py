@@ -284,28 +284,23 @@ def _resolve_tax_vectors(
     ctx: Dict[str, object],
     overlays: Optional[Mapping[str, pd.DataFrame]],
 ) -> Dict[str, np.ndarray]:
-    """Return unit-level tax vectors respecting ``tax_source`` and ``tax_model``."""
+    """Return unit-level tax vectors respecting ``tax_model``."""
     if not spec.uses_any_tax:
         return {}
-    if spec.tax_source not in ("modeled", "reported"):
-        raise ValueError(
-            f"Unknown tax_source {spec.tax_source!r}; expected 'modeled' or 'reported'."
-        )
-    if spec.tax_source == "modeled" and spec.tax_model == "census_tax_model":
+    if spec.tax_model == "census_tax_model":
         return {k: ctx[k] for k in TAX_OVERLAY_COLUMNS}
+    if spec.tax_model not in ("taxsim", "policyengine"):
+        raise ValueError(
+            f"Unknown tax_model {spec.tax_model!r}; expected "
+            "'census_tax_model', 'taxsim', or 'policyengine'."
+        )
 
     ov_df = None
     if overlays is not None:
         ov_df = overlays.get("tax")
-        if ov_df is None and spec.tax_source == "modeled":
+        if ov_df is None:
             ov_df = overlays.get(spec.tax_model)
     if ov_df is None:
-        if spec.tax_source == "reported":
-            raise ValueError(
-                "CPS ASEC does not collect survey-reported tax liabilities. "
-                "Provide administrative/SIPP taxes via overlays={'tax': df_tax} "
-                f"with columns {TAX_OVERLAY_COLUMNS}, or set tax_source='modeled'."
-            )
         raise ValueError(
             f"tax_model={spec.tax_model!r} is not bundled in CPS ASEC public-use files. "
             f"Pass overlays={{'tax': df_tax}} (or overlays={{{spec.tax_model!r}: df_tax}}) "
@@ -322,19 +317,15 @@ def _resolve_transfer_vectors(
     ctx: Dict[str, object],
     overlays: Optional[Mapping[str, pd.DataFrame]],
 ) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray]]:
-    """Return (cash_adjustments_vs_reported, inkind_vectors) for transfer provenance."""
-    if spec.transfer_source not in ("reported", "modeled"):
-        raise ValueError(
-            f"Unknown transfer_source {spec.transfer_source!r}; "
-            "expected 'reported' or 'modeled'."
-        )
+    """Return (cash_vectors, inkind_vectors) respecting ``transfer_source``."""
     zeros = np.zeros(len(df), dtype=np.float64)
     reported_cash = {
         k: ctx[k] for k in ("ss", "ssi", "tanf", "ui", "wc", "csp_rec")
     }
 
-    if spec.transfer_source == "reported":
-        # Survey-reported only: cash + HFDVAL SNAP + HENGVAL LIHEAP; $0 for Census-imputed
+    if spec.transfer_source == "reported_dollars_only":
+        # Strictly survey-reported dollar amounts: cash + HFDVAL SNAP + HENGVAL LIHEAP;
+        # $0 for yes/no-only programs (housing, school lunch, WIC, broadband)
         inkind = {
             "snap": ctx["reported_snap"],
             "housing": zeros,
@@ -345,12 +336,13 @@ def _resolve_transfer_vectors(
         }
         return reported_cash, inkind
 
-    if spec.transfer_model == "census_asec":
+    if spec.transfer_source == "reported_receipt":
+        # Standard CPS ASEC reported receipt + Census dollar valuation of yes/no in-kind
         if spec.uses_any_inkind_transfer and not spec.is_full_cohabiting_unit:
             raise ValueError(
-                "Census ASEC modeled in-kind transfers are published only at the "
-                "full cohabiting-unit level; enable all cohabiting pooling flags "
-                "or switch transfer_source='reported'."
+                "Census ASEC valuation of reported in-kind receipt is published only "
+                "at the full cohabiting-unit level; enable all cohabiting pooling flags "
+                "or switch transfer_source='reported_dollars_only'."
             )
         inkind = {
             "snap": df["SPM_SNAPSUB"].to_numpy(dtype=np.float64),
@@ -362,19 +354,23 @@ def _resolve_transfer_vectors(
         }
         return reported_cash, inkind
 
-    # External transfer microsimulation model (PolicyEngine US, TRIM3, etc.)
+    if spec.transfer_source != "policyengine":
+        raise ValueError(
+            f"Unknown transfer_source {spec.transfer_source!r}; expected "
+            "'reported_receipt', 'reported_dollars_only', or 'policyengine'."
+        )
+
     ov_df = None
     if overlays is not None:
         ov_df = overlays.get("transfer")
         if ov_df is None:
-            ov_df = overlays.get(spec.transfer_model)
+            ov_df = overlays.get("policyengine")
     if ov_df is None:
         raise ValueError(
-            f"transfer_model={spec.transfer_model!r} is not bundled in CPS ASEC "
-            f"public-use files. Pass overlays={{'transfer': df_transfers}} "
-            f"(or overlays={{{spec.transfer_model!r}: df_transfers}}) with columns "
-            f"{TRANSFER_OVERLAY_COLUMNS}, or use transfer_model='census_asec' / "
-            "transfer_source='reported'."
+            "transfer_source='policyengine' is not bundled in CPS ASEC public-use files. "
+            "Pass overlays={'transfer': df_transfers} (or overlays={'policyengine': df_transfers}) "
+            f"with columns {TRANSFER_OVERLAY_COLUMNS}, or use "
+            "transfer_source='reported_receipt' / 'reported_dollars_only'."
         )
     aligned = _align_and_sum_overlay(
         df, ov_df, ctx["unit_id"], TRANSFER_OVERLAY_COLUMNS
@@ -876,10 +872,8 @@ def evaluate_measure(
         "threshold_structure": spec.threshold_structure,
         "food_standard": spec.food_standard,
         "housing_standard": spec.housing_standard,
-        "tax_source": spec.tax_source,
         "tax_model": spec.tax_model,
         "transfer_source": spec.transfer_source,
-        "transfer_model": spec.transfer_model,
         "threshold_multiplier": spec.threshold_multiplier,
         **meta,
         **stats,

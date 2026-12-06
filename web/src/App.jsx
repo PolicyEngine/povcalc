@@ -106,10 +106,10 @@ const VARIANT_PRESETS = {
     }),
   },
   spm_reported_transfers: {
-    label: "SPM with survey-reported transfers only",
+    label: "SPM with reported dollar transfers only",
     apply: () => ({
       ...defaultSpecForPreset("spm"),
-      transfer_source: "reported",
+      transfer_source: "reported_dollars_only",
     }),
   },
   spm_usda_tfp_food: {
@@ -619,73 +619,49 @@ export default function App() {
               <Accordion
                 title="Data sources & models"
                 meta={
-                  spec.transfer_source === "reported"
-                    ? "Reported"
-                    : "Census ASEC"
+                  spec.transfer_source === "reported_dollars_only"
+                    ? "Dollars only"
+                    : "CPS ASEC"
                 }
                 open={openGroup === "sources"}
                 onToggle={() => setOpenGroup(openGroup === "sources" ? null : "sources")}
               >
                 <div className="field">
-                  <label>Tax source</label>
+                  <label>Tax model</label>
                   <select
-                    value={spec.tax_source}
-                    onChange={(e) => updateToggle("tax_source", e.target.value)}
+                    value={spec.tax_model}
+                    onChange={(e) => updateToggle("tax_model", e.target.value)}
                   >
-                    <option value="modeled">Modeled</option>
-                    <option value="reported" disabled>
-                      Reported / admin (Python overlay)
+                    <option value="census_tax_model">Census Tax Model</option>
+                    <option value="taxsim" disabled>
+                      NBER TAXSIM (Python overlay)
+                    </option>
+                    <option value="policyengine" disabled>
+                      PolicyEngine US (Python overlay)
                     </option>
                   </select>
                 </div>
-                {spec.tax_source === "modeled" && (
-                  <div className="field">
-                    <label>Tax model</label>
-                    <select
-                      value={spec.tax_model}
-                      onChange={(e) => updateToggle("tax_model", e.target.value)}
-                    >
-                      <option value="census_tax_model">Census Tax Model</option>
-                      <option value="taxsim" disabled>
-                        NBER TAXSIM (Python overlay)
-                      </option>
-                      <option value="policyengine" disabled>
-                        PolicyEngine US (Python overlay)
-                      </option>
-                    </select>
-                  </div>
-                )}
                 <div className="field">
                   <label>Transfer source</label>
                   <select
                     value={spec.transfer_source}
                     onChange={(e) => updateToggle("transfer_source", e.target.value)}
                   >
-                    <option value="reported">Survey reported only</option>
-                    <option value="modeled">Survey + modeled</option>
+                    <option value="reported_receipt">
+                      Reported receipt (CPS ASEC)
+                    </option>
+                    <option value="reported_dollars_only">
+                      Reported dollars only
+                    </option>
+                    <option value="policyengine" disabled>
+                      PolicyEngine US (Python overlay)
+                    </option>
                   </select>
                 </div>
-                {spec.transfer_source === "modeled" && (
-                  <div className="field">
-                    <label>Transfer model</label>
-                    <select
-                      value={spec.transfer_model}
-                      onChange={(e) => updateToggle("transfer_model", e.target.value)}
-                    >
-                      <option value="census_asec">Census ASEC imputation</option>
-                      <option value="policyengine" disabled>
-                        PolicyEngine US (Python overlay)
-                      </option>
-                      <option value="trim3" disabled>
-                        Urban TRIM3 (Python overlay)
-                      </option>
-                    </select>
-                  </div>
-                )}
-                {spec.transfer_source === "reported" && (
+                {spec.transfer_source === "reported_dollars_only" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted)", margin: "2px 0 0" }}>
                     Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP (HENGVAL); sets
-                    Census-imputed housing, lunch, WIC &amp; broadband to $0.
+                    yes/no-only Census-valued housing, lunch, WIC &amp; broadband to $0.
                   </p>
                 )}
               </Accordion>
@@ -714,7 +690,7 @@ export default function App() {
                               pool_foster_children: false,
                               pool_unrelated_children_under_15: false,
                               exclude_unrelated_children_under_15: true,
-                              transfer_source: "reported",
+                              transfer_source: "reported_dollars_only",
                               include_housing_subsidies: false,
                               include_school_lunch: false,
                               include_wic: false,

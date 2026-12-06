@@ -150,7 +150,7 @@ def generate_stata_do(
             lines.append(f"replace alt_resources = alt_resources - _excl_{col}")
 
     if use_cohab:
-        if spec.transfer_source == "reported":
+        if spec.transfer_source == "reported_dollars_only":
             # Survey-reported only: HFDVAL (SNAP) & HENGVAL (LIHEAP); $0 Census-imputed housing/lunch/WIC/broadband
             lines.extend(
                 [

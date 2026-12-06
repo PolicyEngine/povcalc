@@ -68,10 +68,8 @@ export function defaultSpecForPreset(preset) {
     include_homeowner_net_flow: false,
     homeowner_mortgage_flow_share: 0.15,
     homeowner_free_and_clear_flow_share: 0.7,
-    tax_source: "modeled",
     tax_model: "census_tax_model",
-    transfer_source: "modeled",
-    transfer_model: "census_asec",
+    transfer_source: "reported_receipt",
     threshold_structure: "component_basket",
     food_standard: "ce_expenditures",
     housing_standard: "ce_expenditures",
@@ -113,7 +111,7 @@ export function defaultSpecForPreset(preset) {
     deduct_work_and_childcare: false,
     deduct_medical_oop: false,
     deduct_child_support_paid: false,
-    transfer_source: "reported",
+    transfer_source: "reported_receipt",
     threshold_structure: "orshansky_food_multiplier",
     geographic_adjustment: "none",
     housing_tenure_split: false,
@@ -173,9 +171,7 @@ export function usesAnyInkind(spec) {
 
 export function requiresCohabitingUnit(spec) {
   const needsCensusInkind =
-    spec.transfer_source === "modeled" &&
-    spec.transfer_model === "census_asec" &&
-    usesAnyInkind(spec);
+    spec.transfer_source === "reported_receipt" && usesAnyInkind(spec);
   return (
     needsCensusInkind ||
     spec.deduct_work_and_childcare ||
@@ -379,7 +375,7 @@ export function evaluateBundle(bundle, refData, spec) {
     spec.equivalence_scale === "three_parameter" &&
     !ancYr;
 
-  const isReportedTransfers = spec.transfer_source === "reported";
+  const isReportedDollarsOnly = spec.transfer_source === "reported_dollars_only";
 
   const geoMultAt = (i) => {
     if (spec.geographic_adjustment === "none") return 1.0;
@@ -447,11 +443,11 @@ export function evaluateBundle(bundle, refData, spec) {
     if (spec.include_payroll_tax) res -= u.fica[i];
     if (spec.deduct_medical_oop) res -= u.moop[i];
 
-    // In-kind transfers: reported-only vs Census ASEC modeled
-    if (isReportedTransfers) {
+    // In-kind transfers: reported-dollars-only vs CPS ASEC reported receipt + Census valuation
+    if (isReportedDollarsOnly) {
       if (spec.include_snap) res += u.rep_snap[i];
       if (spec.include_liheap) res += u.rep_liheap[i];
-      // Housing, school lunch, WIC, broadband are Census-imputed ($0 in reported-only)
+      // Housing, school lunch, WIC, broadband are yes/no-only in ASEC ($0 here)
     } else if (useCohab) {
       if (spec.include_snap) res += u.snap[i];
       if (spec.include_housing_subsidies) res += u.house[i];

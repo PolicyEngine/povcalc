@@ -318,7 +318,7 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
         PovertyMeasure.from_preset("spm", ce_reference_share=0.83, other_needs_multiplier=1.15),
         PovertyMeasure.from_preset("spm", food_standard="usda_tfp"),
         PovertyMeasure.from_preset("spm", housing_standard="hud_fmr", housing_tenure_split=False),
-        PovertyMeasure.from_preset("spm", transfer_source="reported"),
+        PovertyMeasure.from_preset("spm", transfer_source="reported_dollars_only"),
     ):
         assert 0.0 <= evaluate_measure(df, custom)["all_pct"] <= 100.0
 
@@ -341,7 +341,7 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     res_taxsim = evaluate_measure(df, taxsim_spec, overlays={"tax": pe_tax_df})
     assert res_taxsim["tax_model"] == "taxsim"
 
-    pe_tr_spec = PovertyMeasure.from_preset("spm", transfer_model="policyengine")
+    pe_tr_spec = PovertyMeasure.from_preset("spm", transfer_source="policyengine")
     with pytest.raises(ValueError, match="policyengine"):
         evaluate_measure(df, pe_tr_spec)
     pe_tr_df = pd.DataFrame(
@@ -352,7 +352,7 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
         }
     )
     res_pe_tr = evaluate_measure(df, pe_tr_spec, overlays={"transfer": pe_tr_df})
-    assert res_pe_tr["transfer_model"] == "policyengine"
+    assert res_pe_tr["transfer_source"] == "policyengine"
 
     # Decompositions
     bridge = compute_opm_to_spm_bridge(df)
