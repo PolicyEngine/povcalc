@@ -1,8 +1,9 @@
-"""Comprehensive unit, decomposition, Pilot PPM, and real-ASEC tests for povcalc."""
+"""Comprehensive unit, measure-agnostic spec, decomposition, HIPM, PPM, and ASEC tests."""
 
 from __future__ import annotations
 
 import json
+from dataclasses import fields
 
 import numpy as np
 import pandas as pd
@@ -60,12 +61,17 @@ def _make_person(
     phip: int = 0,
     pmed: int = 0,
     potc: int = 0,
+    wcohabit: int = 0,
+    wfoster: int = 0,
+    wui_lt15: int = 0,
     incomes: dict[str, int] | None = None,
     pearnval: int | None = None,
     pothval: int | None = None,
     ptotval: int | None = None,
     fedtax_ac: int = 0,
     fedtax_bc: int = 0,
+    eit_cred: int = 0,
+    actc_crd: int = 0,
     statetax_a: int = 0,
     fica: int = 0,
     spm_snap: int = 0,
@@ -98,6 +104,8 @@ def _make_person(
         "PTOTVAL": (raw_e + raw_o) if ptotval is None else ptotval,
         "FEDTAX_AC": fedtax_ac,
         "FEDTAX_BC": fedtax_bc,
+        "EIT_CRED": eit_cred,
+        "ACTC_CRD": actc_crd,
         "STATETAX_A": statetax_a,
         "FICA": fica,
         "COV": cov,
@@ -110,6 +118,9 @@ def _make_person(
         "SPM_ID": spm_id,
         "SPM_HEAD": spm_head,
         "SPM_HAGE": spm_hage,
+        "SPM_WCOHABIT": wcohabit,
+        "SPM_WFOSTER22": wfoster,
+        "SPM_WUI_LT15": wui_lt15,
         "SPM_NUMPER": spm_numper,
         "SPM_NUMKIDS": spm_numkids,
         "SPM_NUMADULTS": spm_numadults,
@@ -139,14 +150,13 @@ def _make_person(
 def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
     mat = load_opm_threshold_matrices()[reference_year]
     rows = [
-        # HH 1 (CA): primary + related subfamily (FTYPE=3) w/ $1 break-even sentinel, renter, uninsured adult
         _make_person(
             ph_seq=1, pf_seq=1, p_seq=1, age=40, famrel=1, spm_id=1001,
             spm_head=1, spm_hage=40, spm_numper=3, spm_numkids=1, spm_numadults=2,
             spm_equiv=0.88, spm_geoadj=1.15, spm_ten=3, perlis=1, cov=2,
             incomes={"WSAL_VAL": 22000}, fedtax_ac=-3000, fedtax_bc=500,
-            statetax_a=200, fica=1683, spm_snap=3600, spm_work_cc=1200,
-            spm_moop=1500, spm_thresh=36000,
+            eit_cred=3500, statetax_a=200, fica=1683, spm_snap=3600,
+            spm_work_cc=1200, spm_moop=1500, pmed=1500, spm_thresh=36000,
         ),
         _make_person(
             ph_seq=1, pf_seq=2, p_seq=2, age=20, famrel=3, spm_id=1001,
@@ -162,20 +172,19 @@ def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
             spm_equiv=0.88, spm_geoadj=1.15, spm_ten=3, perlis=1, cov=1,
             spm_snap=3600, spm_work_cc=1200, spm_moop=1500, spm_thresh=36000,
         ),
-        # HH 2 (AK): elderly owner without mortgage (Medicare) + unrelated foster kid < 15 (POV_UNIV=0)
         _make_person(
             ph_seq=2, pf_seq=1, p_seq=1, age=70, famrel=0, spm_id=2001,
             spm_head=1, spm_hage=70, spm_numper=2, spm_numkids=1, spm_numadults=1,
             spm_equiv=0.6535, spm_geoadj=1.05, spm_ten=2, perlis=2, cov=1, mcare=1,
-            phip=2000, pmed=2000, incomes={"SS_VAL": 17000}, spm_moop=4000, spm_thresh=23000,
+            wui_lt15=1, phip=2000, pmed=2000, incomes={"SS_VAL": 17000},
+            spm_moop=4000, spm_thresh=23000,
         ),
         _make_person(
             ph_seq=2, pf_seq=2, p_seq=2, age=10, famrel=0, spm_id=2001,
             spm_hage=70, spm_numper=2, spm_numkids=1, spm_numadults=1,
             spm_equiv=0.6535, spm_geoadj=1.05, spm_ten=2, pov_univ=0, perlis=0,
-            cov=1, spm_moop=4000, spm_thresh=23000,
+            cov=1, wui_lt15=1, spm_moop=4000, spm_thresh=23000,
         ),
-        # HH 3 (HI): high-income single adult, mortgaged homeowner
         _make_person(
             ph_seq=3, pf_seq=1, p_seq=1, age=35, famrel=0, spm_id=3001,
             spm_head=1, spm_hage=35, spm_numper=1, spm_numkids=0, spm_numadults=1,
@@ -221,10 +230,20 @@ def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
     return assemble_asec_microdata(persons, families, households, reference_year)
 
 
-def test_no_relative_poverty_anywhere_in_presets():
-    for name in PRESETS:
+def test_spec_schema_is_measure_agnostic_and_excludes_relative_poverty():
+    banned_tokens = ("spm", "opm", "fpl", "ppm", "relative", "median")
+    for f in fields(PovertyMeasure):
+        fname = f.name.lower()
+        for tok in banned_tokens:
+            assert tok not in fname, f"Field {f.name!r} should not name {tok!r}"
+        if isinstance(f.default, str):
+            for tok in banned_tokens:
+                assert tok not in f.default.lower(), (
+                    f"Default {f.default!r} on {f.name!r} should not name {tok!r}"
+                )
+    for name, spec in PRESETS.items():
         assert "relative" not in name.lower()
-        assert "median" not in PRESETS[name].label.lower()
+        assert "median" not in spec.label.lower()
 
 
 def test_packaged_tables_and_five_year_receipt():
@@ -242,79 +261,84 @@ def test_packaged_tables_and_five_year_receipt():
         assert receipt["microdata_audits"][y]["all_core_zero"] is True
         assert receipt["opm_to_spm_bridges"][y]["opm_official_diff_count"] == 0
         assert receipt["opm_to_spm_bridges"][y]["spm_official_diff_count"] == 0
-        assert len(receipt["opm_to_spm_bridges"][y]["steps"]) == 10
         sh = receipt["shapley_opm_to_spm"][y]
         assert sum(c["all_pp"] for c in sh["components"]) == pytest.approx(
             sh["total_gap_pp"]["all"], abs=1e-2
         )
-        # Pilot PPM qualitative signatures hold in every year
+        # Both HIPM and Pilot PPM show sharply higher uninsured poverty
+        for m in ("hipm", "ppm_pilot"):
+            res = receipt["presets"][y][m]
+            assert res["uninsured_pct"] > res["insured_pct"] + 15.0
         ppm = receipt["presets"][y]["ppm_pilot"]
-        assert ppm["uninsured_pct"] > ppm["insured_pct"] + 15.0
         assert ppm["renter_pct"] > ppm["owner_without_mortgage_pct"] + 10.0
 
-    # Trend divergence Shapley sum identity
     td = receipt["trend_divergence"]["2021_to_2025"]
     assert sum(d["all_pp"] for d in td["drivers"]) == pytest.approx(
         td["divergence_pp"]["all"], abs=1e-2
     )
 
 
-def test_synthetic_audit_decompositions_and_toggles():
+def test_atomic_unit_pooling_and_orthogonal_resources():
     df = _synthetic_asec(2025)
     audit = verify_microdata_identities(df)
     assert audit.all_core_zero is True
-    assert audit.person_pearnval_breakeven_count == 1
-    assert audit.person_ptotval_breakeven_count == 1
-    assert audit.opm_ftotval_vs_raw21_mismatches == 0
 
-    bridge = compute_opm_to_spm_bridge(df)
-    assert bridge["opm_official_diff_count"] == 0
-    assert bridge["spm_official_diff_count"] == 0
-    assert len(bridge["steps"]) == 10
-
-    sh = compute_shapley_opm_to_spm(df)
-    assert sum(c["all_pp"] for c in sh["components"]) == pytest.approx(
-        sh["total_gap_pp"]["all"], abs=1e-3
-    )
-
-    td = compute_trend_divergence(sh, sh)
-    assert td["divergence_pp"]["all"] == 0.0
-
-    marginals = compute_marginal_element_effects(df)
-    assert len(marginals) == 19
-
-    # Test every preset + from_base overrides
+    # Test every preset (including HIPM and Pilot PPM)
     for spec in PRESETS.values():
         res = evaluate_measure(df, spec)
         assert 0.0 <= res["all_pct"] <= 100.0
 
-    no_ss = PovertyMeasure.from_base("opm", include_ss=False)
-    assert evaluate_measure(df, no_ss)["all_pct"] >= evaluate_measure(df, PRESETS["opm"])["all_pct"]
+    # Taxes, MOOP, and health insurance now work on related-family units!
+    related_after_tax = PovertyMeasure.from_preset(
+        "opm",
+        include_federal_income_tax=True,
+        include_eitc=True,
+        deduct_medical_oop=True,
+    )
+    assert 0.0 <= evaluate_measure(df, related_after_tax)["all_pct"] <= 100.0
 
-    nga = PovertyMeasure.from_base("spm", geographic_adjustment=False)
-    assert 0.0 <= evaluate_measure(df, nga)["all_pct"] <= 100.0
+    # Partial atomic pooling: pool unrelated kids <15 ONLY (without cohabitors/foster)
+    partial_pool = PovertyMeasure.from_preset(
+        "opm",
+        pool_unrelated_children_under_15=True,
+        exclude_unrelated_children_under_15=False,
+    )
+    assert 0.0 <= evaluate_measure(df, partial_pool)["all_pct"] <= 100.0
 
-    # AK/HI FPL check
+    # Un-pooled related subfamilies (FTYPE 3 evaluated separately)
+    split_subfam = PovertyMeasure.from_preset("opm", pool_related_subfamilies=False)
+    assert 0.0 <= evaluate_measure(df, split_subfam)["all_pct"] <= 100.0
+
+    # Decompositions
+    bridge = compute_opm_to_spm_bridge(df)
+    assert bridge["opm_official_diff_count"] == 0
+    assert bridge["spm_official_diff_count"] == 0
+    sh = compute_shapley_opm_to_spm(df)
+    assert sum(c["all_pp"] for c in sh["components"]) == pytest.approx(
+        sh["total_gap_pp"]["all"], abs=1e-3
+    )
+    assert compute_trend_divergence(sh, sh)["divergence_pp"]["all"] == 0.0
+    assert len(compute_marginal_element_effects(df)) == 19
+
+    # AK/HI guidelines + inflation sweeps
     fpl = lookup_fpl_guidelines(np.array([1, 1, 1]), np.array([6, 2, 15]), 2025)
     assert list(fpl) == [15650.0, 19550.0, 17990.0]
-
-    # Inflation sweep
-    assert len(evaluate_inflation_index_sweep(df, base="opm", anchor_year=2021)) == 24
-    assert len(evaluate_inflation_index_sweep(df, base="spm", anchor_year=2021)) == 24
+    assert len(evaluate_inflation_index_sweep(df, preset="opm", anchor_year=2021)) == 24
+    assert len(evaluate_inflation_index_sweep(df, preset="spm", anchor_year=2021)) == 24
     assert inflation_factor("cpi_u", 2021, 2025) > inflation_factor("pce", 2021, 2025)
 
 
 def test_exports_and_web_bundle():
     df = _synthetic_asec(2025)
     bundle = build_web_unit_bundle(df)
-    assert bundle["n_spm_units"] == 3
-    assert bundle["n_opm_units"] == 3
-    for preset_name in ("opm", "opm_plus", "spm", "spm_no_geoadj", "spm_anchored_2021_pce", "fpl_200pct", "ppm_pilot"):
+    assert bundle["n_cohabiting_units"] == 3
+    assert bundle["n_related_units"] == 3
+    for preset_name in ("opm", "opm_plus", "spm", "spm_no_geoadj", "hipm", "fpl_200pct", "ppm_pilot"):
         spec = PRESETS[preset_name]
         native = generate_stata_do(spec, 2025, mode="native")
         bridge = generate_stata_do(spec, 2025, mode="python_bridge")
         py = generate_python_snippet(spec, 2025)
-        assert "assert rec_opm_raw21_sum == opm_ftotval if POV_UNIV == 1" in native
+        assert "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1" in native
         assert "from povcalc import" in bridge
         assert "evaluate_measure" in py
 

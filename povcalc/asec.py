@@ -130,6 +130,8 @@ PERSON_CORE_COLUMNS: Tuple[str, ...] = (
     "POTHVAL",
     "FEDTAX_AC",
     "FEDTAX_BC",
+    "EIT_CRED",
+    "ACTC_CRD",
     "STATETAX_A",
     "FICA",
     "COV",
@@ -142,6 +144,9 @@ PERSON_CORE_COLUMNS: Tuple[str, ...] = (
     "SPM_ID",
     "SPM_HEAD",
     "SPM_HAGE",
+    "SPM_WCOHABIT",
+    "SPM_WFOSTER22",
+    "SPM_WUI_LT15",
     "SPM_NUMPER",
     "SPM_NUMKIDS",
     "SPM_NUMADULTS",
@@ -298,6 +303,11 @@ def assemble_asec_microdata(
         "POTC_VAL",
         "SPM_WKXPNS",
         "SPM_CHILDCAREXPNS",
+        "EIT_CRED",
+        "ACTC_CRD",
+        "SPM_WCOHABIT",
+        "SPM_WFOSTER22",
+        "SPM_WUI_LT15",
     ):
         if default_zero not in out.columns:
             out[default_zero] = 1 if default_zero == "COV" else 0
@@ -490,6 +500,50 @@ def assemble_asec_microdata(
     )
     out["ppm_unit_nonprem_moop"] = (
         out.groupby("SPM_ID")["ppm_person_nonprem_moop"].transform("sum")
+    )
+    out["person_moop_total"] = (
+        out["PHIP_VAL"].to_numpy(dtype=np.float64)
+        + out["PMED_VAL"].to_numpy(dtype=np.float64)
+        + out["POTC_VAL"].to_numpy(dtype=np.float64)
+    )
+    # Related-family (OPM unit) aggregations of person-level taxes, MOOP, and health flows
+    out["opm_fedtax"] = (
+        out.groupby("opm_unit_id")["FEDTAX_AC"].transform("sum").astype(np.int64)
+    )
+    out["opm_fedtax_bc"] = (
+        out.groupby("opm_unit_id")["FEDTAX_BC"].transform("sum").astype(np.int64)
+    )
+    out["opm_eitc"] = (
+        out.groupby("opm_unit_id")["EIT_CRED"].transform("sum").astype(np.int64)
+    )
+    out["opm_actc"] = (
+        out.groupby("opm_unit_id")["ACTC_CRD"].transform("sum").astype(np.int64)
+    )
+    out["opm_other_credits"] = (
+        (out["opm_fedtax_bc"] - out["opm_fedtax"])
+        - out["opm_eitc"]
+        - out["opm_actc"]
+    ).astype(np.int64)
+    out["opm_sttax"] = (
+        out.groupby("opm_unit_id")["STATETAX_A"].transform("sum").astype(np.int64)
+    )
+    out["opm_fica"] = (
+        out.groupby("opm_unit_id")["FICA"].transform("sum").astype(np.int64)
+    )
+    out["opm_moop"] = (
+        out.groupby("opm_unit_id")["person_moop_total"].transform("sum")
+    )
+    out["opm_unit_hin"] = (
+        out.groupby("opm_unit_id")["ppm_person_hin"].transform("sum")
+    )
+    out["opm_unit_hib"] = (
+        out.groupby("opm_unit_id")["ppm_person_hib"].transform("sum")
+    )
+    out["opm_unit_prem"] = (
+        out.groupby("opm_unit_id")["ppm_person_prem"].transform("sum")
+    )
+    out["opm_unit_nonprem_moop"] = (
+        out.groupby("opm_unit_id")["ppm_person_nonprem_moop"].transform("sum")
     )
     out["is_insured"] = is_insured.astype(np.int64)
 

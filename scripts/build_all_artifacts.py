@@ -71,10 +71,10 @@ def main() -> None:
             for name, spec in PRESETS.items()
         }
         opm_sweeps[str(ry)] = evaluate_inflation_index_sweep(
-            df, base="opm", anchor_year=2021
+            df, preset="opm", anchor_year=2021
         )
         spm_sweeps[str(ry)] = evaluate_inflation_index_sweep(
-            df, base="spm", anchor_year=2021
+            df, preset="spm", anchor_year=2021
         )
 
         # Write compact gzipped browser unit bundle
@@ -84,13 +84,13 @@ def main() -> None:
 
         p = presets_by_year[str(ry)]
         ppm = p["ppm_pilot"]
+        hipm = p["hipm"]
         print(
             f"RY{ry} (n={audit.n_persons:,}, 0-diff=OK, bundle={b_bytes/1e6:.2f} MB): "
             f"OPM={p['opm']['all_pct']:.2f}%, SPM={p['spm']['all_pct']:.2f}%, "
-            f"PPM={ppm['all_pct']:.2f}% "
-            f"(owner_nomort={ppm['owner_without_mortgage_pct']:.2f}%, "
-            f"renter={ppm['renter_pct']:.2f}%, "
-            f"ins={ppm['insured_pct']:.2f}%, unins={ppm['uninsured_pct']:.2f}%)"
+            f"HIPM={hipm['all_pct']:.2f}%, PPM={ppm['all_pct']:.2f}% "
+            f"(unins: SPM={p['spm']['uninsured_pct']:.2f}%, "
+            f"HIPM={hipm['uninsured_pct']:.2f}%, PPM={ppm['uninsured_pct']:.2f}%)"
         )
 
     trend_21_25 = compute_trend_divergence(shapleys["2021"], shapleys["2025"])

@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  defaultSpecForBase,
+  defaultSpecForPreset,
   evaluateBundle,
   fetchGzipJson,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
+  requiresCohabitingUnit,
 } from "./engine/povEngine.js";
 import {
   DivergingBarChart,
@@ -14,33 +15,35 @@ import {
 
 const YEARS = [2021, 2022, 2023, 2024, 2025];
 
-const BASES = [
+const TOP_PRESETS = [
   ["opm", "OPM"],
   ["spm", "SPM"],
   ["fpl", "HHS FPL"],
+  ["hipm", "HIPM"],
   ["ppm", "Pilot PPM"],
 ];
 
 const VARIANT_PRESETS = {
   opm_plus: {
-    label: "OPM+ (Cash + In-Kind vs. OPM)",
+    label: "OPM+ (Cash + In-Kind vs. Orshansky)",
     apply: () => ({
-      ...defaultSpecForBase("opm"),
-      unit: "spm",
-      universe: "all",
+      ...defaultSpecForPreset("opm"),
+      pool_cohabiting_partners: true,
+      pool_foster_children: true,
+      pool_unrelated_children_under_15: true,
+      exclude_unrelated_children_under_15: false,
       include_snap: true,
-      include_housing: true,
+      include_housing_subsidies: true,
       include_school_lunch: true,
       include_liheap: true,
       include_wic: true,
-      include_broadband: true,
-      threshold_base: "opm",
+      include_broadband_subsidies: true,
     }),
   },
   spm_anchored_cpi_u: {
     label: "Anchored SPM (2021 base, CPI-U)",
     apply: () => ({
-      ...defaultSpecForBase("spm"),
+      ...defaultSpecForPreset("spm"),
       anchor_year: 2021,
       inflation_index: "cpi_u",
     }),
@@ -48,7 +51,7 @@ const VARIANT_PRESETS = {
   spm_anchored_pce: {
     label: "Anchored SPM (2021 base, BEA PCE)",
     apply: () => ({
-      ...defaultSpecForBase("spm"),
+      ...defaultSpecForPreset("spm"),
       anchor_year: 2021,
       inflation_index: "pce",
     }),
@@ -56,36 +59,36 @@ const VARIANT_PRESETS = {
   spm_no_geoadj: {
     label: "SPM without geographic adj. (NGA)",
     apply: () => ({
-      ...defaultSpecForBase("spm"),
-      geographic_adjustment: false,
+      ...defaultSpecForPreset("spm"),
+      geographic_adjustment: "none",
     }),
   },
   spm_no_moop: {
-    label: "SPM excluding medical expenses (No-MOOP)",
+    label: "SPM excluding medical expenses",
     apply: () => ({
-      ...defaultSpecForBase("spm"),
-      include_moop: false,
+      ...defaultSpecForPreset("spm"),
+      deduct_medical_oop: false,
     }),
   },
   fpl_130: {
-    label: "130% HHS FPL (SNAP gross guideline)",
+    label: "130% HHS FPL (SNAP gross)",
     apply: () => ({
-      ...defaultSpecForBase("fpl"),
-      multiplier: 1.3,
+      ...defaultSpecForPreset("fpl"),
+      threshold_multiplier: 1.3,
     }),
   },
   fpl_200: {
     label: "200% HHS FPL (AK/HI adjusted)",
     apply: () => ({
-      ...defaultSpecForBase("fpl"),
-      multiplier: 2.0,
+      ...defaultSpecForPreset("fpl"),
+      threshold_multiplier: 2.0,
     }),
   },
   spm_nas: {
     label: "SPM with 1995 NAS equivalence scale",
     apply: () => ({
-      ...defaultSpecForBase("spm"),
-      equivalence_scale: "nas",
+      ...defaultSpecForPreset("spm"),
+      equivalence_scale: "nas_two_parameter",
     }),
   },
 };
@@ -116,24 +119,20 @@ export default function App() {
   const [bundles, setBundles] = useState({});
   const [error, setError] = useState(null);
 
-  // Explore state
-  const [spec, setSpec] = useState(() => defaultSpecForBase("spm"));
-  const [presetSelect, setPresetSelect] = useState("");
-  const [breakdown, setBreakdown] = useState("age"); // "age" | "housing" | "health"
-  const [openGroup, setOpenGroup] = useState(null); // single open accordion keeps rail serene
+  const [activePreset, setActivePreset] = useState("spm");
+  const [spec, setSpec] = useState(() => defaultSpecForPreset("spm"));
+  const [variantSelect, setVariantSelect] = useState("");
+  const [breakdown, setBreakdown] = useState("age");
+  const [openGroup, setOpenGroup] = useState(null);
   const [showCode, setShowCode] = useState(false);
   const [codeTab, setCodeTab] = useState("python");
   const [copied, setCopied] = useState(false);
 
-  // Deconstructor state
   const [decompMode, setDecompMode] = useState("shapley");
   const [decompAge, setDecompAge] = useState("all");
-
-  // Inflation state
   const [infBase, setInfBase] = useState("opm");
   const [infFilter, setInfFilter] = useState("aggregate");
 
-  // Load summary + reference + 2025 immediately, then silently prefetch 2021-2024
   useEffect(() => {
     let cancelled = false;
     Promise.all([
@@ -146,7 +145,6 @@ export default function App() {
         setSummary(sum);
         setRefData(ref);
         setBundles({ 2025: b25 });
-        // Quietly load earlier years in background for instant 5-year trend
         [2024, 2023, 2022, 2021].forEach((yr) => {
           fetchGzipJson(`/data/units_${yr}.json.gz`)
             .then((b) => {
@@ -176,50 +174,31 @@ export default function App() {
   }, [bundles, refData, spec]);
 
   const updateToggle = (key, value) => {
-    setPresetSelect("");
+    setVariantSelect("");
+    setActivePreset(null);
     setSpec((prev) => {
       const next = { ...prev, [key]: value };
-      const spmOnly = [
-        "include_snap",
-        "include_housing",
-        "include_school_lunch",
-        "include_liheap",
-        "include_wic",
-        "include_broadband",
-        "include_fedtax_bc",
-        "include_eitc",
-        "include_actc",
-        "include_other_credits",
-        "include_sttax",
-        "include_fica",
-        "include_work_cc",
-        "include_moop",
-        "include_child_support_paid",
-        "include_ppm_health_benefit",
-        "include_ppm_homeowner_flow",
-      ];
-      if (value === true && spmOnly.includes(key)) {
-        next.unit = "spm";
-        next.universe = "all";
-      }
-      if (key === "threshold_base" && (value === "spm" || value === "ppm")) {
-        next.unit = "spm";
-        next.universe = "all";
+      if (value === true && requiresCohabitingUnit(next)) {
+        next.pool_cohabiting_partners = true;
+        next.pool_foster_children = true;
+        next.pool_unrelated_children_under_15 = true;
+        next.exclude_unrelated_children_under_15 = false;
       }
       return next;
     });
   };
 
-  const selectBase = (base) => {
-    setPresetSelect("");
-    setSpec(defaultSpecForBase(base));
+  const selectTopPreset = (preset) => {
+    setVariantSelect("");
+    setActivePreset(preset);
+    setSpec(defaultSpecForPreset(preset));
   };
 
   const codeText = useMemo(() => {
     return codeTab === "python"
-      ? generatePythonSnippetFromSpec(spec, year)
-      : generateStataSnippetFromSpec(spec, year);
-  }, [codeTab, spec, year]);
+      ? generatePythonSnippetFromSpec(spec, activePreset, year)
+      : generateStataSnippetFromSpec(spec, activePreset, year);
+  }, [codeTab, spec, activePreset, year]);
 
   if (error) {
     return (
@@ -243,36 +222,45 @@ export default function App() {
   const allIndices = Object.entries(refData.inflation_indices);
 
   const countOn = (keys) => keys.filter((k) => spec[k]).length;
+  const unitKeys = [
+    "pool_related_subfamilies",
+    "pool_cohabiting_partners",
+    "pool_foster_children",
+    "pool_unrelated_children_under_15",
+  ];
   const inkindKeys = [
     "include_snap",
-    "include_housing",
+    "include_housing_subsidies",
     "include_school_lunch",
     "include_liheap",
     "include_wic",
-    "include_broadband",
+    "include_broadband_subsidies",
   ];
   const taxKeys = [
     "include_eitc",
-    "include_actc",
-    "include_other_credits",
-    "include_fedtax_bc",
-    "include_sttax",
-    "include_fica",
+    "include_refundable_ctc",
+    "include_other_refundable_credits",
+    "include_federal_income_tax",
+    "include_state_income_tax",
+    "include_payroll_tax",
   ];
   const expenseKeys = [
-    "include_work_cc",
-    "include_moop",
-    "include_child_support_paid",
+    "deduct_medical_oop",
+    "deduct_work_and_childcare",
+    "deduct_child_support_paid",
+  ];
+  const flowKeys = [
+    "include_health_insurance_benefit",
+    "include_homeowner_net_flow",
   ];
   const cashKeys = [
-    "include_ss",
+    "include_social_security",
     "include_ssi",
     "include_tanf",
-    "include_ui",
-    "include_wc",
-    "include_csp_received",
+    "include_unemployment_insurance",
+    "include_workers_comp",
+    "include_child_support_received",
   ];
-  const ppmKeys = ["include_ppm_health_benefit", "include_ppm_homeowner_flow"];
 
   const breakdownStats =
     breakdown === "age"
@@ -319,11 +307,11 @@ export default function App() {
         <>
           <div className="action-bar">
             <div className="segment">
-              {BASES.map(([id, lbl]) => (
+              {TOP_PRESETS.map(([id, lbl]) => (
                 <button
                   key={id}
-                  className={spec.threshold_base === id && !presetSelect ? "active" : ""}
-                  onClick={() => selectBase(id)}
+                  className={activePreset === id && !variantSelect ? "active" : ""}
+                  onClick={() => selectTopPreset(id)}
                 >
                   {lbl}
                 </button>
@@ -332,16 +320,17 @@ export default function App() {
             <div className="inline-controls">
               <select
                 className="clean-select"
-                value={presetSelect}
+                value={variantSelect}
                 onChange={(e) => {
                   const k = e.target.value;
-                  setPresetSelect(k);
+                  setVariantSelect(k);
+                  setActivePreset(null);
                   if (k && VARIANT_PRESETS[k]) {
                     setSpec(VARIANT_PRESETS[k].apply());
                   }
                 }}
               >
-                <option value="">Presets…</option>
+                <option value="">More presets…</option>
                 {Object.entries(VARIANT_PRESETS).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v.label}
@@ -366,7 +355,86 @@ export default function App() {
             <aside className="rail">
               <div className="section-title">Threshold</div>
               <div className="field">
-                <label className="check-row" style={{ margin: 0, color: "var(--text)" }}>
+                <label>Basket</label>
+                <select
+                  value={spec.threshold_basket}
+                  onChange={(e) => updateToggle("threshold_basket", e.target.value)}
+                >
+                  <option value="orshansky_food">Orshansky 1963 food basket</option>
+                  <option value="consumer_expenditure_fcsuti">
+                    CE 5-yr FCSUti expenditures
+                  </option>
+                  <option value="hhs_administrative">HHS linear guidelines</option>
+                  <option value="policy_standards">
+                    Policy standards (TFP + HUD FMR)
+                  </option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Geography</label>
+                <select
+                  value={spec.geographic_adjustment}
+                  onChange={(e) =>
+                    updateToggle("geographic_adjustment", e.target.value)
+                  }
+                >
+                  <option value="none">None (uniform national)</option>
+                  <option value="acs_rent_index">ACS metro/non-metro rent index</option>
+                  <option value="alaska_hawaii">Alaska & Hawaii schedule</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Equivalence scale</label>
+                <select
+                  value={spec.equivalence_scale}
+                  onChange={(e) => updateToggle("equivalence_scale", e.target.value)}
+                >
+                  <option value="orshansky_48cell">48-cell family matrix</option>
+                  <option value="three_parameter">Betson 3-parameter</option>
+                  <option value="linear_per_person">Linear per-person</option>
+                  <option value="nas_two_parameter">1995 NAS (A + 0.7K)^0.7</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Multiplier</label>
+                <select
+                  value={String(spec.threshold_multiplier)}
+                  onChange={(e) =>
+                    updateToggle("threshold_multiplier", Number(e.target.value))
+                  }
+                >
+                  <option value="0.5">50% (Deep poverty)</option>
+                  <option value="1">100% (Standard)</option>
+                  <option value="1.3">130% (SNAP gross)</option>
+                  <option value="1.38">138% (Medicaid)</option>
+                  <option value="1.85">185% (WIC)</option>
+                  <option value="2">200%</option>
+                </select>
+              </div>
+              <div className="field" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={spec.include_health_insurance_need}
+                    onChange={(e) =>
+                      updateToggle("include_health_insurance_need", e.target.checked)
+                    }
+                  />
+                  Include health insurance need
+                </label>
+                {spec.threshold_basket === "consumer_expenditure_fcsuti" && (
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={spec.housing_tenure_split}
+                      onChange={(e) =>
+                        updateToggle("housing_tenure_split", e.target.checked)
+                      }
+                    />
+                    Housing tenure split
+                  </label>
+                )}
+                <label className="check-row">
                   <input
                     type="checkbox"
                     checked={spec.anchor_year !== null}
@@ -411,64 +479,59 @@ export default function App() {
                   </div>
                 </>
               )}
-              <div className="field">
-                <label>Multiplier</label>
-                <select
-                  value={String(spec.multiplier)}
-                  onChange={(e) => updateToggle("multiplier", Number(e.target.value))}
-                >
-                  <option value="0.5">50% (Deep poverty)</option>
-                  <option value="1">100% (Standard)</option>
-                  <option value="1.3">130% (SNAP gross)</option>
-                  <option value="1.38">138% (Medicaid)</option>
-                  <option value="1.85">185% (WIC)</option>
-                  <option value="2">200%</option>
-                </select>
-              </div>
-
-              {(spec.threshold_base === "spm" || spec.threshold_base === "ppm") && (
-                <div className="field" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  <label className="check-row" style={{ margin: 0, color: "var(--text)" }}>
-                    <input
-                      type="checkbox"
-                      checked={spec.geographic_adjustment}
-                      onChange={(e) =>
-                        updateToggle("geographic_adjustment", e.target.checked)
-                      }
-                    />
-                    Geographic adjustment
-                  </label>
-                  {spec.threshold_base === "spm" && (
-                    <label className="check-row" style={{ margin: 0, color: "var(--text)" }}>
-                      <input
-                        type="checkbox"
-                        checked={spec.tenure_adjustment}
-                        onChange={(e) =>
-                          updateToggle("tenure_adjustment", e.target.checked)
-                        }
-                      />
-                      Housing tenure split
-                    </label>
-                  )}
-                  <label className="check-row" style={{ margin: 0, color: "var(--text)" }}>
-                    <input
-                      type="checkbox"
-                      checked={spec.equivalence_scale === "nas"}
-                      onChange={(e) =>
-                        updateToggle(
-                          "equivalence_scale",
-                          e.target.checked ? "nas" : "default",
-                        )
-                      }
-                    />
-                    1995 NAS equivalence scale
-                  </label>
-                </div>
-              )}
 
               <div className="section-title" style={{ marginTop: 22 }}>
-                Resources & Unit
+                Unit & Resources
               </div>
+
+              <Accordion
+                title="Sharing unit rules"
+                meta={`${countOn(unitKeys)}/${unitKeys.length}`}
+                open={openGroup === "unit"}
+                onToggle={() => setOpenGroup(openGroup === "unit" ? null : "unit")}
+              >
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={spec.pool_related_subfamilies}
+                    onChange={(e) =>
+                      updateToggle("pool_related_subfamilies", e.target.checked)
+                    }
+                  />
+                  Pool related subfamilies
+                </label>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={spec.pool_cohabiting_partners}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setVariantSelect("");
+                      setActivePreset(null);
+                      setSpec((prev) => ({
+                        ...prev,
+                        pool_cohabiting_partners: on,
+                        pool_foster_children: on,
+                        pool_unrelated_children_under_15: on,
+                        exclude_unrelated_children_under_15: !on,
+                        ...(on
+                          ? {}
+                          : {
+                              include_snap: false,
+                              include_housing_subsidies: false,
+                              include_school_lunch: false,
+                              include_liheap: false,
+                              include_wic: false,
+                              include_broadband_subsidies: false,
+                              deduct_work_and_childcare: false,
+                              deduct_child_support_paid: false,
+                            }),
+                      }));
+                    }}
+                  />
+                  Pool cohabitors, foster & unrelated kids &lt;15
+                </label>
+              </Accordion>
 
               <Accordion
                 title="In-kind transfers"
@@ -478,11 +541,11 @@ export default function App() {
               >
                 {[
                   ["include_snap", "SNAP"],
-                  ["include_housing", "Housing subsidies"],
+                  ["include_housing_subsidies", "Housing subsidies"],
                   ["include_school_lunch", "School lunch"],
                   ["include_liheap", "LIHEAP energy"],
                   ["include_wic", "WIC"],
-                  ["include_broadband", "Broadband (2021–24)"],
+                  ["include_broadband_subsidies", "Broadband (2021–24)"],
                 ].map(([k, lbl]) => (
                   <label className="check-row" key={k}>
                     <input
@@ -503,11 +566,11 @@ export default function App() {
               >
                 {[
                   ["include_eitc", "+ EITC"],
-                  ["include_actc", "+ Refundable CTC"],
-                  ["include_other_credits", "+ 2021 EIP / CDCC"],
-                  ["include_fedtax_bc", "− Federal income tax"],
-                  ["include_sttax", "− State income tax"],
-                  ["include_fica", "− FICA payroll tax"],
+                  ["include_refundable_ctc", "+ Refundable CTC"],
+                  ["include_other_refundable_credits", "+ 2021 EIP / CDCC"],
+                  ["include_federal_income_tax", "− Federal income tax"],
+                  ["include_state_income_tax", "− State income tax"],
+                  ["include_payroll_tax", "− FICA payroll tax"],
                 ].map(([k, lbl]) => (
                   <label className="check-row" key={k}>
                     <input
@@ -527,9 +590,9 @@ export default function App() {
                 onToggle={() => setOpenGroup(openGroup === "expenses" ? null : "expenses")}
               >
                 {[
-                  ["include_moop", "− Medical out-of-pocket (MOOP)"],
-                  ["include_work_cc", "− Work & childcare"],
-                  ["include_child_support_paid", "− Child support paid"],
+                  ["deduct_medical_oop", "− Medical out-of-pocket"],
+                  ["deduct_work_and_childcare", "− Work & childcare"],
+                  ["deduct_child_support_paid", "− Child support paid"],
                 ].map(([k, lbl]) => (
                   <label className="check-row" key={k}>
                     <input
@@ -540,6 +603,34 @@ export default function App() {
                     {lbl}
                   </label>
                 ))}
+              </Accordion>
+
+              <Accordion
+                title="Health & homeowner flows"
+                meta={`${countOn(flowKeys)}/${flowKeys.length}`}
+                open={openGroup === "flows"}
+                onToggle={() => setOpenGroup(openGroup === "flows" ? null : "flows")}
+              >
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={spec.include_health_insurance_benefit}
+                    onChange={(e) =>
+                      updateToggle("include_health_insurance_benefit", e.target.checked)
+                    }
+                  />
+                  Health insurance benefit
+                </label>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={spec.include_homeowner_net_flow}
+                    onChange={(e) =>
+                      updateToggle("include_homeowner_net_flow", e.target.checked)
+                    }
+                  />
+                  Implicit homeowner flow
+                </label>
               </Accordion>
 
               <Accordion
@@ -549,12 +640,12 @@ export default function App() {
                 onToggle={() => setOpenGroup(openGroup === "cash" ? null : "cash")}
               >
                 {[
-                  ["include_ss", "Social Security"],
+                  ["include_social_security", "Social Security"],
                   ["include_ssi", "SSI"],
                   ["include_tanf", "TANF / Public Assistance"],
-                  ["include_ui", "Unemployment Insurance"],
-                  ["include_wc", "Workers' Compensation"],
-                  ["include_csp_received", "Child support received"],
+                  ["include_unemployment_insurance", "Unemployment Insurance"],
+                  ["include_workers_comp", "Workers' Compensation"],
+                  ["include_child_support_received", "Child support received"],
                 ].map(([k, lbl]) => (
                   <label className="check-row" key={k}>
                     <input
@@ -565,34 +656,6 @@ export default function App() {
                     {lbl}
                   </label>
                 ))}
-              </Accordion>
-
-              <Accordion
-                title="Pilot PPM flows"
-                meta={`${countOn(ppmKeys)}/${ppmKeys.length}`}
-                open={openGroup === "ppm"}
-                onToggle={() => setOpenGroup(openGroup === "ppm" ? null : "ppm")}
-              >
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={spec.include_ppm_health_benefit}
-                    onChange={(e) =>
-                      updateToggle("include_ppm_health_benefit", e.target.checked)
-                    }
-                  />
-                  Health insurance benefit
-                </label>
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={spec.include_ppm_homeowner_flow}
-                    onChange={(e) =>
-                      updateToggle("include_ppm_homeowner_flow", e.target.checked)
-                    }
-                  />
-                  Implicit homeowner flow
-                </label>
               </Accordion>
             </aside>
 
@@ -925,8 +988,8 @@ export default function App() {
               <tr>
                 <th>Year</th>
                 <th className="num">Persons</th>
-                <th className="num">OPM Units</th>
-                <th className="num">SPM Units</th>
+                <th className="num">Related Units</th>
+                <th className="num">Cohabiting Units</th>
                 <th className="num">FTOTVAL Diffs</th>
                 <th className="num">OPM Diffs</th>
                 <th className="num">SPM Res Diffs</th>
@@ -954,11 +1017,10 @@ export default function App() {
 
           <div className="section-gap">
             <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-              {year} Official OPM vs. Official SPM vs. Pilot PPM
+              {year} Official OPM vs. Official SPM vs. HIPM vs. Pilot PPM
             </h2>
             <p className="chart-sub">
-              Public-use CPS ASEC implementation of NASEM (2023) / Hyson, Korenman, & Ellen
-              policy-based standards (USDA TFP + HUD FMR + ACA/Medicare + homeowner flow).
+              All four measures constructed from the same atomic PovertyMeasure specification.
             </p>
             <table className="clean-table">
               <thead>
@@ -966,8 +1028,8 @@ export default function App() {
                   <th>Subgroup</th>
                   <th className="num">OPM</th>
                   <th className="num">SPM</th>
+                  <th className="num">HIPM</th>
                   <th className="num">Pilot PPM</th>
-                  <th className="num">PPM − SPM</th>
                 </tr>
               </thead>
               <tbody>
@@ -981,14 +1043,13 @@ export default function App() {
                   ["Uninsured", "uninsured_pct"],
                 ].map(([lbl, k]) => {
                   const p = summary.presets[yrStr];
-                  const d = p.ppm_pilot[k] - p.spm[k];
                   return (
                     <tr key={k}>
                       <td>{lbl}</td>
                       <td className="num">{p.opm[k].toFixed(2)}%</td>
                       <td className="num">{p.spm[k].toFixed(2)}%</td>
+                      <td className="num">{p.hipm[k].toFixed(2)}%</td>
                       <td className="num"><strong>{p.ppm_pilot[k].toFixed(2)}%</strong></td>
-                      <td className={`num ${d >= 0 ? "pos" : "neg"}`}>{fmtDelta(d)}</td>
                     </tr>
                   );
                 })}
