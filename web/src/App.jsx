@@ -14,10 +14,16 @@ import {
 
 const YEARS = [2021, 2022, 2023, 2024, 2025];
 
-const QUICK_PRESETS = [
-  { label: "OPM", apply: () => defaultSpecForBase("opm") },
-  {
-    label: "OPM+ (In-Kind)",
+const BASES = [
+  ["opm", "OPM"],
+  ["spm", "SPM"],
+  ["fpl", "HHS FPL"],
+  ["ppm", "Pilot PPM"],
+];
+
+const VARIANT_PRESETS = {
+  opm_plus: {
+    label: "OPM+ (Cash + In-Kind vs. OPM)",
     apply: () => ({
       ...defaultSpecForBase("opm"),
       unit: "spm",
@@ -31,94 +37,123 @@ const QUICK_PRESETS = [
       threshold_base: "opm",
     }),
   },
-  { label: "SPM", apply: () => defaultSpecForBase("spm") },
-  {
-    label: "Anchored SPM (CPI-U)",
+  spm_anchored_cpi_u: {
+    label: "Anchored SPM (2021 base, CPI-U)",
     apply: () => ({
       ...defaultSpecForBase("spm"),
       anchor_year: 2021,
       inflation_index: "cpi_u",
     }),
   },
-  {
-    label: "Anchored SPM (PCE)",
+  spm_anchored_pce: {
+    label: "Anchored SPM (2021 base, BEA PCE)",
     apply: () => ({
       ...defaultSpecForBase("spm"),
       anchor_year: 2021,
       inflation_index: "pce",
     }),
   },
-  {
-    label: "SPM No Geoadj (NGA)",
+  spm_no_geoadj: {
+    label: "SPM without geographic adj. (NGA)",
     apply: () => ({
       ...defaultSpecForBase("spm"),
       geographic_adjustment: false,
     }),
   },
-  {
-    label: "SPM No MOOP",
+  spm_no_moop: {
+    label: "SPM excluding medical expenses (No-MOOP)",
     apply: () => ({
       ...defaultSpecForBase("spm"),
       include_moop: false,
     }),
   },
-  {
-    label: "130% FPL (SNAP)",
+  fpl_130: {
+    label: "130% HHS FPL (SNAP gross guideline)",
     apply: () => ({
       ...defaultSpecForBase("fpl"),
       multiplier: 1.3,
     }),
   },
-  {
-    label: "200% FPL",
+  fpl_200: {
+    label: "200% HHS FPL (AK/HI adjusted)",
     apply: () => ({
       ...defaultSpecForBase("fpl"),
       multiplier: 2.0,
     }),
   },
-  { label: "Pilot PPM", apply: () => defaultSpecForBase("ppm") },
-];
+  spm_nas: {
+    label: "SPM with 1995 NAS equivalence scale",
+    apply: () => ({
+      ...defaultSpecForBase("spm"),
+      equivalence_scale: "nas",
+    }),
+  },
+};
 
 function fmtDelta(v) {
-  const s = v >= 0 ? "+" : "";
-  return `${s}${v.toFixed(2)} pp`;
+  return `${v >= 0 ? "+" : ""}${v.toFixed(2)} pp`;
+}
+
+function Accordion({ title, meta, open, onToggle, children }) {
+  return (
+    <div className="accordion">
+      <button className="accordion-trigger" onClick={onToggle}>
+        <span>{title}</span>
+        <span className="accordion-meta">
+          {meta} {open ? "−" : "+"}
+        </span>
+      </button>
+      {open && <div className="accordion-body">{children}</div>}
+    </div>
+  );
 }
 
 export default function App() {
-  const [tab, setTab] = useState("explorer");
+  const [tab, setTab] = useState("explore");
   const [year, setYear] = useState(2025);
   const [summary, setSummary] = useState(null);
   const [refData, setRefData] = useState(null);
   const [bundles, setBundles] = useState({});
-  const [loadingYear, setLoadingYear] = useState(null);
   const [error, setError] = useState(null);
 
-  // Live Explorer state
+  // Explore state
   const [spec, setSpec] = useState(() => defaultSpecForBase("spm"));
+  const [presetSelect, setPresetSelect] = useState("");
+  const [breakdown, setBreakdown] = useState("age"); // "age" | "housing" | "health"
+  const [openGroup, setOpenGroup] = useState(null); // single open accordion keeps rail serene
+  const [showCode, setShowCode] = useState(false);
   const [codeTab, setCodeTab] = useState("python");
   const [copied, setCopied] = useState(false);
 
-  // Deconstructor tab state
+  // Deconstructor state
   const [decompMode, setDecompMode] = useState("shapley");
   const [decompAge, setDecompAge] = useState("all");
-  const [trendPair, setTrendPair] = useState("2021_to_2025");
 
-  // Inflation tab state
+  // Inflation state
   const [infBase, setInfBase] = useState("opm");
-  const [infFilter, setInfFilter] = useState("all");
+  const [infFilter, setInfFilter] = useState("aggregate");
 
-  // Load summary + reference + 2025 unit bundle on mount
+  // Load summary + reference + 2025 immediately, then silently prefetch 2021-2024
   useEffect(() => {
     let cancelled = false;
     Promise.all([
       fetch("/data/summary.json").then((r) => r.json()),
       fetch("/data/reference.json").then((r) => r.json()),
+      fetchGzipJson("/data/units_2025.json.gz"),
     ])
-      .then(([sum, ref]) => {
-        if (!cancelled) {
-          setSummary(sum);
-          setRefData(ref);
-        }
+      .then(([sum, ref, b25]) => {
+        if (cancelled) return;
+        setSummary(sum);
+        setRefData(ref);
+        setBundles({ 2025: b25 });
+        // Quietly load earlier years in background for instant 5-year trend
+        [2024, 2023, 2022, 2021].forEach((yr) => {
+          fetchGzipJson(`/data/units_${yr}.json.gz`)
+            .then((b) => {
+              if (!cancelled) setBundles((prev) => ({ ...prev, [yr]: b }));
+            })
+            .catch(() => {});
+        });
       })
       .catch((err) => {
         if (!cancelled) setError(String(err));
@@ -128,46 +163,11 @@ export default function App() {
     };
   }, []);
 
-  // Load selected year bundle on demand
-  useEffect(() => {
-    if (bundles[year]) return;
-    let cancelled = false;
-    setLoadingYear(year);
-    fetchGzipJson(`/data/units_${year}.json.gz`)
-      .then((b) => {
-        if (!cancelled) {
-          setBundles((prev) => ({ ...prev, [year]: b }));
-          setLoadingYear(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(String(err));
-          setLoadingYear(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [year, bundles]);
-
-  const loadAllYears = () => {
-    YEARS.forEach((yr) => {
-      if (!bundles[yr]) {
-        fetchGzipJson(`/data/units_${yr}.json.gz`)
-          .then((b) => setBundles((prev) => ({ ...prev, [yr]: b })))
-          .catch((err) => setError(String(err)));
-      }
-    });
-  };
-
-  // Live calculation on active year (<5 ms)
   const liveResult = useMemo(() => {
     if (!bundles[year] || !refData) return null;
     return evaluateBundle(bundles[year], refData, spec);
   }, [bundles, refData, spec, year]);
 
-  // Live 5-year series for loaded years
   const liveSeries = useMemo(() => {
     if (!refData) return YEARS.map(() => null);
     return YEARS.map((yr) =>
@@ -175,34 +175,30 @@ export default function App() {
     );
   }, [bundles, refData, spec]);
 
-  const loadedYearCount = YEARS.filter((yr) => Boolean(bundles[yr])).length;
-
   const updateToggle = (key, value) => {
+    setPresetSelect("");
     setSpec((prev) => {
       const next = { ...prev, [key]: value };
-      // If an SPM-only toggle is enabled, automatically ensure SPM unit
-      if (
-        value === true &&
-        [
-          "include_snap",
-          "include_housing",
-          "include_school_lunch",
-          "include_liheap",
-          "include_wic",
-          "include_broadband",
-          "include_fedtax_bc",
-          "include_eitc",
-          "include_actc",
-          "include_other_credits",
-          "include_sttax",
-          "include_fica",
-          "include_work_cc",
-          "include_moop",
-          "include_child_support_paid",
-          "include_ppm_health_benefit",
-          "include_ppm_homeowner_flow",
-        ].includes(key)
-      ) {
+      const spmOnly = [
+        "include_snap",
+        "include_housing",
+        "include_school_lunch",
+        "include_liheap",
+        "include_wic",
+        "include_broadband",
+        "include_fedtax_bc",
+        "include_eitc",
+        "include_actc",
+        "include_other_credits",
+        "include_sttax",
+        "include_fica",
+        "include_work_cc",
+        "include_moop",
+        "include_child_support_paid",
+        "include_ppm_health_benefit",
+        "include_ppm_homeowner_flow",
+      ];
+      if (value === true && spmOnly.includes(key)) {
         next.unit = "spm";
         next.universe = "all";
       }
@@ -214,35 +210,29 @@ export default function App() {
     });
   };
 
+  const selectBase = (base) => {
+    setPresetSelect("");
+    setSpec(defaultSpecForBase(base));
+  };
+
   const codeText = useMemo(() => {
     return codeTab === "python"
       ? generatePythonSnippetFromSpec(spec, year)
       : generateStataSnippetFromSpec(spec, year);
   }, [codeTab, spec, year]);
 
-  const handleCopy = () => {
-    navigator.clipboard?.writeText(codeText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
-  };
-
   if (error) {
     return (
       <div className="app-shell">
-        <div className="card">
-          <h2>Failed to load data</h2>
-          <p>{error}</p>
-        </div>
+        <p>Failed to load data: {error}</p>
       </div>
     );
   }
 
-  if (!summary || !refData) {
+  if (!summary || !refData || !liveResult) {
     return (
       <div className="app-shell">
-        <div className="card">
-          <h2>Loading povcalc microdata workbench…</h2>
-        </div>
+        <p style={{ color: "var(--muted)" }}>Loading CPS ASEC microdata…</p>
       </div>
     );
   }
@@ -252,28 +242,70 @@ export default function App() {
   const officialSpm = summary.presets[yrStr].spm;
   const allIndices = Object.entries(refData.inflation_indices);
 
+  const countOn = (keys) => keys.filter((k) => spec[k]).length;
+  const inkindKeys = [
+    "include_snap",
+    "include_housing",
+    "include_school_lunch",
+    "include_liheap",
+    "include_wic",
+    "include_broadband",
+  ];
+  const taxKeys = [
+    "include_eitc",
+    "include_actc",
+    "include_other_credits",
+    "include_fedtax_bc",
+    "include_sttax",
+    "include_fica",
+  ];
+  const expenseKeys = [
+    "include_work_cc",
+    "include_moop",
+    "include_child_support_paid",
+  ];
+  const cashKeys = [
+    "include_ss",
+    "include_ssi",
+    "include_tanf",
+    "include_ui",
+    "include_wc",
+    "include_csp_received",
+  ];
+  const ppmKeys = ["include_ppm_health_benefit", "include_ppm_homeowner_flow"];
+
+  const breakdownStats =
+    breakdown === "age"
+      ? [
+          ["Children (<18)", liveResult.child_pct],
+          ["Working (18–64)", liveResult.working_age_pct],
+          ["Older (65+)", liveResult.older_adult_pct],
+        ]
+      : breakdown === "housing"
+        ? [
+            ["Owner (mortgage)", liveResult.owner_with_mortgage_pct],
+            ["Owner (no mortgage)", liveResult.owner_without_mortgage_pct],
+            ["Renter", liveResult.renter_pct],
+          ]
+        : [
+            ["Insured", liveResult.insured_pct],
+            ["Uninsured", liveResult.uninsured_pct],
+          ];
+
   return (
     <div className="app-shell">
-      <header className="header">
-        <div className="brand">
-          <h1>
-            povcalc <span className="badge">CPS ASEC 2021–2025 · 0-diff verified</span>
-          </h1>
-          <p>
-            On-the-fly US poverty measurement workbench: OPM, SPM, HHS FPL, Pilot PPM,
-            OPM→SPM decompositions, and 24 BLS/BEA inflation indices.
-          </p>
-        </div>
-        <nav className="nav-tabs">
+      <header className="topbar">
+        <div className="wordmark">povcalc</div>
+        <nav className="nav">
           {[
-            ["explorer", "Poverty Explorer"],
-            ["deconstructor", "OPM → SPM Deconstructor"],
-            ["inflation", "24 Inflation Indices"],
-            ["ppm_audit", "Pilot PPM & 0-Diff Audit"],
+            ["explore", "Explore"],
+            ["decompose", "OPM → SPM"],
+            ["inflation", "Inflation"],
+            ["audit", "Verification"],
           ].map(([id, label]) => (
             <button
               key={id}
-              className={`nav-tab ${tab === id ? "active" : ""}`}
+              className={`nav-link ${tab === id ? "active" : ""}`}
               onClick={() => setTab(id)}
             >
               {label}
@@ -282,91 +314,59 @@ export default function App() {
         </nav>
       </header>
 
-      {/* ==================== TAB 1: LIVE EXPLORER ==================== */}
-      {tab === "explorer" && (
-        <div className="explorer-grid">
-          <aside className="card">
-            <div className="control-group">
-              <h3>Reference Year & Quick Presets</h3>
-              <div className="pill-row">
-                {YEARS.map((yr) => (
-                  <button
-                    key={yr}
-                    className={`pill ${year === yr ? "active" : ""}`}
-                    onClick={() => setYear(yr)}
-                  >
-                    {yr}
-                  </button>
-                ))}
-              </div>
-              <div className="pill-row">
-                {QUICK_PRESETS.map((p) => (
-                  <button
-                    key={p.label}
-                    className="pill secondary"
-                    onClick={() => setSpec(p.apply())}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
+      {/* ==================== TAB 1: EXPLORE ==================== */}
+      {tab === "explore" && (
+        <>
+          <div className="action-bar">
+            <div className="segment">
+              {BASES.map(([id, lbl]) => (
+                <button
+                  key={id}
+                  className={spec.threshold_base === id && !presetSelect ? "active" : ""}
+                  onClick={() => selectBase(id)}
+                >
+                  {lbl}
+                </button>
+              ))}
             </div>
+            <div className="inline-controls">
+              <select
+                className="clean-select"
+                value={presetSelect}
+                onChange={(e) => {
+                  const k = e.target.value;
+                  setPresetSelect(k);
+                  if (k && VARIANT_PRESETS[k]) {
+                    setSpec(VARIANT_PRESETS[k].apply());
+                  }
+                }}
+              >
+                <option value="">Presets…</option>
+                {Object.entries(VARIANT_PRESETS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="clean-select"
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+              >
+                {[...YEARS].reverse().map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
-            <div className="control-group">
-              <h3>Unit & Threshold Construction</h3>
-              <div className="field-row">
-                <label>Resource unit</label>
-                <select
-                  value={spec.unit}
-                  onChange={(e) => {
-                    const u = e.target.value;
-                    setSpec((prev) =>
-                      u === "opm"
-                        ? {
-                            ...defaultSpecForBase(
-                              prev.threshold_base === "fpl" ? "fpl" : "opm",
-                            ),
-                            anchor_year: prev.anchor_year,
-                            inflation_index: prev.inflation_index,
-                            multiplier: prev.multiplier,
-                          }
-                        : { ...prev, unit: "spm", universe: "all" },
-                    );
-                  }}
-                >
-                  <option value="opm">OPM family (FTYPE 3→1)</option>
-                  <option value="spm">SPM unit (pools cohabitors/foster)</option>
-                </select>
-              </div>
-              <div className="field-row">
-                <label>Threshold base</label>
-                <select
-                  value={spec.threshold_base}
-                  onChange={(e) => updateToggle("threshold_base", e.target.value)}
-                >
-                  <option value="opm">Census OPM (48-cell)</option>
-                  <option value="spm">BLS/Census SPM (FCSUti)</option>
-                  <option value="fpl">HHS FPL (48+DC / AK / HI)</option>
-                  <option value="ppm">Pilot PPM (TFP + FMR + ACA/Medicare)</option>
-                </select>
-              </div>
-              <div className="field-row">
-                <label>Threshold multiplier</label>
-                <select
-                  value={String(spec.multiplier)}
-                  onChange={(e) => updateToggle("multiplier", Number(e.target.value))}
-                >
-                  <option value="0.5">50% (Deep poverty)</option>
-                  <option value="1">100% (Standard)</option>
-                  <option value="1.3">130% (SNAP gross)</option>
-                  <option value="1.38">138% (ACA Medicaid)</option>
-                  <option value="1.5">150%</option>
-                  <option value="1.85">185% (WIC)</option>
-                  <option value="2">200%</option>
-                </select>
-              </div>
-              <div className="field-row">
-                <label>Anchor threshold year</label>
+          <div className="explorer-layout">
+            <aside className="rail">
+              <div className="section-title">Threshold</div>
+              <div className="field">
+                <label>Anchor & inflation index</label>
                 <select
                   value={spec.anchor_year === null ? "none" : String(spec.anchor_year)}
                   onChange={(e) =>
@@ -376,17 +376,17 @@ export default function App() {
                     )
                   }
                 >
-                  <option value="none">Contemporaneous (unanchored)</option>
+                  <option value="none">Contemporaneous</option>
                   {YEARS.map((yr) => (
                     <option key={yr} value={String(yr)}>
-                      Anchor to {yr}
+                      Anchored to {yr}
                     </option>
                   ))}
                 </select>
               </div>
               {spec.anchor_year !== null && (
-                <div className="field-row">
-                  <label>Inflation index (24)</label>
+                <div className="field">
+                  <label>Price index (24 BLS / BEA)</label>
                   <select
                     value={spec.inflation_index}
                     onChange={(e) => updateToggle("inflation_index", e.target.value)}
@@ -399,51 +399,71 @@ export default function App() {
                   </select>
                 </div>
               )}
+              <div className="field">
+                <label>Multiplier</label>
+                <select
+                  value={String(spec.multiplier)}
+                  onChange={(e) => updateToggle("multiplier", Number(e.target.value))}
+                >
+                  <option value="0.5">50% (Deep poverty)</option>
+                  <option value="1">100% (Standard)</option>
+                  <option value="1.3">130% (SNAP gross)</option>
+                  <option value="1.38">138% (Medicaid)</option>
+                  <option value="1.85">185% (WIC)</option>
+                  <option value="2">200%</option>
+                </select>
+              </div>
+
               {(spec.threshold_base === "spm" || spec.threshold_base === "ppm") && (
-                <>
-                  <div className="toggle-grid" style={{ marginTop: 8 }}>
-                    <label className="toggle-item">
+                <div className="field" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <label className="check-row" style={{ margin: 0, color: "var(--text)" }}>
+                    <input
+                      type="checkbox"
+                      checked={spec.geographic_adjustment}
+                      onChange={(e) =>
+                        updateToggle("geographic_adjustment", e.target.checked)
+                      }
+                    />
+                    Geographic adjustment
+                  </label>
+                  {spec.threshold_base === "spm" && (
+                    <label className="check-row" style={{ margin: 0, color: "var(--text)" }}>
                       <input
                         type="checkbox"
-                        checked={spec.geographic_adjustment}
+                        checked={spec.tenure_adjustment}
                         onChange={(e) =>
-                          updateToggle("geographic_adjustment", e.target.checked)
+                          updateToggle("tenure_adjustment", e.target.checked)
                         }
                       />
-                      Geographic adj.
+                      Housing tenure split
                     </label>
-                    {spec.threshold_base === "spm" && (
-                      <label className="toggle-item">
-                        <input
-                          type="checkbox"
-                          checked={spec.tenure_adjustment}
-                          onChange={(e) =>
-                            updateToggle("tenure_adjustment", e.target.checked)
-                          }
-                        />
-                        Tenure split
-                      </label>
-                    )}
-                  </div>
-                  <div className="field-row">
-                    <label>Equivalence scale</label>
-                    <select
-                      value={spec.equivalence_scale}
+                  )}
+                  <label className="check-row" style={{ margin: 0, color: "var(--text)" }}>
+                    <input
+                      type="checkbox"
+                      checked={spec.equivalence_scale === "nas"}
                       onChange={(e) =>
-                        updateToggle("equivalence_scale", e.target.value)
+                        updateToggle(
+                          "equivalence_scale",
+                          e.target.checked ? "nas" : "default",
+                        )
                       }
-                    >
-                      <option value="default">Official SPM 3-parameter</option>
-                      <option value="nas">1995 NAS (A + 0.7K)^0.7</option>
-                    </select>
-                  </div>
-                </>
+                    />
+                    1995 NAS equivalence scale
+                  </label>
+                </div>
               )}
-            </div>
 
-            <div className="control-group">
-              <h3>In-Kind Transfers (SPM Units)</h3>
-              <div className="toggle-grid">
+              <div className="section-title" style={{ marginTop: 22 }}>
+                Resources & Unit
+              </div>
+
+              <Accordion
+                title="In-kind transfers"
+                meta={`${countOn(inkindKeys)}/${inkindKeys.length}`}
+                open={openGroup === "inkind"}
+                onToggle={() => setOpenGroup(openGroup === "inkind" ? null : "inkind")}
+              >
                 {[
                   ["include_snap", "SNAP"],
                   ["include_housing", "Housing subsidies"],
@@ -452,7 +472,7 @@ export default function App() {
                   ["include_wic", "WIC"],
                   ["include_broadband", "Broadband (2021–24)"],
                 ].map(([k, lbl]) => (
-                  <label className="toggle-item" key={k}>
+                  <label className="check-row" key={k}>
                     <input
                       type="checkbox"
                       checked={spec[k]}
@@ -461,24 +481,23 @@ export default function App() {
                     {lbl}
                   </label>
                 ))}
-              </div>
-            </div>
+              </Accordion>
 
-            <div className="control-group">
-              <h3>Taxes, Credits & Expenses</h3>
-              <div className="toggle-grid">
+              <Accordion
+                title="Taxes & credits"
+                meta={`${countOn(taxKeys)}/${taxKeys.length}`}
+                open={openGroup === "taxes"}
+                onToggle={() => setOpenGroup(openGroup === "taxes" ? null : "taxes")}
+              >
                 {[
                   ["include_eitc", "+ EITC"],
                   ["include_actc", "+ Refundable CTC"],
-                  ["include_other_credits", "+ 2021 EIP/CDCC"],
-                  ["include_fedtax_bc", "− Fed tax (pre-cred)"],
+                  ["include_other_credits", "+ 2021 EIP / CDCC"],
+                  ["include_fedtax_bc", "− Federal income tax"],
                   ["include_sttax", "− State income tax"],
-                  ["include_fica", "− FICA payroll"],
-                  ["include_work_cc", "− Work / childcare"],
-                  ["include_moop", "− Medical (MOOP)"],
-                  ["include_child_support_paid", "− Child support paid"],
+                  ["include_fica", "− FICA payroll tax"],
                 ].map(([k, lbl]) => (
-                  <label className="toggle-item" key={k}>
+                  <label className="check-row" key={k}>
                     <input
                       type="checkbox"
                       checked={spec[k]}
@@ -487,23 +506,62 @@ export default function App() {
                     {lbl}
                   </label>
                 ))}
-              </div>
-              {spec.include_work_cc && (
-                <label className="toggle-item" style={{ marginTop: 6 }}>
-                  <input
-                    type="checkbox"
-                    checked={spec.work_cc_capped}
-                    onChange={(e) => updateToggle("work_cc_capped", e.target.checked)}
-                  />
-                  Cap work/childcare at lowest earner
-                </label>
-              )}
-            </div>
+              </Accordion>
 
-            <div className="control-group">
-              <h3>Pilot PPM Resource Flows</h3>
-              <div className="toggle-grid">
-                <label className="toggle-item">
+              <Accordion
+                title="Expenses"
+                meta={`${countOn(expenseKeys)}/${expenseKeys.length}`}
+                open={openGroup === "expenses"}
+                onToggle={() => setOpenGroup(openGroup === "expenses" ? null : "expenses")}
+              >
+                {[
+                  ["include_moop", "− Medical out-of-pocket (MOOP)"],
+                  ["include_work_cc", "− Work & childcare"],
+                  ["include_child_support_paid", "− Child support paid"],
+                ].map(([k, lbl]) => (
+                  <label className="check-row" key={k}>
+                    <input
+                      type="checkbox"
+                      checked={spec[k]}
+                      onChange={(e) => updateToggle(k, e.target.checked)}
+                    />
+                    {lbl}
+                  </label>
+                ))}
+              </Accordion>
+
+              <Accordion
+                title="Cash programs"
+                meta={`${countOn(cashKeys)}/${cashKeys.length}`}
+                open={openGroup === "cash"}
+                onToggle={() => setOpenGroup(openGroup === "cash" ? null : "cash")}
+              >
+                {[
+                  ["include_ss", "Social Security"],
+                  ["include_ssi", "SSI"],
+                  ["include_tanf", "TANF / Public Assistance"],
+                  ["include_ui", "Unemployment Insurance"],
+                  ["include_wc", "Workers' Compensation"],
+                  ["include_csp_received", "Child support received"],
+                ].map(([k, lbl]) => (
+                  <label className="check-row" key={k}>
+                    <input
+                      type="checkbox"
+                      checked={spec[k]}
+                      onChange={(e) => updateToggle(k, e.target.checked)}
+                    />
+                    {lbl}
+                  </label>
+                ))}
+              </Accordion>
+
+              <Accordion
+                title="Pilot PPM flows"
+                meta={`${countOn(ppmKeys)}/${ppmKeys.length}`}
+                open={openGroup === "ppm"}
+                onToggle={() => setOpenGroup(openGroup === "ppm" ? null : "ppm")}
+              >
+                <label className="check-row">
                   <input
                     type="checkbox"
                     checked={spec.include_ppm_health_benefit}
@@ -511,9 +569,9 @@ export default function App() {
                       updateToggle("include_ppm_health_benefit", e.target.checked)
                     }
                   />
-                  Health ins. benefit
+                  Health insurance benefit
                 </label>
-                <label className="toggle-item">
+                <label className="check-row">
                   <input
                     type="checkbox"
                     checked={spec.include_ppm_homeowner_flow}
@@ -521,264 +579,183 @@ export default function App() {
                       updateToggle("include_ppm_homeowner_flow", e.target.checked)
                     }
                   />
-                  Homeowner net flow
+                  Implicit homeowner flow
                 </label>
-              </div>
-            </div>
+              </Accordion>
+            </aside>
 
-            <div className="control-group">
-              <h3>Cash Safety-Net Sub-Toggles</h3>
-              <div className="toggle-grid">
-                {[
-                  ["include_ss", "Social Security"],
-                  ["include_ssi", "SSI"],
-                  ["include_tanf", "TANF / PAW"],
-                  ["include_ui", "Unemployment Ins."],
-                  ["include_wc", "Workers' Comp"],
-                  ["include_csp_received", "Child support rec."],
-                ].map(([k, lbl]) => (
-                  <label className="toggle-item" key={k}>
-                    <input
-                      type="checkbox"
-                      checked={spec[k]}
-                      onChange={(e) => updateToggle(k, e.target.checked)}
-                    />
-                    {lbl}
-                  </label>
-                ))}
-              </div>
-            </div>
-          </aside>
-
-          <main>
-            <div className="status-bar">
-              <span>
-                {loadingYear
-                  ? `Loading CPS ASEC ${loadingYear} unit bundle…`
-                  : liveResult
-                    ? `Live microdata evaluation on ${liveResult.n_units.toLocaleString()} ${liveResult.unit_used.toUpperCase()} units in ${liveResult.elapsed_ms} ms (0-diff verified vs Census)`
-                    : ""}
-              </span>
-              {loadedYearCount < YEARS.length && (
-                <button className="btn" onClick={loadAllYears}>
-                  Load all 5 years ({loadedYearCount}/5 loaded) for live trend
-                </button>
-              )}
-            </div>
-
-            {liveResult && (
-              <>
-                <div className="kpi-grid">
-                  {[
-                    ["All Persons", liveResult.all_pct, officialOpm.all_pct, officialSpm.all_pct, true],
-                    ["Children (<18)", liveResult.child_pct, officialOpm.child_pct, officialSpm.child_pct, false],
-                    ["Working (18–64)", liveResult.working_age_pct, officialOpm.working_age_pct, officialSpm.working_age_pct, false],
-                    ["Older (65+)", liveResult.older_adult_pct, officialOpm.older_adult_pct, officialSpm.older_adult_pct, false],
-                  ].map(([lbl, val, opmV, spmV, isPrimary]) => (
-                    <div className={`kpi ${isPrimary ? "primary" : ""}`} key={lbl}>
-                      <div className="kpi-label">{lbl}</div>
-                      <div className="kpi-value">{val.toFixed(2)}%</div>
-                      <div className="kpi-sub">
-                        vs OPM: {fmtDelta(val - opmV)} · vs SPM: {fmtDelta(val - spmV)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="sub-strip">
-                  {[
-                    ["Owner (mortgage)", liveResult.owner_with_mortgage_pct],
-                    ["Owner (no mortgage)", liveResult.owner_without_mortgage_pct],
-                    ["Renter", liveResult.renter_pct],
-                    ["Insured", liveResult.insured_pct],
-                    ["Uninsured", liveResult.uninsured_pct],
-                  ].map(([lbl, v]) => (
-                    <div className="sub-box" key={lbl}>
-                      <div className="lbl">{lbl}</div>
-                      <div className="val">{v.toFixed(2)}%</div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-
-            <div className="card">
-              <div className="toolbar">
+            <main>
+              <div className="hero-row">
                 <div>
-                  <h2>2021–2025 Trajectory vs. Official OPM & Official SPM</h2>
-                  <p className="subtle" style={{ marginBottom: 0 }}>
-                    {loadedYearCount === 5
-                      ? "All 5 years loaded — toggle any setting on the left to watch the full 2021–2025 series move live."
-                      : `Showing ${loadedYearCount}/5 loaded years for your custom specification (click "Load all 5 years" above for the full live trajectory).`}
-                  </p>
+                  <div className="hero-number">{liveResult.all_pct.toFixed(2)}%</div>
+                  <div className="hero-caption">
+                    {year} US poverty rate · {(liveResult.poor_thousands / 1000).toFixed(1)}M people ·{" "}
+                    {fmtDelta(liveResult.all_pct - officialOpm.all_pct)} vs OPM ·{" "}
+                    {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs SPM
+                  </div>
+                </div>
+                <div className="breakdown-panel">
+                  <div className="segment sm">
+                    {[
+                      ["age", "Age"],
+                      ["housing", "Housing"],
+                      ["health", "Insurance"],
+                    ].map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        className={breakdown === k ? "active" : ""}
+                        onClick={() => setBreakdown(k)}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="stat-line">
+                    {breakdownStats.map(([lbl, val]) => (
+                      <div className="stat-item" key={lbl}>
+                        <div className="k">{lbl}</div>
+                        <div className="v">{val.toFixed(2)}%</div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
-              <TrendChart
-                years={YEARS}
-                series={[
-                  {
-                    name: "Official OPM",
-                    color: "#64748b",
-                    dashed: true,
-                    values: YEARS.map((yr) => summary.presets[String(yr)].opm.all_pct),
-                  },
-                  {
-                    name: "Official SPM",
-                    color: "#2563eb",
-                    dashed: true,
-                    values: YEARS.map((yr) => summary.presets[String(yr)].spm.all_pct),
-                  },
-                  {
-                    name: "Your Custom Measure",
-                    color: "#0f766e",
-                    values: liveSeries,
-                  },
-                ]}
-              />
-            </div>
 
-            <div className="card">
-              <div className="toolbar">
-                <h2 style={{ margin: 0 }}>Reproducible Code Export (RY{year})</h2>
-                <div className="pill-row" style={{ marginBottom: 0 }}>
-                  <button
-                    className={`pill ${codeTab === "python" ? "active" : ""}`}
-                    onClick={() => setCodeTab("python")}
-                  >
-                    Python
-                  </button>
-                  <button
-                    className={`pill ${codeTab === "stata" ? "active" : ""}`}
-                    onClick={() => setCodeTab("stata")}
-                  >
-                    Stata (.do)
-                  </button>
-                  <button className="btn" onClick={handleCopy}>
-                    {copied ? "Copied!" : "Copy"}
-                  </button>
-                </div>
+              <div className="chart-block">
+                <h2>2021–2025 Poverty Rate</h2>
+                <p className="chart-sub">
+                  Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC.
+                </p>
+                <TrendChart
+                  years={YEARS}
+                  series={[
+                    {
+                      name: "Official OPM",
+                      color: "#94a3b8",
+                      dashed: true,
+                      values: YEARS.map((yr) => summary.presets[String(yr)].opm.all_pct),
+                    },
+                    {
+                      name: "Official SPM",
+                      color: "#3b82f6",
+                      dashed: true,
+                      values: YEARS.map((yr) => summary.presets[String(yr)].spm.all_pct),
+                    },
+                    {
+                      name: "Selected measure",
+                      color: "#0f766e",
+                      values: liveSeries,
+                    },
+                  ]}
+                />
               </div>
-              <pre className="code-box">{codeText}</pre>
-            </div>
-          </main>
-        </div>
+
+              <div className="drawer">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <button className="text-btn" onClick={() => setShowCode(!showCode)}>
+                    {showCode ? "Hide Python / Stata code −" : "Export Python / Stata code +"}
+                  </button>
+                  {showCode && (
+                    <div className="inline-controls">
+                      <div className="segment sm">
+                        <button
+                          className={codeTab === "python" ? "active" : ""}
+                          onClick={() => setCodeTab("python")}
+                        >
+                          Python
+                        </button>
+                        <button
+                          className={codeTab === "stata" ? "active" : ""}
+                          onClick={() => setCodeTab("stata")}
+                        >
+                          Stata
+                        </button>
+                      </div>
+                      <button
+                        className="btn-outline"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(codeText);
+                          setCopied(true);
+                          setTimeout(() => setCopied(false), 1200);
+                        }}
+                      >
+                        {copied ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {showCode && <pre className="code-box">{codeText}</pre>}
+              </div>
+            </main>
+          </div>
+        </>
       )}
 
-      {/* ==================== TAB 2: OPM -> SPM DECONSTRUCTOR ==================== */}
-      {tab === "deconstructor" && (
+      {/* ==================== TAB 2: OPM -> SPM ==================== */}
+      {tab === "decompose" && (
         <div>
-          <div className="card">
-            <div className="toolbar">
-              <div className="pill-row" style={{ marginBottom: 0 }}>
-                {[
-                  ["shapley", "Shapley Attribution (Order-Independent)"],
-                  ["waterfall", "10-Step Sequential Bridge"],
-                  ["trend", "Over-Time Trend Divergence (ΔSPM − ΔOPM)"],
-                  ["marginal", "Table 5 Marginal Element Effects"],
-                ].map(([id, lbl]) => (
-                  <button
-                    key={id}
-                    className={`pill ${decompMode === id ? "active" : ""}`}
-                    onClick={() => setDecompMode(id)}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-              <div className="pill-row" style={{ marginBottom: 0 }}>
-                {decompMode === "trend" ? (
-                  [
-                    ["2021_to_2025", "2021 → 2025"],
-                    ["2022_to_2025", "2022 → 2025 (Post-ARPA)"],
-                  ].map(([k, lbl]) => (
-                    <button
-                      key={k}
-                      className={`pill ${trendPair === k ? "active" : ""}`}
-                      onClick={() => setTrendPair(k)}
-                    >
-                      {lbl}
-                    </button>
-                  ))
-                ) : (
-                  YEARS.map((yr) => (
-                    <button
-                      key={yr}
-                      className={`pill ${year === yr ? "active" : ""}`}
-                      onClick={() => setYear(yr)}
-                    >
-                      {yr}
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-            <div className="pill-row" style={{ marginBottom: 0 }}>
+          <div className="action-bar">
+            <div className="segment">
               {[
-                ["all", "All Persons"],
-                ["child", "Children (<18)"],
-                ["working_age", "Working-Age (18–64)"],
-                ["older_adult", "Older Adults (65+)"],
-              ].map(([k, lbl]) => (
+                ["shapley", "Shapley"],
+                ["waterfall", "10-Step Bridge"],
+                ["trend_21", "2021→2025 Trend"],
+                ["trend_22", "2022→2025 Trend"],
+                ["marginal", "Table 5 Elements"],
+              ].map(([id, lbl]) => (
                 <button
-                  key={k}
-                  className={`pill ${decompAge === k ? "active" : ""}`}
-                  onClick={() => setDecompAge(k)}
+                  key={id}
+                  className={decompMode === id ? "active" : ""}
+                  onClick={() => setDecompMode(id)}
                 >
                   {lbl}
                 </button>
               ))}
+            </div>
+            <div className="inline-controls">
+              <select
+                className="clean-select"
+                value={decompAge}
+                onChange={(e) => setDecompAge(e.target.value)}
+              >
+                <option value="all">All persons</option>
+                <option value="child">Children (&lt;18)</option>
+                <option value="working_age">Working-age (18–64)</option>
+                <option value="older_adult">Older adults (65+)</option>
+              </select>
+              {!decompMode.startsWith("trend_") && (
+                <select
+                  className="clean-select"
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                >
+                  {[...YEARS].reverse().map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
           {decompMode === "shapley" && (() => {
             const sh = summary.shapley_opm_to_spm[yrStr];
             const field = `${decompAge}_pp`;
-            const items = sh.components.map((c) => ({
-              label: c.label,
-              value: c[field],
-            }));
             return (
-              <div className="card">
-                <h2>
-                  {year} Order-Independent Shapley Decomposition: OPM (
-                  {sh.opm_pct[decompAge].toFixed(2)}%) → SPM (
-                  {sh.spm_pct[decompAge].toFixed(2)}%) · Total gap:{" "}
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+                  {year} OPM ({sh.opm_pct[decompAge].toFixed(2)}%) → SPM (
+                  {sh.spm_pct[decompAge].toFixed(2)}%) · Gap:{" "}
                   {fmtDelta(sh.total_gap_pp[decompAge])}
                 </h2>
-                <p className="subtle">
-                  Domain shift (OPM family → SPM unit) plus exact 64-coalition Shapley values
-                  across all six resource and threshold dimensions. Sums identically to SPM − OPM.
+                <p className="chart-sub">
+                  Order-independent 64-coalition Shapley attribution across resource and threshold
+                  dimensions.
                 </p>
-                <DivergingBarChart items={items} />
-                <table className="data-table" style={{ marginTop: 14 }}>
-                  <thead>
-                    <tr>
-                      <th>Component</th>
-                      <th className="num">All (pp)</th>
-                      <th className="num">Child &lt;18 (pp)</th>
-                      <th className="num">Working 18–64 (pp)</th>
-                      <th className="num">Older 65+ (pp)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sh.components.map((c) => (
-                      <tr key={c.key}>
-                        <td>{c.label}</td>
-                        <td className={`num ${c.all_pp >= 0 ? "pos" : "neg"}`}>{fmtDelta(c.all_pp)}</td>
-                        <td className={`num ${c.child_pp >= 0 ? "pos" : "neg"}`}>{fmtDelta(c.child_pp)}</td>
-                        <td className={`num ${c.working_age_pp >= 0 ? "pos" : "neg"}`}>{fmtDelta(c.working_age_pp)}</td>
-                        <td className={`num ${c.older_adult_pp >= 0 ? "pos" : "neg"}`}>{fmtDelta(c.older_adult_pp)}</td>
-                      </tr>
-                    ))}
-                    <tr style={{ fontWeight: 700 }}>
-                      <td>Total SPM − OPM gap</td>
-                      <td className="num">{fmtDelta(sh.total_gap_pp.all)}</td>
-                      <td className="num">{fmtDelta(sh.total_gap_pp.child)}</td>
-                      <td className="num">{fmtDelta(sh.total_gap_pp.working_age)}</td>
-                      <td className="num">{fmtDelta(sh.total_gap_pp.older_adult)}</td>
-                    </tr>
-                  </tbody>
-                </table>
+                <DivergingBarChart
+                  items={sh.components.map((c) => ({ label: c.label, value: c[field] }))}
+                />
               </div>
             );
           })()}
@@ -786,85 +763,39 @@ export default function App() {
           {decompMode === "waterfall" && (() => {
             const br = summary.opm_to_spm_bridges[yrStr];
             const deltaKey = `delta_${decompAge}_pp`;
-            const items = br.steps.slice(1).map((s) => ({
-              label: s.label,
-              value: s[deltaKey],
-            }));
             return (
-              <div className="card">
-                <h2>{year} 10-Step Sequential Bridge: OPM → OPM+ → SPM</h2>
-                <p className="subtle">
-                  Starts at exact Census OPM (0 diffs) and lands on exact Census SPM (0 diffs),
-                  splitting MOOP from work/childcare and threshold level from tenure and geography.
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+                  {year} 10-Step Sequential Bridge (OPM → OPM+ → SPM)
+                </h2>
+                <p className="chart-sub">
+                  Exact microdata progression from Census OPM (0 diffs) to Census SPM (0 diffs).
                 </p>
-                <DivergingBarChart items={items} />
-                <table className="data-table" style={{ marginTop: 14 }}>
-                  <thead>
-                    <tr>
-                      <th>Step</th>
-                      <th className="num">All (%)</th>
-                      <th className="num">Δ All (pp)</th>
-                      <th className="num">Child &lt;18 (%)</th>
-                      <th className="num">Older 65+ (%)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {br.steps.map((s, idx) => (
-                      <tr key={s.key}>
-                        <td>{s.label}</td>
-                        <td className="num">{s.all_pct.toFixed(2)}%</td>
-                        <td className={`num ${idx === 0 ? "" : s.delta_all_pp >= 0 ? "pos" : "neg"}`}>
-                          {idx === 0 ? "—" : fmtDelta(s.delta_all_pp)}
-                        </td>
-                        <td className="num">{s.child_pct.toFixed(2)}%</td>
-                        <td className="num">{s.older_adult_pct.toFixed(2)}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <DivergingBarChart
+                  items={br.steps.slice(1).map((s) => ({ label: s.label, value: s[deltaKey] }))}
+                />
               </div>
             );
           })()}
 
-          {decompMode === "trend" && (() => {
-            const td = summary.trend_divergence[trendPair];
+          {(decompMode === "trend_21" || decompMode === "trend_22") && (() => {
+            const key = decompMode === "trend_21" ? "2021_to_2025" : "2022_to_2025";
+            const td = summary.trend_divergence[key];
             const field = `${decompAge}_pp`;
-            const items = td.drivers.map((d) => ({ label: d.label, value: d[field] }));
             return (
-              <div className="card">
-                <h2>
-                  Over-Time Divergence ({td.from_year} → {td.to_year}): ΔOPM ={" "}
-                  {fmtDelta(td.opm_change_pp[decompAge])} vs. ΔSPM ={" "}
-                  {fmtDelta(td.spm_change_pp[decompAge])} · Net Divergence ={" "}
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+                  {td.from_year} → {td.to_year} Divergence: ΔOPM{" "}
+                  {fmtDelta(td.opm_change_pp[decompAge])} vs. ΔSPM{" "}
+                  {fmtDelta(td.spm_change_pp[decompAge])} · Net{" "}
                   {fmtDelta(td.divergence_pp[decompAge])}
                 </h2>
-                <p className="subtle">
-                  Shapley difference-in-differences explaining why Official SPM and Official OPM
-                  moved in opposite directions over {td.from_year}–{td.to_year}.
+                <p className="chart-sub">
+                  Shapley difference-in-differences explaining why SPM and OPM diverged.
                 </p>
-                <DivergingBarChart items={items} />
-                <table className="data-table" style={{ marginTop: 14 }}>
-                  <thead>
-                    <tr>
-                      <th>Divergence Driver</th>
-                      <th className="num">All (pp)</th>
-                      <th className="num">Child &lt;18 (pp)</th>
-                      <th className="num">Working 18–64 (pp)</th>
-                      <th className="num">Older 65+ (pp)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {td.drivers.map((d) => (
-                      <tr key={d.key}>
-                        <td>{d.label}</td>
-                        <td className={`num ${d.all_pp >= 0 ? "pos" : "neg"}`}>{fmtDelta(d.all_pp)}</td>
-                        <td className={`num ${d.child_pp >= 0 ? "pos" : "neg"}`}>{fmtDelta(d.child_pp)}</td>
-                        <td className={`num ${d.working_age_pp >= 0 ? "pos" : "neg"}`}>{fmtDelta(d.working_age_pp)}</td>
-                        <td className={`num ${d.older_adult_pp >= 0 ? "pos" : "neg"}`}>{fmtDelta(d.older_adult_pp)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <DivergingBarChart
+                  items={td.drivers.map((d) => ({ label: d.label, value: d[field] }))}
+                />
               </div>
             );
           })()}
@@ -874,11 +805,12 @@ export default function App() {
             const field = `effect_${decompAge}_pp`;
             const sorted = [...rows].sort((a, b) => a[field] - b[field]);
             return (
-              <div className="card">
-                <h2>{year} Marginal Element Effects on Official SPM (Census Table 5 Style)</h2>
-                <p className="subtle">
-                  Change in SPM poverty rate from including each element alone, holding every other
-                  component fixed (negative = reduces poverty; positive = increases poverty).
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+                  {year} Marginal Element Effects on Official SPM
+                </h2>
+                <p className="chart-sub">
+                  Census Table 5 style: impact of removing each element alone.
                 </p>
                 <DivergingBarChart
                   items={sorted.map((r) => ({ label: r.label, value: r[field] }))}
@@ -889,7 +821,7 @@ export default function App() {
         </div>
       )}
 
-      {/* ==================== TAB 3: 24 INFLATION INDICES ==================== */}
+      {/* ==================== TAB 3: INFLATION ==================== */}
       {tab === "inflation" && (() => {
         const raw =
           infBase === "opm"
@@ -901,205 +833,158 @@ export default function App() {
             : raw;
         const sorted = [...filtered].sort((a, b) => a.all_pct - b.all_pct);
         return (
-          <div className="card">
-            <div className="toolbar">
-              <div>
-                <h2>
-                  {year} {infBase === "opm" ? "OPM" : "Anchored SPM"} Uprated from 2021 Across{" "}
-                  {filtered.length} BLS/BEA Inflation Indices
-                </h2>
-                <p className="subtle" style={{ marginBottom: 0 }}>
-                  Teal = CPI-U (official OPM benchmark), Blue = aggregate indices (C-CPI-U, BEA PCE,
-                  GDP Deflator, FCSUti-CPI, CPI-W), Gray = CPI-U basket sub-indices.
-                </p>
-              </div>
-              <div className="pill-row" style={{ marginBottom: 0 }}>
+          <div>
+            <div className="action-bar">
+              <div className="segment">
                 <button
-                  className={`pill ${infBase === "opm" ? "active" : ""}`}
+                  className={infBase === "opm" ? "active" : ""}
                   onClick={() => setInfBase("opm")}
                 >
                   OPM (2021 base)
                 </button>
                 <button
-                  className={`pill ${infBase === "spm" ? "active" : ""}`}
+                  className={infBase === "spm" ? "active" : ""}
                   onClick={() => setInfBase("spm")}
                 >
                   Anchored SPM (2021 base)
                 </button>
-                <button
-                  className={`pill ${infFilter === "all" ? "active" : ""}`}
-                  onClick={() => setInfFilter("all")}
-                >
-                  All 24
-                </button>
-                <button
-                  className={`pill ${infFilter === "aggregate" ? "active" : ""}`}
-                  onClick={() => setInfFilter("aggregate")}
-                >
-                  Aggregate (8)
-                </button>
-                {YEARS.slice(1).map((yr) => (
+              </div>
+              <div className="inline-controls">
+                <div className="segment sm">
                   <button
-                    key={yr}
-                    className={`pill ${year === yr ? "active" : ""}`}
-                    onClick={() => setYear(yr)}
+                    className={infFilter === "aggregate" ? "active" : ""}
+                    onClick={() => setInfFilter("aggregate")}
                   >
-                    {yr}
+                    Aggregate (8)
                   </button>
-                ))}
+                  <button
+                    className={infFilter === "all" ? "active" : ""}
+                    onClick={() => setInfFilter("all")}
+                  >
+                    All 24
+                  </button>
+                </div>
+                <select
+                  className="clean-select"
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                >
+                  {[2025, 2024, 2023, 2022].map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
+            <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+              {year} {infBase === "opm" ? "OPM" : "Anchored SPM"} Uprated from 2021
+            </h2>
+            <p className="chart-sub">
+              Teal = official CPI-U benchmark; blue = aggregate BLS/BEA indices; gray = CPI-U
+              sub-indices.
+            </p>
             <HorizontalBarChart
               highlightKey="cpi_u"
               items={sorted.map((r) => ({
                 key: r.inflation_index,
-                label: `${refData.inflation_indices[r.inflation_index].label}`,
+                label: refData.inflation_indices[r.inflation_index].label,
                 value: r.all_pct,
                 category: r.category,
               }))}
             />
-            <table className="data-table" style={{ marginTop: 14 }}>
+          </div>
+        );
+      })()}
+
+      {/* ==================== TAB 4: VERIFICATION ==================== */}
+      {tab === "audit" && (
+        <div>
+          <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+            Row-by-Row CPS ASEC Audit ({summary.total_person_rows_verified.toLocaleString()} rows ·
+            0 mismatches)
+          </h2>
+          <p className="chart-sub">
+            Reconstructed from person-level income columns, FTYPE 3→1 pooling, official 48-cell
+            OPM tables, and SPM resource identities across 2021–2025.
+          </p>
+          <table className="clean-table">
+            <thead>
+              <tr>
+                <th>Year</th>
+                <th className="num">Persons</th>
+                <th className="num">OPM Units</th>
+                <th className="num">SPM Units</th>
+                <th className="num">FTOTVAL Diffs</th>
+                <th className="num">OPM Diffs</th>
+                <th className="num">SPM Res Diffs</th>
+                <th className="num">SPM Diffs</th>
+              </tr>
+            </thead>
+            <tbody>
+              {YEARS.map((yr) => {
+                const a = summary.microdata_audits[String(yr)];
+                return (
+                  <tr key={yr}>
+                    <td><strong>{yr}</strong></td>
+                    <td className="num">{a.n_persons.toLocaleString()}</td>
+                    <td className="num">{a.n_opm_units.toLocaleString()}</td>
+                    <td className="num">{a.n_spm_units.toLocaleString()}</td>
+                    <td className="num neg">{a.opm_ftotval_vs_raw21_mismatches}</td>
+                    <td className="num neg">{a.opm_poor_mismatches}</td>
+                    <td className="num neg">{a.spm_resources_mismatches}</td>
+                    <td className="num neg">{a.spm_poor_mismatches}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div className="section-gap">
+            <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+              {year} Official OPM vs. Official SPM vs. Pilot PPM
+            </h2>
+            <p className="chart-sub">
+              Public-use CPS ASEC implementation of NASEM (2023) / Hyson, Korenman, & Ellen
+              policy-based standards (USDA TFP + HUD FMR + ACA/Medicare + homeowner flow).
+            </p>
+            <table className="clean-table">
               <thead>
                 <tr>
-                  <th>Index</th>
-                  <th>Official Series ID</th>
-                  <th className="num">2021→{year} Factor</th>
-                  <th className="num">All (%)</th>
-                  <th className="num">Child &lt;18 (%)</th>
-                  <th className="num">Older 65+ (%)</th>
+                  <th>Subgroup</th>
+                  <th className="num">OPM</th>
+                  <th className="num">SPM</th>
+                  <th className="num">Pilot PPM</th>
+                  <th className="num">PPM − SPM</th>
                 </tr>
               </thead>
               <tbody>
-                {sorted.map((r) => (
-                  <tr key={r.inflation_index}>
-                    <td>{refData.inflation_indices[r.inflation_index].label}</td>
-                    <td><code>{r.official_id}</code></td>
-                    <td className="num">{r.inflation_factor.toFixed(4)}×</td>
-                    <td className="num"><strong>{r.all_pct.toFixed(2)}%</strong></td>
-                    <td className="num">{r.child_pct.toFixed(2)}%</td>
-                    <td className="num">{r.older_adult_pct.toFixed(2)}%</td>
-                  </tr>
-                ))}
+                {[
+                  ["All persons", "all_pct"],
+                  ["Children (<18)", "child_pct"],
+                  ["Older adults (65+)", "older_adult_pct"],
+                  ["Owners (no mortgage)", "owner_without_mortgage_pct"],
+                  ["Renters", "renter_pct"],
+                  ["Insured", "insured_pct"],
+                  ["Uninsured", "uninsured_pct"],
+                ].map(([lbl, k]) => {
+                  const p = summary.presets[yrStr];
+                  const d = p.ppm_pilot[k] - p.spm[k];
+                  return (
+                    <tr key={k}>
+                      <td>{lbl}</td>
+                      <td className="num">{p.opm[k].toFixed(2)}%</td>
+                      <td className="num">{p.spm[k].toFixed(2)}%</td>
+                      <td className="num"><strong>{p.ppm_pilot[k].toFixed(2)}%</strong></td>
+                      <td className={`num ${d >= 0 ? "pos" : "neg"}`}>{fmtDelta(d)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-        );
-      })()}
-
-      {/* ==================== TAB 4: PILOT PPM & 0-DIFF AUDIT ==================== */}
-      {tab === "ppm_audit" && (() => {
-        const p = summary.presets[yrStr];
-        const opm = p.opm;
-        const spm = p.spm;
-        const ppm = p.ppm_pilot;
-        const rows = [
-          ["All Persons", opm.all_pct, spm.all_pct, ppm.all_pct],
-          ["Children (<18)", opm.child_pct, spm.child_pct, ppm.child_pct],
-          ["Working-Age (18–64)", opm.working_age_pct, spm.working_age_pct, ppm.working_age_pct],
-          ["Older Adults (65+)", opm.older_adult_pct, spm.older_adult_pct, ppm.older_adult_pct],
-          ["Owners (with mortgage)", opm.owner_with_mortgage_pct, spm.owner_with_mortgage_pct, ppm.owner_with_mortgage_pct],
-          ["Owners (no mortgage)", opm.owner_without_mortgage_pct, spm.owner_without_mortgage_pct, ppm.owner_without_mortgage_pct],
-          ["Renters", opm.renter_pct, spm.renter_pct, ppm.renter_pct],
-          ["Insured", opm.insured_pct, spm.insured_pct, ppm.insured_pct],
-          ["Uninsured", opm.uninsured_pct, spm.uninsured_pct, ppm.uninsured_pct],
-        ];
-        return (
-          <div>
-            <div className="card">
-              <div className="toolbar">
-                <div>
-                  <h2>{year} Pilot Principal Poverty Measure (PPM) vs. OPM & SPM</h2>
-                  <p className="subtle" style={{ marginBottom: 0 }}>
-                    Public-use CPS ASEC implementation of the 2023 NASEM / Hyson, Korenman, & Ellen
-                    policy-based standard (USDA Thrifty Food Plan + HUD/NLIHC 2BR FMR + CMS ACA Silver
-                    & Medicare benchmarks + implicit homeowner net flow).
-                  </p>
-                </div>
-                <div className="pill-row" style={{ marginBottom: 0 }}>
-                  {YEARS.map((yr) => (
-                    <button
-                      key={yr}
-                      className={`pill ${year === yr ? "active" : ""}`}
-                      onClick={() => setYear(yr)}
-                    >
-                      {yr}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Population Subgroup</th>
-                    <th className="num">Official OPM</th>
-                    <th className="num">Official SPM</th>
-                    <th className="num">Pilot PPM</th>
-                    <th className="num">PPM − SPM</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map(([lbl, vOpm, vSpm, vPpm]) => (
-                    <tr key={lbl}>
-                      <td>{lbl}</td>
-                      <td className="num">{vOpm.toFixed(2)}%</td>
-                      <td className="num">{vSpm.toFixed(2)}%</td>
-                      <td className="num"><strong>{vPpm.toFixed(2)}%</strong></td>
-                      <td className={`num ${vPpm - vSpm >= 0 ? "pos" : "neg"}`}>
-                        {fmtDelta(vPpm - vSpm)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="card">
-              <h2>
-                Row-by-Row Microdata Audit ({summary.total_person_rows_verified.toLocaleString()}{" "}
-                Person-Rows · All Core Identities = 0 Mismatches)
-              </h2>
-              <p className="subtle">
-                Every person-level income sum, FTYPE 3→1 primary family merge, FRELU18 cap, 48-cell
-                OPM threshold lookup, OPM status, SPM tax/resource identity, and SPM status verified
-                against Census CPS ASEC public-use files.
-              </p>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Ref Year</th>
-                    <th className="num">Persons</th>
-                    <th className="num">OPM Units</th>
-                    <th className="num">SPM Units</th>
-                    <th className="num">FTOTVAL Diffs</th>
-                    <th className="num">OPM Poor Diffs</th>
-                    <th className="num">SPM Res Diffs</th>
-                    <th className="num">SPM Poor Diffs</th>
-                    <th className="num">$1 Break-Even</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {YEARS.map((yr) => {
-                    const a = summary.microdata_audits[String(yr)];
-                    return (
-                      <tr key={yr}>
-                        <td><strong>{yr}</strong> (ASEC {a.survey_year})</td>
-                        <td className="num">{a.n_persons.toLocaleString()}</td>
-                        <td className="num">{a.n_opm_units.toLocaleString()}</td>
-                        <td className="num">{a.n_spm_units.toLocaleString()}</td>
-                        <td className="num neg">{a.opm_ftotval_vs_raw21_mismatches}</td>
-                        <td className="num neg">{a.opm_poor_mismatches}</td>
-                        <td className="num neg">{a.spm_resources_mismatches}</td>
-                        <td className="num neg">{a.spm_poor_mismatches}</td>
-                        <td className="num">{a.person_ptotval_breakeven_count}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        );
-      })()}
+        </div>
+      )}
     </div>
   );
 }
