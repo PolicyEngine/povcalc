@@ -1,0 +1,66 @@
+{
+ "source": "Policy-based benchmarks for the Pilot Principal Poverty Measure (PPM), following NASEM (2023) 'An Updated Measure of Poverty: (Re)Drawing the Line' and Hyson, Korenman, & Ellen (Review of Income and Wealth)",
+ "notes": [
+  "Food: USDA FNS June Thrifty Food Plan (TFP) monthly cost for the statutory 4-person reference family, annualized (x12) and scaled by SPM_EQUIVSCALE.",
+  "Housing: HUD/NLIHC population-weighted national average 2-bedroom Fair Market Rent (FMR), annualized (x12), scaled by unit-size bedroom factors and local geographic adjustment (SPM_GEOADJ).",
+  "Medical care (non-elderly): KFF/CMS national average ACA 2nd-lowest-cost Silver benchmark monthly premium for a 40-year-old, annualized (x12) and rated by the statutory CMS 3:1 ACA age curve (ratio to age-40 factor 1.278).",
+  "Medical care (Medicare / 65+): Annual CMS Medicare Part B standard premium + Part D national base beneficiary premium + standard Medigap/MA out-of-pocket protection benchmark.",
+  "Homeowner implicit net resource flow (public-use ASEC approximation): share of avoided FMR not absorbed by ongoing homeowner outlays (default 0.70 for owners without mortgage, 0.15 for owners with mortgage; configurable in PovertyMeasure)."
+ ],
+ "housing_size_scale": {
+  "1": 0.78,
+  "2": 0.90,
+  "3": 1.00,
+  "4": 1.00,
+  "5": 1.22,
+  "6": 1.22,
+  "7_plus": 1.40
+ },
+ "other_needs_multiplier": 0.20,
+ "default_homeowner_net_flow_share": {
+  "owner_with_mortgage": 0.15,
+  "owner_without_mortgage": 0.70,
+  "renter": 0.00
+ },
+ "default_moop_cap_insured": {
+  "non_elderly": 8500,
+  "medicare": 4500
+ },
+ "years": {
+  "2021": {
+   "tfp_4p_monthly": 835.57,
+   "fmr_2br_monthly": 1295.0,
+   "aca_silver_40_monthly": 362.0,
+   "medicare_benchmark_annual": 2850.0,
+   "other_base_4p_annual": 5100.0
+  },
+  "2022": {
+   "tfp_4p_monthly": 939.90,
+   "fmr_2br_monthly": 1343.0,
+   "aca_silver_40_monthly": 438.0,
+   "medicare_benchmark_annual": 3100.0,
+   "other_base_4p_annual": 5550.0
+  },
+  "2023": {
+   "tfp_4p_monthly": 973.30,
+   "fmr_2br_monthly": 1486.0,
+   "aca_silver_40_monthly": 456.0,
+   "medicare_benchmark_annual": 3050.0,
+   "other_base_4p_annual": 5800.0
+  },
+  "2024": {
+   "tfp_4p_monthly": 975.00,
+   "fmr_2br_monthly": 1670.0,
+   "aca_silver_40_monthly": 477.0,
+   "medicare_benchmark_annual": 3250.0,
+   "other_base_4p_annual": 5980.0
+  },
+  "2025": {
+   "tfp_4p_monthly": 994.00,
+   "fmr_2br_monthly": 1749.0,
+   "aca_silver_40_monthly": 497.0,
+   "medicare_benchmark_annual": 3450.0,
+   "other_base_4p_annual": 6150.0
+  }
+ }
+}

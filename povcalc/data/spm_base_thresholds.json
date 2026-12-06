@@ -1,0 +1,30 @@
+{
+ "source": "BLS/Census SPM base thresholds matching CPS ASEC public-use files (2021-2025)",
+ "years": {
+  "2021": {
+   "owner_with_mortgage": 31107.0,
+   "owner_without_mortgage": 26279.0,
+   "renter": 31453.0
+  },
+  "2022": {
+   "owner_with_mortgage": 34235.0,
+   "owner_without_mortgage": 28909.0,
+   "renter": 34518.0
+  },
+  "2023": {
+   "owner_with_mortgage": 36915.0,
+   "owner_without_mortgage": 30870.0,
+   "renter": 37482.0
+  },
+  "2024": {
+   "owner_with_mortgage": 39068.0,
+   "owner_without_mortgage": 32586.0,
+   "renter": 39430.0
+  },
+  "2025": {
+   "owner_with_mortgage": 41322.71,
+   "owner_without_mortgage": 34326.0,
+   "renter": 41700.56
+  }
+ }
+}

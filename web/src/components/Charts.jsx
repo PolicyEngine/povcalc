@@ -1,0 +1,226 @@
+import React from "react";
+
+/**
+ * Clean multi-series SVG trend chart (2021-2025).
+ */
+export function TrendChart({ years, series }) {
+  const width = 760;
+  const height = 240;
+  const pad = { top: 20, right: 24, bottom: 32, left: 46 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+
+  const allVals = series.flatMap((s) =>
+    s.values.filter((v) => v !== null && v !== undefined && !Number.isNaN(v)),
+  );
+  const minV = Math.max(0, Math.floor((Math.min(...allVals) - 1.5) / 2) * 2);
+  const maxV = Math.ceil((Math.max(...allVals) + 1.5) / 2) * 2;
+  const range = Math.max(maxV - minV, 4);
+
+  const xOf = (idx) =>
+    pad.left + (years.length > 1 ? (idx / (years.length - 1)) * plotW : plotW / 2);
+  const yOf = (val) => pad.top + plotH - ((val - minV) / range) * plotH;
+
+  const ticks = 4;
+  const yTicks = Array.from({ length: ticks + 1 }, (_, i) => minV + (range * i) / ticks);
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 6, fontSize: "0.8rem" }}>
+        {series.map((s) => (
+          <span key={s.name} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span
+              style={{
+                width: 12,
+                height: 3,
+                background: s.color,
+                display: "inline-block",
+                borderRadius: 2,
+              }}
+            />
+            <strong>{s.name}</strong>
+          </span>
+        ))}
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
+        {yTicks.map((t) => (
+          <g key={t}>
+            <line
+              x1={pad.left}
+              x2={width - pad.right}
+              y1={yOf(t)}
+              y2={yOf(t)}
+              stroke="#e2e8f0"
+              strokeWidth="1"
+            />
+            <text
+              x={pad.left - 8}
+              y={yOf(t) + 4}
+              textAnchor="end"
+              fontSize="11"
+              fill="#64748b"
+            >
+              {t.toFixed(0)}%
+            </text>
+          </g>
+        ))}
+        {years.map((yr, i) => (
+          <text
+            key={yr}
+            x={xOf(i)}
+            y={height - 8}
+            textAnchor="middle"
+            fontSize="11"
+            fill="#475569"
+          >
+            {yr}
+          </text>
+        ))}
+        {series.map((s) => {
+          const pts = s.values
+            .map((v, i) => (v == null ? null : { x: xOf(i), y: yOf(v), v }))
+            .filter(Boolean);
+          if (pts.length === 0) return null;
+          const d = pts
+            .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+            .join(" ");
+          return (
+            <g key={s.name}>
+              <path
+                d={d}
+                fill="none"
+                stroke={s.color}
+                strokeWidth={s.dashed ? 2 : 2.8}
+                strokeDasharray={s.dashed ? "5 4" : undefined}
+              />
+              {pts.map((p, i) => (
+                <g key={i}>
+                  <circle cx={p.x} cy={p.y} r={3.8} fill={s.color} />
+                  <text
+                    x={p.x}
+                    y={p.y - 8}
+                    textAnchor="middle"
+                    fontSize="10.5"
+                    fontWeight="600"
+                    fill={s.color}
+                  >
+                    {p.v.toFixed(2)}%
+                  </text>
+                </g>
+              ))}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+/**
+ * Horizontal diverging bar chart for Shapley / Waterfall / Trend Divergence / Marginal effects.
+ */
+export function DivergingBarChart({ items, unitSuffix = " pp" }) {
+  const maxAbs = Math.max(0.5, ...items.map((it) => Math.abs(it.value)));
+  const rowH = 30;
+  const labelW = 310;
+  const chartW = 380;
+  const valW = 72;
+  const width = labelW + chartW + valW;
+  const height = items.length * rowH + 16;
+  const zeroX = labelW + chartW / 2;
+  const halfW = chartW / 2 - 10;
+
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <line x1={zeroX} x2={zeroX} y1={4} y2={height - 8} stroke="#94a3b8" strokeWidth="1" />
+      {items.map((it, idx) => {
+        const y = idx * rowH + 8;
+        const barW = (Math.abs(it.value) / maxAbs) * halfW;
+        const isPos = it.value >= 0;
+        const x = isPos ? zeroX : zeroX - barW;
+        const color = isPos ? "#dc2626" : "#0f766e";
+        return (
+          <g key={it.label}>
+            <text
+              x={labelW - 10}
+              y={y + 15}
+              textAnchor="end"
+              fontSize="11.5"
+              fill="#1e293b"
+            >
+              {it.label.length > 44 ? it.label.slice(0, 42) + "…" : it.label}
+            </text>
+            <rect x={x} y={y + 3} width={Math.max(barW, 1)} height={16} rx={3} fill={color} opacity="0.88" />
+            <text
+              x={width - 4}
+              y={y + 15}
+              textAnchor="end"
+              fontSize="11.5"
+              fontWeight="600"
+              fill={color}
+            >
+              {it.value >= 0 ? "+" : ""}
+              {it.value.toFixed(2)}
+              {unitSuffix}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/**
+ * Horizontal comparison bar chart for 24 inflation indices.
+ */
+export function HorizontalBarChart({ items, highlightKey }) {
+  const maxVal = Math.max(1, ...items.map((it) => it.value));
+  const minVal = Math.max(0, Math.floor(Math.min(...items.map((it) => it.value)) - 1));
+  const span = Math.max(maxVal - minVal, 1);
+  const rowH = 24;
+  const labelW = 245;
+  const chartW = 430;
+  const valW = 68;
+  const width = labelW + chartW + valW;
+  const height = items.length * rowH + 14;
+
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      {items.map((it, idx) => {
+        const y = idx * rowH + 6;
+        const w = ((it.value - minVal) / span) * (chartW - 16) + 12;
+        const isHi = it.key === highlightKey;
+        const fill = isHi
+          ? "#0f766e"
+          : it.category === "aggregate"
+            ? "#2563eb"
+            : "#94a3b8";
+        return (
+          <g key={it.key}>
+            <text
+              x={labelW - 8}
+              y={y + 14}
+              textAnchor="end"
+              fontSize="11"
+              fontWeight={isHi ? "700" : "400"}
+              fill={isHi ? "#0f766e" : "#1e293b"}
+            >
+              {it.label.length > 36 ? it.label.slice(0, 34) + "…" : it.label}
+            </text>
+            <rect x={labelW} y={y + 3} width={w} height={14} rx={3} fill={fill} opacity={isHi ? 1 : 0.85} />
+            <text
+              x={width - 4}
+              y={y + 14}
+              textAnchor="end"
+              fontSize="11"
+              fontWeight="600"
+              fill={isHi ? "#0f766e" : "#334155"}
+            >
+              {it.value.toFixed(2)}%
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
