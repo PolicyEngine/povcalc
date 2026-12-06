@@ -16,6 +16,7 @@ from .reference import (
     load_fpl_guidelines,
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
+    lookup_opm_thresholds,
 )
 from .spec import PovertyMeasure
 
@@ -85,9 +86,9 @@ def generate_stata_do(
         "drop FTYPE",
         "save `fam_primary'",
         "",
-        "* 2. Household state FIPS (for Alaska/Hawaii adjustments)",
+        "* 2. Household state FIPS and reported SNAP/LIHEAP",
         f'import delimited using "hhpub{yy}.csv", case(upper) clear',
-        "keep H_SEQ GESTFIPS",
+        "keep H_SEQ GESTFIPS HFDVAL HENGVAL",
         "rename H_SEQ PH_SEQ",
         "tempfile hh_state",
         "save `hh_state'",
@@ -149,13 +150,31 @@ def generate_stata_do(
             lines.append(f"replace alt_resources = alt_resources - _excl_{col}")
 
     if use_cohab:
+        if spec.transfer_source == "reported":
+            # Survey-reported only: HFDVAL (SNAP) & HENGVAL (LIHEAP); $0 Census-imputed housing/lunch/WIC/broadband
+            lines.extend(
+                [
+                    "* Reported-only transfers: survey-reported HFDVAL/HENGVAL allocated by unit share",
+                    "bysort PH_SEQ: gen long _hh_nper = _N",
+                    "gen double _rep_snap = round(HFDVAL * SPM_NUMPER / _hh_nper)",
+                    "gen double _rep_liheap = round(HENGVAL * SPM_NUMPER / _hh_nper)",
+                ]
+            )
+            inkind_pairs = (
+                (spec.include_snap, "+ _rep_snap"),
+                (spec.include_liheap, "+ _rep_liheap"),
+            )
+        else:
+            inkind_pairs = (
+                (spec.include_snap, "+ SPM_SNAPSUB"),
+                (spec.include_housing_subsidies, "+ SPM_CAPHOUSESUB"),
+                (spec.include_school_lunch, "+ SPM_SCHLUNCH"),
+                (spec.include_liheap, "+ SPM_ENGVAL"),
+                (spec.include_wic, "+ SPM_WICVAL"),
+                (spec.include_broadband_subsidies, "+ SPM_BBSUBVAL"),
+            )
         for flag, expr in (
-            (spec.include_snap, "+ SPM_SNAPSUB"),
-            (spec.include_housing_subsidies, "+ SPM_CAPHOUSESUB"),
-            (spec.include_school_lunch, "+ SPM_SCHLUNCH"),
-            (spec.include_liheap, "+ SPM_ENGVAL"),
-            (spec.include_wic, "+ SPM_WICVAL"),
-            (spec.include_broadband_subsidies, "+ SPM_BBSUBVAL"),
+            *inkind_pairs,
             (spec.include_federal_income_tax, "- SPM_FEDTAXBC"),
             (spec.include_eitc, "+ SPM_EITC"),
             (spec.include_refundable_ctc, "+ SPM_ACTC"),
@@ -182,7 +201,7 @@ def generate_stata_do(
     lines.append("gen double pwgt = MARSUPWT / 100")
 
     mult = spec.threshold_multiplier
-    if spec.threshold_basket == "orshansky_food":
+    if spec.threshold_structure == "orshansky_food_multiplier":
         if not use_cohab:
             if spec.anchor_year is None or (
                 spec.anchor_year == 2021 and spec.inflation_index == "cpi_u"
@@ -220,7 +239,7 @@ def generate_stata_do(
                 )
             else:
                 lines.append(f"gen double alt_threshold = _orsh_base * {mult}")
-    elif spec.threshold_basket == "hhs_administrative":
+    elif spec.threshold_structure == "administrative_guideline":
         yr = reference_year if spec.anchor_year is None else spec.anchor_year
         g = load_fpl_guidelines()[yr]
         size_col = (
@@ -239,7 +258,11 @@ def generate_stata_do(
                 f"gen double alt_threshold = (_hhs_base + _hhs_inc * ({size_col} - 1)) * {mult}",
             ]
         )
-    elif spec.threshold_basket == "consumer_expenditure_fcsuti":
+    elif (
+        spec.threshold_structure == "component_basket"
+        and spec.food_standard == "ce_expenditures"
+        and spec.housing_standard == "ce_expenditures"
+    ):
         bases = load_spm_base_thresholds()
         lines.append("gen double alt_threshold = SPM_POVTHRESHOLD")
         if spec.anchor_year is not None or not spec.housing_tenure_split:
@@ -351,9 +374,11 @@ def build_web_unit_bundle(df: pd.DataFrame) -> Dict[str, object]:
         "wc": cohab_u["spm_wc"].astype(int).tolist(),
         "csp_rec": cohab_u["spm_csp_rec"].astype(int).tolist(),
         "snap": cohab_u["SPM_SNAPSUB"].astype(int).tolist(),
+        "rep_snap": cohab_u["spm_reported_snap"].astype(int).tolist(),
         "house": cohab_u["SPM_CAPHOUSESUB"].astype(int).tolist(),
         "lunch": cohab_u["SPM_SCHLUNCH"].astype(int).tolist(),
         "liheap": cohab_u["SPM_ENGVAL"].astype(int).tolist(),
+        "rep_liheap": cohab_u["spm_reported_liheap"].astype(int).tolist(),
         "wic": cohab_u["SPM_WICVAL"].astype(int).tolist(),
         "bb": cohab_u["SPM_BBSUBVAL"].astype(int).tolist(),
         "fedtax_bc": cohab_u["SPM_FEDTAXBC"].astype(int).tolist(),
@@ -405,6 +430,8 @@ def build_web_unit_bundle(df: pd.DataFrame) -> Dict[str, object]:
         "ui": rel_u["opm_ui"].astype(int).tolist(),
         "wc": rel_u["opm_wc"].astype(int).tolist(),
         "csp_rec": rel_u["opm_csp_rec"].astype(int).tolist(),
+        "rep_snap": rel_u["opm_reported_snap"].astype(int).tolist(),
+        "rep_liheap": rel_u["opm_reported_liheap"].astype(int).tolist(),
         "fedtax_bc": rel_u["opm_fedtax_bc"].astype(int).tolist(),
         "eitc": rel_u["opm_eitc"].astype(int).tolist(),
         "actc": rel_u["opm_actc"].astype(int).tolist(),
@@ -419,13 +446,93 @@ def build_web_unit_bundle(df: pd.DataFrame) -> Dict[str, object]:
         "orsh_thresh": rel_u["rec_opm_threshold"].astype(int).tolist(),
     }
 
+    # --- Unpooled family units (related subfamilies split out, on POV_UNIV == 1) ---
+    split_w = _agg_weights(rel_df, "split_unit_id")
+    sgrp = rel_df.groupby("split_unit_id", sort=False)
+    split_nper = sgrp["P_SEQ"].count().loc[split_w.index].to_numpy(dtype=int)
+    if "A_FAMREL" in rel_df.columns and (rel_df["A_FAMTYP"] == 3).any():
+        s_is_kid = ((rel_df["A_AGE"] < 18) & (rel_df["A_FAMREL"] == 3)).astype(int)
+        s_is_head = rel_df["A_FAMREL"].isin([0, 1])
+        s_hage = (
+            rel_df["A_AGE"]
+            .where(s_is_head, -1)
+            .groupby(rel_df["split_unit_id"], sort=False)
+            .max()
+            .loc[split_w.index]
+            .to_numpy(dtype=int)
+        )
+    else:
+        s_is_kid = (rel_df["A_AGE"] < 18).astype(int)
+        s_hage = sgrp["A_AGE"].max().loc[split_w.index].to_numpy(dtype=int)
+    split_kids_raw = (
+        s_is_kid.groupby(rel_df["split_unit_id"], sort=False)
+        .sum()
+        .loc[split_w.index]
+        .to_numpy(dtype=int)
+    )
+    split_kids = np.minimum(split_kids_raw, np.maximum(split_nper - 1, 0))
+    split_kids_c = np.minimum(split_kids, 9)
+    split_adults = np.maximum(split_nper - split_kids_raw, 1)
+    split_u = (
+        rel_df.drop_duplicates("split_unit_id")
+        .set_index("split_unit_id")
+        .loc[split_w.index]
+    )
+    s_fed_ac = sgrp["FEDTAX_AC"].sum().loc[split_w.index].to_numpy(dtype=int)
+    s_fed_bc = sgrp["FEDTAX_BC"].sum().loc[split_w.index].to_numpy(dtype=int)
+    s_eitc = sgrp["EIT_CRED"].sum().loc[split_w.index].to_numpy(dtype=int)
+    s_actc = sgrp["ACTC_CRD"].sum().loc[split_w.index].to_numpy(dtype=int)
+    s_oth_cred = (s_fed_bc - s_fed_ac) - s_eitc - s_actc
+    hh_nper_all = df.groupby("PH_SEQ")["P_SEQ"].count()
+    s_hh_nper = split_u["PH_SEQ"].map(hh_nper_all).to_numpy(dtype=np.float64)
+    s_share = split_nper.astype(np.float64) / np.where(s_hh_nper > 0, s_hh_nper, 1.0)
+    split_orsh = lookup_opm_thresholds(split_nper, split_kids_c, s_hage, ref_year).astype(int)
+    split_cols = {
+        "w_all": np.round(split_w["w_all"].to_numpy() * 100).astype(int).tolist(),
+        "w_child": np.round(split_w["w_child"].to_numpy() * 100).astype(int).tolist(),
+        "w_work": np.round(split_w["w_work"].to_numpy() * 100).astype(int).tolist(),
+        "w_old": np.round(split_w["w_old"].to_numpy() * 100).astype(int).tolist(),
+        "w_ins": np.round(split_w["w_ins"].to_numpy() * 100).astype(int).tolist(),
+        "w_unins": np.round(split_w["w_unins"].to_numpy() * 100).astype(int).tolist(),
+        "fips": split_u["GESTFIPS"].astype(int).tolist(),
+        "nper": split_nper.tolist(),
+        "kids": split_kids_c.tolist(),
+        "adults": split_adults.tolist(),
+        "hage": s_hage.tolist(),
+        "ten": split_u["SPM_TENMORTSTATUS"].astype(int).tolist(),
+        "geo10k": np.round(split_u["SPM_GEOADJ"].to_numpy() * 10000).astype(int).tolist(),
+        "cash": sgrp["raw21_income"].sum().loc[split_w.index].astype(int).tolist(),
+        "ss": sgrp["SS_VAL"].sum().loc[split_w.index].astype(int).tolist(),
+        "ssi": sgrp["SSI_VAL"].sum().loc[split_w.index].astype(int).tolist(),
+        "tanf": sgrp["PAW_VAL"].sum().loc[split_w.index].astype(int).tolist(),
+        "ui": sgrp["UC_VAL"].sum().loc[split_w.index].astype(int).tolist(),
+        "wc": sgrp["WC_VAL"].sum().loc[split_w.index].astype(int).tolist(),
+        "csp_rec": sgrp["CSP_VAL"].sum().loc[split_w.index].astype(int).tolist(),
+        "rep_snap": np.round(split_u["HFDVAL"].to_numpy(dtype=np.float64) * s_share).astype(int).tolist(),
+        "rep_liheap": np.round(split_u["HENGVAL"].to_numpy(dtype=np.float64) * s_share).astype(int).tolist(),
+        "fedtax_bc": s_fed_bc.tolist(),
+        "eitc": s_eitc.tolist(),
+        "actc": s_actc.tolist(),
+        "oth_cred": s_oth_cred.tolist(),
+        "sttax": sgrp["STATETAX_A"].sum().loc[split_w.index].astype(int).tolist(),
+        "fica": sgrp["FICA"].sum().loc[split_w.index].astype(int).tolist(),
+        "moop": np.round(sgrp["person_moop_total"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "hin": np.round(sgrp["ppm_person_hin"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "hib": np.round(sgrp["ppm_person_hib"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "prem": np.round(sgrp["ppm_person_prem"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "nonprem": np.round(sgrp["ppm_person_nonprem_moop"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "orsh_thresh": split_orsh.tolist(),
+    }
+
     return {
         "reference_year": ref_year,
         "weight_scale": 100,
         "n_cohabiting_units": len(cohab_u),
         "n_related_units": len(rel_u),
+        "n_split_related_units": len(split_u),
         "cohabiting": cohab_cols,
         "related": rel_cols,
+        "split_related": split_cols,
     }
 
 

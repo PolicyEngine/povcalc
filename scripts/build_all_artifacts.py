@@ -31,6 +31,7 @@ from povcalc import (
     evaluate_inflation_index_sweep,
     evaluate_measure,
     load_asec_microdata,
+    load_ce_components,
     load_fpl_guidelines,
     load_inflation_indices,
     load_opm_threshold_matrices,
@@ -148,6 +149,7 @@ def main() -> None:
             for yr, d in load_spm_base_thresholds().items()
         },
         "ppm_benchmarks": load_ppm_benchmarks(),
+        "ce_components": load_ce_components(),
     }
     (WEB_DATA_DIR / "reference.json").write_text(
         json.dumps(web_ref, separators=(",", ":")), encoding="utf-8"

@@ -91,6 +91,42 @@ const VARIANT_PRESETS = {
       equivalence_scale: "nas_two_parameter",
     }),
   },
+  spm_ce_cash_only: {
+    label: "SPM without in-kind in CE threshold",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      ce_include_inkind: false,
+    }),
+  },
+  spm_ce_no_internet: {
+    label: "SPM without internet in CE threshold",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      ce_include_internet: false,
+    }),
+  },
+  spm_reported_transfers: {
+    label: "SPM with survey-reported transfers only",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      transfer_source: "reported",
+    }),
+  },
+  spm_usda_tfp_food: {
+    label: "Hybrid: USDA Thrifty Food Plan + CE housing",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      food_standard: "usda_tfp",
+    }),
+  },
+  spm_hud_fmr_housing: {
+    label: "Hybrid: CE food + HUD Fair Market Rent",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      housing_standard: "hud_fmr",
+      housing_tenure_split: false,
+    }),
+  },
 };
 
 function fmtDelta(v) {
@@ -178,7 +214,7 @@ export default function App() {
     setActivePreset(null);
     setSpec((prev) => {
       const next = { ...prev, [key]: value };
-      if (value === true && requiresCohabitingUnit(next)) {
+      if (requiresCohabitingUnit(next)) {
         next.pool_cohabiting_partners = true;
         next.pool_foster_children = true;
         next.pool_unrelated_children_under_15 = true;
@@ -355,63 +391,168 @@ export default function App() {
             <aside className="rail">
               <div className="section-title">Threshold</div>
               <div className="field">
-                <label>Basket</label>
+                <label>Structure</label>
                 <select
-                  value={spec.threshold_basket}
-                  onChange={(e) => updateToggle("threshold_basket", e.target.value)}
+                  value={spec.threshold_structure}
+                  onChange={(e) => updateToggle("threshold_structure", e.target.value)}
                 >
-                  <option value="orshansky_food">Orshansky 1963 food basket</option>
-                  <option value="consumer_expenditure_fcsuti">
-                    CE 5-yr FCSUti expenditures
+                  <option value="orshansky_food_multiplier">
+                    Orshansky 1963 food (×3)
                   </option>
-                  <option value="hhs_administrative">HHS linear guidelines</option>
-                  <option value="policy_standards">
-                    Policy standards (TFP + HUD FMR)
+                  <option value="component_basket">Component basket</option>
+                  <option value="administrative_guideline">
+                    HHS linear guideline
                   </option>
                 </select>
               </div>
-              <div className="field">
-                <label>Geography</label>
-                <select
-                  value={spec.geographic_adjustment}
-                  onChange={(e) =>
-                    updateToggle("geographic_adjustment", e.target.value)
-                  }
-                >
-                  <option value="none">None (uniform national)</option>
-                  <option value="acs_rent_index">ACS metro/non-metro rent index</option>
-                  <option value="alaska_hawaii">Alaska & Hawaii schedule</option>
-                </select>
-              </div>
-              <div className="field">
-                <label>Equivalence scale</label>
-                <select
-                  value={spec.equivalence_scale}
-                  onChange={(e) => updateToggle("equivalence_scale", e.target.value)}
-                >
-                  <option value="orshansky_48cell">48-cell family matrix</option>
-                  <option value="three_parameter">Betson 3-parameter</option>
-                  <option value="linear_per_person">Linear per-person</option>
-                  <option value="nas_two_parameter">1995 NAS (A + 0.7K)^0.7</option>
-                </select>
-              </div>
-              <div className="field">
-                <label>Multiplier</label>
-                <select
-                  value={String(spec.threshold_multiplier)}
-                  onChange={(e) =>
-                    updateToggle("threshold_multiplier", Number(e.target.value))
-                  }
-                >
-                  <option value="0.5">50% (Deep poverty)</option>
-                  <option value="1">100% (Standard)</option>
-                  <option value="1.3">130% (SNAP gross)</option>
-                  <option value="1.38">138% (Medicaid)</option>
-                  <option value="1.85">185% (WIC)</option>
-                  <option value="2">200%</option>
-                </select>
-              </div>
-              <div className="field" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {spec.threshold_structure === "component_basket" && (
+                <>
+                  <div className="field">
+                    <label>Food</label>
+                    <select
+                      value={spec.food_standard}
+                      onChange={(e) => updateToggle("food_standard", e.target.value)}
+                    >
+                      <option value="ce_expenditures">BLS CE expenditures</option>
+                      <option value="usda_tfp">USDA Thrifty Food Plan</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Housing</label>
+                    <select
+                      value={spec.housing_standard}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setVariantSelect("");
+                        setActivePreset(null);
+                        setSpec((prev) => ({
+                          ...prev,
+                          housing_standard: val,
+                          housing_tenure_split:
+                            val === "hud_fmr" ? false : prev.housing_tenure_split,
+                        }));
+                      }}
+                    >
+                      <option value="ce_expenditures">BLS CE shelter &amp; utilities</option>
+                      <option value="hud_fmr">HUD Fair Market Rent</option>
+                    </select>
+                  </div>
+                </>
+              )}
+
+              <Accordion
+                title="Basket & scale options"
+                meta={
+                  spec.threshold_structure === "component_basket"
+                    ? `${Math.round(spec.ce_reference_share * 100)}% · ${spec.other_needs_multiplier.toFixed(2)}×`
+                    : `${Math.round(spec.threshold_multiplier * 100)}%`
+                }
+                open={openGroup === "threshold_details"}
+                onToggle={() =>
+                  setOpenGroup(
+                    openGroup === "threshold_details" ? null : "threshold_details",
+                  )
+                }
+              >
+                {spec.threshold_structure === "component_basket" && (
+                  <>
+                    <div className="field">
+                      <label>CE band share</label>
+                      <select
+                        value={String(spec.ce_reference_share)}
+                        onChange={(e) =>
+                          updateToggle("ce_reference_share", Number(e.target.value))
+                        }
+                      >
+                        <option value="0.82">82% (BLS current)</option>
+                        <option value="0.83">83% (Pre-2026 BLS)</option>
+                        <option value="0.86">86% (Legacy 33rd pct equiv.)</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label>Other-needs multiplier</label>
+                      <select
+                        value={String(spec.other_needs_multiplier)}
+                        onChange={(e) =>
+                          updateToggle("other_needs_multiplier", Number(e.target.value))
+                        }
+                      >
+                        <option value="1">1.00× (None)</option>
+                        <option value="1.15">1.15× (NAS low)</option>
+                        <option value="1.2">1.20× (BLS standard)</option>
+                        <option value="1.25">1.25× (NAS high)</option>
+                      </select>
+                    </div>
+                    {[
+                      ["ce_include_clothing", "CE clothing"],
+                      ["ce_include_telephone", "CE telephone"],
+                      ["ce_include_internet", "CE internet"],
+                      ["ce_include_inkind", "CE in-kind benefits"],
+                    ].map(([k, lbl]) => (
+                      <label className="check-row" key={k}>
+                        <input
+                          type="checkbox"
+                          checked={spec[k]}
+                          onChange={(e) => updateToggle(k, e.target.checked)}
+                        />
+                        {lbl}
+                      </label>
+                    ))}
+                    {spec.housing_standard === "ce_expenditures" && (
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          checked={spec.housing_tenure_split}
+                          onChange={(e) =>
+                            updateToggle("housing_tenure_split", e.target.checked)
+                          }
+                        />
+                        Housing tenure split
+                      </label>
+                    )}
+                  </>
+                )}
+                <div className="field">
+                  <label>Geography</label>
+                  <select
+                    value={spec.geographic_adjustment}
+                    onChange={(e) =>
+                      updateToggle("geographic_adjustment", e.target.value)
+                    }
+                  >
+                    <option value="none">None (uniform national)</option>
+                    <option value="acs_rent_index">ACS metro/non-metro rent index</option>
+                    <option value="alaska_hawaii">Alaska &amp; Hawaii schedule</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Equivalence scale</label>
+                  <select
+                    value={spec.equivalence_scale}
+                    onChange={(e) => updateToggle("equivalence_scale", e.target.value)}
+                  >
+                    <option value="orshansky_48cell">48-cell family matrix</option>
+                    <option value="three_parameter">Betson 3-parameter</option>
+                    <option value="linear_per_person">Linear per-person</option>
+                    <option value="nas_two_parameter">1995 NAS (A + 0.7K)^0.7</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Threshold multiplier</label>
+                  <select
+                    value={String(spec.threshold_multiplier)}
+                    onChange={(e) =>
+                      updateToggle("threshold_multiplier", Number(e.target.value))
+                    }
+                  >
+                    <option value="0.5">50% (Deep poverty)</option>
+                    <option value="1">100% (Standard)</option>
+                    <option value="1.3">130% (SNAP gross)</option>
+                    <option value="1.38">138% (Medicaid)</option>
+                    <option value="1.85">185% (WIC)</option>
+                    <option value="2">200%</option>
+                  </select>
+                </div>
                 <label className="check-row">
                   <input
                     type="checkbox"
@@ -422,18 +563,9 @@ export default function App() {
                   />
                   Include health insurance need
                 </label>
-                {spec.threshold_basket === "consumer_expenditure_fcsuti" && (
-                  <label className="check-row">
-                    <input
-                      type="checkbox"
-                      checked={spec.housing_tenure_split}
-                      onChange={(e) =>
-                        updateToggle("housing_tenure_split", e.target.checked)
-                      }
-                    />
-                    Housing tenure split
-                  </label>
-                )}
+              </Accordion>
+
+              <div className="field" style={{ marginTop: 12 }}>
                 <label className="check-row">
                   <input
                     type="checkbox"
@@ -481,8 +613,82 @@ export default function App() {
               )}
 
               <div className="section-title" style={{ marginTop: 22 }}>
-                Unit & Resources
+                Unit &amp; Resources
               </div>
+
+              <Accordion
+                title="Data sources & models"
+                meta={
+                  spec.transfer_source === "reported"
+                    ? "Reported"
+                    : "Census ASEC"
+                }
+                open={openGroup === "sources"}
+                onToggle={() => setOpenGroup(openGroup === "sources" ? null : "sources")}
+              >
+                <div className="field">
+                  <label>Tax source</label>
+                  <select
+                    value={spec.tax_source}
+                    onChange={(e) => updateToggle("tax_source", e.target.value)}
+                  >
+                    <option value="modeled">Modeled</option>
+                    <option value="reported" disabled>
+                      Reported / admin (Python overlay)
+                    </option>
+                  </select>
+                </div>
+                {spec.tax_source === "modeled" && (
+                  <div className="field">
+                    <label>Tax model</label>
+                    <select
+                      value={spec.tax_model}
+                      onChange={(e) => updateToggle("tax_model", e.target.value)}
+                    >
+                      <option value="census_tax_model">Census Tax Model</option>
+                      <option value="taxsim" disabled>
+                        NBER TAXSIM (Python overlay)
+                      </option>
+                      <option value="policyengine" disabled>
+                        PolicyEngine US (Python overlay)
+                      </option>
+                    </select>
+                  </div>
+                )}
+                <div className="field">
+                  <label>Transfer source</label>
+                  <select
+                    value={spec.transfer_source}
+                    onChange={(e) => updateToggle("transfer_source", e.target.value)}
+                  >
+                    <option value="reported">Survey reported only</option>
+                    <option value="modeled">Survey + modeled</option>
+                  </select>
+                </div>
+                {spec.transfer_source === "modeled" && (
+                  <div className="field">
+                    <label>Transfer model</label>
+                    <select
+                      value={spec.transfer_model}
+                      onChange={(e) => updateToggle("transfer_model", e.target.value)}
+                    >
+                      <option value="census_asec">Census ASEC imputation</option>
+                      <option value="policyengine" disabled>
+                        PolicyEngine US (Python overlay)
+                      </option>
+                      <option value="trim3" disabled>
+                        Urban TRIM3 (Python overlay)
+                      </option>
+                    </select>
+                  </div>
+                )}
+                {spec.transfer_source === "reported" && (
+                  <p style={{ fontSize: 11.5, color: "var(--muted)", margin: "2px 0 0" }}>
+                    Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP (HENGVAL); sets
+                    Census-imputed housing, lunch, WIC &amp; broadband to $0.
+                  </p>
+                )}
+              </Accordion>
 
               <Accordion
                 title="Sharing unit rules"
@@ -494,9 +700,30 @@ export default function App() {
                   <input
                     type="checkbox"
                     checked={spec.pool_related_subfamilies}
-                    onChange={(e) =>
-                      updateToggle("pool_related_subfamilies", e.target.checked)
-                    }
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setVariantSelect("");
+                      setActivePreset(null);
+                      setSpec((prev) => ({
+                        ...prev,
+                        pool_related_subfamilies: on,
+                        ...(on
+                          ? {}
+                          : {
+                              pool_cohabiting_partners: false,
+                              pool_foster_children: false,
+                              pool_unrelated_children_under_15: false,
+                              exclude_unrelated_children_under_15: true,
+                              transfer_source: "reported",
+                              include_housing_subsidies: false,
+                              include_school_lunch: false,
+                              include_wic: false,
+                              include_broadband_subsidies: false,
+                              deduct_work_and_childcare: false,
+                              deduct_child_support_paid: false,
+                            }),
+                      }));
+                    }}
                   />
                   Pool related subfamilies
                 </label>
@@ -510,6 +737,7 @@ export default function App() {
                       setActivePreset(null);
                       setSpec((prev) => ({
                         ...prev,
+                        ...(on ? { pool_related_subfamilies: true } : {}),
                         pool_cohabiting_partners: on,
                         pool_foster_children: on,
                         pool_unrelated_children_under_15: on,

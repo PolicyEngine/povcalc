@@ -1,20 +1,21 @@
 """Vectorized measure-agnostic poverty evaluator.
 
 Evaluates any :class:`povcalc.spec.PovertyMeasure` across atomic sharing-unit
-rules, composable resources, and modular threshold components (including OPM,
-OPM+, SPM, Anchored SPM, Census NGA, No-MOOP, HHS FPL, HIPM, Pilot PPM, and
-arbitrary custom combinations).
+rules, composable resources, tax/transfer model overlays, and modular threshold
+components (including OPM, OPM+, SPM, Anchored SPM, Census NGA, No-MOOP,
+HHS FPL, HIPM, Pilot PPM, and arbitrary custom combinations).
 """
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 
 from .reference import (
     inflation_factor,
+    load_ce_components,
     load_fpl_guidelines,
     load_inflation_indices,
     load_ppm_benchmarks,
@@ -24,6 +25,36 @@ from .reference import (
     ppm_housing_size_scale,
 )
 from .spec import PovertyMeasure
+
+TENURE_CODE_TO_KEY: Dict[int, str] = {
+    1: "owner_with_mortgage",
+    2: "owner_without_mortgage",
+    3: "renter",
+}
+
+TAX_OVERLAY_COLUMNS: Tuple[str, ...] = (
+    "fedtax_bc",
+    "eitc",
+    "actc",
+    "other_credits",
+    "sttax",
+    "fica",
+)
+
+TRANSFER_OVERLAY_COLUMNS: Tuple[str, ...] = (
+    "ss",
+    "ssi",
+    "tanf",
+    "ui",
+    "wc",
+    "csp_rec",
+    "snap",
+    "housing",
+    "school_lunch",
+    "liheap",
+    "wic",
+    "broadband",
+)
 
 
 def _weighted_rate(poor: np.ndarray, weights: np.ndarray) -> float:
@@ -39,20 +70,15 @@ def _betson_three_parameter_scale(
     """Betson 3-parameter equivalence scale normalized to 2 adults + 2 children."""
     a = np.maximum(np.asarray(adults, dtype=np.float64), 0.0)
     k = np.maximum(np.asarray(kids, dtype=np.float64), 0.0)
-    # Child-only units treated as 1 adult-equivalent
     a = np.where((a == 0) & (k > 0), 1.0, a)
     ref = (2.0 + 0.5 * 2.0) ** 0.7  # 3^0.7 = 2.157669...
     raw = np.empty(len(a), dtype=np.float64)
-    # 1 adult, 0 kids -> 1.0^0.7 = 1.0
     m1 = (a == 1) & (k == 0)
     raw[m1] = 1.0
-    # 2 adults, 0 kids -> 1.41
     m2 = (a == 2) & (k == 0)
     raw[m2] = 1.41
-    # Single parent (1 adult, k >= 1): (1 + 0.8 + 0.5*(k - 1))^0.7
     msp = (a == 1) & (k >= 1)
     raw[msp] = (1.0 + 0.8 + 0.5 * (k[msp] - 1.0)) ** 0.7
-    # All other families: (A + 0.5*K)^0.7
     moth = ~(m1 | m2 | msp)
     raw[moth] = (a[moth] + 0.5 * k[moth]) ** 0.7
     return raw / ref
@@ -73,9 +99,10 @@ def _resolve_custom_unit_ids(
     df: pd.DataFrame, spec: PovertyMeasure
 ) -> pd.Series:
     """Construct exact sharing-unit IDs for arbitrary atomic pooling flags."""
-    # Base unit: primary+related subfamily if pool_related_subfamilies, else own family
     if spec.pool_related_subfamilies:
         base_id = df["opm_unit_id"].to_numpy(dtype=np.int64)
+    elif "split_unit_id" in df.columns:
+        base_id = df["split_unit_id"].to_numpy(dtype=np.int64)
     else:
         base_id = (
             df["PH_SEQ"].to_numpy(dtype=np.int64) * 100
@@ -88,18 +115,18 @@ def _resolve_custom_unit_ids(
         merge_mask |= df["SPM_WFOSTER22"].to_numpy() == 1
     if spec.pool_unrelated_children_under_15:
         merge_mask |= df["SPM_WUI_LT15"].to_numpy() == 1
-    # Offset SPM_ID to avoid any integer collision with PH_SEQ*100 + FFPOS
     spm_key = df["SPM_ID"].to_numpy(dtype=np.int64) + 10_000_000_000
     return pd.Series(np.where(merge_mask, spm_key, base_id), index=df.index)
 
 
 def _unit_context(
     df: pd.DataFrame, spec: PovertyMeasure
-) -> Dict[str, np.ndarray]:
+) -> Dict[str, object]:
     """Return unit-aggregated demographics and resource columns for ``spec``."""
     if spec.is_full_cohabiting_unit:
         return {
             "mode": "cohabiting",
+            "unit_id": df["SPM_ID"],
             "nper": df["SPM_NUMPER"].to_numpy(dtype=np.int64),
             "kids": df["SPM_NUMKIDS"].to_numpy(dtype=np.int64),
             "adults": df["SPM_NUMADULTS"].to_numpy(dtype=np.int64),
@@ -111,6 +138,8 @@ def _unit_context(
             "ui": df["spm_ui"].to_numpy(dtype=np.float64),
             "wc": df["spm_wc"].to_numpy(dtype=np.float64),
             "csp_rec": df["spm_csp_rec"].to_numpy(dtype=np.float64),
+            "reported_snap": df["spm_reported_snap"].to_numpy(dtype=np.float64),
+            "reported_liheap": df["spm_reported_liheap"].to_numpy(dtype=np.float64),
             "fedtax_bc": df["SPM_FEDTAXBC"].to_numpy(dtype=np.float64),
             "eitc": df["SPM_EITC"].to_numpy(dtype=np.float64),
             "actc": df["SPM_ACTC"].to_numpy(dtype=np.float64),
@@ -132,6 +161,7 @@ def _unit_context(
         adults = np.maximum(nper - kids_raw, 1)
         return {
             "mode": "related",
+            "unit_id": df["opm_unit_id"],
             "nper": nper,
             "kids": kids,
             "adults": adults,
@@ -143,6 +173,8 @@ def _unit_context(
             "ui": df["opm_ui"].to_numpy(dtype=np.float64),
             "wc": df["opm_wc"].to_numpy(dtype=np.float64),
             "csp_rec": df["opm_csp_rec"].to_numpy(dtype=np.float64),
+            "reported_snap": df["opm_reported_snap"].to_numpy(dtype=np.float64),
+            "reported_liheap": df["opm_reported_liheap"].to_numpy(dtype=np.float64),
             "fedtax_bc": df["opm_fedtax_bc"].to_numpy(dtype=np.float64),
             "eitc": df["opm_eitc"].to_numpy(dtype=np.float64),
             "actc": df["opm_actc"].to_numpy(dtype=np.float64),
@@ -161,17 +193,32 @@ def _unit_context(
     uid = _resolve_custom_unit_ids(df, spec)
     grp = df.groupby(uid, sort=False)
     nper = grp["P_SEQ"].transform("count").to_numpy(dtype=np.int64)
-    is_kid = (df["A_AGE"].to_numpy() < 18).astype(np.int64)
-    kids_raw = pd.Series(is_kid, index=df.index).groupby(uid).transform("sum").to_numpy(dtype=np.int64)
+    if "A_FAMREL" in df.columns and (df["A_FAMTYP"] == 3).any():
+        is_kid = ((df["A_AGE"].to_numpy() < 18) & (df["A_FAMREL"].to_numpy() == 3)).astype(np.int64)
+        is_head = df["A_FAMREL"].isin([0, 1])
+        hage = df["A_AGE"].where(is_head, -1).groupby(uid).transform("max").to_numpy(dtype=np.int64)
+    else:
+        is_kid = (df["A_AGE"].to_numpy() < 18).astype(np.int64)
+        hage = grp["A_AGE"].transform("max").to_numpy(dtype=np.int64)
+    kids_raw = (
+        pd.Series(is_kid, index=df.index)
+        .groupby(uid)
+        .transform("sum")
+        .to_numpy(dtype=np.int64)
+    )
     kids = np.minimum(kids_raw, np.maximum(nper - 1, 0))
     adults = np.maximum(nper - kids_raw, 1)
-    hage = grp["A_AGE"].transform("max").to_numpy(dtype=np.int64)
     fed_ac = grp["FEDTAX_AC"].transform("sum").to_numpy(dtype=np.float64)
     fed_bc = grp["FEDTAX_BC"].transform("sum").to_numpy(dtype=np.float64)
     eitc = grp["EIT_CRED"].transform("sum").to_numpy(dtype=np.float64)
     actc = grp["ACTC_CRD"].transform("sum").to_numpy(dtype=np.float64)
+    hh_nper = df.groupby("PH_SEQ")["P_SEQ"].transform("count").to_numpy(dtype=np.float64)
+    u_share = nper.astype(np.float64) / np.where(hh_nper > 0, hh_nper, 1.0)
+    rep_snap = np.round(df["HFDVAL"].to_numpy(dtype=np.float64) * u_share)
+    rep_liheap = np.round(df["HENGVAL"].to_numpy(dtype=np.float64) * u_share)
     return {
         "mode": "custom",
+        "unit_id": uid,
         "nper": nper,
         "kids": np.minimum(kids, 9),
         "adults": adults,
@@ -183,6 +230,8 @@ def _unit_context(
         "ui": grp["UC_VAL"].transform("sum").to_numpy(dtype=np.float64),
         "wc": grp["WC_VAL"].transform("sum").to_numpy(dtype=np.float64),
         "csp_rec": grp["CSP_VAL"].transform("sum").to_numpy(dtype=np.float64),
+        "reported_snap": rep_snap,
+        "reported_liheap": rep_liheap,
         "fedtax_bc": fed_bc,
         "eitc": eitc,
         "actc": actc,
@@ -196,6 +245,149 @@ def _unit_context(
         "nonprem_moop": grp["ppm_person_nonprem_moop"].transform("sum").to_numpy(dtype=np.float64),
         "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
     }
+
+
+def _align_and_sum_overlay(
+    df: pd.DataFrame,
+    overlay: pd.DataFrame,
+    unit_id: pd.Series,
+    columns: Sequence[str],
+) -> Dict[str, np.ndarray]:
+    """Align a person-level overlay DataFrame to ``df`` and sum by ``unit_id``."""
+    if {"PH_SEQ", "P_SEQ"}.issubset(overlay.columns):
+        merged = df[["PH_SEQ", "P_SEQ"]].merge(
+            overlay, on=["PH_SEQ", "P_SEQ"], how="left", validate="one_to_one"
+        )
+    elif len(overlay) == len(df):
+        merged = overlay.reset_index(drop=True)
+    else:
+        raise ValueError(
+            "Overlay DataFrame must either match len(df) row-for-row or include "
+            "('PH_SEQ', 'P_SEQ') person join keys."
+        )
+    out: Dict[str, np.ndarray] = {}
+    for col in columns:
+        if col in merged.columns:
+            vals = merged[col].fillna(0.0).to_numpy(dtype=np.float64)
+            out[col] = (
+                pd.Series(vals, index=df.index)
+                .groupby(unit_id)
+                .transform("sum")
+                .to_numpy(dtype=np.float64)
+            )
+    return out
+
+
+def _resolve_tax_vectors(
+    df: pd.DataFrame,
+    spec: PovertyMeasure,
+    ctx: Dict[str, object],
+    overlays: Optional[Mapping[str, pd.DataFrame]],
+) -> Dict[str, np.ndarray]:
+    """Return unit-level tax vectors respecting ``tax_source`` and ``tax_model``."""
+    if not spec.uses_any_tax:
+        return {}
+    if spec.tax_source not in ("modeled", "reported"):
+        raise ValueError(
+            f"Unknown tax_source {spec.tax_source!r}; expected 'modeled' or 'reported'."
+        )
+    if spec.tax_source == "modeled" and spec.tax_model == "census_tax_model":
+        return {k: ctx[k] for k in TAX_OVERLAY_COLUMNS}
+
+    ov_df = None
+    if overlays is not None:
+        ov_df = overlays.get("tax")
+        if ov_df is None and spec.tax_source == "modeled":
+            ov_df = overlays.get(spec.tax_model)
+    if ov_df is None:
+        if spec.tax_source == "reported":
+            raise ValueError(
+                "CPS ASEC does not collect survey-reported tax liabilities. "
+                "Provide administrative/SIPP taxes via overlays={'tax': df_tax} "
+                f"with columns {TAX_OVERLAY_COLUMNS}, or set tax_source='modeled'."
+            )
+        raise ValueError(
+            f"tax_model={spec.tax_model!r} is not bundled in CPS ASEC public-use files. "
+            f"Pass overlays={{'tax': df_tax}} (or overlays={{{spec.tax_model!r}: df_tax}}) "
+            f"with person-level columns {TAX_OVERLAY_COLUMNS}, or use tax_model='census_tax_model'."
+        )
+    aligned = _align_and_sum_overlay(df, ov_df, ctx["unit_id"], TAX_OVERLAY_COLUMNS)
+    zeros = np.zeros(len(df), dtype=np.float64)
+    return {k: aligned.get(k, zeros) for k in TAX_OVERLAY_COLUMNS}
+
+
+def _resolve_transfer_vectors(
+    df: pd.DataFrame,
+    spec: PovertyMeasure,
+    ctx: Dict[str, object],
+    overlays: Optional[Mapping[str, pd.DataFrame]],
+) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray]]:
+    """Return (cash_adjustments_vs_reported, inkind_vectors) for transfer provenance."""
+    if spec.transfer_source not in ("reported", "modeled"):
+        raise ValueError(
+            f"Unknown transfer_source {spec.transfer_source!r}; "
+            "expected 'reported' or 'modeled'."
+        )
+    zeros = np.zeros(len(df), dtype=np.float64)
+    reported_cash = {
+        k: ctx[k] for k in ("ss", "ssi", "tanf", "ui", "wc", "csp_rec")
+    }
+
+    if spec.transfer_source == "reported":
+        # Survey-reported only: cash + HFDVAL SNAP + HENGVAL LIHEAP; $0 for Census-imputed
+        inkind = {
+            "snap": ctx["reported_snap"],
+            "housing": zeros,
+            "school_lunch": zeros,
+            "liheap": ctx["reported_liheap"],
+            "wic": zeros,
+            "broadband": zeros,
+        }
+        return reported_cash, inkind
+
+    if spec.transfer_model == "census_asec":
+        if spec.uses_any_inkind_transfer and not spec.is_full_cohabiting_unit:
+            raise ValueError(
+                "Census ASEC modeled in-kind transfers are published only at the "
+                "full cohabiting-unit level; enable all cohabiting pooling flags "
+                "or switch transfer_source='reported'."
+            )
+        inkind = {
+            "snap": df["SPM_SNAPSUB"].to_numpy(dtype=np.float64),
+            "housing": df["SPM_CAPHOUSESUB"].to_numpy(dtype=np.float64),
+            "school_lunch": df["SPM_SCHLUNCH"].to_numpy(dtype=np.float64),
+            "liheap": df["SPM_ENGVAL"].to_numpy(dtype=np.float64),
+            "wic": df["SPM_WICVAL"].to_numpy(dtype=np.float64),
+            "broadband": df["SPM_BBSUBVAL"].to_numpy(dtype=np.float64),
+        }
+        return reported_cash, inkind
+
+    # External transfer microsimulation model (PolicyEngine US, TRIM3, etc.)
+    ov_df = None
+    if overlays is not None:
+        ov_df = overlays.get("transfer")
+        if ov_df is None:
+            ov_df = overlays.get(spec.transfer_model)
+    if ov_df is None:
+        raise ValueError(
+            f"transfer_model={spec.transfer_model!r} is not bundled in CPS ASEC "
+            f"public-use files. Pass overlays={{'transfer': df_transfers}} "
+            f"(or overlays={{{spec.transfer_model!r}: df_transfers}}) with columns "
+            f"{TRANSFER_OVERLAY_COLUMNS}, or use transfer_model='census_asec' / "
+            "transfer_source='reported'."
+        )
+    aligned = _align_and_sum_overlay(
+        df, ov_df, ctx["unit_id"], TRANSFER_OVERLAY_COLUMNS
+    )
+    cash_out = {
+        k: aligned.get(k, reported_cash[k])
+        for k in ("ss", "ssi", "tanf", "ui", "wc", "csp_rec")
+    }
+    inkind_out = {
+        k: aligned.get(k, zeros)
+        for k in ("snap", "housing", "school_lunch", "liheap", "wic", "broadband")
+    }
+    return cash_out, inkind_out
 
 
 def _fmr_housing_need(
@@ -222,24 +414,31 @@ def _fmr_housing_need(
 def compute_resources(
     df: pd.DataFrame,
     spec: PovertyMeasure,
-    ctx: Optional[Dict[str, np.ndarray]] = None,
+    ctx: Optional[Dict[str, object]] = None,
+    overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> np.ndarray:
     """Compute unit-level resources for every person under ``spec``."""
     ref_year = int(df["reference_year"].iloc[0])
     if ctx is None:
         ctx = _unit_context(df, spec)
 
-    if spec.requires_cohabiting_unit_columns and not spec.is_full_cohabiting_unit:
+    if (
+        (spec.deduct_work_and_childcare or spec.deduct_child_support_paid)
+        and not spec.is_full_cohabiting_unit
+    ):
         raise ValueError(
-            "In-kind transfers, work/childcare expenses, and child support paid "
-            "are published only at the full cohabiting-unit level in CPS ASEC; "
-            "enable pool_cohabiting_partners, pool_foster_children, and "
+            "Work/childcare expenses and child support paid are published only "
+            "at the full cohabiting-unit level in CPS ASEC; enable "
+            "pool_cohabiting_partners, pool_foster_children, and "
             "pool_unrelated_children_under_15."
         )
 
+    cash_vecs, inkind_vecs = _resolve_transfer_vectors(df, spec, ctx, overlays)
+    tax_vecs = _resolve_tax_vectors(df, spec, ctx, overlays)
+
     total = ctx["cash"].copy()
 
-    # Cash income sub-toggles
+    # Cash transfer sub-toggles (also swaps in modeled cash transfers if provided)
     for flag, key in (
         (spec.include_social_security, "ss"),
         (spec.include_ssi, "ssi"),
@@ -248,38 +447,43 @@ def compute_resources(
         (spec.include_workers_comp, "wc"),
         (spec.include_child_support_received, "csp_rec"),
     ):
-        if not flag:
+        if flag:
+            if cash_vecs[key] is not ctx[key]:
+                total += cash_vecs[key] - ctx[key]
+        else:
             total -= ctx[key]
 
-    # Taxes, refundable credits, and MOOP work on ANY sharing unit
+    # Taxes & refundable credits (work on ANY sharing unit!)
     if spec.include_federal_income_tax:
-        total -= ctx["fedtax_bc"]
+        total -= tax_vecs["fedtax_bc"]
     if spec.include_eitc:
-        total += ctx["eitc"]
+        total += tax_vecs["eitc"]
     if spec.include_refundable_ctc:
-        total += ctx["actc"]
+        total += tax_vecs["actc"]
     if spec.include_other_refundable_credits:
-        total += ctx["other_credits"]
+        total += tax_vecs["other_credits"]
     if spec.include_state_income_tax:
-        total -= ctx["sttax"]
+        total -= tax_vecs["sttax"]
     if spec.include_payroll_tax:
-        total -= ctx["fica"]
+        total -= tax_vecs["fica"]
     if spec.deduct_medical_oop:
         total -= ctx["moop"]
 
-    # Cohabiting-unit-only ASEC components (in-kind transfers, work/cc, child support paid)
+    # In-kind transfers (reported, Census ASEC modeled, or external overlay)
     if spec.include_snap:
-        total += df["SPM_SNAPSUB"].to_numpy(dtype=np.float64)
+        total += inkind_vecs["snap"]
     if spec.include_housing_subsidies:
-        total += df["SPM_CAPHOUSESUB"].to_numpy(dtype=np.float64)
+        total += inkind_vecs["housing"]
     if spec.include_school_lunch:
-        total += df["SPM_SCHLUNCH"].to_numpy(dtype=np.float64)
+        total += inkind_vecs["school_lunch"]
     if spec.include_liheap:
-        total += df["SPM_ENGVAL"].to_numpy(dtype=np.float64)
+        total += inkind_vecs["liheap"]
     if spec.include_wic:
-        total += df["SPM_WICVAL"].to_numpy(dtype=np.float64)
+        total += inkind_vecs["wic"]
     if spec.include_broadband_subsidies:
-        total += df["SPM_BBSUBVAL"].to_numpy(dtype=np.float64)
+        total += inkind_vecs["broadband"]
+
+    # Work/childcare and child support paid (cohabiting-unit ASEC columns)
     if spec.deduct_work_and_childcare:
         if spec.cap_work_and_childcare:
             total -= df["SPM_CAPWKCCXPNS"].to_numpy(dtype=np.float64)
@@ -291,7 +495,7 @@ def compute_resources(
     if spec.deduct_child_support_paid:
         total -= df["SPM_CHILDSUPPD"].to_numpy(dtype=np.float64)
 
-    # Health-insurance benefit & homeowner net resource flow (work on ANY sharing unit!)
+    # Health-insurance benefit & homeowner net resource flow
     if spec.include_health_insurance_benefit:
         total += ctx["hib"] - ctx["prem"] - ctx["nonprem_moop"]
     if spec.include_homeowner_net_flow:
@@ -327,7 +531,7 @@ def _apply_geo_factor(
 
 
 def _equivalence_scale_for_unit(
-    ctx: Dict[str, np.ndarray], spec: PovertyMeasure
+    ctx: Dict[str, object], spec: PovertyMeasure
 ) -> np.ndarray:
     if spec.equivalence_scale == "three_parameter":
         return ctx["three_param_eq"]
@@ -339,16 +543,114 @@ def _equivalence_scale_for_unit(
             spec.nas_economy_scale,
         )
     if spec.equivalence_scale == "linear_per_person":
-        # Normalized to 4-person reference family
         return (1.0 + 0.35 * (ctx["nper"] - 1.0)) / (1.0 + 0.35 * 3.0)
-    # Default fallback for 4-person normalized baskets
     return ctx["three_param_eq"]
+
+
+def _component_basket_2a2c(
+    year: int, spec: PovertyMeasure
+) -> Dict[str, object]:
+    """Assemble exact 2-adult, 2-child component-basket dollar pieces for ``year``."""
+    ce_all = load_ce_components()
+    ce_yr = ce_all["years"][str(year)]
+    p = ce_yr["pooled"]
+    bt = ce_yr["by_tenure"]
+    ppm_yr = load_ppm_benchmarks()["years"][str(year)]
+
+    share = float(spec.ce_reference_share)
+    mult = float(spec.other_needs_multiplier)
+    inc_ik = bool(spec.ce_include_inkind)
+
+    if spec.food_standard == "ce_expenditures":
+        food_4p = share * (
+            p["food"] + ((p["nslp"] + p["wic"]) if inc_ik else 0.0)
+        )
+    elif spec.food_standard == "usda_tfp":
+        food_4p = float(ppm_yr["tfp_4p_monthly"]) * 12.0
+    else:
+        raise ValueError(f"Unknown food_standard {spec.food_standard!r}.")
+
+    clothing_4p = share * p["clothing"] if spec.ce_include_clothing else 0.0
+    telephone_4p = share * p["telephone"] if spec.ce_include_telephone else 0.0
+    internet_4p = (
+        share * (p["internet"] + (p["broadband"] if inc_ik else 0.0))
+        if spec.ce_include_internet
+        else 0.0
+    )
+
+    if spec.housing_standard == "ce_expenditures":
+        housing_pooled_4p = share * (
+            p["shelter"]
+            + p["utilities"]
+            + ((p["liheap"] + p["rental_assistance"]) if inc_ik else 0.0)
+        )
+        housing_by_tenure = {}
+        for t_code, t_key in TENURE_CODE_TO_KEY.items():
+            if spec.housing_tenure_split:
+                housing_by_tenure[t_code] = share * (
+                    bt[t_key]["shelter"]
+                    + bt[t_key]["utilities"]
+                    + (
+                        (bt[t_key]["liheap"] + bt[t_key]["rental_assistance"])
+                        if inc_ik
+                        else 0.0
+                    )
+                )
+            else:
+                housing_by_tenure[t_code] = housing_pooled_4p
+    elif spec.housing_standard == "hud_fmr":
+        housing_pooled_4p = float(ppm_yr["fmr_2br_monthly"]) * 12.0
+        housing_by_tenure = {1: housing_pooled_4p, 2: housing_pooled_4p, 3: housing_pooled_4p}
+    else:
+        raise ValueError(f"Unknown housing_standard {spec.housing_standard!r}.")
+
+    core_pooled = (
+        food_4p + clothing_4p + telephone_4p + internet_4p + housing_pooled_4p
+    )
+    other_4p = (mult - 1.0) * core_pooled
+    non_housing_4p = food_4p + clothing_4p + telephone_4p + internet_4p + other_4p
+
+    total_by_tenure = {
+        t_code: non_housing_4p + housing_by_tenure[t_code]
+        for t_code in (1, 2, 3)
+    }
+    pub_082 = ce_yr["published_bls_thresholds_082"]
+    default_bls_by_tenure = {
+        t_code: float(pub_082[t_key])
+        for t_code, t_key in TENURE_CODE_TO_KEY.items()
+    }
+    mix = ce_yr["tenure_mix"]
+    default_bls_pooled = sum(
+        float(mix[t_key]) * float(pub_082[t_key])
+        for t_key in TENURE_CODE_TO_KEY.values()
+    )
+    return {
+        "non_housing_4p": non_housing_4p,
+        "housing_pooled_4p": housing_pooled_4p,
+        "total_by_tenure": total_by_tenure,
+        "default_bls_by_tenure": default_bls_by_tenure,
+        "default_bls_pooled": default_bls_pooled,
+        "tenure_mix": mix,
+    }
+
+
+def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
+    return (
+        spec.food_standard == "ce_expenditures"
+        and spec.housing_standard == "ce_expenditures"
+        and spec.ce_include_clothing
+        and spec.ce_include_telephone
+        and spec.ce_include_internet
+        and spec.ce_include_inkind
+        and abs(float(spec.ce_reference_share) - 0.82) < 1e-9
+        and abs(float(spec.other_needs_multiplier) - 1.20) < 1e-9
+    )
 
 
 def compute_thresholds(
     df: pd.DataFrame,
     spec: PovertyMeasure,
-    ctx: Optional[Dict[str, np.ndarray]] = None,
+    ctx: Optional[Dict[str, object]] = None,
 ) -> Tuple[np.ndarray, Dict[str, object]]:
     """Compute modular unit-level thresholds and provenance metadata."""
     ref_year = int(df["reference_year"].iloc[0])
@@ -366,8 +668,8 @@ def compute_thresholds(
         meta["inflation_index"] = spec.inflation_index
         meta["inflation_factor"] = round(factor, 6)
 
-    # --- Base non-health basket ---
-    if spec.threshold_basket == "orshansky_food":
+    # --- Base non-health threshold ---
+    if spec.threshold_structure == "orshansky_food_multiplier":
         if anc_yr is None or (anc_yr == 2021 and spec.inflation_index == "cpi_u"):
             base = lookup_opm_thresholds(
                 ctx["nper"], ctx["kids"], ctx["hage"], ref_year
@@ -378,16 +680,17 @@ def compute_thresholds(
             )
             base = np.round(anc_base * factor)
         if spec.geographic_adjustment != "none":
-            base = np.round(base * _apply_geo_factor(df, spec.geographic_adjustment))
+            base = np.round(
+                base * _apply_geo_factor(df, spec.geographic_adjustment)
+            )
 
-    elif spec.threshold_basket == "hhs_administrative":
+    elif spec.threshold_structure == "administrative_guideline":
         base_yr = ref_year if anc_yr is None else anc_yr
         if spec.geographic_adjustment == "alaska_hawaii":
             base = lookup_fpl_guidelines(
                 ctx["nper"], df["GESTFIPS"].to_numpy(), base_yr, multiplier=1.0
             )
         else:
-            # Contiguous 48 schedule (+ optional ACS rent index)
             g = load_fpl_guidelines()[base_yr]["contiguous_48_dc"]
             size = np.maximum(ctx["nper"], 1)
             base = float(g["base_1"]) + float(g["increment"]) * (size - 1)
@@ -396,70 +699,99 @@ def compute_thresholds(
         if anc_yr is not None and anc_yr != ref_year:
             base = np.round(base * factor)
 
-    elif spec.threshold_basket == "consumer_expenditure_fcsuti":
-        exact_census_ce = (
-            spec.is_full_cohabiting_unit
-            and spec.geographic_adjustment == "acs_rent_index"
-            and spec.housing_tenure_split
-            and spec.equivalence_scale == "three_parameter"
-            and anc_yr is None
-        )
-        if exact_census_ce:
-            base = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
-        else:
-            bases = load_spm_base_thresholds()
-            tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
-            target_yr = ref_year if anc_yr is None else anc_yr
-            ref_base = np.empty(len(df), dtype=np.float64)
-            if spec.housing_tenure_split:
-                for t_code in (1, 2, 3):
-                    ref_base[tenure == t_code] = bases[target_yr][t_code]
-            else:
-                ref_base[:] = bases[target_yr][3]
-            ref_base = ref_base * factor
-
-            if spec.is_full_cohabiting_unit and spec.geographic_adjustment in (
-                "acs_rent_index",
-                "none",
-            ):
-                # Preserve exact Census SPM_POVTHRESHOLD scaling ratios
-                cur_base = np.empty(len(df), dtype=np.float64)
-                for t_code in (1, 2, 3):
-                    cur_base[tenure == t_code] = bases[ref_year][t_code]
-                t = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64) * (
-                    ref_base / cur_base
-                )
-                if spec.geographic_adjustment == "none":
-                    g = df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
-                    t = t / np.where(g > 0, g, 1.0)
-                if spec.equivalence_scale != "three_parameter":
-                    alt_eq = _equivalence_scale_for_unit(ctx, spec)
-                    spm_eq = df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64)
-                    t = t * (alt_eq / np.where(spm_eq > 0, spm_eq, 1.0))
-                base = np.round(t)
-            else:
-                eq = _equivalence_scale_for_unit(ctx, spec)
-                geo = _apply_geo_factor(df, spec.geographic_adjustment)
-                base = np.round(ref_base * eq * geo)
-
-    elif spec.threshold_basket == "policy_standards":
-        cfg = load_ppm_benchmarks()
+    elif spec.threshold_structure == "component_basket":
         target_yr = ref_year if anc_yr is None else anc_yr
-        t_cfg = cfg["years"][str(target_yr)]
-        eq = _equivalence_scale_for_unit(ctx, spec)
-        food_need = float(t_cfg["tfp_4p_monthly"]) * 12.0 * factor * eq
-        housing_need = (
-            _fmr_housing_need(df, ctx["nper"], target_yr, spec.geographic_adjustment)
-            * factor
-        )
-        other_need = float(t_cfg["other_base_4p_annual"]) * factor * eq
-        base = np.round(food_need + housing_need + other_need)
+        comp = _component_basket_2a2c(target_yr, spec)
+
+        if (
+            spec.food_standard == "ce_expenditures"
+            and spec.housing_standard == "ce_expenditures"
+        ):
+            exact_census_ce = (
+                _is_default_bls_ce_basket(spec)
+                and spec.is_full_cohabiting_unit
+                and spec.geographic_adjustment == "acs_rent_index"
+                and spec.housing_tenure_split
+                and spec.equivalence_scale == "three_parameter"
+                and anc_yr is None
+            )
+            if exact_census_ce:
+                base = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
+            else:
+                bases = load_spm_base_thresholds()
+                tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
+                mix = comp["tenure_mix"]
+                asec_pooled = sum(
+                    float(mix[t_key]) * bases[target_yr][t_code]
+                    for t_code, t_key in TENURE_CODE_TO_KEY.items()
+                )
+                ref_base = np.empty(len(df), dtype=np.float64)
+                for t_code in (1, 2, 3):
+                    if spec.housing_tenure_split:
+                        ratio = (
+                            comp["total_by_tenure"][t_code]
+                            / comp["default_bls_by_tenure"][t_code]
+                        )
+                        val = bases[target_yr][t_code] * ratio
+                    else:
+                        ratio = (
+                            comp["total_by_tenure"][t_code]
+                            / comp["default_bls_pooled"]
+                        )
+                        val = asec_pooled * ratio
+                    ref_base[tenure == t_code] = val
+                ref_base = ref_base * factor
+
+                if spec.is_full_cohabiting_unit and spec.geographic_adjustment in (
+                    "acs_rent_index",
+                    "none",
+                ):
+                    cur_base = np.empty(len(df), dtype=np.float64)
+                    for t_code in (1, 2, 3):
+                        cur_base[tenure == t_code] = bases[ref_year][t_code]
+                    t = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64) * (
+                        ref_base / cur_base
+                    )
+                    if spec.geographic_adjustment == "none":
+                        g = df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
+                        t = t / np.where(g > 0, g, 1.0)
+                    if spec.equivalence_scale != "three_parameter":
+                        alt_eq = _equivalence_scale_for_unit(ctx, spec)
+                        spm_eq = df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64)
+                        t = t * (alt_eq / np.where(spm_eq > 0, spm_eq, 1.0))
+                    base = np.round(t)
+                else:
+                    eq = _equivalence_scale_for_unit(ctx, spec)
+                    geo = _apply_geo_factor(df, spec.geographic_adjustment)
+                    base = np.round(ref_base * eq * geo)
+
+        elif spec.housing_standard == "ce_expenditures":
+            # Hybrid: e.g. USDA TFP food + CE housing
+            tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
+            ref_base = np.empty(len(df), dtype=np.float64)
+            for t_code in (1, 2, 3):
+                ref_base[tenure == t_code] = comp["total_by_tenure"][t_code]
+            eq = _equivalence_scale_for_unit(ctx, spec)
+            geo = _apply_geo_factor(df, spec.geographic_adjustment)
+            base = np.round(ref_base * factor * eq * geo)
+
+        else:
+            # HUD FMR housing (+ CE food or USDA TFP food, + optional CE clothing/telecom/internet + other)
+            eq = _equivalence_scale_for_unit(ctx, spec)
+            non_housing = comp["non_housing_4p"] * factor * eq
+            housing = (
+                _fmr_housing_need(
+                    df, ctx["nper"], target_yr, spec.geographic_adjustment
+                )
+                * factor
+            )
+            base = np.round(non_housing + housing)
     else:
         raise ValueError(
-            f"Unknown threshold_basket {spec.threshold_basket!r}."
+            f"Unknown threshold_structure {spec.threshold_structure!r}."
         )
 
-    # --- Optional orthogonal Health Insurance Need (unlocks HIPM & Pilot PPM!) ---
+    # --- Optional orthogonal Health Insurance Need (HIPM & Pilot PPM) ---
     if spec.include_health_insurance_need:
         cfg = load_ppm_benchmarks()
         yr_cfg = cfg["years"][str(ref_year)]
@@ -522,7 +854,9 @@ def summarize_poverty_flags(
 
 
 def evaluate_measure(
-    df: pd.DataFrame, spec: PovertyMeasure
+    df: pd.DataFrame,
+    spec: PovertyMeasure,
+    overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> Dict[str, object]:
     """Evaluate any :class:`PovertyMeasure` on assembled ASEC microdata."""
     mask = (
@@ -531,7 +865,7 @@ def evaluate_measure(
         else np.ones(len(df), dtype=bool)
     )
     ctx = _unit_context(df, spec)
-    resources = compute_resources(df, spec, ctx=ctx)
+    resources = compute_resources(df, spec, ctx=ctx, overlays=overlays)
     thresholds, meta = compute_thresholds(df, spec, ctx=ctx)
     poor = (resources < thresholds).astype(np.int64)
     stats = summarize_poverty_flags(df, poor, mask)
@@ -539,7 +873,13 @@ def evaluate_measure(
         "name": spec.name,
         "label": spec.label,
         "reference_year": int(df["reference_year"].iloc[0]),
-        "threshold_basket": spec.threshold_basket,
+        "threshold_structure": spec.threshold_structure,
+        "food_standard": spec.food_standard,
+        "housing_standard": spec.housing_standard,
+        "tax_source": spec.tax_source,
+        "tax_model": spec.tax_model,
+        "transfer_source": spec.transfer_source,
+        "transfer_model": spec.transfer_model,
         "threshold_multiplier": spec.threshold_multiplier,
         **meta,
         **stats,

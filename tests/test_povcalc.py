@@ -26,6 +26,7 @@ from povcalc import (
     generate_stata_do,
     inflation_factor,
     load_asec_microdata,
+    load_ce_components,
     load_fpl_guidelines,
     load_inflation_indices,
     load_opm_threshold_matrices,
@@ -252,6 +253,7 @@ def test_packaged_tables_and_five_year_receipt():
     assert set(load_fpl_guidelines()) == set(REFERENCE_YEARS)
     assert set(load_spm_base_thresholds()) == set(REFERENCE_YEARS)
     assert set(load_ppm_benchmarks()["years"]) == {str(y) for y in REFERENCE_YEARS}
+    assert set(load_ce_components()["years"]) == {str(y) for y in REFERENCE_YEARS}
 
     receipt = json.loads((DATA_DIR / "receipt_2021_2025.json").read_text())
     assert receipt["all_years_core_zero"] is True
@@ -305,9 +307,52 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     )
     assert 0.0 <= evaluate_measure(df, partial_pool)["all_pct"] <= 100.0
 
-    # Un-pooled related subfamilies (FTYPE 3 evaluated separately)
+    # Un-pooled related subfamilies (FTYPE 3 / A_FAMTYP 3 evaluated separately)
     split_subfam = PovertyMeasure.from_preset("opm", pool_related_subfamilies=False)
     assert 0.0 <= evaluate_measure(df, split_subfam)["all_pct"] <= 100.0
+
+    # Modular CE component swaps & reported-only transfers
+    for custom in (
+        PovertyMeasure.from_preset("spm", ce_include_inkind=False),
+        PovertyMeasure.from_preset("spm", ce_include_internet=False),
+        PovertyMeasure.from_preset("spm", ce_reference_share=0.83, other_needs_multiplier=1.15),
+        PovertyMeasure.from_preset("spm", food_standard="usda_tfp"),
+        PovertyMeasure.from_preset("spm", housing_standard="hud_fmr", housing_tenure_split=False),
+        PovertyMeasure.from_preset("spm", transfer_source="reported"),
+    ):
+        assert 0.0 <= evaluate_measure(df, custom)["all_pct"] <= 100.0
+
+    # External tax & transfer model overlays (TAXSIM / PolicyEngine / reported taxes)
+    taxsim_spec = PovertyMeasure.from_preset("spm", tax_model="taxsim")
+    with pytest.raises(ValueError, match="taxsim"):
+        evaluate_measure(df, taxsim_spec)
+    pe_tax_df = pd.DataFrame(
+        {
+            "PH_SEQ": df["PH_SEQ"],
+            "P_SEQ": df["P_SEQ"],
+            "fedtax_bc": df["FEDTAX_BC"] * 0.9,
+            "eitc": df["EIT_CRED"] * 1.1,
+            "actc": df["ACTC_CRD"],
+            "other_credits": 0.0,
+            "sttax": df["STATETAX_A"],
+            "fica": df["FICA"],
+        }
+    )
+    res_taxsim = evaluate_measure(df, taxsim_spec, overlays={"tax": pe_tax_df})
+    assert res_taxsim["tax_model"] == "taxsim"
+
+    pe_tr_spec = PovertyMeasure.from_preset("spm", transfer_model="policyengine")
+    with pytest.raises(ValueError, match="policyengine"):
+        evaluate_measure(df, pe_tr_spec)
+    pe_tr_df = pd.DataFrame(
+        {
+            "PH_SEQ": df["PH_SEQ"],
+            "P_SEQ": df["P_SEQ"],
+            "snap": np.where(df["P_SEQ"] == 1, 5000.0, 0.0),
+        }
+    )
+    res_pe_tr = evaluate_measure(df, pe_tr_spec, overlays={"transfer": pe_tr_df})
+    assert res_pe_tr["transfer_model"] == "policyengine"
 
     # Decompositions
     bridge = compute_opm_to_spm_bridge(df)
@@ -350,3 +395,13 @@ def test_real_asec_2025_if_cached():
     df = load_asec_microdata(2025, zip_path=zp)
     assert verify_microdata_identities(df).all_core_zero is True
     assert ASEC_RELEASES[2025]["survey_year"] == 2026
+    # Unpooling related subfamilies meaningfully increases poverty (~+0.87 pp)
+    r_opm = evaluate_measure(df, PRESETS["opm"])
+    r_unpooled = evaluate_measure(
+        df, PovertyMeasure.from_preset("opm", pool_related_subfamilies=False)
+    )
+    assert r_unpooled["all_pct"] > r_opm["all_pct"] + 0.5
+    # Survey-reported transfers only increases SPM vs Census-imputed transfers
+    r_spm = evaluate_measure(df, PRESETS["spm"])
+    r_rep = evaluate_measure(df, PRESETS["spm_reported_transfers"])
+    assert r_rep["all_pct"] > r_spm["all_pct"] + 0.5

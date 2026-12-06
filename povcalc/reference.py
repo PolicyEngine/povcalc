@@ -91,6 +91,13 @@ def load_ppm_benchmarks() -> Dict[str, object]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=1)
+def load_ce_components() -> Dict[str, object]:
+    """Return official BLS CE 47th-53rd pct band component means (2021-2025)."""
+    path = DATA_DIR / "ce_components.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def lookup_opm_thresholds(
     nper: np.ndarray,
     kids: np.ndarray,

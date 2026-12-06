@@ -1,0 +1,250 @@
+{
+ "source": "Official BLS Consumer Expenditure Survey (CE) 47th-53rd percentile band component means for 2-adult, 2-child reference units (2021-2025), reconstructed to <zsh.0001 from BLS spm_shares.xlsx and spm_thresholds.xlsx.",
+ "default_reference_share": 0.82,
+ "pre_2026_reference_share": 0.83,
+ "legacy_p33_equivalent_share": 0.86,
+ "default_other_needs_multiplier": 1.2,
+ "formula": "T_h = share * (food + nslp + wic + clothing + telephone + internet + broadband + shelter_h + utilities_h + liheap_h + rental_assistance_h + (other_needs_multiplier - 1) * FCSUti_pooled)",
+ "years": {
+  "2021": {
+   "pooled": {
+    "broadband": 0.0,
+    "clothing": 1481.7408,
+    "food": 10469.0817,
+    "internet": 655.6158,
+    "liheap": 19.1857,
+    "nslp": 406.835,
+    "rental_assistance": 307.0542,
+    "shelter": 12832.4168,
+    "telephone": 1938.2838,
+    "utilities": 3004.5614,
+    "wic": 31.4238
+   },
+   "by_tenure": {
+    "owner_with_mortgage": {
+     "broadband": 0.0,
+     "liheap": 6.2993,
+     "rental_assistance": 0.0,
+     "shelter": 13296.2937,
+     "utilities": 3269.6275
+    },
+    "owner_without_mortgage": {
+     "broadband": 0.0,
+     "liheap": 26.562,
+     "rental_assistance": 0.0,
+     "shelter": 6683.7861,
+     "utilities": 3852.3107
+    },
+    "renter": {
+     "broadband": 0.0,
+     "liheap": 32.0386,
+     "rental_assistance": 712.423,
+     "shelter": 13577.4463,
+     "utilities": 2535.0099
+    }
+   },
+   "tenure_mix": {
+    "owner_with_mortgage": 0.480523,
+    "owner_without_mortgage": 0.088477,
+    "renter": 0.431
+   },
+   "published_bls_thresholds_082": {
+    "owner_with_mortgage": 30983.2418,
+    "owner_without_mortgage": 26055.4012,
+    "renter": 31216.6935
+   }
+  },
+  "2022": {
+   "pooled": {
+    "broadband": 0.0,
+    "clothing": 1691.8001,
+    "food": 11531.0496,
+    "internet": 717.5751,
+    "liheap": 22.859,
+    "nslp": 500.0372,
+    "rental_assistance": 306.6007,
+    "shelter": 14193.6399,
+    "telephone": 1960.5312,
+    "utilities": 3192.148,
+    "wic": 25.7243
+   },
+   "by_tenure": {
+    "owner_with_mortgage": {
+     "broadband": 0.0,
+     "liheap": 9.0629,
+     "rental_assistance": 0.0,
+     "shelter": 14675.8135,
+     "utilities": 3497.1999
+    },
+    "owner_without_mortgage": {
+     "broadband": 0.0,
+     "liheap": 19.2695,
+     "rental_assistance": 0.0,
+     "shelter": 7419.8358,
+     "utilities": 4006.9006
+    },
+    "renter": {
+     "broadband": 0.0,
+     "liheap": 40.2751,
+     "rental_assistance": 738.1306,
+     "shelter": 14937.8587,
+     "utilities": 2662.8482
+    }
+   },
+   "tenure_mix": {
+    "owner_with_mortgage": 0.503172,
+    "owner_without_mortgage": 0.081453,
+    "renter": 0.415375
+   },
+   "published_bls_thresholds_082": {
+    "owner_with_mortgage": 33978.4932,
+    "owner_without_mortgage": 28454.9155,
+    "renter": 34140.063
+   }
+  },
+  "2023": {
+   "pooled": {
+    "broadband": 1.8758,
+    "clothing": 1920.0367,
+    "food": 12638.1195,
+    "internet": 787.0884,
+    "liheap": 23.2,
+    "nslp": 595.6446,
+    "rental_assistance": 294.3158,
+    "shelter": 15124.7169,
+    "telephone": 2120.2829,
+    "utilities": 3513.5085,
+    "wic": 12.0041
+   },
+   "by_tenure": {
+    "owner_with_mortgage": {
+     "broadband": 0.3336,
+     "liheap": 9.6245,
+     "rental_assistance": 0.0,
+     "shelter": 15843.0414,
+     "utilities": 3746.9012
+    },
+    "owner_without_mortgage": {
+     "broadband": 4.9525,
+     "liheap": 16.328,
+     "rental_assistance": 0.0,
+     "shelter": 7394.6743,
+     "utilities": 4409.8912
+    },
+    "renter": {
+     "broadband": 3.1861,
+     "liheap": 43.5159,
+     "rental_assistance": 772.3586,
+     "shelter": 16143.3503,
+     "utilities": 2962.9219
+    }
+   },
+   "tenure_mix": {
+    "owner_with_mortgage": 0.520368,
+    "owner_without_mortgage": 0.098571,
+    "renter": 0.381061
+   },
+   "published_bls_thresholds_082": {
+    "owner_with_mortgage": 36966.2376,
+    "owner_without_mortgage": 30587.7252,
+    "renter": 37230.7529
+   }
+  },
+  "2024": {
+   "pooled": {
+    "broadband": 4.3652,
+    "clothing": 2140.4081,
+    "food": 13573.5861,
+    "internet": 852.1583,
+    "liheap": 23.0062,
+    "nslp": 664.0636,
+    "rental_assistance": 350.0374,
+    "shelter": 15755.0723,
+    "telephone": 2152.0411,
+    "utilities": 3694.5139,
+    "wic": 7.718
+   },
+   "by_tenure": {
+    "owner_with_mortgage": {
+     "broadband": 0.7148,
+     "liheap": 9.6744,
+     "rental_assistance": 0.0,
+     "shelter": 16658.3812,
+     "utilities": 3936.8862
+    },
+    "owner_without_mortgage": {
+     "broadband": 5.0637,
+     "liheap": 6.159,
+     "rental_assistance": 0.0,
+     "shelter": 8244.7068,
+     "utilities": 4607.2471
+    },
+    "renter": {
+     "broadband": 9.3479,
+     "liheap": 46.4317,
+     "rental_assistance": 940.2158,
+     "shelter": 16499.5571,
+     "utilities": 3105.1998
+    }
+   },
+   "tenure_mix": {
+    "owner_with_mortgage": 0.527371,
+    "owner_without_mortgage": 0.100334,
+    "renter": 0.372295
+   },
+   "published_bls_thresholds_082": {
+    "owner_with_mortgage": 39230.9945,
+    "owner_without_mortgage": 32878.5948,
+    "renter": 39219.8939
+   }
+  },
+  "2025": {
+   "pooled": {
+    "broadband": 7.7989,
+    "clothing": 2330.4431,
+    "food": 14441.595,
+    "internet": 878.384,
+    "liheap": 22.8903,
+    "nslp": 742.4845,
+    "rental_assistance": 481.5669,
+    "shelter": 16629.782,
+    "telephone": 2113.6479,
+    "utilities": 3766.4851,
+    "wic": 1.8045
+   },
+   "by_tenure": {
+    "owner_with_mortgage": {
+     "broadband": 2.0375,
+     "liheap": 10.5116,
+     "rental_assistance": 0.0,
+     "shelter": 17487.0735,
+     "utilities": 4096.4262
+    },
+    "owner_without_mortgage": {
+     "broadband": 6.4684,
+     "liheap": 64.0482,
+     "rental_assistance": 0.0,
+     "shelter": 8174.1885,
+     "utilities": 4823.2019
+    },
+    "renter": {
+     "broadband": 15.7385,
+     "liheap": 28.3417,
+     "rental_assistance": 1242.8632,
+     "shelter": 17730.3609,
+     "utilities": 3053.2361
+    }
+   },
+   "tenure_mix": {
+    "owner_with_mortgage": 0.510358,
+    "owner_without_mortgage": 0.102176,
+    "renter": 0.387466
+   },
+   "published_bls_thresholds_082": {
+    "owner_with_mortgage": 41322.7074,
+    "owner_without_mortgage": 34325.9977,
+    "renter": 41700.5557
+   }
+  }
+ }
+}

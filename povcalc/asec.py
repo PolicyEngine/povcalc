@@ -179,6 +179,9 @@ OPTIONAL_PERSON_COLUMNS: Tuple[str, ...] = (
     "SPM_BBSUBVAL",
     "SPM_EIP",
     "CDC_CRD",
+    "A_FAMNUM",
+    "A_FAMTYP",
+    "A_FAMREL",
 )
 
 FAMILY_COLUMNS: Tuple[str, ...] = (
@@ -192,7 +195,7 @@ FAMILY_COLUMNS: Tuple[str, ...] = (
     "FAMLIS",
 )
 
-HOUSEHOLD_COLUMNS: Tuple[str, ...] = ("H_SEQ", "GESTFIPS")
+HOUSEHOLD_COLUMNS: Tuple[str, ...] = ("H_SEQ", "GESTFIPS", "HFDVAL", "HENGVAL")
 
 
 def default_cache_dir() -> Path:
@@ -285,11 +288,21 @@ def assemble_asec_microdata(
         suffixes=("", "_pf1"),
         validate="many_to_one",
     )
-    hh = households[["H_SEQ", "GESTFIPS"]].rename(columns={"H_SEQ": "PH_SEQ"})
+    hh_cols = ["H_SEQ", "GESTFIPS"]
+    for opt_hh in ("HFDVAL", "HENGVAL"):
+        if opt_hh in households.columns:
+            hh_cols.append(opt_hh)
+    hh = households[hh_cols].rename(columns={"H_SEQ": "PH_SEQ"})
     out = out.merge(hh, on="PH_SEQ", how="left", validate="many_to_one")
     if out["GESTFIPS"].isna().any():
         raise ValueError("Some person records have no matching household.")
+    for opt_hh in ("HFDVAL", "HENGVAL"):
+        if opt_hh not in out.columns:
+            out[opt_hh] = 0
+        else:
+            out[opt_hh] = out[opt_hh].fillna(0).astype(np.int64)
 
+    out = out.copy()
     for opt_col in OPTIONAL_PERSON_COLUMNS:
         if opt_col not in out.columns:
             out[opt_col] = 0
@@ -327,6 +340,17 @@ def assemble_asec_microdata(
     out["reference_year"] = int(reference_year)
     out["weight"] = out["MARSUPWT"].astype(np.float64) / 100.0
     out["opm_unit_id"] = out["PH_SEQ"].astype(np.int64) * 100 + opm_ffpos
+    # Unpooled family unit ID: separates related subfamilies (A_FAMTYP == 3 via A_FAMNUM,
+    # or FTYPE == 3 via PF_SEQ in synthetic frames) from primary families
+    if "A_FAMTYP" in out.columns and (out["A_FAMTYP"] == 3).any():
+        split_fnum = np.where(
+            out["A_FAMTYP"] == 3,
+            out["A_FAMNUM"].astype(np.int64),
+            out["PF_SEQ"].astype(np.int64),
+        )
+    else:
+        split_fnum = out["PF_SEQ"].to_numpy(dtype=np.int64)
+    out["split_unit_id"] = out["PH_SEQ"].astype(np.int64) * 100 + split_fnum
     out["opm_ftotval"] = np.where(
         is_relsub, out["PF1_FTOTVAL"], out["FTOTVAL"]
     ).astype(np.int64)
@@ -546,6 +570,18 @@ def assemble_asec_microdata(
         out.groupby("opm_unit_id")["ppm_person_nonprem_moop"].transform("sum")
     )
     out["is_insured"] = is_insured.astype(np.int64)
+
+    # Household survey-reported SNAP (HFDVAL) & LIHEAP (HENGVAL) allocated proportionally
+    # by unit size within PH_SEQ (prevents double-counting in multi-unit households)
+    hh_nper = out.groupby("PH_SEQ")["P_SEQ"].transform("count").to_numpy(dtype=np.float64)
+    spm_share = out["SPM_NUMPER"].to_numpy(dtype=np.float64) / np.where(hh_nper > 0, hh_nper, 1.0)
+    opm_share = out["rec_opm_nper"].to_numpy(dtype=np.float64) / np.where(hh_nper > 0, hh_nper, 1.0)
+    hfd = out["HFDVAL"].to_numpy(dtype=np.float64)
+    heng = out["HENGVAL"].to_numpy(dtype=np.float64)
+    out["spm_reported_snap"] = np.round(hfd * spm_share).astype(np.int64)
+    out["spm_reported_liheap"] = np.round(heng * spm_share).astype(np.int64)
+    out["opm_reported_snap"] = np.round(hfd * opm_share).astype(np.int64)
+    out["opm_reported_liheap"] = np.round(heng * opm_share).astype(np.int64)
 
     return out.reset_index(drop=True)
 

@@ -28,6 +28,7 @@ from .export import (
 from .reference import (
     REFERENCE_YEARS,
     inflation_factor,
+    load_ce_components,
     load_fpl_guidelines,
     load_inflation_indices,
     load_opm_threshold_matrices,
@@ -58,6 +59,7 @@ __all__ = [
     "generate_stata_do",
     "inflation_factor",
     "load_asec_microdata",
+    "load_ce_components",
     "load_fpl_guidelines",
     "load_inflation_indices",
     "load_opm_threshold_matrices",
