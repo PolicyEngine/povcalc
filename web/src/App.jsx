@@ -127,6 +127,28 @@ const VARIANT_PRESETS = {
       housing_tenure_split: false,
     }),
   },
+  spm_taxsim: {
+    label: "SPM with NBER TAXSIM 35 taxes",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      tax_model: "taxsim",
+    }),
+  },
+  spm_pe_tax: {
+    label: "SPM with PolicyEngine US taxes",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      tax_model: "policyengine",
+    }),
+  },
+  spm_pe_all: {
+    label: "SPM with PolicyEngine US taxes & transfers",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      tax_model: "policyengine",
+      transfer_source: "policyengine",
+    }),
+  },
 };
 
 function fmtDelta(v) {
@@ -204,9 +226,12 @@ export default function App() {
 
   const liveSeries = useMemo(() => {
     if (!refData) return YEARS.map(() => null);
-    return YEARS.map((yr) =>
-      bundles[yr] ? evaluateBundle(bundles[yr], refData, spec).all_pct : null,
-    );
+    return YEARS.map((yr) => {
+      if (!bundles[yr]) return null;
+      const r = evaluateBundle(bundles[yr], refData, spec);
+      if (!r.tax_model_available || !r.transfer_source_available) return null;
+      return r.all_pct;
+    });
   }, [bundles, refData, spec]);
 
   const updateToggle = (key, value) => {
@@ -619,9 +644,13 @@ export default function App() {
               <Accordion
                 title="Data sources & models"
                 meta={
-                  spec.transfer_source === "reported_dollars_only"
-                    ? "Dollars only"
-                    : "CPS ASEC"
+                  spec.tax_model === "policyengine" || spec.transfer_source === "policyengine"
+                    ? "PolicyEngine"
+                    : spec.tax_model === "taxsim"
+                      ? "TAXSIM 35"
+                      : spec.transfer_source === "reported_dollars_only"
+                        ? "Dollars only"
+                        : "CPS ASEC"
                 }
                 open={openGroup === "sources"}
                 onToggle={() => setOpenGroup(openGroup === "sources" ? null : "sources")}
@@ -633,12 +662,8 @@ export default function App() {
                     onChange={(e) => updateToggle("tax_model", e.target.value)}
                   >
                     <option value="census_tax_model">Census Tax Model</option>
-                    <option value="taxsim" disabled>
-                      NBER TAXSIM (Python overlay)
-                    </option>
-                    <option value="policyengine" disabled>
-                      PolicyEngine US (Python overlay)
-                    </option>
+                    <option value="taxsim">NBER TAXSIM 35</option>
+                    <option value="policyengine">PolicyEngine US</option>
                   </select>
                 </div>
                 <div className="field">
@@ -653,15 +678,19 @@ export default function App() {
                     <option value="reported_dollars_only">
                       Reported dollars only
                     </option>
-                    <option value="policyengine" disabled>
-                      PolicyEngine US (Python overlay)
-                    </option>
+                    <option value="policyengine">PolicyEngine US (modeled)</option>
                   </select>
                 </div>
                 {spec.transfer_source === "reported_dollars_only" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted)", margin: "2px 0 0" }}>
                     Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP (HENGVAL); sets
                     yes/no-only Census-valued housing, lunch, WIC &amp; broadband to $0.
+                  </p>
+                )}
+                {spec.transfer_source === "policyengine" && (
+                  <p style={{ fontSize: 11.5, color: "var(--muted)", margin: "2px 0 0" }}>
+                    PolicyEngine US statutory SNAP, SSI, TANF, WIC &amp; school meals
+                    (full eligible take-up; keeps CPS ASEC housing, LIHEAP &amp; ACP).
                   </p>
                 )}
               </Accordion>

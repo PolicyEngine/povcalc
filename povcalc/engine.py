@@ -8,6 +8,8 @@ HHS FPL, HIPM, Pilot PPM, and arbitrary custom combinations).
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -55,6 +57,31 @@ TRANSFER_OVERLAY_COLUMNS: Tuple[str, ...] = (
     "wic",
     "broadband",
 )
+
+
+def default_overlay_cache_dir() -> Path:
+    env = os.environ.get("POVCALC_OVERLAY_CACHE")
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / ".cache" / "povcalc" / "overlays"
+
+
+def load_cached_overlays(
+    reference_year: int,
+    cache_dir: Optional[Path] = None,
+) -> Dict[str, pd.DataFrame]:
+    """Load any precomputed TAXSIM / PolicyEngine overlays cached for ``reference_year``."""
+    base = default_overlay_cache_dir() if cache_dir is None else Path(cache_dir)
+    out: Dict[str, pd.DataFrame] = {}
+    candidates = (
+        ("taxsim", base / f"taxsim_{reference_year}.csv.gz"),
+        ("policyengine_tax", base / f"policyengine_tax_{reference_year}.csv.gz"),
+        ("policyengine_transfer", base / f"policyengine_transfer_{reference_year}.csv.gz"),
+    )
+    for key, path in candidates:
+        if path.exists():
+            out[key] = pd.read_csv(path)
+    return out
 
 
 def _weighted_rate(poor: np.ndarray, weights: np.ndarray) -> float:
@@ -299,7 +326,16 @@ def _resolve_tax_vectors(
     if overlays is not None:
         ov_df = overlays.get("tax")
         if ov_df is None:
+            ov_df = overlays.get(f"{spec.tax_model}_tax")
+        if ov_df is None:
             ov_df = overlays.get(spec.tax_model)
+    else:
+        cached = load_cached_overlays(int(df["reference_year"].iloc[0]))
+        cand = cached.get(f"{spec.tax_model}_tax")
+        if cand is None:
+            cand = cached.get(spec.tax_model)
+        if cand is not None and len(cand) == len(df):
+            ov_df = cand
     if ov_df is None:
         raise ValueError(
             f"tax_model={spec.tax_model!r} is not bundled in CPS ASEC public-use files. "
@@ -364,7 +400,14 @@ def _resolve_transfer_vectors(
     if overlays is not None:
         ov_df = overlays.get("transfer")
         if ov_df is None:
+            ov_df = overlays.get("policyengine_transfer")
+        if ov_df is None:
             ov_df = overlays.get("policyengine")
+    else:
+        cached = load_cached_overlays(int(df["reference_year"].iloc[0]))
+        cand = cached.get("policyengine_transfer")
+        if cand is not None and len(cand) == len(df):
+            ov_df = cand
     if ov_df is None:
         raise ValueError(
             "transfer_source='policyengine' is not bundled in CPS ASEC public-use files. "

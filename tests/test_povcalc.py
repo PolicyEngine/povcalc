@@ -325,7 +325,7 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     # External tax & transfer model overlays (TAXSIM / PolicyEngine / reported taxes)
     taxsim_spec = PovertyMeasure.from_preset("spm", tax_model="taxsim")
     with pytest.raises(ValueError, match="taxsim"):
-        evaluate_measure(df, taxsim_spec)
+        evaluate_measure(df, taxsim_spec, overlays={})
     pe_tax_df = pd.DataFrame(
         {
             "PH_SEQ": df["PH_SEQ"],
@@ -343,7 +343,7 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
 
     pe_tr_spec = PovertyMeasure.from_preset("spm", transfer_source="policyengine")
     with pytest.raises(ValueError, match="policyengine"):
-        evaluate_measure(df, pe_tr_spec)
+        evaluate_measure(df, pe_tr_spec, overlays={})
     pe_tr_df = pd.DataFrame(
         {
             "PH_SEQ": df["PH_SEQ"],

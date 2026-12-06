@@ -114,7 +114,7 @@ export function TrendChart({ years, series }) {
                   <circle cx={p.x} cy={p.y} r={s.dashed ? 3 : 4.2} fill={s.color}>
                     <title>{`${s.name} (${p.yr}): ${p.v.toFixed(2)}%`}</title>
                   </circle>
-                  {!s.dashed && (
+                  {!s.dashed && i < pts.length - 1 && (
                     <text
                       x={p.x}
                       y={p.y - 9}
@@ -144,7 +144,7 @@ export function TrendChart({ years, series }) {
             fontWeight={el.dashed ? "600" : "700"}
             fill={el.color}
           >
-            {el.v.toFixed(1)}%
+            {el.dashed ? el.v.toFixed(1) : el.v.toFixed(2)}%
           </text>
         ))}
       </svg>

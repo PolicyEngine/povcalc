@@ -24,6 +24,7 @@ from povcalc import (
     ASEC_RELEASES,
     PRESETS,
     REFERENCE_YEARS,
+    PovertyMeasure,
     compute_marginal_element_effects,
     compute_opm_to_spm_bridge,
     compute_shapley_opm_to_spm,
@@ -40,6 +41,7 @@ from povcalc import (
     verify_microdata_identities,
     write_web_unit_bundle,
 )
+from povcalc.engine import load_cached_overlays
 
 REPO = Path(__file__).resolve().parent.parent
 RECEIPT_OUT = REPO / "povcalc" / "data" / "receipt_2021_2025.json"
@@ -52,6 +54,7 @@ def main() -> None:
     shapleys = {}
     marginals = {}
     presets_by_year = {}
+    model_comparisons = {}
     opm_sweeps = {}
     spm_sweeps = {}
     bundle_sizes = {}
@@ -71,6 +74,40 @@ def main() -> None:
             name: evaluate_measure(df, spec)
             for name, spec in PRESETS.items()
         }
+        ov = load_cached_overlays(ry)
+        mc: dict[str, object] = {}
+        if "taxsim" in ov:
+            mc["spm_taxsim"] = evaluate_measure(
+                df,
+                PovertyMeasure.from_preset("spm", tax_model="taxsim"),
+                overlays={"tax": ov["taxsim"]},
+            )
+        if "policyengine_tax" in ov:
+            mc["spm_policyengine_tax"] = evaluate_measure(
+                df,
+                PovertyMeasure.from_preset("spm", tax_model="policyengine"),
+                overlays={"tax": ov["policyengine_tax"]},
+            )
+        if "policyengine_transfer" in ov:
+            mc["spm_policyengine_transfers"] = evaluate_measure(
+                df,
+                PovertyMeasure.from_preset("spm", transfer_source="policyengine"),
+                overlays={"transfer": ov["policyengine_transfer"]},
+            )
+        if "policyengine_tax" in ov and "policyengine_transfer" in ov:
+            mc["spm_policyengine_all"] = evaluate_measure(
+                df,
+                PovertyMeasure.from_preset(
+                    "spm",
+                    tax_model="policyengine",
+                    transfer_source="policyengine",
+                ),
+                overlays={
+                    "tax": ov["policyengine_tax"],
+                    "transfer": ov["policyengine_transfer"],
+                },
+            )
+        model_comparisons[str(ry)] = mc
         opm_sweeps[str(ry)] = evaluate_inflation_index_sweep(
             df, preset="opm", anchor_year=2021
         )
@@ -117,6 +154,7 @@ def main() -> None:
         },
         "marginal_element_effects": marginals,
         "presets": presets_by_year,
+        "model_comparisons": model_comparisons,
         "inflation_sweeps_from_2021": {
             "opm": opm_sweeps,
             "spm_anchored": spm_sweeps,

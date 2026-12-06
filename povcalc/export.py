@@ -5,12 +5,13 @@ from __future__ import annotations
 import gzip
 import json
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Mapping, Optional
 
 import numpy as np
 import pandas as pd
 
 from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
+from .engine import _align_and_sum_overlay, load_cached_overlays
 from .reference import (
     inflation_factor,
     load_fpl_guidelines,
@@ -325,9 +326,20 @@ def generate_stata_do(
     return "\n".join(lines) + "\n"
 
 
-def build_web_unit_bundle(df: pd.DataFrame) -> Dict[str, object]:
-    """Pack unit-level columnar arrays for instant (<5ms) browser evaluation."""
+def build_web_unit_bundle(
+    df: pd.DataFrame,
+    overlays: Optional[Mapping[str, pd.DataFrame]] = None,
+) -> Dict[str, object]:
+    """Pack unit-level columnar arrays (incl. TAXSIM & PolicyEngine overlays)."""
     ref_year = int(df["reference_year"].iloc[0])
+    if overlays is None:
+        ov = {
+            k: v
+            for k, v in load_cached_overlays(ref_year).items()
+            if len(v) == len(df)
+        }
+    else:
+        ov = dict(overlays)
 
     def _agg_weights(frame: pd.DataFrame, key_col: str) -> pd.DataFrame:
         w = frame["weight"].to_numpy(dtype=np.float64)
@@ -524,9 +536,54 @@ def build_web_unit_bundle(df: pd.DataFrame) -> Dict[str, object]:
         "orsh_thresh": split_orsh.tolist(),
     }
 
+    def _pack_overlay_cols(
+        frame: pd.DataFrame, key_col: str, unit_index: pd.Index, target: Dict[str, object]
+    ) -> None:
+        uid = frame[key_col]
+        first_mask = ~uid.duplicated(keep="first")
+        first_uid = uid[first_mask]
+        pos_map = pd.Series(np.flatnonzero(first_mask), index=first_uid.to_numpy())
+        take_pos = pos_map.loc[unit_index].to_numpy(dtype=np.int64)
+
+        tax_cols = ("fedtax_bc", "eitc", "actc", "other_credits", "sttax", "fica")
+        tax_short = ("fedtax_bc", "eitc", "actc", "oth_cred", "sttax", "fica")
+        for ov_key, prefix in (("taxsim", "ts_"), ("policyengine_tax", "pe_")):
+            if ov_key in ov:
+                summed = _align_and_sum_overlay(frame, ov[ov_key], uid, tax_cols)
+                for col, short in zip(tax_cols, tax_short):
+                    arr = summed.get(col)
+                    if arr is not None:
+                        target[f"{prefix}{short}"] = np.round(arr[take_pos]).astype(int).tolist()
+
+        if "policyengine_transfer" in ov:
+            tr_cols = ("ssi", "tanf", "snap", "housing", "school_lunch", "liheap", "wic", "broadband")
+            tr_short = ("ssi", "tanf", "snap", "house", "lunch", "liheap", "wic", "bb")
+            summed = _align_and_sum_overlay(
+                frame, ov["policyengine_transfer"], uid, tr_cols
+            )
+            for col, short in zip(tr_cols, tr_short):
+                arr = summed.get(col)
+                if arr is not None:
+                    target[f"pe_{short}"] = np.round(arr[take_pos]).astype(int).tolist()
+
+    _pack_overlay_cols(df, "SPM_ID", cohab_w.index, cohab_cols)
+    _pack_overlay_cols(rel_df, "opm_unit_id", rel_w.index, rel_cols)
+    _pack_overlay_cols(rel_df, "split_unit_id", split_w.index, split_cols)
+
+    avail_tax = ["census_tax_model"]
+    if "taxsim" in ov:
+        avail_tax.append("taxsim")
+    if "policyengine_tax" in ov:
+        avail_tax.append("policyengine")
+    avail_transfer = ["reported_receipt", "reported_dollars_only"]
+    if "policyengine_transfer" in ov:
+        avail_transfer.append("policyengine")
+
     return {
         "reference_year": ref_year,
         "weight_scale": 100,
+        "available_tax_models": avail_tax,
+        "available_transfer_sources": avail_transfer,
         "n_cohabiting_units": len(cohab_u),
         "n_related_units": len(rel_u),
         "n_split_related_units": len(split_u),
@@ -536,9 +593,13 @@ def build_web_unit_bundle(df: pd.DataFrame) -> Dict[str, object]:
     }
 
 
-def write_web_unit_bundle(df: pd.DataFrame, out_path: Path) -> int:
+def write_web_unit_bundle(
+    df: pd.DataFrame,
+    out_path: Path,
+    overlays: Optional[Mapping[str, pd.DataFrame]] = None,
+) -> int:
     """Write gzipped compact unit bundle and return compressed byte size."""
-    bundle = build_web_unit_bundle(df)
+    bundle = build_web_unit_bundle(df, overlays=overlays)
     raw = json.dumps(bundle, separators=(",", ":")).encode("utf-8")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(out_path, "wb", compresslevel=6) as gz:

@@ -376,6 +376,41 @@ export function evaluateBundle(bundle, refData, spec) {
     !ancYr;
 
   const isReportedDollarsOnly = spec.transfer_source === "reported_dollars_only";
+  const isPeTransfers = spec.transfer_source === "policyengine" && Boolean(u.pe_snap);
+
+  // Select tax model arrays (Census Tax Model, NBER TAXSIM 35, or PolicyEngine US)
+  let taxFedBc = u.fedtax_bc;
+  let taxEitc = u.eitc;
+  let taxActc = u.actc;
+  let taxOthCred = u.oth_cred;
+  let taxSt = u.sttax;
+  let taxFica = u.fica;
+  let taxModelAvailable = true;
+  if (spec.tax_model === "taxsim") {
+    if (u.ts_fedtax_bc) {
+      taxFedBc = u.ts_fedtax_bc;
+      taxEitc = u.ts_eitc;
+      taxActc = u.ts_actc;
+      taxOthCred = u.ts_oth_cred;
+      taxSt = u.ts_sttax;
+      taxFica = u.ts_fica;
+    } else {
+      taxModelAvailable = false;
+    }
+  } else if (spec.tax_model === "policyengine") {
+    if (u.pe_fedtax_bc) {
+      taxFedBc = u.pe_fedtax_bc;
+      taxEitc = u.pe_eitc;
+      taxActc = u.pe_actc;
+      taxOthCred = u.pe_oth_cred;
+      taxSt = u.pe_sttax;
+      taxFica = u.pe_fica;
+    } else {
+      taxModelAvailable = false;
+    }
+  }
+  const transferSourceAvailable =
+    spec.transfer_source !== "policyengine" || isPeTransfers;
 
   const geoMultAt = (i) => {
     if (spec.geographic_adjustment === "none") return 1.0;
@@ -428,23 +463,37 @@ export function evaluateBundle(bundle, refData, spec) {
     // 1. Resources
     let res = u.cash[i];
     if (!spec.include_social_security) res -= u.ss[i];
-    if (!spec.include_ssi) res -= u.ssi[i];
-    if (!spec.include_tanf) res -= u.tanf[i];
+    if (isPeTransfers) {
+      if (spec.include_ssi) res += u.pe_ssi[i] - u.ssi[i];
+      else res -= u.ssi[i];
+      if (spec.include_tanf) res += u.pe_tanf[i] - u.tanf[i];
+      else res -= u.tanf[i];
+    } else {
+      if (!spec.include_ssi) res -= u.ssi[i];
+      if (!spec.include_tanf) res -= u.tanf[i];
+    }
     if (!spec.include_unemployment_insurance) res -= u.ui[i];
     if (!spec.include_workers_comp) res -= u.wc[i];
     if (!spec.include_child_support_received) res -= u.csp_rec[i];
 
     // Taxes, credits, and MOOP work on BOTH sharing units
-    if (spec.include_federal_income_tax) res -= u.fedtax_bc[i];
-    if (spec.include_eitc) res += u.eitc[i];
-    if (spec.include_refundable_ctc) res += u.actc[i];
-    if (spec.include_other_refundable_credits) res += u.oth_cred[i];
-    if (spec.include_state_income_tax) res -= u.sttax[i];
-    if (spec.include_payroll_tax) res -= u.fica[i];
+    if (spec.include_federal_income_tax) res -= taxFedBc[i];
+    if (spec.include_eitc) res += taxEitc[i];
+    if (spec.include_refundable_ctc) res += taxActc[i];
+    if (spec.include_other_refundable_credits) res += taxOthCred[i];
+    if (spec.include_state_income_tax) res -= taxSt[i];
+    if (spec.include_payroll_tax) res -= taxFica[i];
     if (spec.deduct_medical_oop) res -= u.moop[i];
 
-    // In-kind transfers: reported-dollars-only vs CPS ASEC reported receipt + Census valuation
-    if (isReportedDollarsOnly) {
+    // In-kind transfers: PolicyEngine US, reported-dollars-only, or CPS ASEC reported receipt
+    if (isPeTransfers) {
+      if (spec.include_snap) res += u.pe_snap[i];
+      if (spec.include_housing_subsidies) res += u.pe_house[i];
+      if (spec.include_school_lunch) res += u.pe_lunch[i];
+      if (spec.include_liheap) res += u.pe_liheap[i];
+      if (spec.include_wic) res += u.pe_wic[i];
+      if (spec.include_broadband_subsidies) res += u.pe_bb[i];
+    } else if (isReportedDollarsOnly) {
       if (spec.include_snap) res += u.rep_snap[i];
       if (spec.include_liheap) res += u.rep_liheap[i];
       // Housing, school lunch, WIC, broadband are yes/no-only in ASEC ($0 here)
@@ -598,6 +647,8 @@ export function evaluateBundle(bundle, refData, spec) {
   return {
     reference_year: yr,
     n_units: n,
+    tax_model_available: taxModelAvailable,
+    transfer_source_available: transferSourceAvailable,
     elapsed_ms: Math.round((performance.now() - t0) * 10) / 10,
     all_pct: pct(poorAll, totAll),
     child_pct: pct(poorChild, totChild),
