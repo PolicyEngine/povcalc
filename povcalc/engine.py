@@ -280,6 +280,13 @@ def compute_thresholds(
             raise ValueError("threshold_base='ppm' requires unit='spm'.")
         cfg = load_ppm_benchmarks()
         yr_cfg = cfg["years"][str(ref_year)]
+        anc_yr = spec.anchor_year
+        anc_cfg = yr_cfg if anc_yr is None else cfg["years"][str(anc_yr)]
+        factor = (
+            1.0
+            if anc_yr is None
+            else inflation_factor(spec.inflation_index, anc_yr, ref_year)
+        )
         eq_scale = (
             _nas_equivalence_scale(
                 df, "spm", spec.nas_child_weight, spec.nas_economy_scale
@@ -288,20 +295,34 @@ def compute_thresholds(
             else df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64)
         )
         # 1. Food need: USDA Thrifty Food Plan (4-person ref * equiv scale)
-        food_need = float(yr_cfg["tfp_4p_monthly"]) * 12.0 * eq_scale
+        food_need = (
+            float(anc_cfg["tfp_4p_monthly"]) * 12.0 * factor * eq_scale
+        )
         # 2. Housing need: HUD/NLIHC 2BR FMR * bedroom size scale * geoadj
-        housing_need = _ppm_fmr_unit(df, ref_year, spec.geographic_adjustment)
-        # 3. Other basic needs (clothing, utilities/telecom, household supplies)
-        other_need = float(yr_cfg["other_base_4p_annual"]) * eq_scale
-        # 4. Health insurance need (ACA Silver benchmark / Medicare by member age)
-        health_need = df["ppm_unit_hin"].to_numpy(dtype=np.float64)
-        total_thresh = food_need + housing_need + other_need + health_need
-        if spec.anchor_year is not None and spec.anchor_year != ref_year:
-            # Optional inflation re-indexing relative to anchor year
-            factor = inflation_factor(
-                spec.inflation_index, spec.anchor_year, ref_year
+        if anc_yr is None:
+            housing_need = _ppm_fmr_unit(
+                df, ref_year, spec.geographic_adjustment
             )
-            meta["anchor_year"] = spec.anchor_year
+        else:
+            housing_need = (
+                _ppm_fmr_unit(df, anc_yr, spec.geographic_adjustment) * factor
+            )
+        # 3. Other basic needs (clothing, utilities/telecom, household supplies)
+        other_need = float(anc_cfg["other_base_4p_annual"]) * factor * eq_scale
+        # 4. Health insurance need (ACA Silver benchmark / Medicare by member age)
+        h_scale = (
+            1.0
+            if anc_yr is None
+            else (
+                float(anc_cfg["aca_silver_40_monthly"])
+                / float(yr_cfg["aca_silver_40_monthly"])
+            )
+            * factor
+        )
+        health_need = df["ppm_unit_hin"].to_numpy(dtype=np.float64) * h_scale
+        total_thresh = food_need + housing_need + other_need + health_need
+        if anc_yr is not None:
+            meta["anchor_year"] = anc_yr
             meta["inflation_index"] = spec.inflation_index
             meta["inflation_factor"] = round(factor, 6)
         return np.round(total_thresh) * float(spec.multiplier), meta

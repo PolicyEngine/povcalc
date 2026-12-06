@@ -366,7 +366,7 @@ export default function App() {
             <aside className="rail">
               <div className="section-title">Threshold</div>
               <div className="field">
-                <label>Anchor & inflation index</label>
+                <label>Threshold indexing</label>
                 <select
                   value={spec.anchor_year === null ? "none" : String(spec.anchor_year)}
                   onChange={(e) =>
@@ -376,7 +376,15 @@ export default function App() {
                     )
                   }
                 >
-                  <option value="none">Contemporaneous</option>
+                  <option value="none">
+                    {spec.threshold_base === "spm"
+                      ? "Contemporaneous (BLS CE)"
+                      : spec.threshold_base === "fpl"
+                        ? "Contemporaneous (HHS annual)"
+                        : spec.threshold_base === "ppm"
+                          ? "Contemporaneous (Policy standards)"
+                          : "Official annual (Census CPI-U)"}
+                  </option>
                   {YEARS.map((yr) => (
                     <option key={yr} value={String(yr)}>
                       Anchored to {yr}
@@ -386,7 +394,7 @@ export default function App() {
               </div>
               {spec.anchor_year !== null && (
                 <div className="field">
-                  <label>Price index (24 BLS / BEA)</label>
+                  <label>Inflation index (24 BLS / BEA)</label>
                   <select
                     value={spec.inflation_index}
                     onChange={(e) => updateToggle("inflation_index", e.target.value)}

@@ -27,6 +27,7 @@ export function getInflationFactor(refData, indexName, fromYear, toYear) {
 export function defaultSpecForBase(base) {
   const spmOn = base === "spm";
   const ppmOn = base === "ppm";
+  const opmOn = base === "opm";
   const isSpmUnit = spmOn || ppmOn;
   return {
     base,
@@ -70,7 +71,8 @@ export function defaultSpecForBase(base) {
     equivalence_scale: "default", // "default" | "nas"
     nas_child_weight: 0.7,
     nas_economy_scale: 0.7,
-    anchor_year: null, // null or 2021..2025
+    // OPM is natively anchored and CPI-U uprated; SPM, HHS FPL, and Pilot PPM are contemporaneous by default
+    anchor_year: opmOn ? 2021 : null,
     inflation_index: "cpi_u",
     multiplier: 1.0,
   };
@@ -149,9 +151,16 @@ export function evaluateBundle(bundle, refData, spec) {
     ? refData.spm_base_thresholds[String(ancYr)]
     : spmBaseCur;
   const ppmYr = refData.ppm_benchmarks.years[yrStr];
-  const tfpAnnual = ppmYr.tfp_4p_monthly * 12.0;
+  const ppmAncYr = ancYr
+    ? refData.ppm_benchmarks.years[String(ancYr)]
+    : ppmYr;
+  const tfpAnnual = ppmAncYr.tfp_4p_monthly * 12.0 * infFactor;
   const fmrAnnual = ppmYr.fmr_2br_monthly * 12.0;
-  const otherAnnual = ppmYr.other_base_4p_annual;
+  const fmrAncAnnual = ppmAncYr.fmr_2br_monthly * 12.0 * infFactor;
+  const otherAnnual = ppmAncYr.other_base_4p_annual * infFactor;
+  const ppmHealthScale = ancYr
+    ? (ppmAncYr.aca_silver_40_monthly / ppmYr.aca_silver_40_monthly) * infFactor
+    : 1.0;
 
   const nasP = Number(spec.nas_child_weight) || 0.7;
   const nasF = Number(spec.nas_economy_scale) || 0.7;
@@ -235,7 +244,7 @@ export function evaluateBundle(bundle, refData, spec) {
     // 2. Threshold
     let thresh = 0;
     if (spec.threshold_base === "opm") {
-      if (!useSpm && !ancYr) {
+      if (!useSpm && (!ancYr || (ancYr === 2021 && spec.inflation_index === "cpi_u"))) {
         thresh = u.opm_thresh[i];
       } else {
         const np = Math.min(Math.max(nperArr[i], 1), 9);
@@ -291,9 +300,13 @@ export function evaluateBundle(bundle, refData, spec) {
         eq = Math.pow(ad + nasP * kidsArr[i], nasF) / nasRefNorm;
       }
       const foodNeed = tfpAnnual * eq;
+      const geo = spec.geographic_adjustment ? u.geo10k[i] / 10000.0 : 1.0;
+      const housingNeed = ancYr
+        ? fmrAncAnnual * housingSizeScale(nperArr[i]) * geo
+        : fmrUnit;
       const otherNeed = otherAnnual * eq;
-      const healthNeed = u.ppm_hin[i];
-      thresh = Math.round(foodNeed + fmrUnit + otherNeed + healthNeed) * mult;
+      const healthNeed = u.ppm_hin[i] * ppmHealthScale;
+      thresh = Math.round(foodNeed + housingNeed + otherNeed + healthNeed) * mult;
     }
 
     // 3. Accumulate subgroup weights
