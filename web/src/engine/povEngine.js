@@ -350,15 +350,21 @@ export function evaluateBundle(bundle, refData, spec) {
 }
 
 /**
- * Decode a gzipped unit bundle in the browser using native DecompressionStream.
+ * Decode a gzipped unit bundle in the browser, handling both transparently
+ * browser-decompressed responses (when the server sends Content-Encoding: gzip)
+ * and raw gzip payloads (detected via 0x1f 0x8b magic bytes).
  */
 export async function fetchGzipJson(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-  const ds = new DecompressionStream("gzip");
-  const stream = res.body.pipeThrough(ds);
-  const text = await new Response(stream).text();
-  return JSON.parse(text);
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    const ds = new DecompressionStream("gzip");
+    const stream = new Blob([buf]).stream().pipeThrough(ds);
+    const text = await new Response(stream).text();
+    return JSON.parse(text);
+  }
+  return JSON.parse(new TextDecoder("utf-8").decode(buf));
 }
 
 /**

@@ -5,8 +5,8 @@ import React from "react";
  */
 export function TrendChart({ years, series }) {
   const width = 760;
-  const height = 240;
-  const pad = { top: 20, right: 24, bottom: 32, left: 46 };
+  const height = 250;
+  const pad = { top: 24, right: 64, bottom: 32, left: 52 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -24,6 +24,21 @@ export function TrendChart({ years, series }) {
   const ticks = 4;
   const yTicks = Array.from({ length: ticks + 1 }, (_, i) => minV + (range * i) / ticks);
 
+  // Compute collision-free right-edge end labels for dashed reference lines
+  const endLabels = series
+    .map((s) => {
+      const lastIdx = s.values.length - 1;
+      const v = s.values[lastIdx];
+      return v == null ? null : { name: s.name, color: s.color, dashed: s.dashed, v, y: yOf(v) };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.y - b.y);
+  for (let i = 1; i < endLabels.length; i++) {
+    if (endLabels[i].y - endLabels[i - 1].y < 14) {
+      endLabels[i].y = endLabels[i - 1].y + 14;
+    }
+  }
+
   return (
     <div>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 6, fontSize: "0.8rem" }}>
@@ -31,11 +46,12 @@ export function TrendChart({ years, series }) {
           <span key={s.name} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <span
               style={{
-                width: 12,
+                width: 14,
                 height: 3,
                 background: s.color,
                 display: "inline-block",
                 borderRadius: 2,
+                opacity: s.dashed ? 0.75 : 1,
               }}
             />
             <strong>{s.name}</strong>
@@ -54,7 +70,7 @@ export function TrendChart({ years, series }) {
               strokeWidth="1"
             />
             <text
-              x={pad.left - 8}
+              x={pad.left - 10}
               y={yOf(t) + 4}
               textAnchor="end"
               fontSize="11"
@@ -78,7 +94,7 @@ export function TrendChart({ years, series }) {
         ))}
         {series.map((s) => {
           const pts = s.values
-            .map((v, i) => (v == null ? null : { x: xOf(i), y: yOf(v), v }))
+            .map((v, i) => (v == null ? null : { x: xOf(i), y: yOf(v), v, yr: years[i] }))
             .filter(Boolean);
           if (pts.length === 0) return null;
           const d = pts
@@ -90,27 +106,47 @@ export function TrendChart({ years, series }) {
                 d={d}
                 fill="none"
                 stroke={s.color}
-                strokeWidth={s.dashed ? 2 : 2.8}
+                strokeWidth={s.dashed ? 2 : 3}
                 strokeDasharray={s.dashed ? "5 4" : undefined}
               />
               {pts.map((p, i) => (
                 <g key={i}>
-                  <circle cx={p.x} cy={p.y} r={3.8} fill={s.color} />
-                  <text
-                    x={p.x}
-                    y={p.y - 8}
-                    textAnchor="middle"
-                    fontSize="10.5"
-                    fontWeight="600"
-                    fill={s.color}
-                  >
-                    {p.v.toFixed(2)}%
-                  </text>
+                  <circle cx={p.x} cy={p.y} r={s.dashed ? 3 : 4.2} fill={s.color}>
+                    <title>{`${s.name} (${p.yr}): ${p.v.toFixed(2)}%`}</title>
+                  </circle>
+                  {!s.dashed && (
+                    <text
+                      x={p.x}
+                      y={p.y - 9}
+                      textAnchor="middle"
+                      fontSize="11"
+                      fontWeight="700"
+                      fill={s.color}
+                      stroke="#ffffff"
+                      strokeWidth="3.5"
+                      paintOrder="stroke"
+                    >
+                      {p.v.toFixed(2)}%
+                    </text>
+                  )}
                 </g>
               ))}
             </g>
           );
         })}
+        {endLabels.map((el) => (
+          <text
+            key={el.name}
+            x={width - pad.right + 8}
+            y={el.y + 4}
+            textAnchor="start"
+            fontSize="10.5"
+            fontWeight={el.dashed ? "600" : "700"}
+            fill={el.color}
+          >
+            {el.v.toFixed(1)}%
+          </text>
+        ))}
       </svg>
     </div>
   );
