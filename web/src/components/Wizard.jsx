@@ -4,6 +4,7 @@ import { PeSelect } from "./PeSelect.jsx";
 
 const WIZARD_STEPS = [
   { id: "start", short: "Start", title: "Choose a starting point" },
+  { id: "data", short: "Data", title: "Which microdata?" },
   { id: "unit", short: "Unit", title: "Who shares resources?" },
   { id: "resources", short: "Income", title: "Income, taxes & transfers" },
   { id: "expenses", short: "Expenses", title: "Expenses & non-cash flows" },
@@ -255,6 +256,7 @@ export function Wizard({
   step,
   setStep,
   dataset = "cps",
+  onSwitchDataset,
   spec,
   activePreset,
   variantSelect,
@@ -396,6 +398,32 @@ export function Wizard({
                   value: k,
                   label: v.label,
                 }))}
+              />
+            </div>
+          </div>
+        );
+
+      case "data":
+        return (
+          <div className="wiz-step-body">
+            <p className="wiz-subtitle">
+              Choose the underlying US microdata file. The chart and poverty
+              rate update live.
+            </p>
+            <div className="wiz-card-stack">
+              <OptionCard
+                selected={dataset === "cps"}
+                title="CPS ASEC public-use microdata (2021–2025)"
+                badge="Default"
+                description="Census Bureau Annual Social and Economic Supplement (~144k persons/yr, 0 row-level PUMF mismatches). Supports survey-reported benefits, Census Tax Model, NBER TAXSIM 35, and PolicyEngine US overlays."
+                onClick={() => onSwitchDataset?.("cps")}
+              />
+              <OptionCard
+                selected={dataset === "microcosm"}
+                title="Microcosm US (2024–2025)"
+                badge="Calibrated"
+                description="PolicyEngine's fused multi-survey population (CPS + IRS PUF + ACS + SIPP + SCF) calibrated to administrative totals. Uses PolicyEngine US calculated taxes & transfers with calibrated take-up (no survey-reported values on PUF replicates)."
+                onClick={() => onSwitchDataset?.("microcosm")}
               />
             </div>
           </div>
@@ -1108,6 +1136,13 @@ export function WizardSummary({
         <div className="wiz-summary-section">
           <div className="wiz-summary-sec-head">
             <span>Dataset</span>
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => onEditStep(1)}
+            >
+              Edit
+            </button>
           </div>
           <div className="wiz-summary-row">
             <span>Microdata</span>
@@ -1125,7 +1160,7 @@ export function WizardSummary({
             <button
               type="button"
               className="text-btn"
-              onClick={() => onEditStep(1)}
+              onClick={() => onEditStep(2)}
             >
               Edit
             </button>
@@ -1142,7 +1177,7 @@ export function WizardSummary({
             <button
               type="button"
               className="text-btn"
-              onClick={() => onEditStep(2)}
+              onClick={() => onEditStep(3)}
             >
               Edit
             </button>
@@ -1192,7 +1227,7 @@ export function WizardSummary({
             <button
               type="button"
               className="text-btn"
-              onClick={() => onEditStep(3)}
+              onClick={() => onEditStep(4)}
             >
               Edit
             </button>
@@ -1217,7 +1252,7 @@ export function WizardSummary({
             <button
               type="button"
               className="text-btn"
-              onClick={() => onEditStep(4)}
+              onClick={() => onEditStep(5)}
             >
               Edit
             </button>

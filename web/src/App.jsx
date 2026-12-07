@@ -768,26 +768,6 @@ export default function App() {
                   All controls
                 </button>
               </div>
-              <div className="segment" role="tablist" aria-label="Dataset">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={dataset === "cps"}
-                  className={dataset === "cps" ? "active" : ""}
-                  onClick={() => switchDataset("cps")}
-                >
-                  CPS ASEC
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={dataset === "microcosm"}
-                  className={dataset === "microcosm" ? "active" : ""}
-                  onClick={() => switchDataset("microcosm")}
-                >
-                  Microcosm
-                </button>
-              </div>
               {configMode === "all" && (
                 <>
                   <div className="segment">
@@ -870,6 +850,7 @@ export default function App() {
                     step={wizardStep}
                     setStep={setWizardStep}
                     dataset={dataset}
+                    onSwitchDataset={switchDataset}
                     spec={spec}
                     activePreset={activePreset}
                     variantSelect={variantSelect}
@@ -885,7 +866,23 @@ export default function App() {
                 )
               ) : (
                 <>
-              <div className="section-title">Threshold</div>
+              <div className="section-title">Dataset</div>
+              <div className="field">
+                <PeSelect
+                  ariaLabel="Microdata dataset"
+                  size="sm"
+                  className="w-full"
+                  value={dataset}
+                  onValueChange={switchDataset}
+                  options={[
+                    { value: "cps", label: "CPS ASEC public-use (2021–2025)" },
+                    { value: "microcosm", label: "Microcosm US (2024–2025, calc)" },
+                  ]}
+                />
+              </div>
+              <div className="section-title" style={{ marginTop: 18 }}>
+                Threshold
+              </div>
               <div className="field">
                 <label>Structure</label>
                 <PeSelect
