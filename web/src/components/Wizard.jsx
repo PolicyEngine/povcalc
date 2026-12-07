@@ -151,8 +151,15 @@ function ToggleChip({ selected, onClick, children }) {
   );
 }
 
-export function buildScenarioQuery(spec, activePreset, variantSelect, year) {
+export function buildScenarioQuery(
+  spec,
+  activePreset,
+  variantSelect,
+  year,
+  dataset = "cps",
+) {
   const params = new URLSearchParams();
+  if (dataset !== "cps") params.set("dataset", dataset);
   if (year !== 2025) params.set("year", String(year));
   if (variantSelect) {
     params.set("variant", variantSelect);
@@ -165,12 +172,15 @@ export function buildScenarioQuery(spec, activePreset, variantSelect, year) {
   const base = defaultSpecForPreset("spm");
   let diffs = 0;
   for (const [k, v] of Object.entries(spec)) {
+    if (dataset === "microcosm" && (k === "tax_model" || k === "transfer_source")) {
+      continue;
+    }
     if (v !== base[k]) {
       params.set(k, v === null ? "null" : String(v));
       diffs += 1;
     }
   }
-  if (diffs === 0 && year === 2025) return "";
+  if (diffs === 0 && year === 2025 && dataset === "cps") return "";
   return params.toString();
 }
 
@@ -178,11 +188,16 @@ export function parseScenarioQuery(search, variantPresets) {
   const params = new URLSearchParams(search || "");
   if ([...params.keys()].length === 0) return null;
 
+  const dsRaw = params.get("dataset");
+  const dataset = dsRaw === "microcosm" ? "microcosm" : "cps";
+  const allowedYears =
+    dataset === "microcosm" ? [2024, 2025] : [2021, 2022, 2023, 2024, 2025];
   const yearRaw = Number(params.get("year"));
-  const year = [2021, 2022, 2023, 2024, 2025].includes(yearRaw) ? yearRaw : 2025;
+  const year = allowedYears.includes(yearRaw) ? yearRaw : 2025;
   const variant = params.get("variant");
   if (variant && variantPresets[variant]) {
     return {
+      dataset,
       year,
       activePreset: null,
       variantSelect: variant,
@@ -193,6 +208,7 @@ export function parseScenarioQuery(search, variantPresets) {
   const preset = params.get("preset");
   if (preset && ["opm", "spm", "fpl", "hipm", "ppm"].includes(preset)) {
     return {
+      dataset,
       year,
       activePreset: preset,
       variantSelect: "",
@@ -224,8 +240,9 @@ export function parseScenarioQuery(search, variantPresets) {
       changed = true;
     }
   }
-  if (!changed && !params.has("year")) return null;
+  if (!changed && !params.has("year") && !params.has("dataset")) return null;
   return {
+    dataset,
     year,
     activePreset: changed ? null : "spm",
     variantSelect: "",
@@ -237,6 +254,7 @@ export function parseScenarioQuery(search, variantPresets) {
 export function Wizard({
   step,
   setStep,
+  dataset = "cps",
   spec,
   activePreset,
   variantSelect,
@@ -512,49 +530,71 @@ export function Wizard({
               </div>
             </div>
 
-            <div className="wiz-subsection">
-              <span className="wiz-label">Tax model</span>
-              <div className="wiz-chip-group">
-                {Object.entries(TAX_MODEL_LABELS).map(([k, lbl]) => (
-                  <ToggleChip
-                    key={k}
-                    selected={spec.tax_model === k}
-                    onClick={() => updateToggle("tax_model", k)}
-                  >
-                    {lbl}
-                  </ToggleChip>
-                ))}
+            {dataset === "microcosm" ? (
+              <div className="wiz-subsection">
+                <span className="wiz-label">Tax &amp; transfer model</span>
+                <div className="wiz-chip-group">
+                  <span className="wiz-chip selected" style={{ cursor: "default" }}>
+                    PolicyEngine US (calculated)
+                  </span>
+                  <span className="wiz-chip selected" style={{ cursor: "default" }}>
+                    Calibrated take-up
+                  </span>
+                </div>
+                <p className="wiz-note">
+                  Microcosm fuses CPS, IRS PUF, ACS, SIPP &amp; SCF with
+                  calibrated administrative take-up. Survey-reported Census
+                  taxes and transfers do not apply to PUF replicates, so all
+                  taxes and transfers are calculated via PolicyEngine US.
+                </p>
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="wiz-subsection">
+                  <span className="wiz-label">Tax model</span>
+                  <div className="wiz-chip-group">
+                    {Object.entries(TAX_MODEL_LABELS).map(([k, lbl]) => (
+                      <ToggleChip
+                        key={k}
+                        selected={spec.tax_model === k}
+                        onClick={() => updateToggle("tax_model", k)}
+                      >
+                        {lbl}
+                      </ToggleChip>
+                    ))}
+                  </div>
+                </div>
 
-            <div className="wiz-subsection">
-              <span className="wiz-label">Transfer source</span>
-              <div className="wiz-chip-group">
-                {Object.entries(TRANSFER_SOURCE_LABELS).map(([k, lbl]) => (
-                  <ToggleChip
-                    key={k}
-                    selected={spec.transfer_source === k}
-                    onClick={() => updateToggle("transfer_source", k)}
-                  >
-                    {lbl}
-                  </ToggleChip>
-                ))}
-              </div>
-              {spec.transfer_source === "reported_dollars_only" && (
-                <p className="wiz-note">
-                  Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP (HENGVAL);
-                  sets yes/no-only Census-valued housing, lunch, WIC &amp;
-                  broadband to $0.
-                </p>
-              )}
-              {spec.transfer_source === "policyengine" && (
-                <p className="wiz-note">
-                  PolicyEngine US statutory SNAP, SSI, TANF, WIC &amp; school
-                  meals (full eligible take-up; keeps CPS ASEC housing, LIHEAP
-                  &amp; broadband).
-                </p>
-              )}
-            </div>
+                <div className="wiz-subsection">
+                  <span className="wiz-label">Transfer source</span>
+                  <div className="wiz-chip-group">
+                    {Object.entries(TRANSFER_SOURCE_LABELS).map(([k, lbl]) => (
+                      <ToggleChip
+                        key={k}
+                        selected={spec.transfer_source === k}
+                        onClick={() => updateToggle("transfer_source", k)}
+                      >
+                        {lbl}
+                      </ToggleChip>
+                    ))}
+                  </div>
+                  {spec.transfer_source === "reported_dollars_only" && (
+                    <p className="wiz-note">
+                      Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP
+                      (HENGVAL); sets yes/no-only Census-valued housing, lunch,
+                      WIC &amp; broadband to $0.
+                    </p>
+                  )}
+                  {spec.transfer_source === "policyengine" && (
+                    <p className="wiz-note">
+                      PolicyEngine US statutory SNAP, SSI, TANF, WIC &amp;
+                      school meals (full eligible take-up; keeps CPS ASEC
+                      housing, LIHEAP &amp; broadband).
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
 
             <div className="wiz-subsection">
               <button
@@ -994,6 +1034,7 @@ export function Wizard({
 }
 
 export function WizardSummary({
+  dataset = "cps",
   spec,
   activePreset,
   variantSelect,
@@ -1066,6 +1107,20 @@ export function WizardSummary({
       <div className="wiz-summary-card">
         <div className="wiz-summary-section">
           <div className="wiz-summary-sec-head">
+            <span>Dataset</span>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Microdata</span>
+            <strong>
+              {dataset === "microcosm"
+                ? "Microcosm US (2024–2025, calculated)"
+                : "CPS ASEC public-use (2021–2025)"}
+            </strong>
+          </div>
+        </div>
+
+        <div className="wiz-summary-section">
+          <div className="wiz-summary-sec-head">
             <span>Sharing unit</span>
             <button
               type="button"
@@ -1114,13 +1169,19 @@ export function WizardSummary({
           </div>
           <div className="wiz-summary-row">
             <span>Tax model</span>
-            <strong>{TAX_MODEL_LABELS[spec.tax_model] || spec.tax_model}</strong>
+            <strong>
+              {dataset === "microcosm"
+                ? "PolicyEngine US (calculated)"
+                : TAX_MODEL_LABELS[spec.tax_model] || spec.tax_model}
+            </strong>
           </div>
           <div className="wiz-summary-row">
             <span>Transfer source</span>
             <strong>
-              {TRANSFER_SOURCE_LABELS[spec.transfer_source] ||
-                spec.transfer_source}
+              {dataset === "microcosm"
+                ? "PolicyEngine US (calibrated take-up)"
+                : TRANSFER_SOURCE_LABELS[spec.transfer_source] ||
+                  spec.transfer_source}
             </strong>
           </div>
         </div>

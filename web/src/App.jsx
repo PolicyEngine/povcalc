@@ -22,6 +22,13 @@ import {
 import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2021, 2022, 2023, 2024, 2025];
+const MICROCOSM_YEARS = [2024, 2025];
+const CPS_ONLY_VARIANTS = new Set([
+  "spm_reported_transfers",
+  "spm_taxsim",
+  "spm_pe_tax",
+  "spm_pe_all",
+]);
 
 const TOP_PRESETS = [
   ["opm", "OPM"],
@@ -190,9 +197,27 @@ const TOP_TO_SUMMARY_KEY = {
   ppm: "ppm_pilot",
 };
 
-function lookupSummaryResult(summary, yr, activePreset, variantSelect) {
+function lookupSummaryResult(
+  summary,
+  yr,
+  activePreset,
+  variantSelect,
+  dataset = "cps",
+) {
   if (!summary) return null;
   const y = String(yr);
+  if (dataset === "microcosm") {
+    const mc = summary.microcosm;
+    if (!mc) return null;
+    if (variantSelect && VARIANT_TO_SUMMARY_KEY[variantSelect]) {
+      const [, key] = VARIANT_TO_SUMMARY_KEY[variantSelect];
+      return mc.presets?.[y]?.[key] || null;
+    }
+    if (activePreset && TOP_TO_SUMMARY_KEY[activePreset]) {
+      return mc.presets?.[y]?.[TOP_TO_SUMMARY_KEY[activePreset]] || null;
+    }
+    return null;
+  }
   if (variantSelect && VARIANT_TO_SUMMARY_KEY[variantSelect]) {
     const [section, key] = VARIANT_TO_SUMMARY_KEY[variantSelect];
     return summary[section]?.[y]?.[key] || null;
@@ -219,10 +244,12 @@ function Accordion({ title, meta, open, onToggle, children }) {
 
 export default function App() {
   const [tab, setTab] = useState("explore");
+  const [dataset, setDataset] = useState("cps");
   const [year, setYear] = useState(2025);
   const [summary, setSummary] = useState(null);
   const [refData, setRefData] = useState(null);
   const [bundles, setBundles] = useState({});
+  const [mcBundles, setMcBundles] = useState({});
   const [loadProgress, setLoadProgress] = useState({
     activeYear: 2025,
     stage: "downloading",
@@ -230,6 +257,8 @@ export default function App() {
     total: 0,
     pct: 0,
   });
+  const [mcLoadProgress, setMcLoadProgress] = useState(null);
+  const mcFetchStartedRef = useRef(false);
   const [error, setError] = useState(null);
 
   const [activePreset, setActivePreset] = useState("spm");
@@ -300,12 +329,80 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (dataset !== "microcosm" || mcFetchStartedRef.current) return;
+    mcFetchStartedRef.current = true;
+    let cancelled = false;
+    const base = import.meta.env.BASE_URL || "/";
+    (async () => {
+      for (const yr of [...MICROCOSM_YEARS].reverse()) {
+        if (cancelled) return;
+        setMcLoadProgress({
+          activeYear: yr,
+          stage: "downloading",
+          loaded: 0,
+          total: 0,
+          pct: 0,
+        });
+        try {
+          const b = await fetchGzipJson(
+            `${base}data/units_microcosm_${yr}.json.gz`,
+            (p) => {
+              if (!cancelled) {
+                setMcLoadProgress({ activeYear: yr, ...p });
+              }
+            },
+          );
+          if (!cancelled) {
+            setMcBundles((prev) => ({ ...prev, [yr]: b }));
+          }
+        } catch {
+          // Non-fatal; summary presets still display
+        }
+      }
+      if (!cancelled) {
+        setMcLoadProgress(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [dataset]);
+
+  const activeBundles = dataset === "microcosm" ? mcBundles : bundles;
+  const activeLoadProgress = dataset === "microcosm" ? mcLoadProgress : loadProgress;
+  const activeYears = dataset === "microcosm" ? MICROCOSM_YEARS : YEARS;
+  const availableVariantPresets = useMemo(() => {
+    if (dataset !== "microcosm") return VARIANT_PRESETS;
+    return Object.fromEntries(
+      Object.entries(VARIANT_PRESETS).filter(([k]) => !CPS_ONLY_VARIANTS.has(k)),
+    );
+  }, [dataset]);
+
+  const switchDataset = (nextDs) => {
+    setDataset(nextDs);
+    if (nextDs === "microcosm") {
+      if (!MICROCOSM_YEARS.includes(year)) setYear(2025);
+      if (variantSelect && CPS_ONLY_VARIANTS.has(variantSelect)) {
+        setVariantSelect("");
+        setActivePreset("spm");
+        setSpec(defaultSpecForPreset("spm"));
+      }
+    }
+  };
+
   const liveResult = useMemo(() => {
     if (!summary || !refData) return null;
-    if (bundles[year]) {
-      return evaluateBundle(bundles[year], refData, spec);
+    if (activeBundles[year]) {
+      return evaluateBundle(activeBundles[year], refData, spec);
     }
-    const cached = lookupSummaryResult(summary, year, activePreset, variantSelect);
+    const cached = lookupSummaryResult(
+      summary,
+      year,
+      activePreset,
+      variantSelect,
+      dataset,
+    );
     if (cached) {
       return {
         ...cached,
@@ -315,19 +412,28 @@ export default function App() {
       };
     }
     return null;
-  }, [bundles, refData, spec, year, summary, activePreset, variantSelect]);
+  }, [activeBundles, refData, spec, year, summary, activePreset, variantSelect, dataset]);
 
   const liveYearResults = useMemo(() => {
     if (!summary || !refData) return YEARS.map(() => null);
     return YEARS.map((yr) => {
-      if (bundles[yr]) {
-        const r = evaluateBundle(bundles[yr], refData, spec);
+      if (dataset === "microcosm" && !MICROCOSM_YEARS.includes(yr)) {
+        return null;
+      }
+      if (activeBundles[yr]) {
+        const r = evaluateBundle(activeBundles[yr], refData, spec);
         if (!r.tax_model_available || !r.transfer_source_available) return null;
         return r;
       }
-      return lookupSummaryResult(summary, yr, activePreset, variantSelect);
+      return lookupSummaryResult(
+        summary,
+        yr,
+        activePreset,
+        variantSelect,
+        dataset,
+      );
     });
-  }, [bundles, refData, spec, summary, activePreset, variantSelect]);
+  }, [activeBundles, refData, spec, summary, activePreset, variantSelect, dataset]);
 
   const liveSeries = useMemo(
     () => liveYearResults.map((r) => (r ? r.all_pct : null)),
@@ -380,6 +486,7 @@ export default function App() {
   useEffect(() => {
     const parsed = parseScenarioQuery(window.location.search, VARIANT_PRESETS);
     if (parsed) {
+      setDataset(parsed.dataset || "cps");
       setYear(parsed.year);
       setActivePreset(parsed.activePreset);
       setVariantSelect(parsed.variantSelect);
@@ -391,7 +498,13 @@ export default function App() {
 
   useEffect(() => {
     if (!urlSynced) return;
-    const qs = buildScenarioQuery(spec, activePreset, variantSelect, year);
+    const qs = buildScenarioQuery(
+      spec,
+      activePreset,
+      variantSelect,
+      year,
+      dataset,
+    );
     const nextUrl = qs
       ? `${window.location.pathname}?${qs}`
       : window.location.pathname;
@@ -399,7 +512,7 @@ export default function App() {
     if (nextUrl !== currentUrl) {
       window.history.replaceState(null, "", nextUrl);
     }
-  }, [urlSynced, spec, activePreset, variantSelect, year]);
+  }, [urlSynced, spec, activePreset, variantSelect, year, dataset]);
 
   const copyShareLink = () => {
     navigator.clipboard?.writeText(window.location.href);
@@ -420,9 +533,9 @@ export default function App() {
 
   const codeText = useMemo(() => {
     return codeTab === "python"
-      ? generatePythonSnippetFromSpec(spec, activePreset, year)
-      : generateStataSnippetFromSpec(spec, activePreset, year);
-  }, [codeTab, spec, activePreset, year]);
+      ? generatePythonSnippetFromSpec(spec, activePreset, year, dataset)
+      : generateStataSnippetFromSpec(spec, activePreset, year, dataset);
+  }, [codeTab, spec, activePreset, year, dataset]);
 
   if (error) {
     return (
@@ -509,7 +622,10 @@ export default function App() {
             values: YEARS.map((yr) => summary.presets[String(yr)].spm.all_pct),
           },
           {
-            name: "Selected measure",
+            name:
+              dataset === "microcosm"
+                ? "Selected (Microcosm)"
+                : "Selected measure",
             color: "#2c7a7b",
             values: liveSeries,
           },
@@ -651,6 +767,26 @@ export default function App() {
                   All controls
                 </button>
               </div>
+              <div className="segment" role="tablist" aria-label="Dataset">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={dataset === "cps"}
+                  className={dataset === "cps" ? "active" : ""}
+                  onClick={() => switchDataset("cps")}
+                >
+                  CPS ASEC
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={dataset === "microcosm"}
+                  className={dataset === "microcosm" ? "active" : ""}
+                  onClick={() => switchDataset("microcosm")}
+                >
+                  Microcosm
+                </button>
+              </div>
               {configMode === "all" && (
                 <>
                   <div className="segment">
@@ -674,7 +810,7 @@ export default function App() {
                       if (k) selectVariantPreset(k);
                       else setVariantSelect("");
                     }}
-                    options={Object.entries(VARIANT_PRESETS).map(([k, v]) => ({
+                    options={Object.entries(availableVariantPresets).map(([k, v]) => ({
                       value: k,
                       label: v.label,
                     }))}
@@ -699,7 +835,7 @@ export default function App() {
                 className="w-[88px]"
                 value={String(year)}
                 onValueChange={(v) => setYear(Number(v))}
-                options={[...YEARS].reverse().map((yr) => ({
+                options={[...activeYears].reverse().map((yr) => ({
                   value: String(yr),
                   label: String(yr),
                 }))}
@@ -714,10 +850,11 @@ export default function App() {
               {configMode === "guided" ? (
                 wizardComplete ? (
                   <WizardSummary
+                    dataset={dataset}
                     spec={spec}
                     activePreset={activePreset}
                     variantSelect={variantSelect}
-                    variantPresets={VARIANT_PRESETS}
+                    variantPresets={availableVariantPresets}
                     refData={refData}
                     copyLinkStatus={copyLinkStatus}
                     onCopyLink={copyShareLink}
@@ -731,10 +868,11 @@ export default function App() {
                   <Wizard
                     step={wizardStep}
                     setStep={setWizardStep}
+                    dataset={dataset}
                     spec={spec}
                     activePreset={activePreset}
                     variantSelect={variantSelect}
-                    variantPresets={VARIANT_PRESETS}
+                    variantPresets={availableVariantPresets}
                     years={YEARS}
                     refData={refData}
                     selectTopPreset={selectTopPreset}
@@ -999,17 +1137,30 @@ export default function App() {
               <Accordion
                 title="Data sources & models"
                 meta={
-                  spec.tax_model === "policyengine" || spec.transfer_source === "policyengine"
-                    ? "PolicyEngine"
-                    : spec.tax_model === "taxsim"
-                      ? "TAXSIM 35"
-                      : spec.transfer_source === "reported_dollars_only"
-                        ? "Dollars only"
-                        : "CPS ASEC"
+                  dataset === "microcosm"
+                    ? "Microcosm · PE calc"
+                    : spec.tax_model === "policyengine" ||
+                        spec.transfer_source === "policyengine"
+                      ? "PolicyEngine"
+                      : spec.tax_model === "taxsim"
+                        ? "TAXSIM 35"
+                        : spec.transfer_source === "reported_dollars_only"
+                          ? "Dollars only"
+                          : "CPS ASEC"
                 }
                 open={openGroup === "sources"}
                 onToggle={() => setOpenGroup(openGroup === "sources" ? null : "sources")}
               >
+                {dataset === "microcosm" ? (
+                  <p style={{ fontSize: 12, color: "var(--muted-foreground)", margin: 0, lineHeight: 1.5 }}>
+                    <strong>Microcosm US (2024–2025)</strong> fuses CPS ASEC, IRS PUF,
+                    ACS, SIPP &amp; SCF. Taxes and transfers are calculated via{" "}
+                    <strong>PolicyEngine US</strong> using Microcosm&apos;s calibrated
+                    administrative take-up draws (survey-reported values do not apply
+                    to PUF replicates).
+                  </p>
+                ) : (
+                  <>
                 <div className="field">
                   <label>Tax model</label>
                   <PeSelect
@@ -1051,6 +1202,8 @@ export default function App() {
                     PolicyEngine US statutory SNAP, SSI, TANF, WIC &amp; school meals
                     (full eligible take-up; keeps CPS ASEC housing, LIHEAP &amp; ACP).
                   </p>
+                )}
+                  </>
                 )}
               </Accordion>
 
@@ -1254,24 +1407,24 @@ export default function App() {
             </aside>
 
             <main className="results-canvas">
-              {loadProgress && !bundles[year] && (
+              {activeLoadProgress && !activeBundles[year] && (
                 <div className="pov-progress-banner" role="status" aria-live="polite">
                   <div className="pov-spinner" />
                   <span>
-                    {loadProgress.stage === "parsing"
-                      ? `Preparing ${loadProgress.activeYear} microdata…`
-                      : `Loading ${loadProgress.activeYear} CPS ASEC microdata for custom toggles${
-                          loadProgress.pct != null ? ` (${loadProgress.pct}%)` : "…"
+                    {activeLoadProgress.stage === "parsing"
+                      ? `Preparing ${activeLoadProgress.activeYear} ${dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata…`
+                      : `Loading ${activeLoadProgress.activeYear} ${dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata for custom toggles${
+                          activeLoadProgress.pct != null ? ` (${activeLoadProgress.pct}%)` : "…"
                         }`}
                   </span>
                   <div className="pov-progress-track">
                     <div
                       className={`pov-progress-fill${
-                        loadProgress.pct == null ? " indeterminate" : ""
+                        activeLoadProgress.pct == null ? " indeterminate" : ""
                       }`}
                       style={
-                        loadProgress.pct != null
-                          ? { width: `${loadProgress.pct}%` }
+                        activeLoadProgress.pct != null
+                          ? { width: `${activeLoadProgress.pct}%` }
                           : undefined
                       }
                     />
@@ -1284,9 +1437,11 @@ export default function App() {
                   <div>
                     <div className="hero-number">{liveResult.all_pct.toFixed(2)}%</div>
                     <div className="hero-caption">
-                      {year} US poverty rate · {(liveResult.poor_thousands / 1000).toFixed(1)}M people ·{" "}
-                      {fmtDelta(liveResult.all_pct - officialOpm.all_pct)} vs OPM ·{" "}
-                      {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs SPM
+                      {year} US poverty rate
+                      {dataset === "microcosm" ? " (Microcosm)" : ""} ·{" "}
+                      {(liveResult.poor_thousands / 1000).toFixed(1)}M people ·{" "}
+                      {fmtDelta(liveResult.all_pct - officialOpm.all_pct)} vs CPS OPM ·{" "}
+                      {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs CPS SPM
                     </div>
                   </div>
                   <div className="stat-line">
@@ -1322,7 +1477,7 @@ export default function App() {
                         Calculating custom {year} measure…
                       </div>
                       <div className="hero-caption" style={{ marginTop: 2 }}>
-                        Waiting for {year} CPS ASEC microdata bundle to finish downloading.
+                        Waiting for {year} {dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata bundle to finish downloading.
                       </div>
                     </div>
                   </div>
@@ -1361,13 +1516,17 @@ export default function App() {
                   </div>
                 </div>
                 <p className="chart-sub">
-                  {breakdown === "overall"
-                    ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC."
-                    : breakdown === "age"
-                      ? "Selected measure broken down by age group across CPS ASEC (2021–2025)."
-                      : breakdown === "housing"
-                        ? "Selected measure broken down by housing tenure across CPS ASEC (2021–2025)."
-                        : "Selected measure broken down by health insurance coverage across CPS ASEC (2021–2025)."}
+                  {dataset === "microcosm"
+                    ? breakdown === "overall"
+                      ? "Microcosm US (teal, 2024–2025 PolicyEngine calculated with calibrated take-up) vs. CPS ASEC Official OPM and Official SPM."
+                      : `Microcosm US (2024–2025) broken down by ${breakdown === "age" ? "age group" : breakdown === "housing" ? "housing tenure" : "health insurance coverage"}.`
+                    : breakdown === "overall"
+                      ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC."
+                      : breakdown === "age"
+                        ? "Selected measure broken down by age group across CPS ASEC (2021–2025)."
+                        : breakdown === "housing"
+                          ? "Selected measure broken down by housing tenure across CPS ASEC (2021–2025)."
+                          : "Selected measure broken down by health insurance coverage across CPS ASEC (2021–2025)."}
                 </p>
                 <TrendChart years={YEARS} series={chartSeries} />
               </div>
@@ -1409,11 +1568,9 @@ export default function App() {
                 {showCode && <pre className="code-box">{codeText}</pre>}
               </div>
               <p className="pov-pumf-note">
-                Computed from CPS ASEC public-use microdata (2021–2025; 0 row-level
-                mismatches against PUMF OPM/SPM indicators). Rates may differ
-                slightly (~0.0–0.1 pp) from published Census reports due to
-                public-use disclosure protections (top-coding, geographic masking,
-                and rounding).
+                {dataset === "microcosm"
+                  ? "Computed from PolicyEngine Microcosm US (microcosm-us-2024-national, populace-us-2024-spm-20260915) using PolicyEngine US calculated taxes and transfers with calibrated administrative take-up. Survey-reported values are not tracked on PUF replicates."
+                  : "Computed from CPS ASEC public-use microdata (2021–2025; 0 row-level mismatches against PUMF OPM/SPM indicators). Rates may differ slightly (~0.0–0.1 pp) from published Census reports due to public-use disclosure protections (top-coding, geographic masking, and rounding)."}
               </p>
             </main>
           </div>
@@ -1719,6 +1876,51 @@ export default function App() {
               </table>
             </div>
           </div>
+
+          {summary.microcosm?.audits && (
+            <div className="section-gap">
+              <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+                Microcosm US Calculated Verification ({summary.microcosm.release} · 2024–2025)
+              </h2>
+              <p className="chart-sub">
+                PolicyEngine US calculated taxes &amp; transfers with calibrated administrative take-up
+                ({summary.microcosm.build}). Verified unit-for-unit against PolicyEngine US{" "}
+                <code>in_poverty</code>.
+              </p>
+              <div className="table-scroll">
+                <table className="clean-table">
+                  <thead>
+                    <tr>
+                      <th>Year</th>
+                      <th className="num">Nonzero SPM Units</th>
+                      <th className="num">Weighted Pop</th>
+                      <th className="num">PE SPM</th>
+                      <th className="num">povcalc SPM</th>
+                      <th className="num">Unit Diffs</th>
+                      <th className="num">Microcosm OPM</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {MICROCOSM_YEARS.map((yr) => {
+                      const a = summary.microcosm.audits[String(yr)];
+                      if (!a) return null;
+                      return (
+                        <tr key={yr}>
+                          <td><strong>{yr}</strong></td>
+                          <td className="num">{a.n_spm_units_nonzero.toLocaleString()}</td>
+                          <td className="num">{a.weighted_pop_millions.toFixed(1)}M</td>
+                          <td className="num">{a.pe_spm_pct.toFixed(2)}%</td>
+                          <td className="num">{a.reconstructed_spm_pct.toFixed(2)}%</td>
+                          <td className="num neg">{a.spm_unit_mismatches}</td>
+                          <td className="num">{a.opm_pct.toFixed(2)}%</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
       </div>

@@ -278,14 +278,16 @@ function componentBasket2a2c(refData, yearStr, spec) {
  */
 export function evaluateBundle(bundle, refData, spec) {
   const t0 = performance.now();
-  const yr = bundle.reference_year;
+  const yr = bundle.reference_year ?? bundle.year;
   const yrStr = String(yr);
+  const isCalculatedOnly = Boolean(bundle.calculated_only);
 
   const useCohab =
     spec.pool_cohabiting_partners ||
     spec.pool_foster_children ||
     spec.pool_unrelated_children_under_15 ||
-    requiresCohabitingUnit(spec);
+    requiresCohabitingUnit(spec) ||
+    (isCalculatedOnly && usesAnyInkind(spec));
   const u = useCohab
     ? bundle.cohabiting
     : spec.pool_related_subfamilies || !bundle.split_related
@@ -375,10 +377,15 @@ export function evaluateBundle(bundle, refData, spec) {
     spec.equivalence_scale === "three_parameter" &&
     !ancYr;
 
-  const isReportedDollarsOnly = spec.transfer_source === "reported_dollars_only";
-  const isPeTransfers = spec.transfer_source === "policyengine" && Boolean(u.pe_snap);
+  const isReportedDollarsOnly =
+    !isCalculatedOnly && spec.transfer_source === "reported_dollars_only";
+  const isPeTransfers =
+    !isCalculatedOnly &&
+    spec.transfer_source === "policyengine" &&
+    Boolean(u.pe_snap);
 
-  // Select tax model arrays (Census Tax Model, NBER TAXSIM 35, or PolicyEngine US)
+  // Select tax model arrays (Census Tax Model, NBER TAXSIM 35, or PolicyEngine US).
+  // For calculated-only datasets (Microcosm), base arrays are already PolicyEngine US calculated.
   let taxFedBc = u.fedtax_bc;
   let taxEitc = u.eitc;
   let taxActc = u.actc;
@@ -386,7 +393,7 @@ export function evaluateBundle(bundle, refData, spec) {
   let taxSt = u.sttax;
   let taxFica = u.fica;
   let taxModelAvailable = true;
-  if (spec.tax_model === "taxsim") {
+  if (!isCalculatedOnly && spec.tax_model === "taxsim") {
     if (u.ts_fedtax_bc) {
       taxFedBc = u.ts_fedtax_bc;
       taxEitc = u.ts_eitc;
@@ -397,7 +404,7 @@ export function evaluateBundle(bundle, refData, spec) {
     } else {
       taxModelAvailable = false;
     }
-  } else if (spec.tax_model === "policyengine") {
+  } else if (!isCalculatedOnly && spec.tax_model === "policyengine") {
     if (u.pe_fedtax_bc) {
       taxFedBc = u.pe_fedtax_bc;
       taxEitc = u.pe_eitc;
@@ -410,7 +417,9 @@ export function evaluateBundle(bundle, refData, spec) {
     }
   }
   const transferSourceAvailable =
-    spec.transfer_source !== "policyengine" || isPeTransfers;
+    isCalculatedOnly ||
+    spec.transfer_source !== "policyengine" ||
+    isPeTransfers;
 
   const geoMultAt = (i) => {
     if (spec.geographic_adjustment === "none") return 1.0;
@@ -711,11 +720,20 @@ export async function fetchGzipJson(url, onProgress) {
   return JSON.parse(new TextDecoder("utf-8").decode(buf));
 }
 
-export function generatePythonSnippetFromSpec(spec, activePreset, year) {
+export function generatePythonSnippetFromSpec(
+  spec,
+  activePreset,
+  year,
+  dataset = "cps",
+) {
   const baseName = activePreset || "spm";
   const baseDef = defaultSpecForPreset(baseName);
+  const effectiveSpec =
+    dataset === "microcosm"
+      ? { ...spec, tax_model: "policyengine", transfer_source: "policyengine" }
+      : spec;
   const overrides = [];
-  for (const [k, v] of Object.entries(spec)) {
+  for (const [k, v] of Object.entries(effectiveSpec)) {
     if (v !== baseDef[k]) {
       const val =
         typeof v === "string"
@@ -740,6 +758,13 @@ export function generatePythonSnippetFromSpec(spec, activePreset, year) {
     overrides.length > 0
       ? `PovertyMeasure.from_preset(\n    "${presetKey}",\n${overrides.join("\n")}\n)`
       : `PovertyMeasure.from_preset("${presetKey}")`;
+  if (dataset === "microcosm") {
+    return `from povcalc import PovertyMeasure, evaluate_microcosm_measure
+
+# Microcosm US (populace-us-2024-spm-20260915): PolicyEngine US calculated taxes & calibrated take-up
+spec = ${body}
+print(evaluate_microcosm_measure(${year}, spec))`;
+  }
   return `from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata, verify_microdata_identities
 
 df = load_asec_microdata(${year})
@@ -749,8 +774,21 @@ spec = ${body}
 print(evaluate_measure(df, spec))`;
 }
 
-export function generateStataSnippetFromSpec(spec, activePreset, year) {
-  const py = generatePythonSnippetFromSpec(spec, activePreset, year);
+export function generateStataSnippetFromSpec(
+  spec,
+  activePreset,
+  year,
+  dataset = "cps",
+) {
+  const py = generatePythonSnippetFromSpec(spec, activePreset, year, dataset);
+  if (dataset === "microcosm") {
+    return `* Reproducible Stata 16+ bridge for Microcosm US (${year})
+version 16.0
+clear all
+python:
+${py}
+end`;
+  }
   return `* Reproducible Stata 16+ replication (RY${year})
 version 16.0
 clear all

@@ -25,6 +25,13 @@ from .export import (
     generate_stata_do,
     write_web_unit_bundle,
 )
+from .microcosm import (
+    MICROCOSM_BUILD,
+    MICROCOSM_RELEASE,
+    MICROCOSM_YEARS,
+    evaluate_microcosm_measure,
+    load_microcosm_bundle,
+)
 from .reference import (
     REFERENCE_YEARS,
     inflation_factor,
@@ -41,6 +48,9 @@ from .spec import PRESETS, PovertyMeasure
 
 __all__ = [
     "ASEC_RELEASES",
+    "MICROCOSM_BUILD",
+    "MICROCOSM_RELEASE",
+    "MICROCOSM_YEARS",
     "MicrodataAudit",
     "PRESETS",
     "PovertyMeasure",
@@ -55,6 +65,7 @@ __all__ = [
     "compute_trend_divergence",
     "evaluate_inflation_index_sweep",
     "evaluate_measure",
+    "evaluate_microcosm_measure",
     "generate_python_snippet",
     "generate_stata_do",
     "inflation_factor",
@@ -62,6 +73,7 @@ __all__ = [
     "load_ce_components",
     "load_fpl_guidelines",
     "load_inflation_indices",
+    "load_microcosm_bundle",
     "load_opm_threshold_matrices",
     "load_ppm_benchmarks",
     "load_spm_base_thresholds",
