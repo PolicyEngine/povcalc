@@ -50,6 +50,8 @@
   padding: 24px 28px 64px;
   font-feature-settings: "tnum" 1;
   color: var(--pe-text);
+  min-width: 0;
+  overflow-x: clip;
 }
 
 .pov-nav {
@@ -104,6 +106,8 @@
 /* Segmented control */
 .segment {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   background: var(--pe-subtle-bg);
   border: 1px solid var(--pe-border);
   border-radius: 8px;
@@ -146,8 +150,11 @@
 
 .inline-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 select.clean-select {
@@ -158,6 +165,8 @@ select.clean-select {
   padding: 6px 10px;
   font-size: 0.84rem;
   cursor: pointer;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .text-btn {
@@ -177,9 +186,14 @@ select.clean-select {
 /* Explorer layout */
 .explorer-layout {
   display: grid;
-  grid-template-columns: 290px 1fr;
+  grid-template-columns: 290px minmax(0, 1fr);
   gap: 36px;
   align-items: start;
+}
+
+.explorer-layout > main,
+.explorer-layout > .rail {
+  min-width: 0;
 }
 
 /* Left sidebar: calm accordion groups */
@@ -190,7 +204,7 @@ select.clean-select {
 
 @media (max-width: 860px) {
   .explorer-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
   .explorer-layout > main {
@@ -208,15 +222,27 @@ select.clean-select {
 @media (max-width: 640px) {
   .pov-tool-bar-inner {
     padding: 10px 16px;
+    gap: 10px;
+  }
+  .pov-nav {
+    gap: 14px;
   }
   .pov-shell {
-    padding: 16px 16px 48px;
+    padding: 16px 16px 64px;
   }
   .hero-number {
     font-size: 2.5rem;
   }
   .stat-item {
     text-align: left;
+  }
+  .segment button {
+    padding: 5px 10px;
+    font-size: 0.8rem;
+  }
+  .segment.sm button {
+    padding: 4px 8px;
+    font-size: 0.75rem;
   }
 }
 
@@ -378,6 +404,16 @@ select.clean-select {
 .drawer {
   border-top: 1px solid var(--pe-border);
   padding-top: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.drawer-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .code-box {
@@ -387,24 +423,115 @@ select.clean-select {
   border-radius: 8px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.78rem;
+  line-height: 1.5;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+  box-sizing: border-box;
   white-space: pre;
   margin: 10px 0 0;
 }
 
 /* Tables */
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-top: 14px;
+  border: 1px solid var(--pe-border);
+  border-radius: 8px;
+}
+
 .clean-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.85rem;
-  margin-top: 18px;
+  margin-top: 0;
 }
 
 .clean-table th,
 .clean-table td {
-  padding: 10px 8px;
+  padding: 10px 10px;
   border-bottom: 1px solid var(--pe-border);
   text-align: left;
+  white-space: nowrap;
+}
+
+.clean-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Compact mobile bar lists (OPM->SPM & Inflation) */
+.compact-bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.compact-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.compact-bar-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.84rem;
+  line-height: 1.3;
+}
+
+.compact-bar-label {
+  color: var(--pe-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compact-bar-val {
+  font-weight: 600;
+  flex-shrink: 0;
+  font-feature-settings: "tnum" 1;
+}
+
+.compact-div-track {
+  position: relative;
+  height: 10px;
+  background: var(--pe-subtle-bg);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.compact-div-axis {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: #94a3b8;
+}
+
+.compact-div-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  opacity: 0.88;
+}
+
+.compact-hbar-track {
+  height: 9px;
+  background: var(--pe-subtle-bg);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.compact-hbar-fill {
+  height: 100%;
+  border-radius: 999px;
 }
 
 .clean-table th {
@@ -485,6 +612,7 @@ select.clean-select {
 
 .pov-progress-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 8px 12px;

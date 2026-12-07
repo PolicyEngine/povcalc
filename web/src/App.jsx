@@ -1221,7 +1221,7 @@ export default function App() {
               </div>
 
               <div className="drawer">
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div className="drawer-header">
                   <button className="text-btn" onClick={() => setShowCode(!showCode)}>
                     {showCode ? "Hide Python / Stata code −" : "Export Python / Stata code +"}
                   </button>
@@ -1478,37 +1478,39 @@ export default function App() {
             Reconstructed from person-level income columns, FTYPE 3→1 pooling, official 48-cell
             OPM tables, and SPM resource identities across 2021–2025.
           </p>
-          <table className="clean-table">
-            <thead>
-              <tr>
-                <th>Year</th>
-                <th className="num">Persons</th>
-                <th className="num">Related Units</th>
-                <th className="num">Cohabiting Units</th>
-                <th className="num">FTOTVAL Diffs</th>
-                <th className="num">OPM Diffs</th>
-                <th className="num">SPM Res Diffs</th>
-                <th className="num">SPM Diffs</th>
-              </tr>
-            </thead>
-            <tbody>
-              {YEARS.map((yr) => {
-                const a = summary.microdata_audits[String(yr)];
-                return (
-                  <tr key={yr}>
-                    <td><strong>{yr}</strong></td>
-                    <td className="num">{a.n_persons.toLocaleString()}</td>
-                    <td className="num">{a.n_opm_units.toLocaleString()}</td>
-                    <td className="num">{a.n_spm_units.toLocaleString()}</td>
-                    <td className="num neg">{a.opm_ftotval_vs_raw21_mismatches}</td>
-                    <td className="num neg">{a.opm_poor_mismatches}</td>
-                    <td className="num neg">{a.spm_resources_mismatches}</td>
-                    <td className="num neg">{a.spm_poor_mismatches}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="table-scroll">
+            <table className="clean-table">
+              <thead>
+                <tr>
+                  <th>Year</th>
+                  <th className="num">Persons</th>
+                  <th className="num">Related Units</th>
+                  <th className="num">Cohabiting Units</th>
+                  <th className="num">FTOTVAL Diffs</th>
+                  <th className="num">OPM Diffs</th>
+                  <th className="num">SPM Res Diffs</th>
+                  <th className="num">SPM Diffs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {YEARS.map((yr) => {
+                  const a = summary.microdata_audits[String(yr)];
+                  return (
+                    <tr key={yr}>
+                      <td><strong>{yr}</strong></td>
+                      <td className="num">{a.n_persons.toLocaleString()}</td>
+                      <td className="num">{a.n_opm_units.toLocaleString()}</td>
+                      <td className="num">{a.n_spm_units.toLocaleString()}</td>
+                      <td className="num neg">{a.opm_ftotval_vs_raw21_mismatches}</td>
+                      <td className="num neg">{a.opm_poor_mismatches}</td>
+                      <td className="num neg">{a.spm_resources_mismatches}</td>
+                      <td className="num neg">{a.spm_poor_mismatches}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
 
           <div className="section-gap">
             <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
@@ -1517,39 +1519,41 @@ export default function App() {
             <p className="chart-sub">
               All four measures constructed from the same atomic PovertyMeasure specification.
             </p>
-            <table className="clean-table">
-              <thead>
-                <tr>
-                  <th>Subgroup</th>
-                  <th className="num">OPM</th>
-                  <th className="num">SPM</th>
-                  <th className="num">HIPM</th>
-                  <th className="num">Pilot PPM</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  ["All persons", "all_pct"],
-                  ["Children (<18)", "child_pct"],
-                  ["Older adults (65+)", "older_adult_pct"],
-                  ["Owners (no mortgage)", "owner_without_mortgage_pct"],
-                  ["Renters", "renter_pct"],
-                  ["Insured", "insured_pct"],
-                  ["Uninsured", "uninsured_pct"],
-                ].map(([lbl, k]) => {
-                  const p = summary.presets[yrStr];
-                  return (
-                    <tr key={k}>
-                      <td>{lbl}</td>
-                      <td className="num">{p.opm[k].toFixed(2)}%</td>
-                      <td className="num">{p.spm[k].toFixed(2)}%</td>
-                      <td className="num">{p.hipm[k].toFixed(2)}%</td>
-                      <td className="num"><strong>{p.ppm_pilot[k].toFixed(2)}%</strong></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="table-scroll">
+              <table className="clean-table">
+                <thead>
+                  <tr>
+                    <th>Subgroup</th>
+                    <th className="num">OPM</th>
+                    <th className="num">SPM</th>
+                    <th className="num">HIPM</th>
+                    <th className="num">Pilot PPM</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ["All persons", "all_pct"],
+                    ["Children (<18)", "child_pct"],
+                    ["Older adults (65+)", "older_adult_pct"],
+                    ["Owners (no mortgage)", "owner_without_mortgage_pct"],
+                    ["Renters", "renter_pct"],
+                    ["Insured", "insured_pct"],
+                    ["Uninsured", "uninsured_pct"],
+                  ].map(([lbl, k]) => {
+                    const p = summary.presets[yrStr];
+                    return (
+                      <tr key={k}>
+                        <td>{lbl}</td>
+                        <td className="num">{p.opm[k].toFixed(2)}%</td>
+                        <td className="num">{p.spm[k].toFixed(2)}%</td>
+                        <td className="num">{p.hipm[k].toFixed(2)}%</td>
+                        <td className="num"><strong>{p.ppm_pilot[k].toFixed(2)}%</strong></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

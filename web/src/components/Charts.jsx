@@ -178,7 +178,44 @@ export function TrendChart({ years, series }) {
  * Horizontal diverging bar chart for Shapley / Waterfall / Trend Divergence / Marginal effects.
  */
 export function DivergingBarChart({ items, unitSuffix = " pp" }) {
+  const compact = useIsCompactViewport();
   const maxAbs = Math.max(0.5, ...items.map((it) => Math.abs(it.value)));
+
+  if (compact) {
+    return (
+      <div className="compact-bar-list">
+        {items.map((it) => {
+          const pct = Math.min(50, (Math.abs(it.value) / maxAbs) * 48);
+          const isPos = it.value >= 0;
+          const color = isPos ? "#dc2626" : "#0f766e";
+          return (
+            <div className="compact-bar-row" key={it.label}>
+              <div className="compact-bar-meta">
+                <span className="compact-bar-label">{it.label}</span>
+                <span className="compact-bar-val" style={{ color }}>
+                  {it.value >= 0 ? "+" : ""}
+                  {it.value.toFixed(2)}
+                  {unitSuffix}
+                </span>
+              </div>
+              <div className="compact-div-track">
+                <div className="compact-div-axis" />
+                <div
+                  className="compact-div-fill"
+                  style={{
+                    background: color,
+                    left: isPos ? "50%" : `${50 - pct}%`,
+                    width: `${Math.max(pct, 0.8)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   const rowH = 30;
   const labelW = 310;
   const chartW = 380;
@@ -232,9 +269,48 @@ export function DivergingBarChart({ items, unitSuffix = " pp" }) {
  * Horizontal comparison bar chart for 24 inflation indices.
  */
 export function HorizontalBarChart({ items, highlightKey }) {
+  const compact = useIsCompactViewport();
   const maxVal = Math.max(1, ...items.map((it) => it.value));
   const minVal = Math.max(0, Math.floor(Math.min(...items.map((it) => it.value)) - 1));
   const span = Math.max(maxVal - minVal, 1);
+
+  if (compact) {
+    return (
+      <div className="compact-bar-list">
+        {items.map((it) => {
+          const pct = Math.max(6, ((it.value - minVal) / span) * 100);
+          const isHi = it.key === highlightKey;
+          const fill = isHi
+            ? "#0f766e"
+            : it.category === "aggregate"
+              ? "#2563eb"
+              : "#94a3b8";
+          return (
+            <div className="compact-bar-row" key={it.key}>
+              <div className="compact-bar-meta">
+                <span
+                  className="compact-bar-label"
+                  style={{ fontWeight: isHi ? 700 : 400, color: isHi ? "#0f766e" : undefined }}
+                >
+                  {it.label}
+                </span>
+                <span className="compact-bar-val" style={{ color: isHi ? "#0f766e" : "#334155" }}>
+                  {it.value.toFixed(2)}%
+                </span>
+              </div>
+              <div className="compact-hbar-track">
+                <div
+                  className="compact-hbar-fill"
+                  style={{ width: `${pct}%`, background: fill, opacity: isHi ? 1 : 0.85 }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   const rowH = 24;
   const labelW = 245;
   const chartW = 430;
