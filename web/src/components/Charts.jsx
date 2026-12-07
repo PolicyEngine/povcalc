@@ -32,8 +32,9 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
   const allVals = series.flatMap((s) =>
     s.values.filter((v) => v !== null && v !== undefined && !Number.isNaN(v)),
   );
-  const minV = Math.max(0, Math.floor((Math.min(...allVals) - 1.5) / 2) * 2);
-  const maxV = Math.ceil((Math.max(...allVals) + 1.5) / 2) * 2;
+  const safeVals = allVals.length ? allVals : [0, 20];
+  const minV = Math.max(0, Math.floor((Math.min(...safeVals) - 1.5) / 2) * 2);
+  const maxV = Math.ceil((Math.max(...safeVals) + 1.5) / 2) * 2;
   const range = Math.max(maxV - minV, 4);
 
   const xOf = (idx) =>
