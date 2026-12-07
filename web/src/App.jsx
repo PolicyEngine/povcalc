@@ -156,6 +156,46 @@ function fmtDelta(v) {
   return `${v >= 0 ? "+" : ""}${v.toFixed(2)} pp`;
 }
 
+const VARIANT_TO_SUMMARY_KEY = {
+  opm_plus: ["presets", "opm_plus"],
+  spm_anchored_cpi_u: ["presets", "spm_anchored_2021_cpi_u"],
+  spm_anchored_pce: ["presets", "spm_anchored_2021_pce"],
+  spm_no_geoadj: ["presets", "spm_no_geoadj"],
+  spm_no_moop: ["presets", "spm_no_moop"],
+  fpl_130: ["presets", "fpl_130pct_snap"],
+  fpl_200: ["presets", "fpl_200pct"],
+  spm_nas: ["presets", "spm_nas_scale"],
+  spm_ce_cash_only: ["presets", "spm_ce_cash_only"],
+  spm_ce_no_internet: ["presets", "spm_ce_no_internet"],
+  spm_reported_transfers: ["presets", "spm_reported_transfers"],
+  spm_usda_tfp_food: ["presets", "spm_usda_tfp_food"],
+  spm_hud_fmr_housing: ["presets", "spm_hud_fmr_housing"],
+  spm_taxsim: ["model_comparisons", "spm_taxsim"],
+  spm_pe_tax: ["model_comparisons", "spm_policyengine_tax"],
+  spm_pe_all: ["model_comparisons", "spm_policyengine_all"],
+};
+
+const TOP_TO_SUMMARY_KEY = {
+  opm: "opm",
+  spm: "spm",
+  fpl: "fpl_100pct",
+  hipm: "hipm",
+  ppm: "ppm_pilot",
+};
+
+function lookupSummaryResult(summary, yr, activePreset, variantSelect) {
+  if (!summary) return null;
+  const y = String(yr);
+  if (variantSelect && VARIANT_TO_SUMMARY_KEY[variantSelect]) {
+    const [section, key] = VARIANT_TO_SUMMARY_KEY[variantSelect];
+    return summary[section]?.[y]?.[key] || null;
+  }
+  if (activePreset && TOP_TO_SUMMARY_KEY[activePreset]) {
+    return summary.presets?.[y]?.[TOP_TO_SUMMARY_KEY[activePreset]] || null;
+  }
+  return null;
+}
+
 function Accordion({ title, meta, open, onToggle, children }) {
   return (
     <div className="accordion">
@@ -176,6 +216,13 @@ export default function App() {
   const [summary, setSummary] = useState(null);
   const [refData, setRefData] = useState(null);
   const [bundles, setBundles] = useState({});
+  const [loadProgress, setLoadProgress] = useState({
+    activeYear: 2025,
+    stage: "downloading",
+    loaded: 0,
+    total: 0,
+    pct: 0,
+  });
   const [error, setError] = useState(null);
 
   const [activePreset, setActivePreset] = useState("spm");
@@ -195,23 +242,41 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
+    // 1. Load tiny summary & reference tables first (<50 KB over the wire) for instant first paint
     Promise.all([
       fetch(`${base}data/summary.json`).then((r) => r.json()),
       fetch(`${base}data/reference.json`).then((r) => r.json()),
-      fetchGzipJson(`${base}data/units_2025.json.gz`),
     ])
-      .then(([sum, ref, b25]) => {
+      .then(async ([sum, ref]) => {
         if (cancelled) return;
         setSummary(sum);
         setRefData(ref);
-        setBundles({ 2025: b25 });
-        [2024, 2023, 2022, 2021].forEach((yr) => {
-          fetchGzipJson(`${base}data/units_${yr}.json.gz`)
-            .then((b) => {
-              if (!cancelled) setBundles((prev) => ({ ...prev, [yr]: b }));
-            })
-            .catch(() => {});
-        });
+        // 2. Stream unit bundles sequentially (newest first) so mobile bandwidth isn't saturated
+        for (const yr of [2025, 2024, 2023, 2022, 2021]) {
+          if (cancelled) return;
+          setLoadProgress({
+            activeYear: yr,
+            stage: "downloading",
+            loaded: 0,
+            total: 0,
+            pct: 0,
+          });
+          try {
+            const b = await fetchGzipJson(`${base}data/units_${yr}.json.gz`, (p) => {
+              if (!cancelled) {
+                setLoadProgress({ activeYear: yr, ...p });
+              }
+            });
+            if (!cancelled) {
+              setBundles((prev) => ({ ...prev, [yr]: b }));
+            }
+          } catch {
+            // Non-fatal for background years; primary year error surfaced if needed
+          }
+        }
+        if (!cancelled) {
+          setLoadProgress(null);
+        }
       })
       .catch((err) => {
         if (!cancelled) setError(String(err));
@@ -222,19 +287,33 @@ export default function App() {
   }, []);
 
   const liveResult = useMemo(() => {
-    if (!bundles[year] || !refData) return null;
-    return evaluateBundle(bundles[year], refData, spec);
-  }, [bundles, refData, spec, year]);
+    if (!summary || !refData) return null;
+    if (bundles[year]) {
+      return evaluateBundle(bundles[year], refData, spec);
+    }
+    const cached = lookupSummaryResult(summary, year, activePreset, variantSelect);
+    if (cached) {
+      return {
+        ...cached,
+        tax_model_available: true,
+        transfer_source_available: true,
+        from_summary: true,
+      };
+    }
+    return null;
+  }, [bundles, refData, spec, year, summary, activePreset, variantSelect]);
 
   const liveYearResults = useMemo(() => {
-    if (!refData) return YEARS.map(() => null);
+    if (!summary || !refData) return YEARS.map(() => null);
     return YEARS.map((yr) => {
-      if (!bundles[yr]) return null;
-      const r = evaluateBundle(bundles[yr], refData, spec);
-      if (!r.tax_model_available || !r.transfer_source_available) return null;
-      return r;
+      if (bundles[yr]) {
+        const r = evaluateBundle(bundles[yr], refData, spec);
+        if (!r.tax_model_available || !r.transfer_source_available) return null;
+        return r;
+      }
+      return lookupSummaryResult(summary, yr, activePreset, variantSelect);
     });
-  }, [bundles, refData, spec]);
+  }, [bundles, refData, spec, summary, activePreset, variantSelect]);
 
   const liveSeries = useMemo(
     () => liveYearResults.map((r) => (r ? r.all_pct : null)),
@@ -278,11 +357,14 @@ export default function App() {
     );
   }
 
-  if (!summary || !refData || !liveResult) {
+  if (!summary || !refData) {
     return (
       <PolicyEngineShell country="us">
         <div className="pov-shell">
-          <p style={{ color: "var(--pe-muted)" }}>Loading CPS ASEC microdata…</p>
+          <div className="pov-loading-screen" role="status" aria-live="polite">
+            <div className="pov-spinner lg" />
+            <div>Loading US Poverty Explorer…</div>
+          </div>
         </div>
       </PolicyEngineShell>
     );
@@ -408,8 +490,9 @@ export default function App() {
               },
             ];
 
-  const breakdownStats =
-    breakdown === "age"
+  const breakdownStats = !liveResult
+    ? []
+    : breakdown === "age"
       ? [
           ["Children (<18)", liveResult.child_pct, "#2c7a7b"],
           ["Working-age (18–64)", liveResult.working_age_pct, "#0ea5e9"],
@@ -1008,39 +1091,80 @@ export default function App() {
             </aside>
 
             <main>
-              <div className="hero-row">
-                <div>
-                  <div className="hero-number">{liveResult.all_pct.toFixed(2)}%</div>
-                  <div className="hero-caption">
-                    {year} US poverty rate · {(liveResult.poor_thousands / 1000).toFixed(1)}M people ·{" "}
-                    {fmtDelta(liveResult.all_pct - officialOpm.all_pct)} vs OPM ·{" "}
-                    {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs SPM
+              {loadProgress && !bundles[year] && (
+                <div className="pov-progress-banner" role="status" aria-live="polite">
+                  <div className="pov-spinner" />
+                  <span>
+                    {loadProgress.stage === "parsing"
+                      ? `Preparing ${loadProgress.activeYear} microdata…`
+                      : `Loading ${loadProgress.activeYear} CPS ASEC microdata for custom toggles${
+                          loadProgress.pct != null ? ` (${loadProgress.pct}%)` : "…"
+                        }`}
+                  </span>
+                  <div className="pov-progress-track">
+                    <div
+                      className={`pov-progress-fill${
+                        loadProgress.pct == null ? " indeterminate" : ""
+                      }`}
+                      style={
+                        loadProgress.pct != null
+                          ? { width: `${loadProgress.pct}%` }
+                          : undefined
+                      }
+                    />
                   </div>
                 </div>
-                <div className="stat-line">
-                  {breakdownStats.map(([lbl, val, dotColor]) => (
-                    <div className="stat-item" key={lbl}>
-                      <div className="k">
-                        {dotColor && (
-                          <span
-                            style={{
-                              display: "inline-block",
-                              width: 7,
-                              height: 7,
-                              borderRadius: "50%",
-                              background: dotColor,
-                              marginRight: 5,
-                              verticalAlign: "middle",
-                            }}
-                          />
-                        )}
-                        {lbl}
-                      </div>
-                      <div className="v">{val.toFixed(2)}%</div>
+              )}
+
+              {liveResult ? (
+                <div className="hero-row">
+                  <div>
+                    <div className="hero-number">{liveResult.all_pct.toFixed(2)}%</div>
+                    <div className="hero-caption">
+                      {year} US poverty rate · {(liveResult.poor_thousands / 1000).toFixed(1)}M people ·{" "}
+                      {fmtDelta(liveResult.all_pct - officialOpm.all_pct)} vs OPM ·{" "}
+                      {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs SPM
                     </div>
-                  ))}
+                  </div>
+                  <div className="stat-line">
+                    {breakdownStats.map(([lbl, val, dotColor]) => (
+                      <div className="stat-item" key={lbl}>
+                        <div className="k">
+                          {dotColor && (
+                            <span
+                              style={{
+                                display: "inline-block",
+                                width: 7,
+                                height: 7,
+                                borderRadius: "50%",
+                                background: dotColor,
+                                marginRight: 5,
+                                verticalAlign: "middle",
+                              }}
+                            />
+                          )}
+                          {lbl}
+                        </div>
+                        <div className="v">{val.toFixed(2)}%</div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="hero-row">
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 0" }}>
+                    <div className="pov-spinner lg" />
+                    <div>
+                      <div style={{ fontWeight: 600 }}>
+                        Calculating custom {year} measure…
+                      </div>
+                      <div className="hero-caption" style={{ marginTop: 2 }}>
+                        Waiting for {year} CPS ASEC microdata bundle to finish downloading.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="chart-block">
                 <div

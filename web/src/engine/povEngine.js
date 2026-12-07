@@ -664,10 +664,44 @@ export function evaluateBundle(bundle, refData, spec) {
   };
 }
 
-export async function fetchGzipJson(url) {
+export async function fetchGzipJson(url, onProgress) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-  const buf = new Uint8Array(await res.arrayBuffer());
+  const total = Number(res.headers.get("Content-Length")) || 0;
+  let buf;
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    let lastEmit = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.byteLength;
+      const now = performance.now();
+      if (onProgress && (now - lastEmit > 80 || (total > 0 && loaded >= total))) {
+        lastEmit = now;
+        onProgress({
+          stage: "downloading",
+          loaded,
+          total,
+          pct: total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : null,
+        });
+      }
+    }
+    buf = new Uint8Array(loaded);
+    let offset = 0;
+    for (const c of chunks) {
+      buf.set(c, offset);
+      offset += c.byteLength;
+    }
+  } else {
+    buf = new Uint8Array(await res.arrayBuffer());
+  }
+  if (onProgress) {
+    onProgress({ stage: "parsing", loaded: buf.byteLength, total: total || buf.byteLength, pct: 99 });
+  }
   if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
     const ds = new DecompressionStream("gzip");
     const stream = new Blob([buf]).stream().pipeThrough(ds);
