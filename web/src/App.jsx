@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
   defaultSpecForPreset,
   evaluateBundle,
@@ -264,17 +265,21 @@ export default function App() {
 
   if (error) {
     return (
-      <div className="app-shell">
-        <p>Failed to load data: {error}</p>
-      </div>
+      <PolicyEngineShell country="us">
+        <div className="pov-shell">
+          <p>Failed to load data: {error}</p>
+        </div>
+      </PolicyEngineShell>
     );
   }
 
   if (!summary || !refData || !liveResult) {
     return (
-      <div className="app-shell">
-        <p style={{ color: "var(--muted)" }}>Loading CPS ASEC microdata…</p>
-      </div>
+      <PolicyEngineShell country="us">
+        <div className="pov-shell">
+          <p style={{ color: "var(--pe-muted)" }}>Loading CPS ASEC microdata…</p>
+        </div>
+      </PolicyEngineShell>
     );
   }
 
@@ -343,54 +348,63 @@ export default function App() {
           ];
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="wordmark" style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-          <a
-            href="https://policyengine.org"
-            style={{ color: "var(--accent)", textDecoration: "none", fontWeight: 700 }}
-          >
-            PolicyEngine
-          </a>
-          <span style={{ color: "var(--border)", fontWeight: 400 }}>/</span>
-          <span>Poverty</span>
-        </div>
-        <nav className="nav">
-          {[
-            ["explore", "Explore"],
-            ["decompose", "OPM → SPM"],
-            ["inflation", "Inflation"],
-            ["audit", "Verification"],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              className={`nav-link ${tab === id ? "active" : ""}`}
-              onClick={() => setTab(id)}
+    <PolicyEngineShell country="us">
+      <div className="pov-tool-bar">
+        <div className="pov-tool-bar-inner">
+          <div className="pov-tool-title">
+            US Poverty Explorer <span>by PolicyEngine</span>
+          </div>
+          <nav className="pov-nav" aria-label="US Poverty Explorer">
+            {[
+              ["explore", "Explore"],
+              ["decompose", "OPM → SPM"],
+              ["inflation", "Inflation"],
+              ["audit", "Verification"],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                className={`pov-nav-link ${tab === id ? "active" : ""}`}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+            <a
+              className="pov-code-pill"
+              href="https://github.com/PolicyEngine/povcalc"
+              target="_blank"
+              rel="noopener noreferrer"
             >
-              {label}
-            </button>
-          ))}
-        </nav>
-      </header>
+              Code
+            </a>
+          </nav>
+        </div>
+      </div>
+
+      <div className="pov-shell">
 
       {/* ==================== TAB 1: EXPLORE ==================== */}
       {tab === "explore" && (
         <>
           <div className="action-bar">
-            <div className="segment">
-              {TOP_PRESETS.map(([id, lbl]) => (
-                <button
-                  key={id}
-                  className={activePreset === id && !variantSelect ? "active" : ""}
-                  onClick={() => selectTopPreset(id)}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-            <div className="inline-controls">
+            <div className="inline-controls" style={{ flexWrap: "wrap" }}>
+              <span className="section-title" style={{ margin: 0 }}>
+                Preset
+              </span>
+              <div className="segment">
+                {TOP_PRESETS.map(([id, lbl]) => (
+                  <button
+                    key={id}
+                    className={activePreset === id && !variantSelect ? "active" : ""}
+                    onClick={() => selectTopPreset(id)}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
               <select
                 className="clean-select"
+                aria-label="More presets"
                 value={variantSelect}
                 onChange={(e) => {
                   const k = e.target.value;
@@ -408,8 +422,14 @@ export default function App() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="inline-controls">
+              <span className="section-title" style={{ margin: 0 }}>
+                Year
+              </span>
               <select
                 className="clean-select"
+                aria-label="Reference year"
                 value={year}
                 onChange={(e) => setYear(Number(e.target.value))}
               >
@@ -692,13 +712,13 @@ export default function App() {
                   </select>
                 </div>
                 {spec.transfer_source === "reported_dollars_only" && (
-                  <p style={{ fontSize: 11.5, color: "var(--muted)", margin: "2px 0 0" }}>
+                  <p style={{ fontSize: 11.5, color: "var(--pe-muted)", margin: "2px 0 0" }}>
                     Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP (HENGVAL); sets
                     yes/no-only Census-valued housing, lunch, WIC &amp; broadband to $0.
                   </p>
                 )}
                 {spec.transfer_source === "policyengine" && (
-                  <p style={{ fontSize: 11.5, color: "var(--muted)", margin: "2px 0 0" }}>
+                  <p style={{ fontSize: 11.5, color: "var(--pe-muted)", margin: "2px 0 0" }}>
                     PolicyEngine US statutory SNAP, SSI, TANF, WIC &amp; school meals
                     (full eligible take-up; keeps CPS ASEC housing, LIHEAP &amp; ACP).
                   </p>
@@ -955,13 +975,13 @@ export default function App() {
                     },
                     {
                       name: "Official SPM",
-                      color: "#3b82f6",
+                      color: "#0ea5e9",
                       dashed: true,
                       values: YEARS.map((yr) => summary.presets[String(yr)].spm.all_pct),
                     },
                     {
                       name: "Selected measure",
-                      color: "#0f766e",
+                      color: "#2c7a7b",
                       values: liveSeries,
                     },
                   ]}
@@ -1301,6 +1321,7 @@ export default function App() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </PolicyEngineShell>
   );
 }

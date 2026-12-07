@@ -3,7 +3,40 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PolicyEngine / Poverty — US Poverty Measure Explorer</title>
+    <title>US Poverty Explorer | PolicyEngine</title>
+    <meta
+      name="description"
+      content="Explore and decompose US poverty measures on CPS ASEC (2021–2025): OPM, SPM, HHS FPL, HIPM, Pilot PPM, 24 inflation indices, and Census, NBER TAXSIM 35, and PolicyEngine US tax/transfer models."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta property="og:title" content="US Poverty Explorer | PolicyEngine" />
+    <meta
+      property="og:description"
+      content="Interactive US poverty measure explorer and OPM-to-SPM decomposition workbench on CPS ASEC (2021–2025)."
+    />
+    <meta property="og:url" content="https://policyengine.org/poverty" />
+    <meta property="og:site_name" content="PolicyEngine" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:site" content="@ThePolicyEngine" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script
+      async
+      src="https://www.googletagmanager.com/gtag/js?id=G-2YHG89FY0N"
+    ></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        dataLayer.push(arguments);
+      }
+      gtag("js", new Date());
+      gtag("config", "G-2YHG89FY0N", { tool_name: "poverty" });
+    </script>
   </head>
   <body>
     <div id="root"></div>
