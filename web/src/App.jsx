@@ -519,9 +519,7 @@ export default function App() {
     <PolicyEngineShell country="us">
       <div className="pov-tool-bar">
         <div className="pov-tool-bar-inner">
-          <div className="pov-tool-title">
-            US Poverty Explorer <span>by PolicyEngine</span>
-          </div>
+          <div className="pov-tool-title">US Poverty Explorer</div>
           <nav className="pov-nav" aria-label="US Poverty Explorer">
             {[
               ["explore", "Explore"],
