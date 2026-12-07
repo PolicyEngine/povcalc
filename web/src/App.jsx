@@ -19,6 +19,7 @@ import {
   buildScenarioQuery,
   parseScenarioQuery,
 } from "./components/Wizard.jsx";
+import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2021, 2022, 2023, 2024, 2025];
 
@@ -663,23 +664,21 @@ export default function App() {
                       </button>
                     ))}
                   </div>
-                  <select
-                    className="clean-select"
-                    aria-label="More presets"
+                  <PeSelect
+                    ariaLabel="More presets"
+                    size="sm"
+                    className="w-[220px] max-w-full"
                     value={variantSelect}
-                    onChange={(e) => {
-                      const k = e.target.value;
+                    placeholder="More presets…"
+                    onValueChange={(k) => {
                       if (k) selectVariantPreset(k);
                       else setVariantSelect("");
                     }}
-                  >
-                    <option value="">More presets…</option>
-                    {Object.entries(VARIANT_PRESETS).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={Object.entries(VARIANT_PRESETS).map(([k, v]) => ({
+                      value: k,
+                      label: v.label,
+                    }))}
+                  />
                 </>
               )}
             </div>
@@ -694,18 +693,17 @@ export default function App() {
               <span className="section-title" style={{ margin: 0 }}>
                 Year
               </span>
-              <select
-                className="clean-select"
-                aria-label="Reference year"
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-              >
-                {[...YEARS].reverse().map((yr) => (
-                  <option key={yr} value={yr}>
-                    {yr}
-                  </option>
-                ))}
-              </select>
+              <PeSelect
+                ariaLabel="Reference year"
+                size="sm"
+                className="w-[88px]"
+                value={String(year)}
+                onValueChange={(v) => setYear(Number(v))}
+                options={[...YEARS].reverse().map((yr) => ({
+                  value: String(yr),
+                  label: String(yr),
+                }))}
+              />
             </div>
           </div>
 
@@ -751,37 +749,43 @@ export default function App() {
               <div className="section-title">Threshold</div>
               <div className="field">
                 <label>Structure</label>
-                <select
+                <PeSelect
+                  ariaLabel="Threshold structure"
+                  size="sm"
+                  className="w-full"
                   value={spec.threshold_structure}
-                  onChange={(e) => updateToggle("threshold_structure", e.target.value)}
-                >
-                  <option value="orshansky_food_multiplier">
-                    Orshansky 1963 food (×3)
-                  </option>
-                  <option value="component_basket">Component basket</option>
-                  <option value="administrative_guideline">
-                    HHS linear guideline
-                  </option>
-                </select>
+                  onValueChange={(v) => updateToggle("threshold_structure", v)}
+                  options={[
+                    { value: "orshansky_food_multiplier", label: "Orshansky 1963 food (×3)" },
+                    { value: "component_basket", label: "Component basket" },
+                    { value: "administrative_guideline", label: "HHS linear guideline" },
+                  ]}
+                />
               </div>
               {spec.threshold_structure === "component_basket" && (
                 <>
                   <div className="field">
                     <label>Food</label>
-                    <select
+                    <PeSelect
+                      ariaLabel="Food standard"
+                      size="sm"
+                      className="w-full"
                       value={spec.food_standard}
-                      onChange={(e) => updateToggle("food_standard", e.target.value)}
-                    >
-                      <option value="ce_expenditures">BLS CE expenditures</option>
-                      <option value="usda_tfp">USDA Thrifty Food Plan</option>
-                    </select>
+                      onValueChange={(v) => updateToggle("food_standard", v)}
+                      options={[
+                        { value: "ce_expenditures", label: "BLS CE expenditures" },
+                        { value: "usda_tfp", label: "USDA Thrifty Food Plan" },
+                      ]}
+                    />
                   </div>
                   <div className="field">
                     <label>Housing</label>
-                    <select
+                    <PeSelect
+                      ariaLabel="Housing standard"
+                      size="sm"
+                      className="w-full"
                       value={spec.housing_standard}
-                      onChange={(e) => {
-                        const val = e.target.value;
+                      onValueChange={(val) => {
                         setVariantSelect("");
                         setActivePreset(null);
                         setSpec((prev) => ({
@@ -791,10 +795,11 @@ export default function App() {
                             val === "hud_fmr" ? false : prev.housing_tenure_split,
                         }));
                       }}
-                    >
-                      <option value="ce_expenditures">BLS CE shelter &amp; utilities</option>
-                      <option value="hud_fmr">HUD Fair Market Rent</option>
-                    </select>
+                      options={[
+                        { value: "ce_expenditures", label: "BLS CE shelter & utilities" },
+                        { value: "hud_fmr", label: "HUD Fair Market Rent" },
+                      ]}
+                    />
                   </div>
                 </>
               )}
@@ -817,30 +822,38 @@ export default function App() {
                   <>
                     <div className="field">
                       <label>CE band share</label>
-                      <select
+                      <PeSelect
+                        ariaLabel="CE band share"
+                        size="sm"
+                        className="w-full"
                         value={String(spec.ce_reference_share)}
-                        onChange={(e) =>
-                          updateToggle("ce_reference_share", Number(e.target.value))
+                        onValueChange={(v) =>
+                          updateToggle("ce_reference_share", Number(v))
                         }
-                      >
-                        <option value="0.82">82% (BLS current)</option>
-                        <option value="0.83">83% (Pre-2026 BLS)</option>
-                        <option value="0.86">86% (Legacy 33rd pct equiv.)</option>
-                      </select>
+                        options={[
+                          { value: "0.82", label: "82% (BLS current)" },
+                          { value: "0.83", label: "83% (Pre-2026 BLS)" },
+                          { value: "0.86", label: "86% (Legacy 33rd pct equiv.)" },
+                        ]}
+                      />
                     </div>
                     <div className="field">
                       <label>Other-needs multiplier</label>
-                      <select
+                      <PeSelect
+                        ariaLabel="Other-needs multiplier"
+                        size="sm"
+                        className="w-full"
                         value={String(spec.other_needs_multiplier)}
-                        onChange={(e) =>
-                          updateToggle("other_needs_multiplier", Number(e.target.value))
+                        onValueChange={(v) =>
+                          updateToggle("other_needs_multiplier", Number(v))
                         }
-                      >
-                        <option value="1">1.00× (None)</option>
-                        <option value="1.15">1.15× (NAS low)</option>
-                        <option value="1.2">1.20× (BLS standard)</option>
-                        <option value="1.25">1.25× (NAS high)</option>
-                      </select>
+                        options={[
+                          { value: "1", label: "1.00× (None)" },
+                          { value: "1.15", label: "1.15× (NAS low)" },
+                          { value: "1.2", label: "1.20× (BLS standard)" },
+                          { value: "1.25", label: "1.25× (NAS high)" },
+                        ]}
+                      />
                     </div>
                     {[
                       ["ce_include_clothing", "CE clothing"],
@@ -873,44 +886,54 @@ export default function App() {
                 )}
                 <div className="field">
                   <label>Geography</label>
-                  <select
+                  <PeSelect
+                    ariaLabel="Geography"
+                    size="sm"
+                    className="w-full"
                     value={spec.geographic_adjustment}
-                    onChange={(e) =>
-                      updateToggle("geographic_adjustment", e.target.value)
-                    }
-                  >
-                    <option value="none">None (uniform national)</option>
-                    <option value="acs_rent_index">ACS metro/non-metro rent index</option>
-                    <option value="alaska_hawaii">Alaska &amp; Hawaii schedule</option>
-                  </select>
+                    onValueChange={(v) => updateToggle("geographic_adjustment", v)}
+                    options={[
+                      { value: "none", label: "None (uniform national)" },
+                      { value: "acs_rent_index", label: "ACS metro/non-metro rent index" },
+                      { value: "alaska_hawaii", label: "Alaska & Hawaii schedule" },
+                    ]}
+                  />
                 </div>
                 <div className="field">
                   <label>Equivalence scale</label>
-                  <select
+                  <PeSelect
+                    ariaLabel="Equivalence scale"
+                    size="sm"
+                    className="w-full"
                     value={spec.equivalence_scale}
-                    onChange={(e) => updateToggle("equivalence_scale", e.target.value)}
-                  >
-                    <option value="orshansky_48cell">48-cell family matrix</option>
-                    <option value="three_parameter">Betson 3-parameter</option>
-                    <option value="linear_per_person">Linear per-person</option>
-                    <option value="nas_two_parameter">1995 NAS (A + 0.7K)^0.7</option>
-                  </select>
+                    onValueChange={(v) => updateToggle("equivalence_scale", v)}
+                    options={[
+                      { value: "orshansky_48cell", label: "48-cell family matrix" },
+                      { value: "three_parameter", label: "Betson 3-parameter" },
+                      { value: "linear_per_person", label: "Linear per-person" },
+                      { value: "nas_two_parameter", label: "1995 NAS (A + 0.7K)^0.7" },
+                    ]}
+                  />
                 </div>
                 <div className="field">
                   <label>Threshold multiplier</label>
-                  <select
+                  <PeSelect
+                    ariaLabel="Threshold multiplier"
+                    size="sm"
+                    className="w-full"
                     value={String(spec.threshold_multiplier)}
-                    onChange={(e) =>
-                      updateToggle("threshold_multiplier", Number(e.target.value))
+                    onValueChange={(v) =>
+                      updateToggle("threshold_multiplier", Number(v))
                     }
-                  >
-                    <option value="0.5">50% (Deep poverty)</option>
-                    <option value="1">100% (Standard)</option>
-                    <option value="1.3">130% (SNAP gross)</option>
-                    <option value="1.38">138% (Medicaid)</option>
-                    <option value="1.85">185% (WIC)</option>
-                    <option value="2">200%</option>
-                  </select>
+                    options={[
+                      { value: "0.5", label: "50% (Deep poverty)" },
+                      { value: "1", label: "100% (Standard)" },
+                      { value: "1.3", label: "130% (SNAP gross)" },
+                      { value: "1.38", label: "138% (Medicaid)" },
+                      { value: "1.85", label: "185% (WIC)" },
+                      { value: "2", label: "200%" },
+                    ]}
+                  />
                 </div>
                 <label className="check-row">
                   <input
@@ -940,33 +963,31 @@ export default function App() {
                 <>
                   <div className="field">
                     <label>Base year</label>
-                    <select
+                    <PeSelect
+                      ariaLabel="Base year"
+                      size="sm"
+                      className="w-full"
                       value={String(spec.anchor_year)}
-                      onChange={(e) =>
-                        updateToggle("anchor_year", Number(e.target.value))
-                      }
-                    >
-                      {YEARS.map((yr) => (
-                        <option key={yr} value={String(yr)}>
-                          {yr}
-                        </option>
-                      ))}
-                    </select>
+                      onValueChange={(v) => updateToggle("anchor_year", Number(v))}
+                      options={YEARS.map((yr) => ({
+                        value: String(yr),
+                        label: String(yr),
+                      }))}
+                    />
                   </div>
                   <div className="field">
                     <label>Inflation index</label>
-                    <select
+                    <PeSelect
+                      ariaLabel="Inflation index"
+                      size="sm"
+                      className="w-full"
                       value={spec.inflation_index}
-                      onChange={(e) =>
-                        updateToggle("inflation_index", e.target.value)
-                      }
-                    >
-                      {allIndices.map(([k, info]) => (
-                        <option key={k} value={k}>
-                          {info.label}
-                        </option>
-                      ))}
-                    </select>
+                      onValueChange={(v) => updateToggle("inflation_index", v)}
+                      options={allIndices.map(([k, info]) => ({
+                        value: k,
+                        label: info.label,
+                      }))}
+                    />
                   </div>
                 </>
               )}
@@ -991,38 +1012,42 @@ export default function App() {
               >
                 <div className="field">
                   <label>Tax model</label>
-                  <select
+                  <PeSelect
+                    ariaLabel="Tax model"
+                    size="sm"
+                    className="w-full"
                     value={spec.tax_model}
-                    onChange={(e) => updateToggle("tax_model", e.target.value)}
-                  >
-                    <option value="census_tax_model">Census Tax Model</option>
-                    <option value="taxsim">NBER TAXSIM 35</option>
-                    <option value="policyengine">PolicyEngine US</option>
-                  </select>
+                    onValueChange={(v) => updateToggle("tax_model", v)}
+                    options={[
+                      { value: "census_tax_model", label: "Census Tax Model" },
+                      { value: "taxsim", label: "NBER TAXSIM 35" },
+                      { value: "policyengine", label: "PolicyEngine US" },
+                    ]}
+                  />
                 </div>
                 <div className="field">
                   <label>Transfer source</label>
-                  <select
+                  <PeSelect
+                    ariaLabel="Transfer source"
+                    size="sm"
+                    className="w-full"
                     value={spec.transfer_source}
-                    onChange={(e) => updateToggle("transfer_source", e.target.value)}
-                  >
-                    <option value="reported_receipt">
-                      Reported receipt (CPS ASEC)
-                    </option>
-                    <option value="reported_dollars_only">
-                      Reported dollars only
-                    </option>
-                    <option value="policyengine">PolicyEngine US (modeled)</option>
-                  </select>
+                    onValueChange={(v) => updateToggle("transfer_source", v)}
+                    options={[
+                      { value: "reported_receipt", label: "Reported receipt (CPS ASEC)" },
+                      { value: "reported_dollars_only", label: "Reported dollars only" },
+                      { value: "policyengine", label: "PolicyEngine US (modeled)" },
+                    ]}
+                  />
                 </div>
                 {spec.transfer_source === "reported_dollars_only" && (
-                  <p style={{ fontSize: 11.5, color: "var(--pe-muted)", margin: "2px 0 0" }}>
+                  <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP (HENGVAL); sets
                     yes/no-only Census-valued housing, lunch, WIC &amp; broadband to $0.
                   </p>
                 )}
                 {spec.transfer_source === "policyengine" && (
-                  <p style={{ fontSize: 11.5, color: "var(--pe-muted)", margin: "2px 0 0" }}>
+                  <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     PolicyEngine US statutory SNAP, SSI, TANF, WIC &amp; school meals
                     (full eligible take-up; keeps CPS ASEC housing, LIHEAP &amp; ACP).
                   </p>
@@ -1417,28 +1442,31 @@ export default function App() {
               ))}
             </div>
             <div className="inline-controls">
-              <select
-                className="clean-select"
+              <PeSelect
+                ariaLabel="Age group"
+                size="sm"
+                className="w-[175px]"
                 value={decompAge}
-                onChange={(e) => setDecompAge(e.target.value)}
-              >
-                <option value="all">All persons</option>
-                <option value="child">Children (&lt;18)</option>
-                <option value="working_age">Working-age (18–64)</option>
-                <option value="older_adult">Older adults (65+)</option>
-              </select>
+                onValueChange={setDecompAge}
+                options={[
+                  { value: "all", label: "All persons" },
+                  { value: "child", label: "Children (<18)" },
+                  { value: "working_age", label: "Working-age (18–64)" },
+                  { value: "older_adult", label: "Older adults (65+)" },
+                ]}
+              />
               {!decompMode.startsWith("trend_") && (
-                <select
-                  className="clean-select"
-                  value={year}
-                  onChange={(e) => setYear(Number(e.target.value))}
-                >
-                  {[...YEARS].reverse().map((yr) => (
-                    <option key={yr} value={yr}>
-                      {yr}
-                    </option>
-                  ))}
-                </select>
+                <PeSelect
+                  ariaLabel="Decomposition year"
+                  size="sm"
+                  className="w-[88px]"
+                  value={String(year)}
+                  onValueChange={(v) => setYear(Number(v))}
+                  options={[...YEARS].reverse().map((yr) => ({
+                    value: String(yr),
+                    label: String(yr),
+                  }))}
+                />
               )}
             </div>
           </div>
@@ -1568,17 +1596,17 @@ export default function App() {
                     All 24
                   </button>
                 </div>
-                <select
-                  className="clean-select"
-                  value={year}
-                  onChange={(e) => setYear(Number(e.target.value))}
-                >
-                  {[2025, 2024, 2023, 2022].map((yr) => (
-                    <option key={yr} value={yr}>
-                      {yr}
-                    </option>
-                  ))}
-                </select>
+                <PeSelect
+                  ariaLabel="Inflation comparison year"
+                  size="sm"
+                  className="w-[88px]"
+                  value={String(year)}
+                  onValueChange={(v) => setYear(Number(v))}
+                  options={[2025, 2024, 2023, 2022].map((yr) => ({
+                    value: String(yr),
+                    label: String(yr),
+                  }))}
+                />
               </div>
             </div>
             <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>

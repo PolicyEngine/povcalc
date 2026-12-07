@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { defaultSpecForPreset } from "../engine/povEngine.js";
+import { PeSelect } from "./PeSelect.jsx";
 
 const WIZARD_STEPS = [
   { id: "start", short: "Start", title: "Choose a starting point" },
@@ -364,23 +365,20 @@ export function Wizard({
               <label className="wiz-label" htmlFor="wiz-variant-select">
                 Or start from another research variant
               </label>
-              <select
+              <PeSelect
                 id="wiz-variant-select"
-                className="clean-select"
-                style={{ width: "100%" }}
+                ariaLabel="Choose a research variant"
+                className="w-full"
                 value={variantSelect}
-                onChange={(e) => {
-                  const k = e.target.value;
+                placeholder="Choose a research variant…"
+                onValueChange={(k) => {
                   if (k) selectVariantPreset(k);
                 }}
-              >
-                <option value="">Choose a research variant…</option>
-                {Object.entries(variantPresets).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
+                options={Object.entries(variantPresets).map(([k, v]) => ({
+                  value: k,
+                  label: v.label,
+                }))}
+              />
             </div>
           </div>
         );
@@ -787,33 +785,38 @@ export function Wizard({
                 <div className="wiz-two-col">
                   <div className="field" style={{ marginBottom: 0 }}>
                     <label>CE band share</label>
-                    <select
+                    <PeSelect
+                      ariaLabel="CE band share"
+                      className="w-full"
+                      size="sm"
                       value={String(spec.ce_reference_share)}
-                      onChange={(e) =>
-                        updateToggle("ce_reference_share", Number(e.target.value))
+                      onValueChange={(v) =>
+                        updateToggle("ce_reference_share", Number(v))
                       }
-                    >
-                      <option value="0.82">82% (BLS current)</option>
-                      <option value="0.83">83% (Pre-2026 BLS)</option>
-                      <option value="0.86">86% (Legacy 33rd pct)</option>
-                    </select>
+                      options={[
+                        { value: "0.82", label: "82% (BLS current)" },
+                        { value: "0.83", label: "83% (Pre-2026 BLS)" },
+                        { value: "0.86", label: "86% (Legacy 33rd pct)" },
+                      ]}
+                    />
                   </div>
                   <div className="field" style={{ marginBottom: 0 }}>
                     <label>Other-needs multiplier</label>
-                    <select
+                    <PeSelect
+                      ariaLabel="Other-needs multiplier"
+                      className="w-full"
+                      size="sm"
                       value={String(spec.other_needs_multiplier)}
-                      onChange={(e) =>
-                        updateToggle(
-                          "other_needs_multiplier",
-                          Number(e.target.value),
-                        )
+                      onValueChange={(v) =>
+                        updateToggle("other_needs_multiplier", Number(v))
                       }
-                    >
-                      <option value="1">1.00× (None)</option>
-                      <option value="1.15">1.15× (NAS low)</option>
-                      <option value="1.2">1.20× (BLS standard)</option>
-                      <option value="1.25">1.25× (NAS high)</option>
-                    </select>
+                      options={[
+                        { value: "1", label: "1.00× (None)" },
+                        { value: "1.15", label: "1.15× (NAS low)" },
+                        { value: "1.2", label: "1.20× (BLS standard)" },
+                        { value: "1.25", label: "1.25× (NAS high)" },
+                      ]}
+                    />
                   </div>
                 </div>
               </>
@@ -837,32 +840,37 @@ export function Wizard({
             <div className="wiz-two-col">
               <div className="field" style={{ marginBottom: 0 }}>
                 <label>Equivalence scale</label>
-                <select
+                <PeSelect
+                  ariaLabel="Equivalence scale"
+                  className="w-full"
+                  size="sm"
                   value={spec.equivalence_scale}
-                  onChange={(e) => updateToggle("equivalence_scale", e.target.value)}
-                >
-                  {Object.entries(SCALE_LABELS).map(([k, lbl]) => (
-                    <option key={k} value={k}>
-                      {lbl}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(v) => updateToggle("equivalence_scale", v)}
+                  options={Object.entries(SCALE_LABELS).map(([k, lbl]) => ({
+                    value: k,
+                    label: lbl,
+                  }))}
+                />
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
                 <label>Threshold multiplier</label>
-                <select
+                <PeSelect
+                  ariaLabel="Threshold multiplier"
+                  className="w-full"
+                  size="sm"
                   value={String(spec.threshold_multiplier)}
-                  onChange={(e) =>
-                    updateToggle("threshold_multiplier", Number(e.target.value))
+                  onValueChange={(v) =>
+                    updateToggle("threshold_multiplier", Number(v))
                   }
-                >
-                  <option value="0.5">50% (Deep poverty)</option>
-                  <option value="1">100% (Standard)</option>
-                  <option value="1.3">130% (SNAP gross)</option>
-                  <option value="1.38">138% (Medicaid)</option>
-                  <option value="1.85">185% (WIC)</option>
-                  <option value="2">200%</option>
-                </select>
+                  options={[
+                    { value: "0.5", label: "50% (Deep poverty)" },
+                    { value: "1", label: "100% (Standard)" },
+                    { value: "1.3", label: "130% (SNAP gross)" },
+                    { value: "1.38", label: "138% (Medicaid)" },
+                    { value: "1.85", label: "185% (WIC)" },
+                    { value: "2", label: "200%" },
+                  ]}
+                />
               </div>
             </div>
 
@@ -888,33 +896,33 @@ export function Wizard({
                 <div className="wiz-two-col" style={{ marginTop: 10 }}>
                   <div className="field" style={{ marginBottom: 0 }}>
                     <label>Base year</label>
-                    <select
+                    <PeSelect
+                      ariaLabel="Base year"
+                      className="w-full"
+                      size="sm"
                       value={String(spec.anchor_year)}
-                      onChange={(e) =>
-                        updateToggle("anchor_year", Number(e.target.value))
+                      onValueChange={(v) =>
+                        updateToggle("anchor_year", Number(v))
                       }
-                    >
-                      {years.map((yr) => (
-                        <option key={yr} value={String(yr)}>
-                          {yr}
-                        </option>
-                      ))}
-                    </select>
+                      options={years.map((yr) => ({
+                        value: String(yr),
+                        label: String(yr),
+                      }))}
+                    />
                   </div>
                   <div className="field" style={{ marginBottom: 0 }}>
                     <label>Inflation index</label>
-                    <select
+                    <PeSelect
+                      ariaLabel="Inflation index"
+                      className="w-full"
+                      size="sm"
                       value={spec.inflation_index}
-                      onChange={(e) =>
-                        updateToggle("inflation_index", e.target.value)
-                      }
-                    >
-                      {allIndices.map(([k, info]) => (
-                        <option key={k} value={k}>
-                          {info.label}
-                        </option>
-                      ))}
-                    </select>
+                      onValueChange={(v) => updateToggle("inflation_index", v)}
+                      options={allIndices.map(([k, info]) => ({
+                        value: k,
+                        label: info.label,
+                      }))}
+                    />
                   </div>
                 </div>
               )}
