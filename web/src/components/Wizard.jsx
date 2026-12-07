@@ -263,12 +263,16 @@ export function Wizard({
   variantPresets,
   years,
   refData,
+  versions,
   selectTopPreset,
   selectVariantPreset,
   updateToggle,
   setSpecBulk,
   onDone,
 }) {
+  const peVer = versions?.policyengine_us || "1.822.5";
+  const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
+  const mcBuild = versions?.microcosm_build || "populace-us-2024-spm-20260915";
   const [showCashDetails, setShowCashDetails] = useState(false);
   const savedCohabFlagsRef = useRef(null);
   const clampedStep = Math.max(0, Math.min(step, WIZARD_STEPS.length - 1));
@@ -450,7 +454,7 @@ export function Wizard({
                 selected={dataset === "microcosm"}
                 title="Microcosm US (2024–2025)"
                 badge="Calibrated"
-                description="PolicyEngine's fused multi-survey population (CPS + IRS PUF + ACS + SIPP + SCF) calibrated to administrative totals. Uses PolicyEngine US calculated taxes & transfers with calibrated take-up (no survey-reported values on PUF replicates)."
+                description={`PolicyEngine's fused multi-survey population (${mcRelease}, build ${mcBuild}) calibrated to administrative totals. Uses policyengine-us v${peVer} calculated taxes & transfers with calibrated take-up.`}
                 onClick={() => onSwitchDataset?.("microcosm")}
               />
             </div>
@@ -591,15 +595,16 @@ export function Wizard({
                 <span className="wiz-label">Tax &amp; transfer model</span>
                 <div className="wiz-chip-group">
                   <span className="wiz-info-badge">
-                    PolicyEngine US (calculated)
+                    policyengine-us v{peVer}
                   </span>
                   <span className="wiz-info-badge">Calibrated take-up</span>
                 </div>
                 <p className="wiz-note">
-                  Microcosm fuses CPS, IRS PUF, ACS, SIPP &amp; SCF with
-                  calibrated administrative take-up. Survey-reported Census
-                  taxes and transfers do not apply to PUF replicates, so all
-                  taxes and transfers are calculated via PolicyEngine US.
+                  Microcosm ({mcRelease} · {mcBuild}) fuses CPS, IRS PUF, ACS,
+                  SIPP &amp; SCF with calibrated administrative take-up.
+                  Survey-reported Census values do not apply to PUF replicates,
+                  so all taxes and transfers are calculated via{" "}
+                  <code>policyengine-us v{peVer}</code>.
                 </p>
               </div>
             ) : (
@@ -617,6 +622,12 @@ export function Wizard({
                       </ToggleChip>
                     ))}
                   </div>
+                  {spec.tax_model === "policyengine" && (
+                    <p className="wiz-note">
+                      Federal, state, and payroll taxes calculated on CPS ASEC
+                      units with <code>policyengine-us v{peVer}</code>.
+                    </p>
+                  )}
                 </div>
 
                 <div className="wiz-subsection">
@@ -641,9 +652,9 @@ export function Wizard({
                   )}
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
-                      PolicyEngine US statutory SNAP, SSI, TANF, WIC &amp;
-                      school meals (full eligible take-up; keeps CPS ASEC
-                      housing, LIHEAP &amp; broadband).
+                      Statutory SNAP, SSI, TANF, WIC &amp; school meals via{" "}
+                      <code>policyengine-us v{peVer}</code> (full eligible
+                      take-up; keeps CPS ASEC housing, LIHEAP &amp; broadband).
                     </p>
                   )}
                 </div>
@@ -1094,11 +1105,14 @@ export function WizardSummary({
   variantSelect,
   variantPresets,
   refData,
+  versions,
   copyLinkStatus,
   onCopyLink,
   onEditStep,
   onSwitchAllControls,
 }) {
+  const peVer = versions?.policyengine_us || "1.822.5";
+  const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
   const presetLabel = variantSelect
     ? variantPresets[variantSelect]?.label || variantSelect
     : activePreset
@@ -1174,7 +1188,7 @@ export function WizardSummary({
             <span>Microdata</span>
             <strong>
               {dataset === "microcosm"
-                ? "Microcosm US (2024–2025, calculated)"
+                ? `Microcosm US (${mcRelease})`
                 : "CPS ASEC public-use (2019–2025)"}
             </strong>
           </div>
@@ -1232,17 +1246,21 @@ export function WizardSummary({
             <span>Tax model</span>
             <strong>
               {dataset === "microcosm"
-                ? "PolicyEngine US (calculated)"
-                : TAX_MODEL_LABELS[spec.tax_model] || spec.tax_model}
+                ? `policyengine-us v${peVer}`
+                : spec.tax_model === "policyengine"
+                  ? `policyengine-us v${peVer}`
+                  : TAX_MODEL_LABELS[spec.tax_model] || spec.tax_model}
             </strong>
           </div>
           <div className="wiz-summary-row">
             <span>Transfer source</span>
             <strong>
               {dataset === "microcosm"
-                ? "PolicyEngine US (calibrated take-up)"
-                : TRANSFER_SOURCE_LABELS[spec.transfer_source] ||
-                  spec.transfer_source}
+                ? `policyengine-us v${peVer} (calibrated)`
+                : spec.transfer_source === "policyengine"
+                  ? `policyengine-us v${peVer} (statutory)`
+                  : TRANSFER_SOURCE_LABELS[spec.transfer_source] ||
+                    spec.transfer_source}
             </strong>
           </div>
         </div>

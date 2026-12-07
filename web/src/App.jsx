@@ -304,7 +304,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
-    const DATA_VERSION = "2026-12-07-v3";
+    const DATA_VERSION = "2026-12-07-v4";
     // 1. Load tiny summary & reference tables first (<50 KB over the wire) for instant first paint
     Promise.all([
       fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
@@ -584,6 +584,25 @@ export default function App() {
   const officialOpm = summary.presets[yrStr].opm;
   const officialSpm = summary.presets[yrStr].spm;
   const allIndices = Object.entries(refData.inflation_indices);
+  const versions = {
+    povcalc: summary.versions?.povcalc || "0.1.0",
+    policyengine_us:
+      summary.versions?.policyengine_us ||
+      summary.microcosm?.policyengine_us_version ||
+      "1.822.5",
+    microcosm_release:
+      summary.versions?.microcosm_release ||
+      summary.microcosm?.release ||
+      "microcosm-us-2024-national",
+    microcosm_build:
+      summary.versions?.microcosm_build ||
+      summary.microcosm?.build ||
+      "populace-us-2024-spm-20260915",
+  };
+  const peOverlayActive =
+    dataset === "cps" &&
+    (spec.tax_model === "policyengine" ||
+      spec.transfer_source === "policyengine");
 
   const countOn = (keys) => keys.filter((k) => spec[k]).length;
   const unitKeys = [
@@ -887,6 +906,7 @@ export default function App() {
                     variantSelect={variantSelect}
                     variantPresets={availableVariantPresets}
                     refData={refData}
+                    versions={versions}
                     copyLinkStatus={copyLinkStatus}
                     onCopyLink={copyShareLink}
                     onEditStep={(s) => {
@@ -907,6 +927,7 @@ export default function App() {
                     variantPresets={availableVariantPresets}
                     years={YEARS}
                     refData={refData}
+                    versions={versions}
                     selectTopPreset={selectTopPreset}
                     selectVariantPreset={selectVariantPreset}
                     updateToggle={updateToggle}
@@ -1201,11 +1222,12 @@ export default function App() {
               >
                 {dataset === "microcosm" ? (
                   <p style={{ fontSize: 12, color: "var(--muted-foreground)", margin: 0, lineHeight: 1.5 }}>
-                    <strong>Microcosm US (2024–2025)</strong> fuses CPS ASEC, IRS PUF,
+                    <strong>Microcosm US (2024–2025)</strong> (
+                    <code>{versions.microcosm_release}</code> ·{" "}
+                    <code>{versions.microcosm_build}</code>) fuses CPS ASEC, IRS PUF,
                     ACS, SIPP &amp; SCF. Taxes and transfers are calculated via{" "}
-                    <strong>PolicyEngine US</strong> using Microcosm&apos;s calibrated
-                    administrative take-up draws (survey-reported values do not apply
-                    to PUF replicates).
+                    <code>policyengine-us v{versions.policyengine_us}</code> using
+                    Microcosm&apos;s calibrated administrative take-up draws.
                   </p>
                 ) : (
                   <>
@@ -1245,9 +1267,16 @@ export default function App() {
                     yes/no-only Census-valued housing, lunch, WIC &amp; broadband to $0.
                   </p>
                 )}
+                {spec.tax_model === "policyengine" && (
+                  <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
+                    Federal, state &amp; FICA taxes calculated via{" "}
+                    <code>policyengine-us v{versions.policyengine_us}</code>.
+                  </p>
+                )}
                 {spec.transfer_source === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
-                    PolicyEngine US statutory SNAP, SSI, TANF, WIC &amp; school meals
+                    Statutory SNAP, SSI, TANF, WIC &amp; school meals via{" "}
+                    <code>policyengine-us v{versions.policyengine_us}</code>{" "}
                     (full eligible take-up; keeps CPS ASEC housing, LIHEAP &amp; ACP).
                   </p>
                 )}
@@ -1619,9 +1648,38 @@ export default function App() {
                 {showCode && <pre className="code-box">{codeText}</pre>}
               </div>
               <p className="pov-pumf-note">
-                {dataset === "microcosm"
-                  ? "Computed from PolicyEngine Microcosm US (microcosm-us-2024-national, populace-us-2024-spm-20260915) using PolicyEngine US calculated taxes and transfers with calibrated administrative take-up. Survey-reported values are not tracked on PUF replicates."
-                  : "Computed from CPS ASEC public-use microdata (2019–2025; 0 row-level mismatches against PUMF OPM/SPM indicators). Rates may differ slightly (~0.0–0.1 pp) from published Census reports due to public-use disclosure protections (top-coding, geographic masking, and rounding)."}
+                {dataset === "microcosm" ? (
+                  <>
+                    Computed with <code>povcalc v{versions.povcalc}</code> on{" "}
+                    <strong>Microcosm US</strong> (<code>{versions.microcosm_release}</code> ·{" "}
+                    <code>{versions.microcosm_build}</code>) via{" "}
+                    <code>policyengine-us v{versions.policyengine_us}</code> (calculated taxes
+                    and transfers with calibrated administrative take-up). Survey-reported values
+                    are not tracked on PUF replicates.
+                  </>
+                ) : (
+                  <>
+                    Computed with <code>povcalc v{versions.povcalc}</code> from CPS ASEC
+                    public-use microdata (2019–2025; 0 row-level arithmetic mismatches).
+                    {peOverlayActive && (
+                      <>
+                        {" "}
+                        Active PolicyEngine US{" "}
+                        {spec.tax_model === "policyengine" &&
+                        spec.transfer_source === "policyengine"
+                          ? "tax and transfer"
+                          : spec.tax_model === "policyengine"
+                            ? "tax"
+                            : "transfer"}{" "}
+                        overlay built with{" "}
+                        <code>policyengine-us v{versions.policyengine_us}</code>.
+                      </>
+                    )}{" "}
+                    Rates may differ slightly (~0.0–0.1 pp) from published Census reports due to
+                    public-use disclosure protections (top-coding, geographic masking, and
+                    rounding).
+                  </>
+                )}
               </p>
             </main>
           </div>
@@ -1874,10 +1932,12 @@ export default function App() {
             0 mismatches)
           </h2>
           <p className="chart-sub">
-            Reconstructed from public-use CPS ASEC microdata (person-level income columns,
-            FTYPE 3→1 pooling, official 48-cell OPM tables, and SPM resource identities across
-            2019–2025). Aggregate rates may differ slightly (~0.0–0.1 pp) from published Census
-            P60 tables due to public-use top-coding, geographic masking, and rounding.
+            Built with <code>povcalc v{versions.povcalc}</code> (PolicyEngine US overlays:{" "}
+            <code>policyengine-us v{versions.policyengine_us}</code>). Reconstructed from
+            public-use CPS ASEC microdata (person-level income columns, FTYPE 3→1 pooling,
+            official 48-cell OPM tables, and SPM resource identities across 2019–2025). Aggregate
+            rates may differ slightly (~0.0–0.1 pp) from published Census P60 tables due to
+            public-use top-coding, geographic masking, and rounding.
           </p>
           <div className="table-scroll">
             <table className="clean-table">
@@ -2067,9 +2127,10 @@ export default function App() {
                 Microcosm US Calculated Verification ({summary.microcosm.release} · 2024–2025)
               </h2>
               <p className="chart-sub">
-                PolicyEngine US calculated taxes &amp; transfers with calibrated administrative take-up
-                ({summary.microcosm.build}). Verified unit-for-unit against PolicyEngine US{" "}
-                <code>in_poverty</code>.
+                Calculated via <code>policyengine-us v{versions.policyengine_us}</code> with
+                calibrated administrative take-up (<code>{versions.microcosm_release}</code> ·{" "}
+                <code>{versions.microcosm_build}</code>). Verified unit-for-unit against{" "}
+                <code>policyengine-us</code> <code>in_poverty</code>.
               </p>
               <div className="table-scroll">
                 <table className="clean-table">

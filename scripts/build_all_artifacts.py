@@ -147,6 +147,12 @@ def main() -> None:
     payload = {
         "generated_by": "scripts/build_all_artifacts.py",
         "generated_on": datetime.date.today().isoformat(),
+        "versions": {
+            "povcalc": "0.1.0",
+            "policyengine_us": "1.822.5",
+            "microcosm_release": "microcosm-us-2024-national",
+            "microcosm_build": "populace-us-2024-spm-20260915",
+        },
         "reference_years": list(REFERENCE_YEARS),
         "total_person_rows_verified": total_persons,
         "all_years_core_zero": all(

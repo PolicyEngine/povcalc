@@ -581,9 +581,12 @@ def main() -> None:
                 yr_presets[pk] = evaluate_microcosm_measure(yr, spec, bundle=bundle)
         preset_summary[str(yr)] = yr_presets
 
+    import importlib.metadata
+
     mc_summary = {
         "release": RELEASE_NAME,
         "build": BUILD_NAME,
+        "policyengine_us_version": importlib.metadata.version("policyengine-us"),
         "years": YEARS,
         "calculated_only": True,
         "audits": audits,

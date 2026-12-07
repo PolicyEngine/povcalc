@@ -31567,6 +31567,13 @@
      "universe_thousands": 343234.86132
     }
    }
-  }
+  },
+  "policyengine_us_version": "1.822.5"
+ },
+ "versions": {
+  "povcalc": "0.1.0",
+  "policyengine_us": "1.822.5",
+  "microcosm_release": "microcosm-us-2024-national",
+  "microcosm_build": "populace-us-2024-spm-20260915"
  }
 }
