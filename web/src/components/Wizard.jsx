@@ -1,0 +1,1213 @@
+import React, { useMemo, useState } from "react";
+import { defaultSpecForPreset } from "../engine/povEngine.js";
+
+const WIZARD_STEPS = [
+  { id: "start", short: "Start", title: "Choose a starting point" },
+  { id: "unit", short: "Unit", title: "Who shares resources?" },
+  { id: "resources", short: "Income", title: "Income, taxes & transfers" },
+  { id: "expenses", short: "Expenses", title: "Expenses & non-cash flows" },
+  { id: "threshold", short: "Threshold", title: "How is the poverty line set?" },
+];
+
+const STARTING_CARDS = [
+  {
+    id: "spm",
+    kind: "top",
+    title: "Supplemental Poverty Measure (SPM)",
+    description:
+      "Modern Census benchmark: after-tax cash + in-kind benefits, minus medical and work expenses, against a geographically adjusted CE spending threshold.",
+  },
+  {
+    id: "opm",
+    kind: "top",
+    title: "Official Poverty Measure (OPM)",
+    description:
+      "Pre-tax cash income for legal families compared against 1963 Orshansky food-cost thresholds uprated by CPI-U.",
+  },
+  {
+    id: "spm_anchored_cpi_u",
+    kind: "variant",
+    title: "Anchored SPM (2021 base, CPI-U)",
+    description:
+      "Holds the 2021 SPM threshold fixed in real terms via CPI-U to separate living-standard changes from threshold drift.",
+  },
+  {
+    id: "hipm",
+    kind: "top",
+    title: "Health-Inclusive Poverty (HIPM)",
+    description:
+      "Adds health insurance need to the threshold and insurance value to resources instead of only subtracting out-of-pocket costs.",
+  },
+  {
+    id: "ppm",
+    kind: "top",
+    title: "Pilot Principal Poverty Measure (PPM)",
+    description:
+      "Combines health inclusion with USDA Thrifty Food Plan food, HUD Fair Market Rent housing, and implicit homeowner flows.",
+  },
+  {
+    id: "fpl",
+    kind: "top",
+    title: "HHS Poverty Guidelines (FPL)",
+    description:
+      "Administrative linear per-person guidelines with Alaska and Hawaii schedules, used for federal benefit eligibility.",
+  },
+];
+
+const IN_KIND_ITEMS = [
+  ["include_snap", "SNAP"],
+  ["include_housing_subsidies", "Housing subsidies"],
+  ["include_school_lunch", "School lunch"],
+  ["include_liheap", "LIHEAP energy"],
+  ["include_wic", "WIC"],
+  ["include_broadband_subsidies", "Broadband (2021–24)"],
+];
+
+const TAX_ITEMS = [
+  ["include_eitc", "+ EITC"],
+  ["include_refundable_ctc", "+ Refundable CTC"],
+  ["include_other_refundable_credits", "+ 2021 EIP / CDCC"],
+  ["include_federal_income_tax", "− Federal income tax"],
+  ["include_state_income_tax", "− State income tax"],
+  ["include_payroll_tax", "− FICA payroll"],
+];
+
+const CASH_ITEMS = [
+  ["include_social_security", "Social Security"],
+  ["include_ssi", "SSI"],
+  ["include_tanf", "TANF / Public Assistance"],
+  ["include_unemployment_insurance", "Unemployment Insurance"],
+  ["include_workers_comp", "Workers' Comp"],
+  ["include_child_support_received", "Child support received"],
+];
+
+const TAX_MODEL_LABELS = {
+  census_tax_model: "Census Tax Model",
+  taxsim: "NBER TAXSIM 35",
+  policyengine: "PolicyEngine US",
+};
+
+const TRANSFER_SOURCE_LABELS = {
+  reported_receipt: "Reported receipt (CPS ASEC)",
+  reported_dollars_only: "Reported dollars only",
+  policyengine: "PolicyEngine US (modeled)",
+};
+
+const STRUCTURE_LABELS = {
+  component_basket: "Component basket",
+  orshansky_food_multiplier: "Orshansky 1963 food (×3)",
+  administrative_guideline: "HHS linear guideline",
+};
+
+const GEO_LABELS = {
+  none: "None (uniform national)",
+  acs_rent_index: "ACS metro/non-metro rent index",
+  alaska_hawaii: "Alaska & Hawaii schedule",
+};
+
+const SCALE_LABELS = {
+  three_parameter: "Betson 3-parameter",
+  orshansky_48cell: "48-cell family matrix",
+  nas_two_parameter: "1995 NAS (A + 0.7K)^0.7",
+  linear_per_person: "Linear per-person",
+};
+
+function OptionCard({ selected, onClick, title, description, badge }) {
+  function handleKeyDown(e) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onClick();
+    }
+  }
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      onClick={onClick}
+      onKeyDown={handleKeyDown}
+      className={`wiz-option-card${selected ? " selected" : ""}`}
+    >
+      <div className="wiz-option-head">
+        <span className="wiz-option-title">{title}</span>
+        {badge && <span className="wiz-option-badge">{badge}</span>}
+      </div>
+      {description && <p className="wiz-option-desc">{description}</p>}
+    </div>
+  );
+}
+
+function ToggleChip({ selected, onClick, children }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={`wiz-chip${selected ? " selected" : ""}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function buildScenarioQuery(spec, activePreset, variantSelect, year) {
+  const params = new URLSearchParams();
+  if (year !== 2025) params.set("year", String(year));
+  if (variantSelect) {
+    params.set("variant", variantSelect);
+    return params.toString();
+  }
+  if (activePreset && activePreset !== "spm") {
+    params.set("preset", activePreset);
+    return params.toString();
+  }
+  const base = defaultSpecForPreset("spm");
+  let diffs = 0;
+  for (const [k, v] of Object.entries(spec)) {
+    if (v !== base[k]) {
+      params.set(k, v === null ? "null" : String(v));
+      diffs += 1;
+    }
+  }
+  if (diffs === 0 && year === 2025) return "";
+  return params.toString();
+}
+
+export function parseScenarioQuery(search, variantPresets) {
+  const params = new URLSearchParams(search || "");
+  if ([...params.keys()].length === 0) return null;
+
+  const yearRaw = Number(params.get("year"));
+  const year = [2021, 2022, 2023, 2024, 2025].includes(yearRaw) ? yearRaw : 2025;
+  const variant = params.get("variant");
+  if (variant && variantPresets[variant]) {
+    return {
+      year,
+      activePreset: null,
+      variantSelect: variant,
+      spec: variantPresets[variant].apply(),
+      fromUrl: true,
+    };
+  }
+  const preset = params.get("preset");
+  if (preset && ["opm", "spm", "fpl", "hipm", "ppm"].includes(preset)) {
+    return {
+      year,
+      activePreset: preset,
+      variantSelect: "",
+      spec: defaultSpecForPreset(preset),
+      fromUrl: true,
+    };
+  }
+
+  const base = defaultSpecForPreset("spm");
+  const next = { ...base };
+  let changed = false;
+  for (const [k, defVal] of Object.entries(base)) {
+    if (!params.has(k)) continue;
+    const raw = params.get(k);
+    if (typeof defVal === "boolean") {
+      next[k] = raw === "true";
+      changed = true;
+    } else if (typeof defVal === "number") {
+      const n = Number(raw);
+      if (Number.isFinite(n)) {
+        next[k] = n;
+        changed = true;
+      }
+    } else if (k === "anchor_year") {
+      next[k] = raw === "null" ? null : Number(raw) || null;
+      changed = true;
+    } else if (raw) {
+      next[k] = raw;
+      changed = true;
+    }
+  }
+  if (!changed && !params.has("year")) return null;
+  return {
+    year,
+    activePreset: changed ? null : "spm",
+    variantSelect: "",
+    spec: next,
+    fromUrl: true,
+  };
+}
+
+export function Wizard({
+  step,
+  setStep,
+  spec,
+  activePreset,
+  variantSelect,
+  variantPresets,
+  years,
+  refData,
+  selectTopPreset,
+  selectVariantPreset,
+  updateToggle,
+  setSpecBulk,
+  onDone,
+}) {
+  const [showCashDetails, setShowCashDetails] = useState(false);
+  const clampedStep = Math.max(0, Math.min(step, WIZARD_STEPS.length - 1));
+  const current = WIZARD_STEPS[clampedStep];
+  const isLast = clampedStep === WIZARD_STEPS.length - 1;
+  const allIndices = useMemo(
+    () => Object.entries(refData?.inflation_indices || {}),
+    [refData],
+  );
+
+  const unitMode = spec.pool_cohabiting_partners
+    ? "extended"
+    : spec.pool_related_subfamilies
+      ? "legal_family"
+      : "split_subfamilies";
+
+  function applyUnitMode(mode) {
+    if (mode === "extended") {
+      setSpecBulk((prev) => ({
+        ...prev,
+        pool_related_subfamilies: true,
+        pool_cohabiting_partners: true,
+        pool_foster_children: true,
+        pool_unrelated_children_under_15: true,
+        exclude_unrelated_children_under_15: false,
+      }));
+    } else if (mode === "legal_family") {
+      setSpecBulk((prev) => ({
+        ...prev,
+        pool_related_subfamilies: true,
+        pool_cohabiting_partners: false,
+        pool_foster_children: false,
+        pool_unrelated_children_under_15: false,
+        exclude_unrelated_children_under_15: true,
+        include_snap: false,
+        include_housing_subsidies: false,
+        include_school_lunch: false,
+        include_liheap: false,
+        include_wic: false,
+        include_broadband_subsidies: false,
+        deduct_work_and_childcare: false,
+        deduct_child_support_paid: false,
+      }));
+    } else {
+      setSpecBulk((prev) => ({
+        ...prev,
+        pool_related_subfamilies: false,
+        pool_cohabiting_partners: false,
+        pool_foster_children: false,
+        pool_unrelated_children_under_15: false,
+        exclude_unrelated_children_under_15: true,
+        transfer_source: "reported_dollars_only",
+        include_housing_subsidies: false,
+        include_school_lunch: false,
+        include_wic: false,
+        include_broadband_subsidies: false,
+        deduct_work_and_childcare: false,
+        deduct_child_support_paid: false,
+      }));
+    }
+  }
+
+  function setGroupAll(keys, value) {
+    setSpecBulk((prev) => {
+      const next = { ...prev };
+      for (const k of keys) next[k] = value;
+      if (value && keys.some((k) => k.startsWith("include_") && k !== "include_social_security")) {
+        next.pool_related_subfamilies = true;
+        next.pool_cohabiting_partners = true;
+        next.pool_foster_children = true;
+        next.pool_unrelated_children_under_15 = true;
+        next.exclude_unrelated_children_under_15 = false;
+      }
+      return next;
+    });
+  }
+
+  const inkindOnCount = IN_KIND_ITEMS.filter(([k]) => spec[k]).length;
+  const taxOnCount = TAX_ITEMS.filter(([k]) => spec[k]).length;
+  const cashOnCount = CASH_ITEMS.filter(([k]) => spec[k]).length;
+
+  function renderStep() {
+    switch (current.id) {
+      case "start":
+        return (
+          <div className="wiz-step-body">
+            <p className="wiz-subtitle">
+              Pick a standard measure as your baseline. Every choice updates the
+              2021–2025 chart live.
+            </p>
+            <div className="wiz-card-stack">
+              {STARTING_CARDS.map((card) => {
+                const isSelected =
+                  card.kind === "top"
+                    ? activePreset === card.id && !variantSelect
+                    : variantSelect === card.id;
+                return (
+                  <OptionCard
+                    key={card.id}
+                    selected={isSelected}
+                    title={card.title}
+                    description={card.description}
+                    onClick={() => {
+                      if (card.kind === "top") {
+                        selectTopPreset(card.id);
+                      } else {
+                        selectVariantPreset(card.id);
+                      }
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <div className="wiz-subsection">
+              <label className="wiz-label" htmlFor="wiz-variant-select">
+                Or start from another research variant
+              </label>
+              <select
+                id="wiz-variant-select"
+                className="clean-select"
+                style={{ width: "100%" }}
+                value={variantSelect}
+                onChange={(e) => {
+                  const k = e.target.value;
+                  if (k) selectVariantPreset(k);
+                }}
+              >
+                <option value="">Choose a research variant…</option>
+                {Object.entries(variantPresets).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        );
+
+      case "unit":
+        return (
+          <div className="wiz-step-body">
+            <p className="wiz-subtitle">
+              Choose which household members pool income and share a poverty
+              threshold.
+            </p>
+            <div className="wiz-card-stack">
+              <OptionCard
+                selected={unitMode === "extended"}
+                title="Extended sharing unit (SPM)"
+                badge="Default"
+                description="Pools related family members together with cohabiting partners, foster children, and unrelated children under 15."
+                onClick={() => applyUnitMode("extended")}
+              />
+              <OptionCard
+                selected={unitMode === "legal_family"}
+                title="Legal family only (OPM)"
+                description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Disables SPM-unit-only benefits."
+                onClick={() => applyUnitMode("legal_family")}
+              />
+              <OptionCard
+                selected={unitMode === "split_subfamilies"}
+                title="Split related subfamilies"
+                description="Evaluates related subfamilies (e.g., an adult child and their children living with parents) as separate units instead of pooling into the primary family."
+                onClick={() => applyUnitMode("split_subfamilies")}
+              />
+            </div>
+          </div>
+        );
+
+      case "resources":
+        return (
+          <div className="wiz-step-body">
+            <p className="wiz-subtitle">
+              Choose which non-cash benefits, taxes, and microsimulation models
+              count in family resources.
+            </p>
+
+            <div className="wiz-subsection">
+              <div className="wiz-subhead">
+                <span className="wiz-label">
+                  In-kind benefits ({inkindOnCount}/{IN_KIND_ITEMS.length})
+                </span>
+                <div className="wiz-mini-actions">
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() =>
+                      setGroupAll(
+                        IN_KIND_ITEMS.map(([k]) => k),
+                        true,
+                      )
+                    }
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() =>
+                      setGroupAll(
+                        IN_KIND_ITEMS.map(([k]) => k),
+                        false,
+                      )
+                    }
+                  >
+                    None
+                  </button>
+                </div>
+              </div>
+              <div className="wiz-chip-group">
+                {IN_KIND_ITEMS.map(([k, lbl]) => (
+                  <ToggleChip
+                    key={k}
+                    selected={spec[k]}
+                    onClick={() => updateToggle(k, !spec[k])}
+                  >
+                    {lbl}
+                  </ToggleChip>
+                ))}
+              </div>
+            </div>
+
+            <div className="wiz-subsection">
+              <div className="wiz-subhead">
+                <span className="wiz-label">
+                  Taxes &amp; credits ({taxOnCount}/{TAX_ITEMS.length})
+                </span>
+                <div className="wiz-mini-actions">
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() =>
+                      setGroupAll(
+                        TAX_ITEMS.map(([k]) => k),
+                        true,
+                      )
+                    }
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() =>
+                      setGroupAll(
+                        TAX_ITEMS.map(([k]) => k),
+                        false,
+                      )
+                    }
+                  >
+                    None
+                  </button>
+                </div>
+              </div>
+              <div className="wiz-chip-group">
+                {TAX_ITEMS.map(([k, lbl]) => (
+                  <ToggleChip
+                    key={k}
+                    selected={spec[k]}
+                    onClick={() => updateToggle(k, !spec[k])}
+                  >
+                    {lbl}
+                  </ToggleChip>
+                ))}
+              </div>
+            </div>
+
+            <div className="wiz-subsection">
+              <span className="wiz-label">Tax model</span>
+              <div className="wiz-chip-group">
+                {Object.entries(TAX_MODEL_LABELS).map(([k, lbl]) => (
+                  <ToggleChip
+                    key={k}
+                    selected={spec.tax_model === k}
+                    onClick={() => updateToggle("tax_model", k)}
+                  >
+                    {lbl}
+                  </ToggleChip>
+                ))}
+              </div>
+            </div>
+
+            <div className="wiz-subsection">
+              <span className="wiz-label">Transfer source</span>
+              <div className="wiz-chip-group">
+                {Object.entries(TRANSFER_SOURCE_LABELS).map(([k, lbl]) => (
+                  <ToggleChip
+                    key={k}
+                    selected={spec.transfer_source === k}
+                    onClick={() => updateToggle("transfer_source", k)}
+                  >
+                    {lbl}
+                  </ToggleChip>
+                ))}
+              </div>
+              {spec.transfer_source === "reported_dollars_only" && (
+                <p className="wiz-note">
+                  Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP (HENGVAL);
+                  sets yes/no-only Census-valued housing, lunch, WIC &amp;
+                  broadband to $0.
+                </p>
+              )}
+              {spec.transfer_source === "policyengine" && (
+                <p className="wiz-note">
+                  PolicyEngine US statutory SNAP, SSI, TANF, WIC &amp; school
+                  meals (full eligible take-up; keeps CPS ASEC housing, LIHEAP
+                  &amp; broadband).
+                </p>
+              )}
+            </div>
+
+            <div className="wiz-subsection">
+              <button
+                type="button"
+                className="text-btn"
+                style={{ paddingLeft: 0 }}
+                onClick={() => setShowCashDetails((v) => !v)}
+              >
+                {showCashDetails
+                  ? `Hide cash transfer counterfactuals (${cashOnCount}/${CASH_ITEMS.length}) −`
+                  : `Cash transfer counterfactuals (${cashOnCount}/${CASH_ITEMS.length}) +`}
+              </button>
+              {showCashDetails && (
+                <div className="wiz-chip-group" style={{ marginTop: 8 }}>
+                  {CASH_ITEMS.map(([k, lbl]) => (
+                    <ToggleChip
+                      key={k}
+                      selected={spec[k]}
+                      onClick={() => updateToggle(k, !spec[k])}
+                    >
+                      {lbl}
+                    </ToggleChip>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+
+      case "expenses":
+        return (
+          <div className="wiz-step-body">
+            <p className="wiz-subtitle">
+              Subtract non-discretionary expenses or add non-cash health and
+              housing flows.
+            </p>
+
+            <div className="wiz-subsection">
+              <span className="wiz-label">Necessary expense deductions</span>
+              <div className="wiz-card-stack">
+                <OptionCard
+                  selected={spec.deduct_medical_oop}
+                  title="Medical out-of-pocket (MOOP)"
+                  badge={spec.deduct_medical_oop ? "Deducted" : "Off"}
+                  description="Subtracts insurance premiums and out-of-pocket medical care spending from resources."
+                  onClick={() =>
+                    updateToggle("deduct_medical_oop", !spec.deduct_medical_oop)
+                  }
+                />
+                <OptionCard
+                  selected={spec.deduct_work_and_childcare}
+                  title="Work & childcare expenses"
+                  badge={spec.deduct_work_and_childcare ? "Deducted" : "Off"}
+                  description="Subtracts commuting and capped childcare costs for working adults."
+                  onClick={() =>
+                    updateToggle(
+                      "deduct_work_and_childcare",
+                      !spec.deduct_work_and_childcare,
+                    )
+                  }
+                />
+                <OptionCard
+                  selected={spec.deduct_child_support_paid}
+                  title="Child support paid"
+                  badge={spec.deduct_child_support_paid ? "Deducted" : "Off"}
+                  description="Subtracts court-ordered child support paid to another household."
+                  onClick={() =>
+                    updateToggle(
+                      "deduct_child_support_paid",
+                      !spec.deduct_child_support_paid,
+                    )
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="wiz-subsection">
+              <span className="wiz-label">Health &amp; homeowner flows</span>
+              <div className="wiz-card-stack">
+                <OptionCard
+                  selected={
+                    spec.include_health_insurance_benefit &&
+                    spec.include_health_insurance_need
+                  }
+                  title="Health-inclusive accounting (HIPM)"
+                  badge={
+                    spec.include_health_insurance_benefit ||
+                    spec.include_health_insurance_need
+                      ? "On"
+                      : "Off"
+                  }
+                  description="Adds health insurance need to the threshold and insurance benefit value to resources (toggling on turns off MOOP deduction)."
+                  onClick={() => {
+                    const nextOn = !(
+                      spec.include_health_insurance_benefit &&
+                      spec.include_health_insurance_need
+                    );
+                    setSpecBulk((prev) => ({
+                      ...prev,
+                      include_health_insurance_benefit: nextOn,
+                      include_health_insurance_need: nextOn,
+                      deduct_medical_oop: nextOn ? false : prev.deduct_medical_oop,
+                    }));
+                  }}
+                />
+                <OptionCard
+                  selected={spec.include_homeowner_net_flow}
+                  title="Implicit homeowner net flow (Pilot PPM)"
+                  badge={spec.include_homeowner_net_flow ? "Included" : "Off"}
+                  description="Adds the imputed net rental flow enjoyed by homeowners with or without a mortgage."
+                  onClick={() =>
+                    updateToggle(
+                      "include_homeowner_net_flow",
+                      !spec.include_homeowner_net_flow,
+                    )
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        );
+
+      case "threshold":
+        return (
+          <div className="wiz-step-body">
+            <p className="wiz-subtitle">
+              Configure the needs basket, geographic adjustment, equivalence
+              scale, and base-year anchoring.
+            </p>
+
+            <div className="wiz-subsection">
+              <span className="wiz-label">Threshold structure</span>
+              <div className="wiz-chip-group">
+                {Object.entries(STRUCTURE_LABELS).map(([k, lbl]) => (
+                  <ToggleChip
+                    key={k}
+                    selected={spec.threshold_structure === k}
+                    onClick={() => updateToggle("threshold_structure", k)}
+                  >
+                    {lbl}
+                  </ToggleChip>
+                ))}
+              </div>
+            </div>
+
+            {spec.threshold_structure === "component_basket" && (
+              <>
+                <div className="wiz-subsection">
+                  <span className="wiz-label">Food standard</span>
+                  <div className="wiz-chip-group">
+                    <ToggleChip
+                      selected={spec.food_standard === "ce_expenditures"}
+                      onClick={() => updateToggle("food_standard", "ce_expenditures")}
+                    >
+                      BLS CE expenditures
+                    </ToggleChip>
+                    <ToggleChip
+                      selected={spec.food_standard === "usda_tfp"}
+                      onClick={() => updateToggle("food_standard", "usda_tfp")}
+                    >
+                      USDA Thrifty Food Plan
+                    </ToggleChip>
+                  </div>
+                </div>
+
+                <div className="wiz-subsection">
+                  <span className="wiz-label">Housing standard</span>
+                  <div className="wiz-chip-group">
+                    <ToggleChip
+                      selected={spec.housing_standard === "ce_expenditures"}
+                      onClick={() =>
+                        setSpecBulk((prev) => ({
+                          ...prev,
+                          housing_standard: "ce_expenditures",
+                        }))
+                      }
+                    >
+                      BLS CE shelter &amp; utilities
+                    </ToggleChip>
+                    <ToggleChip
+                      selected={spec.housing_standard === "hud_fmr"}
+                      onClick={() =>
+                        setSpecBulk((prev) => ({
+                          ...prev,
+                          housing_standard: "hud_fmr",
+                          housing_tenure_split: false,
+                        }))
+                      }
+                    >
+                      HUD Fair Market Rent
+                    </ToggleChip>
+                  </div>
+                </div>
+
+                <div className="wiz-subsection">
+                  <span className="wiz-label">CE basket components</span>
+                  <div className="wiz-chip-group">
+                    {[
+                      ["ce_include_clothing", "Clothing"],
+                      ["ce_include_telephone", "Telephone"],
+                      ["ce_include_internet", "Internet"],
+                      ["ce_include_inkind", "In-kind in CE"],
+                    ].map(([k, lbl]) => (
+                      <ToggleChip
+                        key={k}
+                        selected={spec[k]}
+                        onClick={() => updateToggle(k, !spec[k])}
+                      >
+                        {lbl}
+                      </ToggleChip>
+                    ))}
+                    {spec.housing_standard === "ce_expenditures" && (
+                      <ToggleChip
+                        selected={spec.housing_tenure_split}
+                        onClick={() =>
+                          updateToggle(
+                            "housing_tenure_split",
+                            !spec.housing_tenure_split,
+                          )
+                        }
+                      >
+                        Housing tenure split
+                      </ToggleChip>
+                    )}
+                  </div>
+                </div>
+
+                <div className="wiz-two-col">
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>CE band share</label>
+                    <select
+                      value={String(spec.ce_reference_share)}
+                      onChange={(e) =>
+                        updateToggle("ce_reference_share", Number(e.target.value))
+                      }
+                    >
+                      <option value="0.82">82% (BLS current)</option>
+                      <option value="0.83">83% (Pre-2026 BLS)</option>
+                      <option value="0.86">86% (Legacy 33rd pct)</option>
+                    </select>
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Other-needs multiplier</label>
+                    <select
+                      value={String(spec.other_needs_multiplier)}
+                      onChange={(e) =>
+                        updateToggle(
+                          "other_needs_multiplier",
+                          Number(e.target.value),
+                        )
+                      }
+                    >
+                      <option value="1">1.00× (None)</option>
+                      <option value="1.15">1.15× (NAS low)</option>
+                      <option value="1.2">1.20× (BLS standard)</option>
+                      <option value="1.25">1.25× (NAS high)</option>
+                    </select>
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="wiz-subsection">
+              <span className="wiz-label">Geographic adjustment</span>
+              <div className="wiz-chip-group">
+                {Object.entries(GEO_LABELS).map(([k, lbl]) => (
+                  <ToggleChip
+                    key={k}
+                    selected={spec.geographic_adjustment === k}
+                    onClick={() => updateToggle("geographic_adjustment", k)}
+                  >
+                    {lbl}
+                  </ToggleChip>
+                ))}
+              </div>
+            </div>
+
+            <div className="wiz-two-col">
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>Equivalence scale</label>
+                <select
+                  value={spec.equivalence_scale}
+                  onChange={(e) => updateToggle("equivalence_scale", e.target.value)}
+                >
+                  {Object.entries(SCALE_LABELS).map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      {lbl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>Threshold multiplier</label>
+                <select
+                  value={String(spec.threshold_multiplier)}
+                  onChange={(e) =>
+                    updateToggle("threshold_multiplier", Number(e.target.value))
+                  }
+                >
+                  <option value="0.5">50% (Deep poverty)</option>
+                  <option value="1">100% (Standard)</option>
+                  <option value="1.3">130% (SNAP gross)</option>
+                  <option value="1.38">138% (Medicaid)</option>
+                  <option value="1.85">185% (WIC)</option>
+                  <option value="2">200%</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="wiz-subsection">
+              <span className="wiz-label">Base-year anchoring</span>
+              <div className="wiz-chip-group">
+                <ToggleChip
+                  selected={spec.anchor_year === null}
+                  onClick={() => updateToggle("anchor_year", null)}
+                >
+                  Unanchored (annual)
+                </ToggleChip>
+                <ToggleChip
+                  selected={spec.anchor_year !== null}
+                  onClick={() =>
+                    updateToggle("anchor_year", spec.anchor_year ?? 2021)
+                  }
+                >
+                  Anchored to base year
+                </ToggleChip>
+              </div>
+              {spec.anchor_year !== null && (
+                <div className="wiz-two-col" style={{ marginTop: 10 }}>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Base year</label>
+                    <select
+                      value={String(spec.anchor_year)}
+                      onChange={(e) =>
+                        updateToggle("anchor_year", Number(e.target.value))
+                      }
+                    >
+                      {years.map((yr) => (
+                        <option key={yr} value={String(yr)}>
+                          {yr}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Inflation index</label>
+                    <select
+                      value={spec.inflation_index}
+                      onChange={(e) =>
+                        updateToggle("inflation_index", e.target.value)
+                      }
+                    >
+                      {allIndices.map(([k, info]) => (
+                        <option key={k} value={k}>
+                          {info.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+
+      default:
+        return null;
+    }
+  }
+
+  return (
+    <div className="wiz-container">
+      <div className="wiz-progress-row">
+        <span className="wiz-step-counter">
+          {clampedStep + 1} / {WIZARD_STEPS.length}
+        </span>
+        <div className="wiz-progress-track">
+          <div
+            className="wiz-progress-fill"
+            style={{
+              width: `${((clampedStep + 1) / WIZARD_STEPS.length) * 100}%`,
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="wiz-step-pills" role="tablist" aria-label="Wizard steps">
+        {WIZARD_STEPS.map((s, idx) => (
+          <button
+            key={s.id}
+            type="button"
+            role="tab"
+            aria-selected={idx === clampedStep}
+            className={`wiz-step-pill${idx === clampedStep ? " active" : idx < clampedStep ? " visited" : ""}`}
+            onClick={() => setStep(idx)}
+          >
+            {idx + 1}. {s.short}
+          </button>
+        ))}
+      </div>
+
+      <h3 className="wiz-title">{current.title}</h3>
+      {renderStep()}
+
+      <div className="wiz-footer">
+        <div>
+          {clampedStep > 0 && (
+            <button
+              type="button"
+              className="wiz-btn-secondary"
+              onClick={() => setStep(clampedStep - 1)}
+            >
+              Back
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          className="wiz-btn-primary"
+          onClick={() => {
+            if (isLast) onDone();
+            else setStep(clampedStep + 1);
+          }}
+        >
+          {isLast ? "Review summary" : `Next: ${WIZARD_STEPS[clampedStep + 1].short}`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function WizardSummary({
+  spec,
+  activePreset,
+  variantSelect,
+  variantPresets,
+  refData,
+  copyLinkStatus,
+  onCopyLink,
+  onEditStep,
+  onSwitchAllControls,
+}) {
+  const presetLabel = variantSelect
+    ? variantPresets[variantSelect]?.label || variantSelect
+    : activePreset
+      ? STARTING_CARDS.find((c) => c.id === activePreset)?.title ||
+        activePreset.toUpperCase()
+      : "Custom measure";
+
+  const unitSummary = spec.pool_cohabiting_partners
+    ? "Extended sharing unit (SPM)"
+    : spec.pool_related_subfamilies
+      ? "Legal family only (OPM)"
+      : "Split related subfamilies";
+
+  const activeInkind = IN_KIND_ITEMS.filter(([k]) => spec[k]).map(([, l]) => l);
+  const activeTax = TAX_ITEMS.filter(([k]) => spec[k]).map(([, l]) => l);
+  const activeExpenses = [
+    spec.deduct_medical_oop && "Medical OOP",
+    spec.deduct_work_and_childcare && "Work & childcare",
+    spec.deduct_child_support_paid && "Child support paid",
+  ].filter(Boolean);
+  const activeFlows = [
+    (spec.include_health_insurance_benefit || spec.include_health_insurance_need) &&
+      "Health-inclusive (HIPM)",
+    spec.include_homeowner_net_flow && "Implicit homeowner flow",
+  ].filter(Boolean);
+
+  const inflationLabel =
+    refData?.inflation_indices?.[spec.inflation_index]?.label ||
+    spec.inflation_index;
+
+  return (
+    <div className="wiz-summary">
+      <div className="wiz-summary-head">
+        <div>
+          <div className="section-title" style={{ marginBottom: 4 }}>
+            Your measure
+          </div>
+          <h3 className="wiz-title" style={{ margin: 0 }}>
+            {presetLabel}
+          </h3>
+        </div>
+        <div className="wiz-summary-actions">
+          <button
+            type="button"
+            className="wiz-btn-secondary sm"
+            onClick={onCopyLink}
+          >
+            {copyLinkStatus === "copied" ? "Copied link" : "Copy link"}
+          </button>
+          <button
+            type="button"
+            className="wiz-btn-primary sm"
+            onClick={() => onEditStep(0)}
+          >
+            Edit selections
+          </button>
+        </div>
+      </div>
+
+      <div className="wiz-summary-card">
+        <div className="wiz-summary-section">
+          <div className="wiz-summary-sec-head">
+            <span>Sharing unit</span>
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => onEditStep(1)}
+            >
+              Edit
+            </button>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Pooling rule</span>
+            <strong>{unitSummary}</strong>
+          </div>
+        </div>
+
+        <div className="wiz-summary-section">
+          <div className="wiz-summary-sec-head">
+            <span>Income, taxes &amp; transfers</span>
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => onEditStep(2)}
+            >
+              Edit
+            </button>
+          </div>
+          <div className="wiz-summary-row">
+            <span>In-kind benefits</span>
+            <strong>
+              {activeInkind.length === 0
+                ? "None"
+                : activeInkind.length === IN_KIND_ITEMS.length
+                  ? "All 6 programs"
+                  : activeInkind.join(", ")}
+            </strong>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Taxes &amp; credits</span>
+            <strong>
+              {activeTax.length === 0
+                ? "Pre-tax (none)"
+                : activeTax.length === TAX_ITEMS.length
+                  ? "Full after-tax"
+                  : `${activeTax.length}/${TAX_ITEMS.length} active`}
+            </strong>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Tax model</span>
+            <strong>{TAX_MODEL_LABELS[spec.tax_model] || spec.tax_model}</strong>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Transfer source</span>
+            <strong>
+              {TRANSFER_SOURCE_LABELS[spec.transfer_source] ||
+                spec.transfer_source}
+            </strong>
+          </div>
+        </div>
+
+        <div className="wiz-summary-section">
+          <div className="wiz-summary-sec-head">
+            <span>Expenses &amp; flows</span>
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => onEditStep(3)}
+            >
+              Edit
+            </button>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Deductions</span>
+            <strong>
+              {activeExpenses.length ? activeExpenses.join(", ") : "None"}
+            </strong>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Non-cash flows</span>
+            <strong>
+              {activeFlows.length ? activeFlows.join(", ") : "None"}
+            </strong>
+          </div>
+        </div>
+
+        <div className="wiz-summary-section">
+          <div className="wiz-summary-sec-head">
+            <span>Threshold &amp; anchoring</span>
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => onEditStep(4)}
+            >
+              Edit
+            </button>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Structure</span>
+            <strong>
+              {STRUCTURE_LABELS[spec.threshold_structure] ||
+                spec.threshold_structure}
+            </strong>
+          </div>
+          {spec.threshold_structure === "component_basket" && (
+            <div className="wiz-summary-row">
+              <span>Food / Housing</span>
+              <strong>
+                {spec.food_standard === "usda_tfp" ? "USDA TFP" : "BLS CE"} /{" "}
+                {spec.housing_standard === "hud_fmr" ? "HUD FMR" : "BLS CE"}
+              </strong>
+            </div>
+          )}
+          <div className="wiz-summary-row">
+            <span>Geography</span>
+            <strong>
+              {GEO_LABELS[spec.geographic_adjustment] ||
+                spec.geographic_adjustment}
+            </strong>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Equivalence scale</span>
+            <strong>
+              {SCALE_LABELS[spec.equivalence_scale] || spec.equivalence_scale}
+            </strong>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Multiplier</span>
+            <strong>{Math.round(spec.threshold_multiplier * 100)}%</strong>
+          </div>
+          <div className="wiz-summary-row">
+            <span>Anchoring</span>
+            <strong>
+              {spec.anchor_year
+                ? `${spec.anchor_year} base (${inflationLabel})`
+                : "Unanchored"}
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        className="text-btn"
+        style={{ paddingLeft: 0 }}
+        onClick={onSwitchAllControls}
+      >
+        Switch to All controls sidebar →
+      </button>
+    </div>
+  );
+}

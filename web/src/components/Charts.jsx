@@ -137,9 +137,9 @@ export function TrendChart({ years, series }) {
                     </circle>
                     {!s.dashed && solidCount === 1 && i < pts.length - 1 && (
                       <text
-                        x={p.x}
+                        x={i === 0 ? p.x + 2 : p.x}
                         y={p.y - 9}
-                        textAnchor="middle"
+                        textAnchor={i === 0 ? "start" : "middle"}
                         fontSize={fontSizeLabel}
                         fontWeight="700"
                         fill={s.color}

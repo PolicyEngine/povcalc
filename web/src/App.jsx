@@ -13,6 +13,12 @@ import {
   HorizontalBarChart,
   TrendChart,
 } from "./components/Charts.jsx";
+import {
+  Wizard,
+  WizardSummary,
+  buildScenarioQuery,
+  parseScenarioQuery,
+} from "./components/Wizard.jsx";
 
 const YEARS = [2021, 2022, 2023, 2024, 2025];
 
@@ -228,6 +234,11 @@ export default function App() {
   const [activePreset, setActivePreset] = useState("spm");
   const [spec, setSpec] = useState(() => defaultSpecForPreset("spm"));
   const [variantSelect, setVariantSelect] = useState("");
+  const [configMode, setConfigMode] = useState("guided");
+  const [wizardStep, setWizardStep] = useState(0);
+  const [wizardComplete, setWizardComplete] = useState(false);
+  const [urlSynced, setUrlSynced] = useState(false);
+  const [copyLinkStatus, setCopyLinkStatus] = useState("idle");
   const [breakdown, setBreakdown] = useState("overall");
   const [openGroup, setOpenGroup] = useState(null);
   const [showCode, setShowCode] = useState(false);
@@ -341,6 +352,58 @@ export default function App() {
     setVariantSelect("");
     setActivePreset(preset);
     setSpec(defaultSpecForPreset(preset));
+  };
+
+  const selectVariantPreset = (key) => {
+    if (!key || !VARIANT_PRESETS[key]) return;
+    setVariantSelect(key);
+    setActivePreset(null);
+    setSpec(VARIANT_PRESETS[key].apply());
+  };
+
+  const setSpecBulk = (updater) => {
+    setVariantSelect("");
+    setActivePreset(null);
+    setSpec((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      if (requiresCohabitingUnit(next)) {
+        next.pool_cohabiting_partners = true;
+        next.pool_foster_children = true;
+        next.pool_unrelated_children_under_15 = true;
+        next.exclude_unrelated_children_under_15 = false;
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const parsed = parseScenarioQuery(window.location.search, VARIANT_PRESETS);
+    if (parsed) {
+      setYear(parsed.year);
+      setActivePreset(parsed.activePreset);
+      setVariantSelect(parsed.variantSelect);
+      setSpec(parsed.spec);
+      setWizardComplete(true);
+    }
+    setUrlSynced(true);
+  }, []);
+
+  useEffect(() => {
+    if (!urlSynced) return;
+    const qs = buildScenarioQuery(spec, activePreset, variantSelect, year);
+    const nextUrl = qs
+      ? `${window.location.pathname}?${qs}`
+      : window.location.pathname;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [urlSynced, spec, activePreset, variantSelect, year]);
+
+  const copyShareLink = () => {
+    navigator.clipboard?.writeText(window.location.href);
+    setCopyLinkStatus("copied");
+    setTimeout(() => setCopyLinkStatus("idle"), 1600);
   };
 
   useEffect(() => {
@@ -566,43 +629,68 @@ export default function App() {
       {tab === "explore" && (
         <>
           <div className="action-bar">
-            <div className="inline-controls" style={{ flexWrap: "wrap" }}>
-              <span className="section-title" style={{ margin: 0 }}>
-                Preset
-              </span>
-              <div className="segment">
-                {TOP_PRESETS.map(([id, lbl]) => (
-                  <button
-                    key={id}
-                    className={activePreset === id && !variantSelect ? "active" : ""}
-                    onClick={() => selectTopPreset(id)}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+            <div className="inline-controls">
+              <div className="segment" role="tablist" aria-label="Configuration mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={configMode === "guided"}
+                  className={configMode === "guided" ? "active" : ""}
+                  onClick={() => setConfigMode("guided")}
+                >
+                  Guided
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={configMode === "all"}
+                  className={configMode === "all" ? "active" : ""}
+                  onClick={() => setConfigMode("all")}
+                >
+                  All controls
+                </button>
               </div>
-              <select
-                className="clean-select"
-                aria-label="More presets"
-                value={variantSelect}
-                onChange={(e) => {
-                  const k = e.target.value;
-                  setVariantSelect(k);
-                  setActivePreset(null);
-                  if (k && VARIANT_PRESETS[k]) {
-                    setSpec(VARIANT_PRESETS[k].apply());
-                  }
-                }}
-              >
-                <option value="">More presets…</option>
-                {Object.entries(VARIANT_PRESETS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
+              {configMode === "all" && (
+                <>
+                  <div className="segment">
+                    {TOP_PRESETS.map(([id, lbl]) => (
+                      <button
+                        key={id}
+                        className={activePreset === id && !variantSelect ? "active" : ""}
+                        onClick={() => selectTopPreset(id)}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    className="clean-select"
+                    aria-label="More presets"
+                    value={variantSelect}
+                    onChange={(e) => {
+                      const k = e.target.value;
+                      if (k) selectVariantPreset(k);
+                      else setVariantSelect("");
+                    }}
+                  >
+                    <option value="">More presets…</option>
+                    {Object.entries(VARIANT_PRESETS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
             </div>
             <div className="inline-controls">
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={copyShareLink}
+              >
+                {copyLinkStatus === "copied" ? "Copied link" : "Copy link"}
+              </button>
               <span className="section-title" style={{ margin: 0 }}>
                 Year
               </span>
@@ -621,8 +709,45 @@ export default function App() {
             </div>
           </div>
 
-          <div className="explorer-layout">
-            <aside className="rail">
+          <div
+            className={`explorer-layout${configMode === "guided" ? " guided" : ""}`}
+          >
+            <aside className={`rail${configMode === "guided" ? " guided-rail" : ""}`}>
+              {configMode === "guided" ? (
+                wizardComplete ? (
+                  <WizardSummary
+                    spec={spec}
+                    activePreset={activePreset}
+                    variantSelect={variantSelect}
+                    variantPresets={VARIANT_PRESETS}
+                    refData={refData}
+                    copyLinkStatus={copyLinkStatus}
+                    onCopyLink={copyShareLink}
+                    onEditStep={(s) => {
+                      setWizardStep(s);
+                      setWizardComplete(false);
+                    }}
+                    onSwitchAllControls={() => setConfigMode("all")}
+                  />
+                ) : (
+                  <Wizard
+                    step={wizardStep}
+                    setStep={setWizardStep}
+                    spec={spec}
+                    activePreset={activePreset}
+                    variantSelect={variantSelect}
+                    variantPresets={VARIANT_PRESETS}
+                    years={YEARS}
+                    refData={refData}
+                    selectTopPreset={selectTopPreset}
+                    selectVariantPreset={selectVariantPreset}
+                    updateToggle={updateToggle}
+                    setSpecBulk={setSpecBulk}
+                    onDone={() => setWizardComplete(true)}
+                  />
+                )
+              ) : (
+                <>
               <div className="section-title">Threshold</div>
               <div className="field">
                 <label>Structure</label>
@@ -1099,9 +1224,11 @@ export default function App() {
                   </label>
                 ))}
               </Accordion>
+                </>
+              )}
             </aside>
 
-            <main>
+            <main className="results-canvas">
               {loadProgress && !bundles[year] && (
                 <div className="pov-progress-banner" role="status" aria-live="polite">
                   <div className="pov-spinner" />
