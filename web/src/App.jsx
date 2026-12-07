@@ -1383,6 +1383,13 @@ export default function App() {
                 </div>
                 {showCode && <pre className="code-box">{codeText}</pre>}
               </div>
+              <p className="pov-pumf-note">
+                Computed from CPS ASEC public-use microdata (2021–2025; 0 row-level
+                mismatches against PUMF OPM/SPM indicators). Rates may differ
+                slightly (~0.0–0.1 pp) from published Census reports due to
+                public-use disclosure protections (top-coding, geographic masking,
+                and rounding).
+              </p>
             </main>
           </div>
         </>
@@ -1602,8 +1609,10 @@ export default function App() {
             0 mismatches)
           </h2>
           <p className="chart-sub">
-            Reconstructed from person-level income columns, FTYPE 3→1 pooling, official 48-cell
-            OPM tables, and SPM resource identities across 2021–2025.
+            Reconstructed from public-use CPS ASEC microdata (person-level income columns,
+            FTYPE 3→1 pooling, official 48-cell OPM tables, and SPM resource identities across
+            2021–2025). Aggregate rates may differ slightly (~0.0–0.1 pp) from published Census
+            P60 tables due to public-use top-coding, geographic masking, and rounding.
           </p>
           <div className="table-scroll">
             <table className="clean-table">

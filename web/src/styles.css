@@ -592,6 +592,13 @@ select.clean-select {
   border-color: var(--pe-border-strong);
 }
 
+.pov-pumf-note {
+  margin: 14px 0 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--pe-muted);
+}
+
 .section-gap {
   margin-top: 36px;
 }
