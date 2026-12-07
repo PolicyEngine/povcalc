@@ -52,6 +52,11 @@
     "owner_with_mortgage": 29076.1748,
     "owner_without_mortgage": 24514.9523,
     "renter": 28913.05
+   },
+   "housing_share_of_threshold": {
+    "owner_with_mortgage": 0.438416,
+    "owner_without_mortgage": 0.333929,
+    "renter": 0.435248
    }
   },
   "2020": {
@@ -100,6 +105,11 @@
     "owner_with_mortgage": 29814.5505,
     "owner_without_mortgage": 25249.1351,
     "renter": 29978.9001
+   },
+   "housing_share_of_threshold": {
+    "owner_with_mortgage": 0.434223,
+    "owner_without_mortgage": 0.331922,
+    "renter": 0.437324
    }
   },
   "2021": {
@@ -148,6 +158,11 @@
     "owner_with_mortgage": 30983.2418,
     "owner_without_mortgage": 26055.4012,
     "renter": 31216.6935
+   },
+   "housing_share_of_threshold": {
+    "owner_with_mortgage": 0.438599,
+    "owner_without_mortgage": 0.332422,
+    "renter": 0.442797
    }
   },
   "2022": {
@@ -196,6 +211,11 @@
     "owner_with_mortgage": 33978.4932,
     "owner_without_mortgage": 28454.9155,
     "renter": 34140.063
+   },
+   "housing_share_of_threshold": {
+    "owner_with_mortgage": 0.438786,
+    "owner_without_mortgage": 0.329845,
+    "renter": 0.441442
    }
   },
   "2023": {
@@ -244,6 +264,11 @@
     "owner_with_mortgage": 36966.2376,
     "owner_without_mortgage": 30587.7252,
     "renter": 37230.7529
+   },
+   "housing_share_of_threshold": {
+    "owner_with_mortgage": 0.434766,
+    "owner_without_mortgage": 0.316896,
+    "renter": 0.438781
    }
   },
   "2024": {
@@ -292,6 +317,11 @@
     "owner_with_mortgage": 39230.9945,
     "owner_without_mortgage": 32878.5948,
     "renter": 39219.8939
+   },
+   "housing_share_of_threshold": {
+    "owner_with_mortgage": 0.430681,
+    "owner_without_mortgage": 0.320684,
+    "renter": 0.43052
    }
   },
   "2025": {
@@ -340,6 +370,11 @@
     "owner_with_mortgage": 41322.7074,
     "owner_without_mortgage": 34325.9977,
     "renter": 41700.5557
+   },
+   "housing_share_of_threshold": {
+    "owner_with_mortgage": 0.428507,
+    "owner_without_mortgage": 0.312019,
+    "renter": 0.433686
    }
   }
  }

@@ -78,6 +78,7 @@ export function defaultSpecForPreset(preset) {
     ce_include_internet: true,
     ce_include_inkind: true,
     ce_reference_share: 0.82,
+    harmonize_ce_methodology: false,
     other_needs_multiplier: 1.2,
     include_health_insurance_need: false,
     geographic_adjustment: "acs_rent_index",
@@ -116,7 +117,7 @@ export function defaultSpecForPreset(preset) {
     geographic_adjustment: "none",
     housing_tenure_split: false,
     equivalence_scale: "orshansky_48cell",
-    anchor_year: 2021,
+    anchor_year: null,
   };
 
   if (preset === "opm") return { ...cashOnlyDefaults };
@@ -147,9 +148,9 @@ export function defaultSpecForPreset(preset) {
       threshold_structure: "component_basket",
       food_standard: "usda_tfp",
       housing_standard: "hud_fmr",
-      ce_include_clothing: false,
-      ce_include_telephone: false,
-      ce_include_internet: false,
+      ce_include_clothing: true,
+      ce_include_telephone: true,
+      ce_include_internet: true,
       other_needs_multiplier: 1.2,
       include_health_insurance_need: true,
       housing_tenure_split: false,
@@ -243,13 +244,18 @@ function componentBasket2a2c(refData, yearStr, spec) {
   const corePooled =
     food4p + clothing4p + telephone4p + internet4p + housingPooled4p;
   const other4p = (mult - 1.0) * corePooled;
-  const nonHousing4p =
-    food4p + clothing4p + telephone4p + internet4p + other4p;
+  const nonFoodNonHousing4p = clothing4p + telephone4p + internet4p + other4p;
+  const nonHousing4p = food4p + nonFoodNonHousing4p;
 
   const totalByTenure = {
     1: nonHousing4p + housingByTenure[1],
     2: nonHousing4p + housingByTenure[2],
     3: nonHousing4p + housingByTenure[3],
+  };
+  const housingShareByTenure = {
+    1: totalByTenure[1] > 0 ? housingByTenure[1] / totalByTenure[1] : 0,
+    2: totalByTenure[2] > 0 ? housingByTenure[2] / totalByTenure[2] : 0,
+    3: totalByTenure[3] > 0 ? housingByTenure[3] / totalByTenure[3] : 0,
   };
 
   const pub = ceYr.published_bls_thresholds_082;
@@ -265,12 +271,27 @@ function componentBasket2a2c(refData, yearStr, spec) {
     mix.renter * pub.renter;
 
   return {
+    food4p,
+    nonFoodNonHousing4p,
     nonHousing4p,
+    housingByTenure,
+    housingShareByTenure,
     totalByTenure,
     defaultBlsByTenure,
     defaultBlsPooled,
     mix,
   };
+}
+
+function recoverMgiAt(geoVal, ten, ceCurShares) {
+  const s =
+    ten === 1
+      ? ceCurShares.owner_with_mortgage
+      : ten === 2
+        ? ceCurShares.owner_without_mortgage
+        : ceCurShares.renter;
+  const mgi = 1.0 + (geoVal - 1.0) / (s > 0 ? s : 0.43);
+  return Math.min(Math.max(mgi, 0.4), 3.0);
 }
 
 /**
@@ -305,6 +326,10 @@ export function evaluateBundle(bundle, refData, spec) {
   const wBlack = u.w_black || null;
   const wHisp = u.w_hisp || null;
   const wAsian = u.w_asian || null;
+  const wOther = u.w_other || null;
+  const wMetro = u.w_metro || null;
+  const wNonMetro = u.w_nonmetro || null;
+  const tfpArr = u.tfp || null;
   const tenArr = u.ten;
   const fipsArr = u.fips;
   const nperArr = u.nper;
@@ -331,11 +356,19 @@ export function evaluateBundle(bundle, refData, spec) {
 
   const ceBaseCur = refData.spm_base_thresholds[yrStr];
   const ceBaseTarget = refData.spm_base_thresholds[targetYrStr];
+  const ceCurShares =
+    refData.ce_components.years[yrStr]?.housing_share_of_threshold || {
+      owner_with_mortgage: 0.43,
+      owner_without_mortgage: 0.31,
+      renter: 0.43,
+    };
 
   const polYr = refData.ppm_benchmarks.years[yrStr];
   const polTarget = refData.ppm_benchmarks.years[targetYrStr];
   const fmrCurAnnual = polYr.fmr_2br_monthly * 12.0;
   const fmrTargetAnnual = polTarget.fmr_2br_monthly * 12.0 * infFactor;
+  const tfpScale =
+    (polTarget.tfp_4p_monthly / polYr.tfp_4p_monthly) * infFactor;
   const healthNeedScale = ancYr
     ? (polTarget.aca_silver_40_monthly / polYr.aca_silver_40_monthly) * infFactor
     : 1.0;
@@ -344,6 +377,12 @@ export function evaluateBundle(bundle, refData, spec) {
     spec.threshold_structure === "component_basket"
       ? componentBasket2a2c(refData, targetYrStr, spec)
       : null;
+
+  const useHarmonizedCe =
+    spec.threshold_structure === "component_basket" &&
+    spec.food_standard === "ce_expenditures" &&
+    spec.housing_standard === "ce_expenditures" &&
+    (Boolean(spec.harmonize_ce_methodology) || !isDefaultBlsCeBasket(spec));
 
   let asecPooledTarget = 0.0;
   const ceRefBaseByTen = { 1: 0, 2: 0, 3: 0 };
@@ -357,13 +396,12 @@ export function evaluateBundle(bundle, refData, spec) {
       comp.mix.owner_without_mortgage * ceBaseTarget["2"] +
       comp.mix.renter * ceBaseTarget["3"];
     for (const tCode of [1, 2, 3]) {
-      if (spec.housing_tenure_split) {
-        const ratio =
-          comp.totalByTenure[tCode] / comp.defaultBlsByTenure[tCode];
-        ceRefBaseByTen[tCode] = ceBaseTarget[String(tCode)] * ratio * infFactor;
+      if (useHarmonizedCe) {
+        ceRefBaseByTen[tCode] = comp.totalByTenure[tCode] * infFactor;
+      } else if (spec.housing_tenure_split) {
+        ceRefBaseByTen[tCode] = ceBaseTarget[String(tCode)] * infFactor;
       } else {
-        const ratio = comp.totalByTenure[tCode] / comp.defaultBlsPooled;
-        ceRefBaseByTen[tCode] = asecPooledTarget * ratio * infFactor;
+        ceRefBaseByTen[tCode] = asecPooledTarget * infFactor;
       }
     }
   }
@@ -374,6 +412,7 @@ export function evaluateBundle(bundle, refData, spec) {
 
   const isExactCensusCe =
     spec.threshold_structure === "component_basket" &&
+    !useHarmonizedCe &&
     isDefaultBlsCeBasket(spec) &&
     useCohab &&
     spec.geographic_adjustment === "acs_rent_index" &&
@@ -434,6 +473,15 @@ export function evaluateBundle(bundle, refData, spec) {
     return fp === 2 ? 1.25 : fp === 15 ? 1.15 : 1.0;
   };
 
+  const mgiMultAt = (i) => {
+    if (spec.geographic_adjustment === "none") return 1.0;
+    if (spec.geographic_adjustment === "acs_rent_index") {
+      return recoverMgiAt(geo10k[i] / 10000.0, tenArr[i], ceCurShares);
+    }
+    const fp = fipsArr[i];
+    return fp === 2 ? 1.25 : fp === 15 ? 1.15 : 1.0;
+  };
+
   const eqScaleAt = (i) => {
     if (spec.equivalence_scale === "three_parameter") {
       return useCohab
@@ -473,6 +521,17 @@ export function evaluateBundle(bundle, refData, spec) {
     poorHisp = 0;
   let totAsian = 0,
     poorAsian = 0;
+  let totOther = 0,
+    poorOther = 0;
+  let totMetro = 0,
+    poorMetro = 0;
+  let totNonMetro = 0,
+    poorNonMetro = 0;
+  let poorDeep50 = 0;
+  let poorNear200 = 0;
+  let fgt1Num = 0;
+  const stateTot = new Float64Array(60);
+  const statePoor = new Float64Array(60);
   let totMort = 0,
     poorMort = 0;
   let totNoMort = 0,
@@ -535,12 +594,12 @@ export function evaluateBundle(bundle, refData, spec) {
     }
 
     if (spec.include_health_insurance_benefit) {
-      res += u.hib[i] - u.prem[i] - u.nonprem[i];
+      res += Math.max(u.hib[i] - u.prem[i], 0.0) - u.nonprem[i];
     }
 
     const ten = tenArr[i];
     if (spec.include_homeowner_net_flow) {
-      const fmrUnit = fmrCurAnnual * housingSizeScale(nperArr[i]) * geoMultAt(i);
+      const fmrUnit = fmrCurAnnual * housingSizeScale(nperArr[i]) * mgiMultAt(i);
       if (ten === 1) res += fmrUnit * spec.homeowner_mortgage_flow_share;
       else if (ten === 2)
         res += fmrUnit * spec.homeowner_free_and_clear_flow_share;
@@ -549,10 +608,7 @@ export function evaluateBundle(bundle, refData, spec) {
     // 2. Threshold
     let baseThresh = 0;
     if (spec.threshold_structure === "orshansky_food_multiplier") {
-      if (
-        !useCohab &&
-        (!ancYr || (ancYr === 2021 && spec.inflation_index === "cpi_u"))
-      ) {
+      if (!useCohab && !ancYr) {
         baseThresh = u.orsh_thresh[i];
       } else {
         const np = Math.min(Math.max(nperArr[i], 1), 9);
@@ -592,6 +648,14 @@ export function evaluateBundle(bundle, refData, spec) {
       ) {
         if (isExactCensusCe) {
           baseThresh = u.ce_thresh[i];
+        } else if (useHarmonizedCe) {
+          const targetB = ceRefBaseByTen[ten];
+          let gCustom = geoMultAt(i);
+          if (spec.geographic_adjustment === "acs_rent_index") {
+            const sh = comp.housingShareByTenure[ten];
+            gCustom = sh * mgiMultAt(i) + (1.0 - sh);
+          }
+          baseThresh = Math.round(targetB * eqScaleAt(i) * gCustom);
         } else {
           const targetB = ceRefBaseByTen[ten];
           if (
@@ -615,13 +679,22 @@ export function evaluateBundle(bundle, refData, spec) {
           }
         }
       } else if (spec.housing_standard === "ce_expenditures") {
-        const base4p = comp.totalByTenure[ten] * infFactor;
-        baseThresh = Math.round(base4p * eqScaleAt(i) * geoMultAt(i));
+        const eq = eqScaleAt(i);
+        const foodUnit = tfpArr
+          ? tfpArr[i] * tfpScale
+          : comp.food4p * infFactor * eq;
+        const nonFoodUnit = comp.nonFoodNonHousing4p * infFactor * eq;
+        const housingUnit =
+          comp.housingByTenure[ten] * infFactor * eq * mgiMultAt(i);
+        baseThresh = Math.round(foodUnit + nonFoodUnit + housingUnit);
       } else {
         const eq = eqScaleAt(i);
-        const nonHousing = comp.nonHousing4p * infFactor * eq;
+        const nonHousing =
+          spec.food_standard === "usda_tfp" && tfpArr
+            ? tfpArr[i] * tfpScale + comp.nonFoodNonHousing4p * infFactor * eq
+            : comp.nonHousing4p * infFactor * eq;
         const housing =
-          fmrTargetAnnual * housingSizeScale(nperArr[i]) * geoMultAt(i);
+          fmrTargetAnnual * housingSizeScale(nperArr[i]) * mgiMultAt(i);
         baseThresh = Math.round(nonHousing + housing);
       }
     }
@@ -644,6 +717,10 @@ export function evaluateBundle(bundle, refData, spec) {
     const wbl = wBlack ? wBlack[i] : 0;
     const whi = wHisp ? wHisp[i] : 0;
     const was = wAsian ? wAsian[i] : 0;
+    const wot = wOther ? wOther[i] : 0;
+    const wme = wMetro ? wMetro[i] : 0;
+    const wnm = wNonMetro ? wNonMetro[i] : 0;
+    const fp = fipsArr[i];
 
     totAll += wa;
     totChild += wc;
@@ -655,10 +732,16 @@ export function evaluateBundle(bundle, refData, spec) {
     totBlack += wbl;
     totHisp += whi;
     totAsian += was;
+    totOther += wot;
+    totMetro += wme;
+    totNonMetro += wnm;
+    if (fp >= 1 && fp < 60) stateTot[fp] += wa;
     if (ten === 1) totMort += wa;
     else if (ten === 2) totNoMort += wa;
     else totRent += wa;
 
+    if (res < 0.5 * thresh) poorDeep50 += wa;
+    if (res < 2.0 * thresh) poorNear200 += wa;
     if (res < thresh) {
       poorAll += wa;
       poorChild += wc;
@@ -670,13 +753,31 @@ export function evaluateBundle(bundle, refData, spec) {
       poorBlack += wbl;
       poorHisp += whi;
       poorAsian += was;
+      poorOther += wot;
+      poorMetro += wme;
+      poorNonMetro += wnm;
+      if (fp >= 1 && fp < 60) statePoor[fp] += wa;
       if (ten === 1) poorMort += wa;
       else if (ten === 2) poorNoMort += wa;
       else poorRent += wa;
+      if (thresh > 0) {
+        const gapFrac = Math.min(Math.max((thresh - Math.max(res, 0)) / thresh, 0), 1);
+        fgt1Num += wa * gapFrac;
+      }
     }
   }
 
   const pct = (p, t) => (t > 0 ? (p / t) * 100.0 : 0.0);
+  const byState = {};
+  for (let f = 1; f < 60; f++) {
+    if (stateTot[f] > 0) {
+      byState[String(f)] = {
+        poor_w: statePoor[f],
+        tot_w: stateTot[f],
+        pct: pct(statePoor[f], stateTot[f]),
+      };
+    }
+  }
   return {
     reference_year: yr,
     n_units: n,
@@ -691,11 +792,18 @@ export function evaluateBundle(bundle, refData, spec) {
     black_pct: pct(poorBlack, totBlack),
     hispanic_pct: pct(poorHisp, totHisp),
     asian_pct: pct(poorAsian, totAsian),
+    other_race_pct: pct(poorOther, totOther),
+    metro_pct: pct(poorMetro, totMetro),
+    nonmetro_pct: pct(poorNonMetro, totNonMetro),
     owner_with_mortgage_pct: pct(poorMort, totMort),
     owner_without_mortgage_pct: pct(poorNoMort, totNoMort),
     renter_pct: pct(poorRent, totRent),
     insured_pct: pct(poorIns, totIns),
     uninsured_pct: pct(poorUnins, totUnins),
+    deep_50_pct: pct(poorDeep50, totAll),
+    near_200_pct: pct(poorNear200, totAll),
+    fgt1_pct: pct(fgt1Num, totAll),
+    by_state: byState,
     poor_thousands: poorAll / 100000.0,
     universe_thousands: totAll / 100000.0,
   };
@@ -787,15 +895,23 @@ export function generatePythonSnippetFromSpec(
       ? `PovertyMeasure.from_preset(\n    "${presetKey}",\n${overrides.join("\n")}\n)`
       : `PovertyMeasure.from_preset("${presetKey}")`;
   if (dataset === "microcosm") {
-    return `from povcalc import PovertyMeasure, evaluate_microcosm_measure
+    return `# Prerequisite: build or download units_microcosm_${year}.json.gz into ~/.cache/povcalc/microcosm/
+#   python scripts/build_microcosm_bundles.py
+from povcalc import PovertyMeasure, evaluate_microcosm_measure
 
-# Microcosm US (populace-us-2024-spm-20260915): PolicyEngine US calculated taxes & calibrated take-up
+# Microcosm US (populace-us-2024-spm-20260915): policyengine-us calculated taxes & calibrated take-up
 spec = ${body}
 print(evaluate_microcosm_measure(${year}, spec))`;
   }
-  return `from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata, verify_microdata_identities
+  const needsOverlay =
+    spec.tax_model !== "census_tax_model" ||
+    spec.transfer_source === "policyengine";
+  const ovNote = needsOverlay
+    ? `# Prerequisite: precompute ${spec.tax_model !== "census_tax_model" ? spec.tax_model : "policyengine"} overlay via scripts/build_${spec.tax_model === "taxsim" ? "taxsim" : "policyengine"}_overlays.py\n`
+    : "";
+  return `${ovNote}from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata, verify_microdata_identities
 
-df = load_asec_microdata(${year})
+df = load_asec_microdata(${year}, download=True)
 assert verify_microdata_identities(df).all_core_zero
 
 spec = ${body}
@@ -807,23 +923,64 @@ export function generateStataSnippetFromSpec(
   activePreset,
   year,
   dataset = "cps",
+  stataMode = "native",
 ) {
   const py = generatePythonSnippetFromSpec(spec, activePreset, year, dataset);
-  if (dataset === "microcosm") {
-    return `* Reproducible Stata 16+ bridge for Microcosm US (${year})
+  if (dataset === "microcosm" || stataMode === "bridge") {
+    return `* Reproducible Stata 16+ Python bridge (${dataset === "microcosm" ? "Microcosm US" : "CPS ASEC"} ${year})
 version 16.0
 clear all
 python:
 ${py}
 end`;
   }
-  return `* Reproducible Stata 16+ replication (RY${year})
-version 16.0
+  const yy = String((year + 1) % 100).padStart(2, "0");
+  const unsupported = [];
+  if (spec.tax_model !== "census_tax_model")
+    unsupported.push(`tax_model="${spec.tax_model}" (native Stata uses Census Tax Model)`);
+  if (spec.transfer_source === "policyengine")
+    unsupported.push('transfer_source="policyengine"');
+  if (spec.include_health_insurance_benefit || spec.include_health_insurance_need)
+    unsupported.push("HIPM/PPM ACA SLCSP & Medicare health-inclusive accounting");
+  if (spec.include_homeowner_net_flow)
+    unsupported.push("Pilot PPM implicit homeowner net flow");
+  if (
+    spec.threshold_structure === "component_basket" &&
+    (spec.food_standard !== "ce_expenditures" ||
+      spec.housing_standard !== "ce_expenditures" ||
+      spec.harmonize_ce_methodology ||
+      !isDefaultBlsCeBasket(spec))
+  ) {
+    unsupported.push("custom CE component basket / USDA TFP / HUD FMR");
+  }
+  const warnBlock =
+    unsupported.length > 0
+      ? `*\n* WARNING: Native Stata cannot replicate these options without external tables:\n${unsupported.map((u) => `*   - ${u}`).join("\n")}\n* Switch to "Stata 16+ bridge" or Python povcalc for exact replication.\n`
+      : "";
+  const useCohab = spec.pool_cohabiting_partners || requiresCohabitingUnit(spec);
+  return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})
+* Prerequisite: unzip asecpub${yy}csv.zip into your working directory.
+* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT, SPM_POVTHRESHOLD -> SPMTHRESH
+${warnBlock}version 16.0
 clear all
-python:
-${py}
-end
-* For pure native Stata (.do without Python), run:
-*   from povcalc import generate_stata_do
-*   open("replicate_${year}.do", "w").write(generate_stata_do(spec, ${year}, mode="native"))`;
+import delimited using "pppub${yy}.csv", case(upper) clear
+capture confirm variable SPM_BBSUBVAL
+if _rc gen double SPM_BBSUBVAL = 0
+gen double pwgt = MARSUPWT / 100
+${
+  useCohab
+    ? `* Cohabiting-unit (SPM) identity (0 diffs across 2019-2025)
+bysort SPM_ID: egen double rec_totval = total(PTOTVAL)
+gen double rec_res = rec_totval + SPM_SNAPSUB + SPM_CAPHOUSESUB + SPM_SCHLUNCH ///
+    + SPM_ENGVAL + SPM_WICVAL + SPM_BBSUBVAL - SPM_FEDTAX - SPM_STTAX - SPM_FICA ///
+    - SPM_CAPWKCCXPNS - SPM_MEDXPNS - SPM_CHILDSUPPD
+assert rec_res == SPM_RESOURCES
+gen byte poor = (rec_res < SPM_POVTHRESHOLD * ${Number(spec.threshold_multiplier) || 1})
+summarize poor [aw=pwgt]`
+    : `* Related-family (OPM) identity (run full povcalc.generate_stata_do for FTYPE 3->1 family merge)
+gen byte poor = (PERLIS == 1) if POV_UNIV == 1
+summarize poor [aw=pwgt] if POV_UNIV == 1`
+}
+* For the complete standalone .do file with every atomic toggle:
+*   python -c 'from povcalc import PovertyMeasure, generate_stata_do; print(generate_stata_do(${activePreset ? `PovertyMeasure.from_preset("${activePreset === "fpl" ? "fpl_100pct" : activePreset === "ppm" ? "ppm_pilot" : activePreset}")` : "spec"}, ${year}, mode="native"))'`;
 }

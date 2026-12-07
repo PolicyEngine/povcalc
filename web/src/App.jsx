@@ -23,7 +23,7 @@ import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-07-v5";
+const DATA_VERSION = "2026-12-07-v6";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -54,6 +54,41 @@ const VARIANT_PRESETS = {
       include_liheap: true,
       include_wic: true,
       include_broadband_subsidies: true,
+    }),
+  },
+  spm_consistent_2026: {
+    label: "Consistent 2026-Methodology SPM (0.82-share, 2019R–2025)",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      harmonize_ce_methodology: true,
+    }),
+  },
+  spm_deep_50pct: {
+    label: "Deep SPM Poverty (50% of SPM)",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      threshold_multiplier: 0.5,
+    }),
+  },
+  spm_200pct: {
+    label: "Near-Poverty SPM (200% of SPM)",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      threshold_multiplier: 2.0,
+    }),
+  },
+  opm_deep_50pct: {
+    label: "Deep OPM Poverty (50% of OPM)",
+    apply: () => ({
+      ...defaultSpecForPreset("opm"),
+      threshold_multiplier: 0.5,
+    }),
+  },
+  opm_200pct: {
+    label: "Near-Poverty OPM (200% of OPM)",
+    apply: () => ({
+      ...defaultSpecForPreset("opm"),
+      threshold_multiplier: 2.0,
     }),
   },
   spm_anchored_2019_cpi_u: {
@@ -189,6 +224,11 @@ function fmtDelta(v) {
 
 const VARIANT_TO_SUMMARY_KEY = {
   opm_plus: ["presets", "opm_plus"],
+  spm_consistent_2026: ["presets", "spm_consistent_2026"],
+  spm_deep_50pct: ["presets", "spm_deep_50pct"],
+  spm_200pct: ["presets", "spm_200pct"],
+  opm_deep_50pct: ["presets", "opm_deep_50pct"],
+  opm_200pct: ["presets", "opm_200pct"],
   spm_anchored_2019_cpi_u: ["presets", "spm_anchored_2019_cpi_u"],
   spm_anchored_2019_pce: ["presets", "spm_anchored_2019_pce"],
   spm_anchored_cpi_u: ["presets", "spm_anchored_2021_cpi_u"],
@@ -269,16 +309,12 @@ export default function App() {
   const [refData, setRefData] = useState(null);
   const [bundles, setBundles] = useState({});
   const [mcBundles, setMcBundles] = useState({});
-  const [loadProgress, setLoadProgress] = useState({
-    activeYear: 2025,
-    stage: "downloading",
-    loaded: 0,
-    total: 0,
-    pct: 0,
-  });
+  const [loadProgress, setLoadProgress] = useState(null);
   const [mcLoadProgress, setMcLoadProgress] = useState(null);
+  const cpsFetchStartedRef = useRef(false);
   const mcFetchStartedRef = useRef(false);
   const [error, setError] = useState(null);
+  const [datasetNotice, setDatasetNotice] = useState(null);
 
   const [activePreset, setActivePreset] = useState("spm");
   const [spec, setSpec] = useState(() => defaultSpecForPreset("spm"));
@@ -289,9 +325,18 @@ export default function App() {
   const [urlSynced, setUrlSynced] = useState(false);
   const [copyLinkStatus, setCopyLinkStatus] = useState("idle");
   const [breakdown, setBreakdown] = useState("overall");
-  const [openGroup, setOpenGroup] = useState(null);
+  const [showDataTable, setShowDataTable] = useState(false);
+  const [openGroups, setOpenGroups] = useState(() => new Set());
+  const toggleGroup = (k) =>
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
   const [showCode, setShowCode] = useState(false);
   const [codeTab, setCodeTab] = useState("python");
+  const [stataMode, setStataMode] = useState("native");
   const [copied, setCopied] = useState(false);
   const [heroVisible, setHeroVisible] = useState(true);
   const heroRef = useRef(null);
@@ -305,43 +350,16 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
-    // 1. Load tiny summary & reference tables first (<50 KB over the wire) for instant first paint
+    // 1. Load summary & reference tables first for instant first paint;
+    //    defer downloading the 77 MB CPS ASEC unit bundles until a custom toggle is touched!
     Promise.all([
       fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
       fetch(`${base}data/reference.json?v=${DATA_VERSION}`).then((r) => r.json()),
     ])
-      .then(async ([sum, ref]) => {
+      .then(([sum, ref]) => {
         if (cancelled) return;
         setSummary(sum);
         setRefData(ref);
-        // 2. Stream unit bundles sequentially (newest first) so mobile bandwidth isn't saturated
-        for (const yr of [2025, 2024, 2023, 2022, 2021, 2020, 2019]) {
-          if (cancelled) return;
-          setLoadProgress({
-            activeYear: yr,
-            stage: "downloading",
-            loaded: 0,
-            total: 0,
-            pct: 0,
-          });
-          try {
-            const b = await fetchGzipJson(
-              `${base}data/units_${yr}.json.gz?v=${DATA_VERSION}`,
-              (p) => {
-              if (!cancelled) {
-                setLoadProgress({ activeYear: yr, ...p });
-              }
-            });
-            if (!cancelled) {
-              setBundles((prev) => ({ ...prev, [yr]: b }));
-            }
-          } catch {
-            // Non-fatal for background years; primary year error surfaced if needed
-          }
-        }
-        if (!cancelled) {
-          setLoadProgress(null);
-        }
       })
       .catch((err) => {
         if (!cancelled) setError(String(err));
@@ -351,8 +369,55 @@ export default function App() {
     };
   }, []);
 
+  const needsCpsBundles =
+    dataset === "cps" && !activePreset && !variantSelect;
+
   useEffect(() => {
-    if (dataset !== "microcosm" || mcFetchStartedRef.current) return;
+    if (!summary || !needsCpsBundles || cpsFetchStartedRef.current) return;
+    cpsFetchStartedRef.current = true;
+    let cancelled = false;
+    const base = import.meta.env.BASE_URL || "/";
+    const order = [year, ...[2025, 2024, 2023, 2022, 2021, 2020, 2019].filter((y) => y !== year)];
+    (async () => {
+      for (const yr of order) {
+        if (cancelled) return;
+        setLoadProgress({
+          activeYear: yr,
+          stage: "downloading",
+          loaded: 0,
+          total: 0,
+          pct: 0,
+        });
+        try {
+          const b = await fetchGzipJson(
+            `${base}data/units_${yr}.json.gz?v=${DATA_VERSION}`,
+            (p) => {
+              if (!cancelled) {
+                setLoadProgress({ activeYear: yr, ...p });
+              }
+            },
+          );
+          if (!cancelled) {
+            setBundles((prev) => ({ ...prev, [yr]: b }));
+          }
+        } catch {
+          // Non-fatal for background years
+        }
+      }
+      if (!cancelled) {
+        setLoadProgress(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [summary, needsCpsBundles, year]);
+
+  const needsMcBundles =
+    dataset === "microcosm" && !activePreset && !variantSelect;
+
+  useEffect(() => {
+    if (!summary || !needsMcBundles || mcFetchStartedRef.current) return;
     mcFetchStartedRef.current = true;
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
@@ -389,7 +454,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [dataset]);
+  }, [summary, needsMcBundles]);
 
   const activeBundles = dataset === "microcosm" ? mcBundles : bundles;
   const activeLoadProgress = dataset === "microcosm" ? mcLoadProgress : loadProgress;
@@ -403,12 +468,20 @@ export default function App() {
 
   const switchDataset = (nextDs) => {
     setDataset(nextDs);
+    setDatasetNotice(null);
     if (nextDs === "microcosm") {
       if (!MICROCOSM_YEARS.includes(year)) setYear(2025);
+      if (breakdown === "metro") setBreakdown("overall");
       if (variantSelect && CPS_ONLY_VARIANTS.has(variantSelect)) {
+        const oldLbl = VARIANT_PRESETS[variantSelect]?.label || variantSelect;
         setVariantSelect("");
         setActivePreset("spm");
         setSpec(defaultSpecForPreset("spm"));
+        setDatasetNotice(
+          `"${oldLbl}" applies only to CPS ASEC — reset to Official SPM on Microcosm US.`,
+        );
+      } else if (!spec.pool_related_subfamilies) {
+        setSpec((prev) => ({ ...prev, pool_related_subfamilies: true }));
       }
     }
   };
@@ -506,8 +579,15 @@ export default function App() {
   };
 
   useEffect(() => {
-    const parsed = parseScenarioQuery(window.location.search, VARIANT_PRESETS);
+    const parsed = parseScenarioQuery(
+      window.location.search,
+      VARIANT_PRESETS,
+      CPS_ONLY_VARIANTS,
+    );
     if (parsed) {
+      if (parsed.tab) setTab(parsed.tab);
+      if (parsed.breakdown) setBreakdown(parsed.breakdown);
+      if (parsed.decompMode) setDecompMode(parsed.decompMode);
       setDataset(parsed.dataset || "cps");
       setYear(parsed.year);
       setActivePreset(parsed.activePreset);
@@ -526,6 +606,7 @@ export default function App() {
       variantSelect,
       year,
       dataset,
+      { tab, breakdown, decompMode },
     );
     const nextUrl = qs
       ? `${window.location.pathname}?${qs}`
@@ -534,7 +615,7 @@ export default function App() {
     if (nextUrl !== currentUrl) {
       window.history.replaceState(null, "", nextUrl);
     }
-  }, [urlSynced, spec, activePreset, variantSelect, year, dataset]);
+  }, [urlSynced, spec, activePreset, variantSelect, year, dataset, tab, breakdown, decompMode]);
 
   const copyShareLink = () => {
     navigator.clipboard?.writeText(window.location.href);
@@ -556,8 +637,8 @@ export default function App() {
   const codeText = useMemo(() => {
     return codeTab === "python"
       ? generatePythonSnippetFromSpec(spec, activePreset, year, dataset)
-      : generateStataSnippetFromSpec(spec, activePreset, year, dataset);
-  }, [codeTab, spec, activePreset, year, dataset]);
+      : generateStataSnippetFromSpec(spec, activePreset, year, dataset, stataMode);
+  }, [codeTab, stataMode, spec, activePreset, year, dataset]);
 
   if (error) {
     return (
@@ -692,7 +773,7 @@ export default function App() {
         : breakdown === "race"
           ? [
               {
-                name: "Black (non-Hispanic)",
+                name: "Black (NH)",
                 color: "#b91c1c",
                 values: liveYearResults.map((r) => (r ? r.black_pct : null)),
               },
@@ -702,17 +783,35 @@ export default function App() {
                 values: liveYearResults.map((r) => (r ? r.hispanic_pct : null)),
               },
               {
-                name: "Asian (non-Hispanic)",
+                name: "AIAN/NHPI/Multi (NH)",
+                color: "#7c3aed",
+                values: liveYearResults.map((r) => (r ? r.other_race_pct : null)),
+              },
+              {
+                name: "Asian (NH)",
                 color: "#0ea5e9",
                 values: liveYearResults.map((r) => (r ? r.asian_pct : null)),
               },
               {
-                name: "White (non-Hispanic)",
+                name: "White (NH)",
                 color: "#2c7a7b",
                 values: liveYearResults.map((r) => (r ? r.white_pct : null)),
               },
             ]
-          : breakdown === "housing"
+          : breakdown === "metro"
+            ? [
+                {
+                  name: "Non-metro",
+                  color: "#d97706",
+                  values: liveYearResults.map((r) => (r ? r.nonmetro_pct : null)),
+                },
+                {
+                  name: "Metro",
+                  color: "#2c7a7b",
+                  values: liveYearResults.map((r) => (r ? r.metro_pct : null)),
+                },
+              ]
+            : breakdown === "housing"
           ? [
               {
                 name: "Renters",
@@ -761,8 +860,14 @@ export default function App() {
             ["Black (NH)", liveResult.black_pct, "#b91c1c"],
             ["Hispanic", liveResult.hispanic_pct, "#d97706"],
             ["Asian (NH)", liveResult.asian_pct, "#0ea5e9"],
+            ["AIAN/Multi (NH)", liveResult.other_race_pct || 0, "#7c3aed"],
           ]
-        : breakdown === "housing"
+        : breakdown === "metro"
+          ? [
+              ["Metro", liveResult.metro_pct || 0, "#2c7a7b"],
+              ["Non-metro", liveResult.nonmetro_pct || 0, "#d97706"],
+            ]
+          : breakdown === "housing"
         ? [
             ["Renters", liveResult.renter_pct, "#b91c1c"],
             ["Owners (mortgage)", liveResult.owner_with_mortgage_pct, "#0ea5e9"],
@@ -1020,12 +1125,8 @@ export default function App() {
                     ? `${Math.round(spec.ce_reference_share * 100)}% · ${spec.other_needs_multiplier.toFixed(2)}×`
                     : `${Math.round(spec.threshold_multiplier * 100)}%`
                 }
-                open={openGroup === "threshold_details"}
-                onToggle={() =>
-                  setOpenGroup(
-                    openGroup === "threshold_details" ? null : "threshold_details",
-                  )
-                }
+                open={openGroups.has("threshold_details")}
+                onToggle={() => toggleGroup("threshold_details")}
               >
                 {spec.threshold_structure === "component_basket" && (
                   <>
@@ -1069,6 +1170,7 @@ export default function App() {
                       ["ce_include_telephone", "CE telephone"],
                       ["ce_include_internet", "CE internet"],
                       ["ce_include_inkind", "CE in-kind benefits"],
+                      ["harmonize_ce_methodology", "Harmonize 2026 BLS 0.82 series"],
                     ].map(([k, lbl]) => (
                       <label className="check-row" key={k}>
                         <input
@@ -1219,8 +1321,8 @@ export default function App() {
                           ? "Dollars only"
                           : "CPS ASEC"
                 }
-                open={openGroup === "sources"}
-                onToggle={() => setOpenGroup(openGroup === "sources" ? null : "sources")}
+                open={openGroups.has("sources")}
+                onToggle={() => toggleGroup("sources")}
               >
                 {dataset === "microcosm" ? (
                   <p style={{ fontSize: 12, color: "var(--muted-foreground)", margin: 0, lineHeight: 1.5 }}>
@@ -1259,7 +1361,7 @@ export default function App() {
                     options={[
                       { value: "reported_receipt", label: "Reported receipt (CPS ASEC)" },
                       { value: "reported_dollars_only", label: "Reported dollars only" },
-                      { value: "policyengine", label: "PolicyEngine US (modeled)" },
+                      { value: "policyengine", label: "PolicyEngine US (100% take-up)" },
                     ]}
                   />
                 </div>
@@ -1289,8 +1391,8 @@ export default function App() {
               <Accordion
                 title="Sharing unit rules"
                 meta={`${countOn(unitKeys)}/${unitKeys.length}`}
-                open={openGroup === "unit"}
-                onToggle={() => setOpenGroup(openGroup === "unit" ? null : "unit")}
+                open={openGroups.has("unit")}
+                onToggle={() => toggleGroup("unit")}
               >
                 <label className="check-row">
                   <input
@@ -1360,8 +1462,8 @@ export default function App() {
               <Accordion
                 title="In-kind transfers"
                 meta={`${countOn(inkindKeys)}/${inkindKeys.length}`}
-                open={openGroup === "inkind"}
-                onToggle={() => setOpenGroup(openGroup === "inkind" ? null : "inkind")}
+                open={openGroups.has("inkind")}
+                onToggle={() => toggleGroup("inkind")}
               >
                 {[
                   ["include_snap", "SNAP"],
@@ -1385,8 +1487,8 @@ export default function App() {
               <Accordion
                 title="Taxes & credits"
                 meta={`${countOn(taxKeys)}/${taxKeys.length}`}
-                open={openGroup === "taxes"}
-                onToggle={() => setOpenGroup(openGroup === "taxes" ? null : "taxes")}
+                open={openGroups.has("taxes")}
+                onToggle={() => toggleGroup("taxes")}
               >
                 {[
                   ["include_eitc", "+ EITC"],
@@ -1410,8 +1512,8 @@ export default function App() {
               <Accordion
                 title="Expenses"
                 meta={`${countOn(expenseKeys)}/${expenseKeys.length}`}
-                open={openGroup === "expenses"}
-                onToggle={() => setOpenGroup(openGroup === "expenses" ? null : "expenses")}
+                open={openGroups.has("expenses")}
+                onToggle={() => toggleGroup("expenses")}
               >
                 {[
                   ["deduct_medical_oop", "− Medical out-of-pocket"],
@@ -1432,9 +1534,17 @@ export default function App() {
               <Accordion
                 title="Health & homeowner flows"
                 meta={`${countOn(flowKeys)}/${flowKeys.length}`}
-                open={openGroup === "flows"}
-                onToggle={() => setOpenGroup(openGroup === "flows" ? null : "flows")}
+                open={openGroups.has("flows")}
+                onToggle={() => toggleGroup("flows")}
               >
+                {spec.deduct_medical_oop &&
+                  (spec.include_health_insurance_benefit ||
+                    spec.include_health_insurance_need) && (
+                    <p style={{ fontSize: 11.5, color: "#b45309", margin: "0 0 6px", lineHeight: 1.4 }}>
+                      Note: Both MOOP deduction and health-inclusive accounting are on.
+                      Standard HIPM turns off MOOP deduction to avoid double-counting medical costs.
+                    </p>
+                  )}
                 <label className="check-row">
                   <input
                     type="checkbox"
@@ -1460,8 +1570,8 @@ export default function App() {
               <Accordion
                 title="Cash programs"
                 meta={`${countOn(cashKeys)}/${cashKeys.length}`}
-                open={openGroup === "cash"}
-                onToggle={() => setOpenGroup(openGroup === "cash" ? null : "cash")}
+                open={openGroups.has("cash")}
+                onToggle={() => toggleGroup("cash")}
               >
                 {[
                   ["include_social_security", "Social Security"],
@@ -1486,6 +1596,14 @@ export default function App() {
             </aside>
 
             <main className="results-canvas">
+              {datasetNotice && (
+                <div className="pov-progress-banner" role="status" style={{ justifyContent: "space-between" }}>
+                  <span>{datasetNotice}</span>
+                  <button type="button" className="text-btn" onClick={() => setDatasetNotice(null)}>
+                    Dismiss
+                  </button>
+                </div>
+              )}
               {activeLoadProgress && !activeBundles[year] && (
                 <div className="pov-progress-banner" role="status" aria-live="polite">
                   <div className="pov-spinner" />
@@ -1518,10 +1636,18 @@ export default function App() {
                     <div className="hero-caption">
                       {year} US poverty rate
                       {dataset === "microcosm" ? " (Microcosm)" : ""} ·{" "}
-                      {(liveResult.poor_thousands / 1000).toFixed(1)}M people ·{" "}
+                      {(liveResult.poor_thousands / 1000).toFixed(1)}M of{" "}
+                      {(liveResult.universe_thousands / 1000).toFixed(1)}M people ·{" "}
                       {fmtDelta(liveResult.all_pct - officialOpm.all_pct)} vs CPS OPM ·{" "}
                       {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs CPS SPM
                     </div>
+                    {liveResult.deep_50_pct != null && (
+                      <div className="hero-caption" style={{ marginTop: 4 }}>
+                        Deep (&lt;50%): <strong>{liveResult.deep_50_pct.toFixed(2)}%</strong> ·{" "}
+                        Near (&lt;200%): <strong>{liveResult.near_200_pct.toFixed(2)}%</strong> ·{" "}
+                        Poverty gap (FGT1): <strong>{liveResult.fgt1_pct.toFixed(2)}%</strong>
+                      </div>
+                    )}
                   </div>
                   <div className="stat-line">
                     {breakdownStats.map(([lbl, val, dotColor]) => (
@@ -1574,7 +1700,11 @@ export default function App() {
                     marginBottom: 4,
                   }}
                 >
-                  <h2 style={{ margin: 0 }}>2019–2025 Poverty Rate</h2>
+                  <h2 style={{ margin: 0 }}>
+                    {dataset === "microcosm" && breakdown !== "overall"
+                      ? "2024–2025 Poverty Rate (Microcosm)"
+                      : "2019–2025 Poverty Rate"}
+                  </h2>
                   <div className="segment sm" role="tablist" aria-label="Chart breakdown">
                     {[
                       ["overall", "Overall"],
@@ -1582,6 +1712,7 @@ export default function App() {
                       ["race", "By race"],
                       ["housing", "By housing"],
                       ["health", "By insurance"],
+                      ...(dataset === "cps" ? [["metro", "By metro"]] : []),
                     ].map(([k, lbl]) => (
                       <button
                         key={k}
@@ -1598,19 +1729,109 @@ export default function App() {
                 <p className="chart-sub">
                   {dataset === "microcosm"
                     ? breakdown === "overall"
-                      ? "Microcosm US (teal, 2024–2025 PolicyEngine calculated with calibrated take-up) vs. CPS ASEC Official OPM and Official SPM."
-                      : `Microcosm US (2024–2025) broken down by ${breakdown === "age" ? "age group" : breakdown === "race" ? "race and ethnicity (mutually exclusive Census P60 groups)" : breakdown === "housing" ? "housing tenure" : "health insurance coverage"}.`
+                      ? "Microcosm US (teal, 2024–2025 PolicyEngine calculated on 340–343M universe) vs. CPS ASEC Official OPM and Official SPM (338–339M universe)."
+                      : `Microcosm US (2024–2025) broken down by ${breakdown === "age" ? "age group" : breakdown === "race" ? "mutually exclusive Census P60 race/ethnicity (100% partition)" : breakdown === "housing" ? "housing tenure" : "health insurance coverage"}.`
                     : breakdown === "overall"
-                      ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC (2019–2025)."
+                      ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC (2019–2025). Click any year to inspect."
                       : breakdown === "age"
                         ? "Selected measure broken down by age group across CPS ASEC (2019–2025)."
                         : breakdown === "race"
-                          ? "Selected measure broken down by mutually exclusive Census P60 race/ethnicity groups across CPS ASEC (2019–2025)."
-                          : breakdown === "housing"
-                            ? "Selected measure broken down by housing tenure across CPS ASEC (2019–2025)."
-                            : "Selected measure broken down by health insurance coverage across CPS ASEC (2019–2025)."}
+                          ? "Selected measure broken down by mutually exclusive Census P60 race/ethnicity groups (100% population partition, 2019–2025)."
+                          : breakdown === "metro"
+                            ? "Selected measure broken down by metropolitan vs. non-metropolitan residence (GTMETSTA, 2019–2025)."
+                            : breakdown === "housing"
+                              ? "Selected measure broken down by housing tenure across CPS ASEC (2019–2025)."
+                              : "Selected measure broken down by health insurance coverage across CPS ASEC (2019–2025)."}
                 </p>
-                <TrendChart years={YEARS} series={chartSeries} />
+                <TrendChart
+                  years={dataset === "microcosm" && breakdown !== "overall" ? MICROCOSM_YEARS : YEARS}
+                  series={
+                    dataset === "microcosm" && breakdown !== "overall"
+                      ? chartSeries.map((s) => ({
+                          ...s,
+                          values: MICROCOSM_YEARS.map((my) => s.values[YEARS.indexOf(my)]),
+                        }))
+                      : chartSeries
+                  }
+                  selectedYear={year}
+                  onSelectYear={(yr) => {
+                    if (activeYears.includes(yr)) setYear(yr);
+                  }}
+                />
+                <div style={{ display: "flex", gap: 12, marginTop: 8, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="text-btn"
+                    style={{ paddingLeft: 0 }}
+                    onClick={() => setShowDataTable((v) => !v)}
+                  >
+                    {showDataTable ? "Hide data table −" : "View data table +"}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() => {
+                      const displayYrs =
+                        dataset === "microcosm" && breakdown !== "overall"
+                          ? MICROCOSM_YEARS
+                          : YEARS;
+                      const header = ["Series", ...displayYrs].join(",");
+                      const rows = chartSeries.map((s) => {
+                        const vals = displayYrs.map((dy) => {
+                          const v = s.values[YEARS.indexOf(dy)];
+                          return v == null ? "" : v.toFixed(2);
+                        });
+                        return [`"${s.name}"`, ...vals].join(",");
+                      });
+                      const blob = new Blob([[header, ...rows].join("\n")], {
+                        type: "text/csv;charset=utf-8",
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `povcalc_${dataset}_${breakdown}_${year}.csv`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                  >
+                    Download CSV ↓
+                  </button>
+                </div>
+                {showDataTable && (
+                  <div className="table-scroll" style={{ marginTop: 8 }}>
+                    <table className="clean-table">
+                      <thead>
+                        <tr>
+                          <th>Series</th>
+                          {(dataset === "microcosm" && breakdown !== "overall"
+                            ? MICROCOSM_YEARS
+                            : YEARS
+                          ).map((dy) => (
+                            <th className="num" key={dy}>{dy}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {chartSeries.map((s) => (
+                          <tr key={s.name}>
+                            <td><strong>{s.name}</strong></td>
+                            {(dataset === "microcosm" && breakdown !== "overall"
+                              ? MICROCOSM_YEARS
+                              : YEARS
+                            ).map((dy) => {
+                              const v = s.values[YEARS.indexOf(dy)];
+                              return (
+                                <td className="num" key={dy}>
+                                  {v == null ? "—" : `${v.toFixed(2)}%`}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
 
               <div className="drawer">
@@ -1634,6 +1855,22 @@ export default function App() {
                           Stata
                         </button>
                       </div>
+                      {codeTab === "stata" && dataset !== "microcosm" && (
+                        <div className="segment sm">
+                          <button
+                            className={stataMode === "native" ? "active" : ""}
+                            onClick={() => setStataMode("native")}
+                          >
+                            Native .do
+                          </button>
+                          <button
+                            className={stataMode === "bridge" ? "active" : ""}
+                            onClick={() => setStataMode("bridge")}
+                          >
+                            Python bridge
+                          </button>
+                        </div>
+                      )}
                       <button
                         className="btn-outline"
                         onClick={() => {
@@ -1722,6 +1959,11 @@ export default function App() {
                   { value: "child", label: "Children (<18)" },
                   { value: "working_age", label: "Working-age (18–64)" },
                   { value: "older_adult", label: "Older adults (65+)" },
+                  { value: "white", label: "White (non-Hispanic)" },
+                  { value: "black", label: "Black (non-Hispanic)" },
+                  { value: "hispanic", label: "Hispanic" },
+                  { value: "asian", label: "Asian (non-Hispanic)" },
+                  { value: "other_race", label: "AIAN/NHPI/Multi (NH)" },
                 ]}
               />
               {!decompMode.startsWith("trend_") && (
@@ -1751,8 +1993,8 @@ export default function App() {
                   {fmtDelta(sh.total_gap_pp[decompAge])}
                 </h2>
                 <p className="chart-sub">
-                  Order-independent 64-coalition Shapley attribution across resource and threshold
-                  dimensions.
+                  Domain-first unit pooling plus order-independent 64-coalition Shapley attribution
+                  across the six resource and threshold dimensions.
                 </p>
                 <DivergingBarChart
                   items={sh.components.map((c) => ({ label: c.label, value: c[field] }))}
@@ -2002,10 +2244,15 @@ export default function App() {
                     ["Black (non-Hispanic)", "black_pct"],
                     ["Hispanic", "hispanic_pct"],
                     ["Asian (non-Hispanic)", "asian_pct"],
+                    ["AIAN / NHPI / Multiracial (NH)", "other_race_pct"],
+                    ["Metropolitan", "metro_pct"],
+                    ["Non-metropolitan", "nonmetro_pct"],
                     ["Owners (no mortgage)", "owner_without_mortgage_pct"],
                     ["Renters", "renter_pct"],
                     ["Insured", "insured_pct"],
                     ["Uninsured", "uninsured_pct"],
+                    ["Deep poverty (<50%)", "deep_50_pct"],
+                    ["Near poverty (<200%)", "near_200_pct"],
                   ].map(([lbl, k]) => {
                     const p = summary.presets[yrStr];
                     return (
@@ -2077,6 +2324,8 @@ export default function App() {
                       ["2025 Table 5: Social Security", "Census P60 (2025)", -28.8, getMargM("2025", "Social Security"), "m"],
                       ["2024 Table 5: Social Security", "Census P60-287", -28.7, getMargM("2024", "Social Security"), "m"],
                       ["2023 Table 5: Social Security", "Census P60-283", -27.6, getMargM("2023", "Social Security"), "m"],
+                      ["2023 Table 5: Refundable Tax Credits (EITC+ACTC)", "Census P60-283", -6.4, (getMargM("2023", "EITC") || 0) + (getMargM("2023", "Refundable CTC") || 0), "m"],
+                      ["2023 Table 5: Housing Subsidies", "Census P60-283", -2.8, getMargM("2023", "Housing subsidies"), "m"],
                       ["2023 Table 5: Medical OOP (MOOP)", "Census P60-283", 7.4, getMargM("2023", "Medical out-of-pocket"), "m"],
                       ["2025 Table 5: SNAP", "Census P60 (2025)", -3.1, getMargM("2025", "SNAP"), "m"],
                       ["2024 HIPM (All persons)*", "Census HIPM Paper", 14.8, summary.presets["2024"].hipm.all_pct, "pct"],
@@ -2115,13 +2364,106 @@ export default function App() {
               </table>
             </div>
             <p className="pov-pumf-note">
-              *HIPM uses 51-jurisdiction state-level ACA age-40 SLCSP benchmarks rated by the
-              statutory 3:1 CMS ACA age curve (with pure community rating in NY and VT) plus a
-              national Medicare benchmark because public-use CPS ASEC omits county ACA rating
-              areas. BLS 0.82-share CE component thresholds (2019 Revised–2025) match published
-              BLS reference thresholds to &lt;$0.0002.
+              *HIPM uses 51-jurisdiction state-level ACA age-40 SLCSP benchmarks rated by the exact
+              65-age CMS curve (with NY/VT pure community rating and MA/DC state curves), statutory
+              ACA 3-child (&lt;21) rating cap, indexed annual ACA OOP caps, $0 Medicaid non-premium
+              OOP cap, and floored net health benefits. BLS 0.82-share CE component thresholds
+              (2019 Revised–2025) match published BLS reference thresholds to &lt;$0.0002.
             </p>
           </div>
+
+          {summary.transfer_aggregates_billions?.["2024"] &&
+            summary.microcosm?.transfer_aggregates_billions?.["2024"] && (
+              <div className="section-gap">
+                <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+                  Transfer Underreporting &amp; Calibration Audit (2024, $ Billions)
+                </h2>
+                <p className="chart-sub">
+                  Aggregate weighted program dollars across CPS ASEC reported receipt, Microcosm US
+                  calibrated take-up (340.1M universe vs. CPS ASEC 337.7M), PolicyEngine US 100%
+                  statutory eligibility on CPS ASEC, and official FY2024 administrative outlays
+                  (USDA FNS, SSA, HHS ACF, IRS SOI).
+                </p>
+                <div className="table-scroll">
+                  <table className="clean-table">
+                    <thead>
+                      <tr>
+                        <th>Program</th>
+                        <th className="num">CPS ASEC Reported</th>
+                        <th className="num">Microcosm Calibrated</th>
+                        <th className="num">PE US 100% Take-up</th>
+                        <th className="num">Admin Benchmark</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(() => {
+                        const cps24 = summary.transfer_aggregates_billions["2024"].cps_reported;
+                        const pe24 = summary.transfer_aggregates_billions["2024"].pe_statutory;
+                        const mc24 = summary.microcosm.transfer_aggregates_billions["2024"];
+                        const rows = [
+                          ["SNAP", "snap", 94.0],
+                          ["SSI", "ssi", 60.5],
+                          ["TANF / Cash PA", "tanf", 8.0],
+                          ["WIC", "wic", 5.2],
+                          ["School Meals", "school_lunch", 17.5],
+                          ["Housing Subsidies (capped)", "housing", 55.0],
+                          ["EITC", "eitc", 64.0],
+                          ["Refundable CTC (ACTC)", "actc", 33.0],
+                          ["Social Security", "social_security", 1450.0],
+                        ];
+                        return rows.map(([lbl, k, admin]) => (
+                          <tr key={k}>
+                            <td>{lbl}</td>
+                            <td className="num">${(cps24[k] ?? 0).toFixed(1)}B</td>
+                            <td className="num"><strong>${(mc24[k] ?? 0).toFixed(1)}B</strong></td>
+                            <td className="num">${(pe24[k] ?? 0).toFixed(1)}B</td>
+                            <td className="num" style={{ color: "var(--muted-foreground)" }}>
+                              ~${admin.toFixed(1)}B
+                            </td>
+                          </tr>
+                        ));
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+          {summary.state_3yr_2023_2025 && (
+            <div className="section-gap">
+              <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+                3-Year Pooled State Poverty Rates (CPS ASEC 2023–2025)
+              </h2>
+              <p className="chart-sub">
+                Following Census Bureau practice for sub-national CPS ASEC reliability, state rates
+                pool three consecutive reference years (2023–2025) across all 50 states and DC.
+              </p>
+              <div className="table-scroll" style={{ maxHeight: 360, overflowY: "auto" }}>
+                <table className="clean-table">
+                  <thead>
+                    <tr>
+                      <th>State</th>
+                      <th className="num">OPM</th>
+                      <th className="num">SPM</th>
+                      <th className="num">HIPM</th>
+                      <th className="num">Pilot PPM</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.state_3yr_2023_2025.map((st) => (
+                      <tr key={st.fips}>
+                        <td><strong>{st.name}</strong> ({st.abbr})</td>
+                        <td className="num">{st.opm_pct.toFixed(2)}%</td>
+                        <td className="num">{st.spm_pct.toFixed(2)}%</td>
+                        <td className="num">{st.hipm_pct.toFixed(2)}%</td>
+                        <td className="num"><strong>{st.ppm_pilot_pct.toFixed(2)}%</strong></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {summary.microcosm?.audits && (
             <div className="section-gap">

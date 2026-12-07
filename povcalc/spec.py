@@ -87,6 +87,8 @@ class PovertyMeasure:
     ce_include_inkind: bool = True
     ce_reference_share: float = 0.82
     # Share of BLS CE 47th-53rd pct band (0.82 current BLS; 0.83 pre-2026; ~0.86 legacy p33)
+    harmonize_ce_methodology: bool = False
+    # If True, use harmonized July 2026 BLS 0.82-share FCSUti CE thresholds directly across all years (2019R-2025)
     other_needs_multiplier: float = 1.20
     # Multiplier for non-basket necessities (1.20 = 20% allowance; 1.15-1.25 NAS range)
     include_health_insurance_need: bool = False
@@ -234,21 +236,15 @@ PRESETS: Dict[str, PovertyMeasure] = {
     "opm": PovertyMeasure(
         name="opm",
         label="Official Poverty Measure (OPM)",
-        anchor_year=2021,
-        inflation_index="cpi_u",
     ),
     "opm_deep_50pct": PovertyMeasure(
         name="opm_deep_50pct",
         label="Deep OPM Poverty (50% of OPM)",
-        anchor_year=2021,
-        inflation_index="cpi_u",
         threshold_multiplier=0.5,
     ),
     "opm_200pct": PovertyMeasure(
         name="opm_200pct",
         label="200% of OPM Threshold",
-        anchor_year=2021,
-        inflation_index="cpi_u",
         threshold_multiplier=2.0,
     ),
     "opm_pce_from_2021": PovertyMeasure(
@@ -288,6 +284,21 @@ PRESETS: Dict[str, PovertyMeasure] = {
         name="spm",
         label="Supplemental Poverty Measure (SPM)",
         **_after_tax_inkind_kwargs(),
+    ),
+    "spm_consistent_2026": PovertyMeasure(
+        name="spm_consistent_2026",
+        label="Consistent 2026-Methodology SPM (0.82-Share FCSUti, 2019R–2025)",
+        **_after_tax_inkind_kwargs(harmonize_ce_methodology=True),
+    ),
+    "spm_deep_50pct": PovertyMeasure(
+        name="spm_deep_50pct",
+        label="Deep SPM Poverty (50% of SPM)",
+        **_after_tax_inkind_kwargs(threshold_multiplier=0.5),
+    ),
+    "spm_200pct": PovertyMeasure(
+        name="spm_200pct",
+        label="Near-Poverty SPM (200% of SPM)",
+        **_after_tax_inkind_kwargs(threshold_multiplier=2.0),
     ),
     "spm_anchored_2019_cpi_u": PovertyMeasure(
         name="spm_anchored_2019_cpi_u",
@@ -418,9 +429,9 @@ PRESETS: Dict[str, PovertyMeasure] = {
             threshold_structure="component_basket",
             food_standard="usda_tfp",
             housing_standard="hud_fmr",
-            ce_include_clothing=False,
-            ce_include_telephone=False,
-            ce_include_internet=False,
+            ce_include_clothing=True,
+            ce_include_telephone=True,
+            ce_include_internet=True,
             other_needs_multiplier=1.20,
             include_health_insurance_need=True,
             geographic_adjustment="acs_rent_index",

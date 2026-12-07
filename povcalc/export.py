@@ -14,10 +14,12 @@ from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
 from .engine import _align_and_sum_overlay, load_cached_overlays
 from .reference import (
     inflation_factor,
+    load_ce_components,
     load_fpl_guidelines,
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
     lookup_opm_thresholds,
+    tfp_unit_size_adjustment,
 )
 from .spec import PovertyMeasure
 
@@ -68,76 +70,124 @@ def generate_stata_do(
 
     inc_expr = " + ".join(PERSON_INCOME_COLUMNS)
     use_cohab = spec.is_full_cohabiting_unit
+    unsupported: list[str] = []
+    if spec.tax_model != "census_tax_model":
+        unsupported.append(f"tax_model='{spec.tax_model}' (native Stata uses Census Tax Model)")
+    if spec.transfer_source == "policyengine":
+        unsupported.append("transfer_source='policyengine' (native Stata uses CPS ASEC reported transfers)")
+    if spec.include_health_insurance_benefit or spec.include_health_insurance_need:
+        unsupported.append("health-inclusive accounting (HIPM/PPM ACA SLCSP + Medicare benchmarks)")
+    if spec.include_homeowner_net_flow:
+        unsupported.append("implicit homeowner net flow (Pilot PPM)")
+    if spec.threshold_structure == "component_basket":
+        if spec.food_standard != "ce_expenditures" or spec.housing_standard != "ce_expenditures":
+            unsupported.append(f"non-CE basket ({spec.food_standard} / {spec.housing_standard})")
+        if (
+            spec.harmonize_ce_methodology
+            or not spec.ce_include_clothing
+            or not spec.ce_include_telephone
+            or not spec.ce_include_internet
+            or not spec.ce_include_inkind
+            or abs(spec.ce_reference_share - 0.82) > 1e-9
+            or abs(spec.other_needs_multiplier - 1.20) > 1e-9
+        ):
+            unsupported.append("custom BLS CE component shares/toggles")
+    if spec.geographic_adjustment == "alaska_hawaii" and spec.threshold_structure != "administrative_guideline":
+        unsupported.append("alaska_hawaii geographic adjustment on non-FPL threshold")
+
     lines = [
         f"* Native Stata replication: {spec.label}",
         f"* Reference year: {reference_year} (CPS ASEC survey year {sy})",
         f"* Prerequisite: unzip asecpub{yy}csv.zip into the working directory.",
-        "version 16.0",
-        "clear all",
-        "set more off",
-        "",
-        "* 1. Family file + primary family table (for FTYPE == 3 -> FTYPE == 1 merge)",
-        f'import delimited using "ffpub{yy}.csv", case(upper) clear',
-        "keep FH_SEQ FFPOS FTYPE FTOTVAL FPOVCUT FPERSONS FRELU18",
-        "tempfile fam_all fam_primary",
-        "save `fam_all'",
-        "keep if FTYPE == 1",
-        "rename (FFPOS FTOTVAL FPOVCUT FPERSONS FRELU18) ///",
-        "       (PF1_FFPOS PF1_FTOTVAL PF1_FPOVCUT PF1_FPERSONS PF1_FRELU18)",
-        "drop FTYPE",
-        "save `fam_primary'",
-        "",
-        "* 2. Household state FIPS and reported SNAP/LIHEAP",
-        f'import delimited using "hhpub{yy}.csv", case(upper) clear',
-        "keep H_SEQ GESTFIPS HFDVAL HENGVAL",
-        "rename H_SEQ PH_SEQ",
-        "tempfile hh_state",
-        "save `hh_state'",
-        "",
-        "* 3. Person file merged with own family, primary family, and state",
-        f'import delimited using "pppub{yy}.csv", case(upper) clear',
-        "gen long FH_SEQ = PH_SEQ",
-        "gen long FFPOS  = PF_SEQ",
-        "merge m:1 FH_SEQ FFPOS using `fam_all', assert(match using) keep(match) nogen",
-        "merge m:1 FH_SEQ using `fam_primary', keep(master match) nogen",
-        "merge m:1 PH_SEQ using `hh_state', assert(match) nogen",
-        "",
-        "* 4. Related-family reconstruction + diff == 0 assertions",
-        "gen double rel_unit_id = PH_SEQ * 100 + cond(FTYPE == 3, PF1_FFPOS, PF_SEQ)",
-        "gen long rel_ftotval   = cond(FTYPE == 3, PF1_FTOTVAL, FTOTVAL)",
-        "gen long rel_fpovcut   = cond(FTYPE == 3, PF1_FPOVCUT, FPOVCUT)",
-        "gen byte rec_pov_univ  = !(FTYPE == 5 & A_AGE < 15)",
-        "assert rec_pov_univ == POV_UNIV",
-        f"gen double raw21_income = {inc_expr}",
-        "bysort rel_unit_id: egen double rec_rel_raw21_sum = total(raw21_income)",
-        "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1",
-        "assert (rec_rel_raw21_sum < rel_fpovcut) == (PERLIS == 1) if POV_UNIV == 1",
-        "",
-        "* 5. Cohabiting-unit aggregation + diff == 0 assertions",
-        "capture confirm variable SPM_BBSUBVAL",
-        "if _rc gen double SPM_BBSUBVAL = 0",
-        "bysort SPM_ID: egen double rec_cohab_totval = total(PTOTVAL)",
-        "bysort SPM_ID: egen double rec_cohab_fedtax = total(FEDTAX_AC)",
-        "bysort SPM_ID: egen double rec_cohab_sttax  = total(STATETAX_A)",
-        "bysort SPM_ID: egen double rec_cohab_fica   = total(FICA)",
-        "gen double cohab_other_credits = (SPM_FEDTAXBC - rec_cohab_fedtax) - SPM_EITC - SPM_ACTC",
-        "gen double rec_cohab_resources = rec_cohab_totval + SPM_SNAPSUB + SPM_CAPHOUSESUB ///",
-        "    + SPM_SCHLUNCH + SPM_ENGVAL + SPM_WICVAL + SPM_BBSUBVAL ///",
-        "    - rec_cohab_fedtax - rec_cohab_sttax - rec_cohab_fica ///",
-        "    - SPM_CAPWKCCXPNS - SPM_MEDXPNS - SPM_CHILDSUPPD",
-        "assert rec_cohab_totval == SPM_TOTVAL",
-        "assert rec_cohab_resources == SPM_RESOURCES",
-        "assert (rec_cohab_resources < SPM_POVTHRESHOLD) == SPM_POOR",
-        "",
-        "* 6. Construct target measure resources",
+        "* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT,",
+        "*   SPM_POVTHRESHOLD -> SPMTHRESH, SPM_RESOURCES -> SPMTOTRES, PERLIS==1 -> OFFPOV==1.",
     ]
-
-    unit_col = "SPM_ID" if use_cohab else "rel_unit_id"
-    lines.append(
-        "gen double alt_resources = rec_cohab_totval"
-        if use_cohab
-        else "gen double alt_resources = rec_rel_raw21_sum"
+    if unsupported:
+        lines.extend(
+            [
+                "*",
+                "* WARNING: This specification includes options that cannot be replicated",
+                "* faithfully in pure native Stata without external benchmark/overlay tables:",
+                *[f"*   - {u}" for u in unsupported],
+                "* Use generate_stata_do(spec, year, mode='python_bridge') or Python povcalc",
+                "* for exact replication of these options.",
+            ]
+        )
+    lines.extend(
+        [
+            "version 16.0",
+            "clear all",
+            "set more off",
+            "",
+            "* 1. Family file + primary family table (for FTYPE == 3 -> FTYPE == 1 merge)",
+            f'import delimited using "ffpub{yy}.csv", case(upper) clear',
+            "keep FH_SEQ FFPOS FTYPE FTOTVAL FPOVCUT FPERSONS FRELU18",
+            "tempfile fam_all fam_primary",
+            "save `fam_all'",
+            "keep if FTYPE == 1",
+            "rename (FFPOS FTOTVAL FPOVCUT FPERSONS FRELU18) ///",
+            "       (PF1_FFPOS PF1_FTOTVAL PF1_FPOVCUT PF1_FPERSONS PF1_FRELU18)",
+            "drop FTYPE",
+            "save `fam_primary'",
+            "",
+            "* 2. Household state FIPS and reported SNAP/LIHEAP",
+            f'import delimited using "hhpub{yy}.csv", case(upper) clear',
+            "keep H_SEQ GESTFIPS HFDVAL HENGVAL",
+            "rename H_SEQ PH_SEQ",
+            "tempfile hh_state",
+            "save `hh_state'",
+            "",
+            "* 3. Person file merged with own family, primary family, and state",
+            f'import delimited using "pppub{yy}.csv", case(upper) clear',
+            "gen long FH_SEQ = PH_SEQ",
+            "gen long FFPOS  = PF_SEQ",
+            "merge m:1 FH_SEQ FFPOS using `fam_all', assert(match using) keep(match) nogen",
+            "merge m:1 FH_SEQ using `fam_primary', keep(master match) nogen",
+            "merge m:1 PH_SEQ using `hh_state', assert(match) nogen",
+            "",
+            "* 4. Related-family reconstruction + diff == 0 assertions",
+            "gen double rel_unit_id = PH_SEQ * 100 + cond(FTYPE == 3, PF1_FFPOS, PF_SEQ)",
+            "gen long rel_ftotval   = cond(FTYPE == 3, PF1_FTOTVAL, FTOTVAL)",
+            "gen long rel_fpovcut   = cond(FTYPE == 3, PF1_FPOVCUT, FPOVCUT)",
+            "gen byte rec_pov_univ  = !(FTYPE == 5 & A_AGE < 15)",
+            "assert rec_pov_univ == POV_UNIV",
+            f"gen double raw21_income = {inc_expr}",
+            "bysort rel_unit_id: egen double rec_rel_raw21_sum = total(raw21_income)",
+            "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1",
+            "assert (rec_rel_raw21_sum < rel_fpovcut) == (rel_ftotval < rel_fpovcut) if POV_UNIV == 1",
+            "",
+            "* 5. Cohabiting-unit aggregation + diff == 0 assertions (2019-2025 safe)",
+            "capture confirm variable SPM_BBSUBVAL",
+            "if _rc gen double SPM_BBSUBVAL = 0",
+            "bysort SPM_ID: egen double rec_cohab_totval = total(PTOTVAL)",
+            "gen double cohab_other_credits = (SPM_FEDTAXBC - SPM_FEDTAX) - SPM_EITC - SPM_ACTC",
+            "gen double rec_cohab_resources = rec_cohab_totval + SPM_SNAPSUB + SPM_CAPHOUSESUB ///",
+            "    + SPM_SCHLUNCH + SPM_ENGVAL + SPM_WICVAL + SPM_BBSUBVAL ///",
+            "    - SPM_FEDTAX - SPM_STTAX - SPM_FICA ///",
+            "    - SPM_CAPWKCCXPNS - SPM_MEDXPNS - SPM_CHILDSUPPD",
+            "assert rec_cohab_totval == SPM_TOTVAL",
+            "assert rec_cohab_resources == SPM_RESOURCES",
+            "assert (rec_cohab_resources < SPM_POVTHRESHOLD) == SPM_POOR",
+            "",
+            "* 6. Construct target measure resources",
+        ]
     )
+
+    if use_cohab:
+        unit_col = "SPM_ID"
+        lines.append("gen double alt_resources = rec_cohab_totval")
+    elif not spec.pool_related_subfamilies:
+        unit_col = "split_unit_id"
+        lines.extend(
+            [
+                "gen double split_unit_id = PH_SEQ * 100 + cond(A_FAMTYP == 3, A_FAMNUM, PF_SEQ)",
+                "bysort split_unit_id: egen double alt_resources = total(raw21_income)",
+            ]
+        )
+    else:
+        unit_col = "rel_unit_id"
+        lines.append("gen double alt_resources = rec_rel_raw21_sum")
+
     for flag, col in (
         (spec.include_social_security, "SS_VAL"),
         (spec.include_ssi, "SSI_VAL"),
@@ -152,7 +202,6 @@ def generate_stata_do(
 
     if use_cohab:
         if spec.transfer_source == "reported_dollars_only":
-            # Survey-reported only: HFDVAL (SNAP) & HENGVAL (LIHEAP); $0 Census-imputed housing/lunch/WIC/broadband
             lines.extend(
                 [
                     "* Reported-only transfers: survey-reported HFDVAL/HENGVAL allocated by unit share",
@@ -180,8 +229,8 @@ def generate_stata_do(
             (spec.include_eitc, "+ SPM_EITC"),
             (spec.include_refundable_ctc, "+ SPM_ACTC"),
             (spec.include_other_refundable_credits, "+ cohab_other_credits"),
-            (spec.include_state_income_tax, "- rec_cohab_sttax"),
-            (spec.include_payroll_tax, "- rec_cohab_fica"),
+            (spec.include_state_income_tax, "- SPM_STTAX"),
+            (spec.include_payroll_tax, "- SPM_FICA"),
             (
                 spec.deduct_work_and_childcare,
                 "- SPM_CAPWKCCXPNS"
@@ -193,6 +242,57 @@ def generate_stata_do(
         ):
             if flag:
                 lines.append(f"replace alt_resources = alt_resources {expr}")
+    else:
+        # Support taxes, refundable credits, and MOOP on related/split family units
+        if any(
+            [
+                spec.include_federal_income_tax,
+                spec.include_eitc,
+                spec.include_refundable_ctc,
+                spec.include_other_refundable_credits,
+                spec.include_state_income_tax,
+                spec.include_payroll_tax,
+                spec.deduct_medical_oop,
+            ]
+        ):
+            lines.extend(
+                [
+                    f"bysort {unit_col}: egen double _u_fed_bc = total(FEDTAX_BC)",
+                    f"bysort {unit_col}: egen double _u_fed_ac = total(FEDTAX_AC)",
+                    f"bysort {unit_col}: egen double _u_eitc   = total(EIT_CRED)",
+                    f"bysort {unit_col}: egen double _u_actc   = total(ACTC_CRD)",
+                    "gen double _u_oth_cred = (_u_fed_bc - _u_fed_ac) - _u_eitc - _u_actc",
+                    f"bysort {unit_col}: egen double _u_sttax  = total(STATETAX_A)",
+                    f"bysort {unit_col}: egen double _u_fica   = total(FICA)",
+                    f"bysort {unit_col}: egen double _u_moop   = total(PHIP_VAL + PMED_VAL + POTC_VAL)",
+                ]
+            )
+            for flag, expr in (
+                (spec.include_federal_income_tax, "- _u_fed_bc"),
+                (spec.include_eitc, "+ _u_eitc"),
+                (spec.include_refundable_ctc, "+ _u_actc"),
+                (spec.include_other_refundable_credits, "+ _u_oth_cred"),
+                (spec.include_state_income_tax, "- _u_sttax"),
+                (spec.include_payroll_tax, "- _u_fica"),
+                (spec.deduct_medical_oop, "- _u_moop"),
+            ):
+                if flag:
+                    lines.append(f"replace alt_resources = alt_resources {expr}")
+        if spec.transfer_source == "reported_dollars_only" and (
+            spec.include_snap or spec.include_liheap
+        ):
+            lines.extend(
+                [
+                    "bysort PH_SEQ: gen long _hh_nper = _N",
+                    f"bysort {unit_col}: gen long _u_nper_tr = _N",
+                    "gen double _rep_snap = round(HFDVAL * _u_nper_tr / _hh_nper)",
+                    "gen double _rep_liheap = round(HENGVAL * _u_nper_tr / _hh_nper)",
+                ]
+            )
+            if spec.include_snap:
+                lines.append("replace alt_resources = alt_resources + _rep_snap")
+            if spec.include_liheap:
+                lines.append("replace alt_resources = alt_resources + _rep_liheap")
 
     lines.append(
         "gen byte alt_univ = (POV_UNIV == 1)"
@@ -263,8 +363,12 @@ def generate_stata_do(
         spec.threshold_structure == "component_basket"
         and spec.food_standard == "ce_expenditures"
         and spec.housing_standard == "ce_expenditures"
+        and not spec.include_health_insurance_need
     ):
         bases = load_spm_base_thresholds()
+        ce_mix = load_ce_components()["years"][
+            str(reference_year if spec.anchor_year is None else spec.anchor_year)
+        ]["tenure_mix"]
         lines.append("gen double alt_threshold = SPM_POVTHRESHOLD")
         if spec.anchor_year is not None or not spec.housing_tenure_split:
             anc_yr = reference_year if spec.anchor_year is None else spec.anchor_year
@@ -275,12 +379,17 @@ def generate_stata_do(
                     spec.inflation_index, spec.anchor_year, reference_year
                 )
             )
+            asec_pooled = (
+                float(ce_mix["owner_with_mortgage"]) * bases[anc_yr][1]
+                + float(ce_mix["owner_without_mortgage"]) * bases[anc_yr][2]
+                + float(ce_mix["renter"]) * bases[anc_yr][3]
+            )
             lines.append("gen double _base_ratio = 1")
             for t_code in (1, 2, 3):
                 target_b = (
                     bases[anc_yr][t_code]
                     if spec.housing_tenure_split
-                    else bases[anc_yr][3]
+                    else asec_pooled
                 )
                 ratio = (target_b * f_idx) / bases[reference_year][t_code]
                 lines.append(
@@ -349,6 +458,9 @@ def build_web_unit_bundle(
         bl = frame["is_black_nh"].to_numpy(dtype=np.int64) if "is_black_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
         hi = frame["is_hispanic"].to_numpy(dtype=np.int64) if "is_hispanic" in frame.columns else np.zeros(len(frame), dtype=np.int64)
         as_ = frame["is_asian_nh"].to_numpy(dtype=np.int64) if "is_asian_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
+        oth = frame["is_other_nh"].to_numpy(dtype=np.int64) if "is_other_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
+        met = frame["is_metro"].to_numpy(dtype=np.int64) if "is_metro" in frame.columns else np.zeros(len(frame), dtype=np.int64)
+        nonmet = frame["is_nonmetro"].to_numpy(dtype=np.int64) if "is_nonmetro" in frame.columns else np.zeros(len(frame), dtype=np.int64)
         helper = pd.DataFrame(
             {
                 key_col: frame[key_col].to_numpy(),
@@ -362,6 +474,9 @@ def build_web_unit_bundle(
                 "w_black": np.where(bl == 1, w, 0.0),
                 "w_hisp": np.where(hi == 1, w, 0.0),
                 "w_asian": np.where(as_ == 1, w, 0.0),
+                "w_other": np.where(oth == 1, w, 0.0),
+                "w_metro": np.where(met == 1, w, 0.0),
+                "w_nonmetro": np.where(nonmet == 1, w, 0.0),
             }
         )
         return helper.groupby(key_col, sort=False).sum()
@@ -382,6 +497,9 @@ def build_web_unit_bundle(
         "w_black": np.round(cohab_w["w_black"].to_numpy() * 100).astype(int).tolist(),
         "w_hisp": np.round(cohab_w["w_hisp"].to_numpy() * 100).astype(int).tolist(),
         "w_asian": np.round(cohab_w["w_asian"].to_numpy() * 100).astype(int).tolist(),
+        "w_other": np.round(cohab_w["w_other"].to_numpy() * 100).astype(int).tolist(),
+        "w_metro": np.round(cohab_w["w_metro"].to_numpy() * 100).astype(int).tolist(),
+        "w_nonmetro": np.round(cohab_w["w_nonmetro"].to_numpy() * 100).astype(int).tolist(),
         "fips": cohab_u["GESTFIPS"].astype(int).tolist(),
         "nper": cohab_u["SPM_NUMPER"].astype(int).tolist(),
         "kids": cohab_u["SPM_NUMKIDS"].astype(int).tolist(),
@@ -420,6 +538,7 @@ def build_web_unit_bundle(
         "hib": np.round(cohab_u["ppm_unit_hib"].to_numpy()).astype(int).tolist(),
         "prem": np.round(cohab_u["ppm_unit_prem"].to_numpy()).astype(int).tolist(),
         "nonprem": np.round(cohab_u["ppm_unit_nonprem_moop"].to_numpy()).astype(int).tolist(),
+        "tfp": np.round(cohab_u["ppm_unit_tfp"].to_numpy()).astype(int).tolist(),
     }
 
     # --- Related-family units (on POV_UNIV == 1, ~60k rows) ---
@@ -444,6 +563,9 @@ def build_web_unit_bundle(
         "w_black": np.round(rel_w["w_black"].to_numpy() * 100).astype(int).tolist(),
         "w_hisp": np.round(rel_w["w_hisp"].to_numpy() * 100).astype(int).tolist(),
         "w_asian": np.round(rel_w["w_asian"].to_numpy() * 100).astype(int).tolist(),
+        "w_other": np.round(rel_w["w_other"].to_numpy() * 100).astype(int).tolist(),
+        "w_metro": np.round(rel_w["w_metro"].to_numpy() * 100).astype(int).tolist(),
+        "w_nonmetro": np.round(rel_w["w_nonmetro"].to_numpy() * 100).astype(int).tolist(),
         "fips": rel_u["GESTFIPS"].astype(int).tolist(),
         "nper": rel_nper.tolist(),
         "kids": rel_u["rec_opm_relu18"].astype(int).tolist(),
@@ -471,6 +593,7 @@ def build_web_unit_bundle(
         "hib": np.round(rel_u["opm_unit_hib"].to_numpy()).astype(int).tolist(),
         "prem": np.round(rel_u["opm_unit_prem"].to_numpy()).astype(int).tolist(),
         "nonprem": np.round(rel_u["opm_unit_nonprem_moop"].to_numpy()).astype(int).tolist(),
+        "tfp": np.round(rel_u["opm_unit_tfp"].to_numpy()).astype(int).tolist(),
         "orsh_thresh": rel_u["rec_opm_threshold"].astype(int).tolist(),
     }
 
@@ -526,6 +649,9 @@ def build_web_unit_bundle(
         "w_black": np.round(split_w["w_black"].to_numpy() * 100).astype(int).tolist(),
         "w_hisp": np.round(split_w["w_hisp"].to_numpy() * 100).astype(int).tolist(),
         "w_asian": np.round(split_w["w_asian"].to_numpy() * 100).astype(int).tolist(),
+        "w_other": np.round(split_w["w_other"].to_numpy() * 100).astype(int).tolist(),
+        "w_metro": np.round(split_w["w_metro"].to_numpy() * 100).astype(int).tolist(),
+        "w_nonmetro": np.round(split_w["w_nonmetro"].to_numpy() * 100).astype(int).tolist(),
         "fips": split_u["GESTFIPS"].astype(int).tolist(),
         "nper": split_nper.tolist(),
         "kids": split_kids_c.tolist(),
@@ -553,6 +679,10 @@ def build_web_unit_bundle(
         "hib": np.round(sgrp["ppm_person_hib"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
         "prem": np.round(sgrp["ppm_person_prem"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
         "nonprem": np.round(sgrp["ppm_person_nonprem_moop"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "tfp": np.round(
+            sgrp["ppm_person_tfp"].sum().loc[split_w.index].to_numpy()
+            * tfp_unit_size_adjustment(split_nper)
+        ).astype(int).tolist(),
         "orsh_thresh": split_orsh.tolist(),
     }
 

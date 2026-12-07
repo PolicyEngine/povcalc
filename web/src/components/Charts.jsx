@@ -17,7 +17,7 @@ function useIsCompactViewport() {
 /**
  * Clean multi-series SVG trend chart (2021-2025).
  */
-export function TrendChart({ years, series }) {
+export function TrendChart({ years, series, selectedYear = null, onSelectYear = null }) {
   const compact = useIsCompactViewport();
   const width = compact ? 440 : 760;
   const height = compact ? 270 : 295;
@@ -99,18 +99,39 @@ export function TrendChart({ years, series }) {
             </text>
           </g>
         ))}
-        {years.map((yr, i) => (
-          <text
-            key={yr}
-            x={xOf(i)}
-            y={height - 8}
-            textAnchor="middle"
-            fontSize={fontSizeAxis}
-            fill="#475569"
-          >
-            {yr}
-          </text>
-        ))}
+        {years.map((yr, i) => {
+          const isSel = selectedYear === yr;
+          return (
+            <g
+              key={yr}
+              style={onSelectYear ? { cursor: "pointer" } : undefined}
+              onClick={onSelectYear ? () => onSelectYear(yr) : undefined}
+            >
+              {isSel && (
+                <line
+                  x1={xOf(i)}
+                  x2={xOf(i)}
+                  y1={pad.top}
+                  y2={pad.top + plotH}
+                  stroke="#0d9488"
+                  strokeOpacity="0.35"
+                  strokeWidth="1.5"
+                  strokeDasharray="3 3"
+                />
+              )}
+              <text
+                x={xOf(i)}
+                y={height - 8}
+                textAnchor="middle"
+                fontSize={fontSizeAxis}
+                fontWeight={isSel ? "700" : "400"}
+                fill={isSel ? "#0f766e" : "#475569"}
+              >
+                {yr}
+              </text>
+            </g>
+          );
+        })}
         {(() => {
           const solidCount = series.filter((s) => !s.dashed).length;
           return series.map((s) => {
@@ -130,9 +151,22 @@ export function TrendChart({ years, series }) {
                   strokeWidth={s.dashed ? 2 : 3}
                   strokeDasharray={s.dashed ? "5 4" : undefined}
                 />
-                {pts.map((p, i) => (
-                  <g key={i}>
-                    <circle cx={p.x} cy={p.y} r={s.dashed ? 3 : 4.2} fill={s.color}>
+                {pts.map((p, i) => {
+                  const isSel = selectedYear === p.yr;
+                  return (
+                  <g
+                    key={i}
+                    style={onSelectYear ? { cursor: "pointer" } : undefined}
+                    onClick={onSelectYear ? () => onSelectYear(p.yr) : undefined}
+                  >
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={s.dashed ? (isSel ? 4 : 3) : isSel ? 5.6 : 4.2}
+                      fill={s.color}
+                      stroke={isSel && !s.dashed ? "#ffffff" : undefined}
+                      strokeWidth={isSel && !s.dashed ? 1.8 : undefined}
+                    >
                       <title>{`${s.name} (${p.yr}): ${p.v.toFixed(2)}%`}</title>
                     </circle>
                     {!s.dashed && solidCount === 1 && i < pts.length - 1 && (
@@ -151,7 +185,8 @@ export function TrendChart({ years, series }) {
                       </text>
                     )}
                   </g>
-                ))}
+                  );
+                })}
               </g>
             );
           });

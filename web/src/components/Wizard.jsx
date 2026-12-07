@@ -92,7 +92,7 @@ const TAX_MODEL_LABELS = {
 const TRANSFER_SOURCE_LABELS = {
   reported_receipt: "Reported receipt (CPS ASEC)",
   reported_dollars_only: "Reported dollars only",
-  policyengine: "PolicyEngine US (modeled)",
+  policyengine: "PolicyEngine US (100% take-up)",
 };
 
 const STRUCTURE_LABELS = {
@@ -158,8 +158,14 @@ export function buildScenarioQuery(
   variantSelect,
   year,
   dataset = "cps",
+  view = {},
 ) {
   const params = new URLSearchParams();
+  if (view.tab && view.tab !== "explore") params.set("tab", view.tab);
+  if (view.breakdown && view.breakdown !== "overall")
+    params.set("breakdown", view.breakdown);
+  if (view.decompMode && view.decompMode !== "shapley" && view.tab === "decompose")
+    params.set("decomp", view.decompMode);
   if (dataset !== "cps") params.set("dataset", dataset);
   if (year !== 2025) params.set("year", String(year));
   if (variantSelect) {
@@ -181,13 +187,47 @@ export function buildScenarioQuery(
       diffs += 1;
     }
   }
-  if (diffs === 0 && year === 2025 && dataset === "cps") return "";
+  if (
+    diffs === 0 &&
+    year === 2025 &&
+    dataset === "cps" &&
+    [...params.keys()].length === 0
+  )
+    return "";
   return params.toString();
 }
 
-export function parseScenarioQuery(search, variantPresets) {
+export function parseScenarioQuery(
+  search,
+  variantPresets,
+  cpsOnlyVariants = new Set(),
+) {
   const params = new URLSearchParams(search || "");
   if ([...params.keys()].length === 0) return null;
+
+  const tabRaw = params.get("tab");
+  const tab = ["explore", "decompose", "inflation", "audit", "paper"].includes(
+    tabRaw,
+  )
+    ? tabRaw
+    : "explore";
+  const brRaw = params.get("breakdown");
+  const breakdown = ["overall", "age", "race", "housing", "health", "metro"].includes(
+    brRaw,
+  )
+    ? brRaw
+    : "overall";
+  const dmRaw = params.get("decomp");
+  const decompMode = [
+    "shapley",
+    "waterfall",
+    "trend_19",
+    "trend_21",
+    "trend_22",
+    "marginal",
+  ].includes(dmRaw)
+    ? dmRaw
+    : "shapley";
 
   const dsRaw = params.get("dataset");
   const dataset = dsRaw === "microcosm" ? "microcosm" : "cps";
@@ -196,8 +236,15 @@ export function parseScenarioQuery(search, variantPresets) {
   const yearRaw = Number(params.get("year"));
   const year = allowedYears.includes(yearRaw) ? yearRaw : 2025;
   const variant = params.get("variant");
-  if (variant && variantPresets[variant]) {
+  if (
+    variant &&
+    variantPresets[variant] &&
+    !(dataset === "microcosm" && cpsOnlyVariants.has(variant))
+  ) {
     return {
+      tab,
+      breakdown,
+      decompMode,
       dataset,
       year,
       activePreset: null,
@@ -209,6 +256,9 @@ export function parseScenarioQuery(search, variantPresets) {
   const preset = params.get("preset");
   if (preset && ["opm", "spm", "fpl", "hipm", "ppm"].includes(preset)) {
     return {
+      tab,
+      breakdown,
+      decompMode,
       dataset,
       year,
       activePreset: preset,
@@ -241,8 +291,18 @@ export function parseScenarioQuery(search, variantPresets) {
       changed = true;
     }
   }
-  if (!changed && !params.has("year") && !params.has("dataset")) return null;
+  if (
+    !changed &&
+    !params.has("year") &&
+    !params.has("dataset") &&
+    !params.has("tab") &&
+    !params.has("breakdown")
+  )
+    return null;
   return {
+    tab,
+    breakdown,
+    decompMode,
     dataset,
     year,
     activePreset: changed ? null : "spm",
@@ -275,6 +335,7 @@ export function Wizard({
   const mcBuild = versions?.microcosm_build || "populace-us-2024-spm-20260915";
   const [showCashDetails, setShowCashDetails] = useState(false);
   const savedCohabFlagsRef = useRef(null);
+  const savedMoopBeforeHipmRef = useRef(true);
   const clampedStep = Math.max(0, Math.min(step, WIZARD_STEPS.length - 1));
   const current = WIZARD_STEPS[clampedStep];
   const isLast = clampedStep === WIZARD_STEPS.length - 1;
@@ -362,11 +423,13 @@ export function Wizard({
     }
   }
 
+  const IN_KIND_KEY_SET = new Set(IN_KIND_ITEMS.map(([k]) => k));
   function setGroupAll(keys, value) {
     setSpecBulk((prev) => {
       const next = { ...prev };
       for (const k of keys) next[k] = value;
-      if (value && keys.some((k) => k.startsWith("include_") && k !== "include_social_security")) {
+      // Only enabling in-kind programs requires switching to the full cohabiting unit
+      if (value && keys.some((k) => IN_KIND_KEY_SET.has(k))) {
         next.pool_related_subfamilies = true;
         next.pool_cohabiting_partners = true;
         next.pool_foster_children = true;
@@ -482,12 +545,19 @@ export function Wizard({
                 description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Disables SPM-unit-only benefits."
                 onClick={() => applyUnitMode("legal_family")}
               />
-              <OptionCard
-                selected={unitMode === "split_subfamilies"}
-                title="Split related subfamilies"
-                description="Evaluates related subfamilies (e.g., an adult child and their children living with parents) as separate units instead of pooling into the primary family."
-                onClick={() => applyUnitMode("split_subfamilies")}
-              />
+              {dataset !== "microcosm" ? (
+                <OptionCard
+                  selected={unitMode === "split_subfamilies"}
+                  title="Split related subfamilies"
+                  description="Evaluates related subfamilies (e.g., an adult child and their children living with parents) as separate units instead of pooling into the primary family."
+                  onClick={() => applyUnitMode("split_subfamilies")}
+                />
+              ) : (
+                <p className="wiz-note">
+                  Microcosm US models extended SPM units and legal families (related
+                  subfamilies are pooled into legal families).
+                </p>
+              )}
             </div>
           </div>
         );
@@ -757,11 +827,16 @@ export function Wizard({
                       spec.include_health_insurance_benefit &&
                       spec.include_health_insurance_need
                     );
+                    if (nextOn) {
+                      savedMoopBeforeHipmRef.current = spec.deduct_medical_oop;
+                    }
                     setSpecBulk((prev) => ({
                       ...prev,
                       include_health_insurance_benefit: nextOn,
                       include_health_insurance_need: nextOn,
-                      deduct_medical_oop: nextOn ? false : prev.deduct_medical_oop,
+                      deduct_medical_oop: nextOn
+                        ? false
+                        : savedMoopBeforeHipmRef.current,
                     }));
                   }}
                 />

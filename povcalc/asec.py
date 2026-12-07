@@ -23,6 +23,8 @@ from .reference import (
     load_ppm_benchmarks,
     lookup_opm_thresholds,
     lookup_state_aca_silver_annual,
+    person_tfp_share_of_4p,
+    tfp_unit_size_adjustment,
 )
 
 ASEC_RELEASES: Dict[int, Dict[str, object]] = {
@@ -206,6 +208,7 @@ OPTIONAL_PERSON_COLUMNS: Tuple[str, ...] = (
     "A_FAMNUM",
     "A_FAMTYP",
     "A_FAMREL",
+    "A_SEX",
     "PRDTRACE",
     "PRDTHSP",
 )
@@ -221,7 +224,13 @@ FAMILY_COLUMNS: Tuple[str, ...] = (
     "FAMLIS",
 )
 
-HOUSEHOLD_COLUMNS: Tuple[str, ...] = ("H_SEQ", "GESTFIPS", "HFDVAL", "HENGVAL")
+HOUSEHOLD_COLUMNS: Tuple[str, ...] = (
+    "H_SEQ",
+    "GESTFIPS",
+    "HFDVAL",
+    "HENGVAL",
+    "GTMETSTA",
+)
 
 
 def default_cache_dir() -> Path:
@@ -315,14 +324,14 @@ def assemble_asec_microdata(
         validate="many_to_one",
     )
     hh_cols = ["H_SEQ", "GESTFIPS"]
-    for opt_hh in ("HFDVAL", "HENGVAL"):
+    for opt_hh in ("HFDVAL", "HENGVAL", "GTMETSTA"):
         if opt_hh in households.columns:
             hh_cols.append(opt_hh)
     hh = households[hh_cols].rename(columns={"H_SEQ": "PH_SEQ"})
     out = out.merge(hh, on="PH_SEQ", how="left", validate="many_to_one")
     if out["GESTFIPS"].isna().any():
         raise ValueError("Some person records have no matching household.")
-    for opt_hh in ("HFDVAL", "HENGVAL"):
+    for opt_hh in ("HFDVAL", "HENGVAL", "GTMETSTA"):
         if opt_hh not in out.columns:
             out[opt_hh] = 0
         else:
@@ -512,7 +521,7 @@ def assemble_asec_microdata(
         out["rec_spm_resources"] < out["SPM_POVTHRESHOLD"]
     ).astype(np.int64)
 
-    # Mutually exclusive Census P60 race/ethnicity groups
+    # Mutually exclusive Census P60 race/ethnicity groups (complete 100% partition)
     race_code = out["PRDTRACE"].to_numpy(dtype=np.int64)
     hisp_code = out["PRDTHSP"].to_numpy(dtype=np.int64)
     is_hisp = hisp_code > 0
@@ -520,43 +529,100 @@ def assemble_asec_microdata(
     out["is_white_nh"] = ((~is_hisp) & (race_code == 1)).astype(np.int64)
     out["is_black_nh"] = ((~is_hisp) & (race_code == 2)).astype(np.int64)
     out["is_asian_nh"] = ((~is_hisp) & (race_code == 4)).astype(np.int64)
+    out["is_other_nh"] = (
+        (~is_hisp) & (~np.isin(race_code, [1, 2, 4])) & (race_code > 0)
+    ).astype(np.int64)
+    # Metro/non-metro status (GTMETSTA: 1=metropolitan, 2=non-metropolitan, 3=not identified)
+    out["is_metro"] = (out["GTMETSTA"].to_numpy(dtype=np.int64) == 1).astype(np.int64)
+    out["is_nonmetro"] = (out["GTMETSTA"].to_numpy(dtype=np.int64) == 2).astype(np.int64)
 
     # Pilot Principal Poverty Measure (PPM) & HIPM health-insurance need & benefit
-    # using 51-state ACA SLCSP benchmarks + NY/VT pure community rating
+    # using 51-state ACA SLCSP benchmarks + NY/VT/MA/DC statutory curves + ACA 3-child (<21) cap
     ppm_cfg = load_ppm_benchmarks()
     yr_cfg = ppm_cfg["years"][str(reference_year)]
     mcare_annual = float(yr_cfg["medicare_benchmark_annual"])
     age_arr = out["A_AGE"].to_numpy(dtype=np.int64)
     fips_arr = out["GESTFIPS"].to_numpy(dtype=np.int64)
     is_medicare = (age_arr >= 65) | (out["MCARE"].to_numpy() == 1)
+    is_medicaid = out["MCAID"].to_numpy() == 1
     is_insured = out["COV"].to_numpy() == 1
     aca_person_annual = lookup_state_aca_silver_annual(
         fips_arr, age_arr, reference_year
     )
-    person_hin = np.where(
+    person_hin_raw = np.where(
         is_medicare,
         mcare_annual,
         aca_person_annual,
     )
-    person_hib = np.where(is_insured, person_hin, 0.0)
-    # Non-premium MOOP (PMED_VAL + POTC_VAL), capped per insured person at plan OOP limit
-    moop_cap_noneld = float(ppm_cfg["default_moop_cap_insured"]["non_elderly"])
-    moop_cap_mcare = float(ppm_cfg["default_moop_cap_insured"]["medicare"])
+
+    # Enforce statutory ACA 3-child rating cap (45 CFR 147.102): at most 3 non-Medicare
+    # children under age 21 per sharing unit are rated in ACA premium benchmarks.
+    def _apply_aca_3child_cap(hin_raw: np.ndarray, unit_ids: pd.Series) -> np.ndarray:
+        is_aca_child = (~is_medicare) & (age_arr < 21)
+        if not is_aca_child.any():
+            return hin_raw
+        capped = hin_raw.copy()
+        child_idx = np.flatnonzero(is_aca_child)
+        # Sort by unit_id asc, hin_raw desc so the 3 highest-rated children are kept
+        order = np.lexsort((-hin_raw[child_idx], unit_ids.to_numpy()[child_idx]))
+        sorted_idx = child_idx[order]
+        sorted_u = unit_ids.to_numpy()[sorted_idx]
+        # Compute 0-based rank within each unit_id
+        _, first_pos = np.unique(sorted_u, return_index=True)
+        # np.unique sorts keys; sorted_u is already sorted by unit_id!
+        group_starts = np.repeat(first_pos, np.diff(np.append(first_pos, len(sorted_u))))
+        ranks = np.arange(len(sorted_u)) - group_starts
+        drop_idx = sorted_idx[ranks >= 3]
+        capped[drop_idx] = 0.0
+        return capped
+
+    person_hin_spm = _apply_aca_3child_cap(person_hin_raw, out["SPM_ID"])
+    person_hin_opm = _apply_aca_3child_cap(person_hin_raw, out["opm_unit_id"])
+    person_hib_spm = np.where(is_insured, person_hin_spm, 0.0)
+    person_hib_opm = np.where(is_insured, person_hin_opm, 0.0)
+
+    # Non-premium MOOP (PMED_VAL + POTC_VAL), capped per insured person at indexed annual
+    # statutory ACA OOP max ($7,900-$9,450), $0 for Medicaid (MCAID == 1), or indexed Medicare cap
+    moop_cap_noneld = float(
+        yr_cfg.get("aca_oop_max_individual", ppm_cfg["default_moop_cap_insured"]["non_elderly"])
+    )
+    moop_cap_mcare = float(
+        yr_cfg.get("medicare_oop_cap_individual", ppm_cfg["default_moop_cap_insured"]["medicare"])
+    )
     person_nonprem_moop = (
         out["PMED_VAL"].to_numpy(dtype=np.float64)
         + out["POTC_VAL"].to_numpy(dtype=np.float64)
     )
-    person_moop_cap = np.where(is_medicare, moop_cap_mcare, moop_cap_noneld)
+    person_moop_cap = np.where(
+        is_medicaid & (~is_medicare),
+        0.0,
+        np.where(is_medicare, moop_cap_mcare, moop_cap_noneld),
+    )
     person_ppm_nonprem = np.where(
         is_insured,
         np.minimum(person_nonprem_moop, person_moop_cap),
         person_nonprem_moop,
     )
     person_prem = out["PHIP_VAL"].to_numpy(dtype=np.float64)
-    # Insured net health benefit = HIN - actual premiums paid (floored at 0 if premium > benchmark);
-    # uninsured receive $0 HIB against their full HIN threshold need.
-    out["ppm_person_hin"] = person_hin
-    out["ppm_person_hib"] = person_hib
+
+    # Age-and-sex-specific USDA Thrifty Food Plan (TFP) individual cost shares (NASEM 2023)
+    sex_arr = out["A_SEX"].to_numpy(dtype=np.int64)
+    is_male = np.where(sex_arr == 0, True, sex_arr == 1)
+    tfp_4p_annual = float(yr_cfg["tfp_4p_monthly"]) * 12.0
+    person_tfp_raw = person_tfp_share_of_4p(age_arr, is_male) * tfp_4p_annual
+    out["ppm_person_tfp"] = person_tfp_raw
+    out["ppm_unit_tfp"] = (
+        out.groupby("SPM_ID")["ppm_person_tfp"].transform("sum")
+        * tfp_unit_size_adjustment(out["SPM_NUMPER"].to_numpy())
+    )
+    out["opm_unit_tfp"] = (
+        out.groupby("opm_unit_id")["ppm_person_tfp"].transform("sum")
+        * tfp_unit_size_adjustment(out["rec_opm_nper"].to_numpy())
+    )
+
+    # Insured net health benefit = max(HIB - premiums, 0) - capped non-premium MOOP
+    out["ppm_person_hin"] = person_hin_spm
+    out["ppm_person_hib"] = person_hib_spm
     out["ppm_person_prem"] = person_prem
     out["ppm_person_nonprem_moop"] = person_ppm_nonprem
     out["ppm_unit_hin"] = (
@@ -604,10 +670,10 @@ def assemble_asec_microdata(
         out.groupby("opm_unit_id")["person_moop_total"].transform("sum")
     )
     out["opm_unit_hin"] = (
-        out.groupby("opm_unit_id")["ppm_person_hin"].transform("sum")
+        pd.Series(person_hin_opm, index=out.index).groupby(out["opm_unit_id"]).transform("sum")
     )
     out["opm_unit_hib"] = (
-        out.groupby("opm_unit_id")["ppm_person_hib"].transform("sum")
+        pd.Series(person_hib_opm, index=out.index).groupby(out["opm_unit_id"]).transform("sum")
     )
     out["opm_unit_prem"] = (
         out.groupby("opm_unit_id")["ppm_person_prem"].transform("sum")

@@ -20,22 +20,53 @@ import numpy as np
 import pandas as pd
 
 from .engine import summarize_poverty_flags
-from .reference import load_spm_base_thresholds, lookup_opm_thresholds
+from .reference import (
+    load_ce_components,
+    load_spm_base_thresholds,
+    lookup_opm_thresholds,
+)
+
+DECOMP_GROUPS: Tuple[str, ...] = (
+    "all",
+    "child",
+    "working_age",
+    "older_adult",
+    "white",
+    "black",
+    "hispanic",
+    "asian",
+    "other_race",
+)
 
 
-def _weighted_rates_4(
+def _group_masks(df: pd.DataFrame) -> Tuple[np.ndarray, ...]:
+    age = df["A_AGE"].to_numpy(dtype=np.int64)
+    n = len(df)
+    z = np.zeros(n, dtype=bool)
+    return (
+        np.ones(n, dtype=bool),
+        age < 18,
+        (age >= 18) & (age < 65),
+        age >= 65,
+        df["is_white_nh"].to_numpy(dtype=np.int64) == 1 if "is_white_nh" in df.columns else z,
+        df["is_black_nh"].to_numpy(dtype=np.int64) == 1 if "is_black_nh" in df.columns else z,
+        df["is_hispanic"].to_numpy(dtype=np.int64) == 1 if "is_hispanic" in df.columns else z,
+        df["is_asian_nh"].to_numpy(dtype=np.int64) == 1 if "is_asian_nh" in df.columns else z,
+        df["is_other_nh"].to_numpy(dtype=np.int64) == 1 if "is_other_nh" in df.columns else z,
+    )
+
+
+def _weighted_rates_groups(
     poor: np.ndarray,
     w: np.ndarray,
-    child: np.ndarray,
-    working: np.ndarray,
-    older: np.ndarray,
-) -> Tuple[float, float, float, float]:
+    masks: Tuple[np.ndarray, ...],
+) -> np.ndarray:
     p = poor.astype(np.float64)
-    r_all = float(np.dot(p, w) / w.sum()) * 100.0
-    r_ch = float(np.dot(p[child], w[child]) / w[child].sum()) * 100.0
-    r_wk = float(np.dot(p[working], w[working]) / w[working].sum()) * 100.0
-    r_ol = float(np.dot(p[older], w[older]) / w[older].sum()) * 100.0
-    return (r_all, r_ch, r_wk, r_ol)
+    out = np.zeros(len(masks), dtype=np.float64)
+    for i, m in enumerate(masks):
+        tot = float(w[m].sum())
+        out[i] = float(np.dot(p[m], w[m]) / tot) * 100.0 if tot > 0.0 else 0.0
+    return out
 
 
 def compute_opm_to_spm_bridge(df: pd.DataFrame) -> Dict[str, object]:
@@ -51,16 +82,22 @@ def compute_opm_to_spm_bridge(df: pd.DataFrame) -> Dict[str, object]:
         ref_year,
     )
     bases = load_spm_base_thresholds()[ref_year]
+    ce_mix = load_ce_components()["years"][str(ref_year)]["tenure_mix"]
+    asec_pooled = (
+        float(ce_mix["owner_with_mortgage"]) * bases[1]
+        + float(ce_mix["owner_without_mortgage"]) * bases[2]
+        + float(ce_mix["renter"]) * bases[3]
+    )
     tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
     cur_base = np.empty(len(df), dtype=np.float64)
     for t_code in (1, 2, 3):
         cur_base[tenure == t_code] = bases[t_code]
     geoadj = df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
     spm_thresh = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
-    # Strip geoadj for tenure-only SPM threshold; also strip tenure for unified base
+    # Strip geoadj for tenure-only SPM threshold; use tenure-weighted pooled base for Step 8
     spm_thresh_no_geo = np.round(spm_thresh / np.where(geoadj > 0, geoadj, 1.0))
     spm_thresh_unified_no_geo = np.round(
-        spm_thresh_no_geo * (bases[3] / cur_base)
+        spm_thresh_no_geo * (asec_pooled / cur_base)
     )
 
     r_cash = df["rec_spm_totval"].to_numpy(dtype=np.float64)
@@ -157,23 +194,12 @@ def compute_opm_to_spm_bridge(df: pd.DataFrame) -> Dict[str, object]:
         stats = summarize_poverty_flags(df, flags, mask)
         entry = {"key": key, "label": label, **stats}
         if prev is None:
-            entry["delta_all_pp"] = 0.0
-            entry["delta_child_pp"] = 0.0
-            entry["delta_working_age_pp"] = 0.0
-            entry["delta_older_adult_pp"] = 0.0
+            for g in DECOMP_GROUPS:
+                entry[f"delta_{g}_pp"] = 0.0
         else:
-            entry["delta_all_pp"] = round(
-                stats["all_pct"] - prev["all_pct"], 4
-            )
-            entry["delta_child_pp"] = round(
-                stats["child_pct"] - prev["child_pct"], 4
-            )
-            entry["delta_working_age_pp"] = round(
-                stats["working_age_pct"] - prev["working_age_pct"], 4
-            )
-            entry["delta_older_adult_pp"] = round(
-                stats["older_adult_pct"] - prev["older_adult_pct"], 4
-            )
+            for g in DECOMP_GROUPS:
+                k_pct = f"{g}_pct"
+                entry[f"delta_{g}_pp"] = round(stats[k_pct] - prev[k_pct], 4)
         steps_out.append(entry)
         prev = stats
 
@@ -220,17 +246,14 @@ def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
     ref_year = int(df["reference_year"].iloc[0])
     in_u = (df["POV_UNIV"] == 1).to_numpy()
     w = df["weight"].to_numpy(dtype=np.float64)
-    age = df["A_AGE"].to_numpy(dtype=np.int64)
-    child = age < 18
-    working = (age >= 18) & (age < 65)
-    older = age >= 65
+    masks_all = _group_masks(df)
+    masks_in_u = tuple(m[in_u] for m in masks_all)
+    n_g = len(DECOMP_GROUPS)
 
-    opm_rates = _weighted_rates_4(
+    opm_rates = _weighted_rates_groups(
         df["rec_opm_poor"].to_numpy()[in_u],
         w[in_u],
-        child[in_u],
-        working[in_u],
-        older[in_u],
+        masks_in_u,
     )
 
     spm_opm_thresh = lookup_opm_thresholds(
@@ -259,7 +282,7 @@ def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
 
     n_players = len(SHAPLEY_PLAYERS)  # 6
     n_coalitions = 1 << n_players  # 64
-    v = np.empty((n_coalitions, 4), dtype=np.float64)
+    v = np.empty((n_coalitions, n_g), dtype=np.float64)
 
     for mask in range(n_coalitions):
         res = cash.copy()
@@ -267,11 +290,11 @@ def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
             if mask & (1 << i):
                 res += delta_vecs[i]
         thresh = spm_thresh if (mask & (1 << 5)) else spm_opm_thresh
-        v[mask] = _weighted_rates_4(res < thresh, w, child, working, older)
+        v[mask] = _weighted_rates_groups(res < thresh, w, masks_all)
 
     # Exact Shapley weights: |S|! * (n - |S| - 1)! / n!
     fact = [math.factorial(k) for k in range(n_players + 1)]
-    shapley = np.zeros((n_players, 4), dtype=np.float64)
+    shapley = np.zeros((n_players, n_g), dtype=np.float64)
     for i in range(n_players):
         bit = 1 << i
         for mask in range(n_coalitions):
@@ -281,17 +304,14 @@ def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
             wt = (fact[s_size] * fact[n_players - s_size - 1]) / fact[n_players]
             shapley[i] += wt * (v[mask | bit] - v[mask])
 
-    unit_shift = v[0] - np.array(opm_rates)
+    unit_shift = v[0] - opm_rates
     spm_rates = v[n_coalitions - 1]
 
     components = [
         {
             "key": "unit_and_universe",
             "label": "Unit & universe pooling (OPM family -> SPM unit)",
-            "all_pp": round(float(unit_shift[0]), 4),
-            "child_pp": round(float(unit_shift[1]), 4),
-            "working_age_pp": round(float(unit_shift[2]), 4),
-            "older_adult_pp": round(float(unit_shift[3]), 4),
+            **{f"{g}_pp": round(float(unit_shift[idx]), 4) for idx, g in enumerate(DECOMP_GROUPS)},
         }
     ]
     for i, (key, label) in enumerate(SHAPLEY_PLAYERS):
@@ -299,32 +319,17 @@ def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
             {
                 "key": key,
                 "label": label,
-                "all_pp": round(float(shapley[i, 0]), 4),
-                "child_pp": round(float(shapley[i, 1]), 4),
-                "working_age_pp": round(float(shapley[i, 2]), 4),
-                "older_adult_pp": round(float(shapley[i, 3]), 4),
+                **{f"{g}_pp": round(float(shapley[i, idx]), 4) for idx, g in enumerate(DECOMP_GROUPS)},
             }
         )
 
     return {
         "reference_year": ref_year,
-        "opm_pct": {
-            "all": round(float(opm_rates[0]), 4),
-            "child": round(float(opm_rates[1]), 4),
-            "working_age": round(float(opm_rates[2]), 4),
-            "older_adult": round(float(opm_rates[3]), 4),
-        },
-        "spm_pct": {
-            "all": round(float(spm_rates[0]), 4),
-            "child": round(float(spm_rates[1]), 4),
-            "working_age": round(float(spm_rates[2]), 4),
-            "older_adult": round(float(spm_rates[3]), 4),
-        },
+        "opm_pct": {g: round(float(opm_rates[idx]), 4) for idx, g in enumerate(DECOMP_GROUPS)},
+        "spm_pct": {g: round(float(spm_rates[idx]), 4) for idx, g in enumerate(DECOMP_GROUPS)},
         "total_gap_pp": {
-            "all": round(float(spm_rates[0] - opm_rates[0]), 4),
-            "child": round(float(spm_rates[1] - opm_rates[1]), 4),
-            "working_age": round(float(spm_rates[2] - opm_rates[2]), 4),
-            "older_adult": round(float(spm_rates[3] - opm_rates[3]), 4),
+            g: round(float(spm_rates[idx] - opm_rates[idx]), 4)
+            for idx, g in enumerate(DECOMP_GROUPS)
         },
         "components": components,
     }
@@ -338,6 +343,7 @@ def compute_trend_divergence(
     y1 = int(shapley_end["reference_year"])
     c0 = {c["key"]: c for c in shapley_start["components"]}
     c1 = {c["key"]: c for c in shapley_end["components"]}
+    groups = [g for g in DECOMP_GROUPS if g in shapley_end["opm_pct"]]
 
     drivers = []
     for c in shapley_end["components"]:
@@ -346,28 +352,21 @@ def compute_trend_divergence(
             {
                 "key": k,
                 "label": c["label"],
-                "all_pp": round(c1[k]["all_pp"] - c0[k]["all_pp"], 4),
-                "child_pp": round(c1[k]["child_pp"] - c0[k]["child_pp"], 4),
-                "working_age_pp": round(
-                    c1[k]["working_age_pp"] - c0[k]["working_age_pp"], 4
-                ),
-                "older_adult_pp": round(
-                    c1[k]["older_adult_pp"] - c0[k]["older_adult_pp"], 4
-                ),
+                **{f"{g}_pp": round(c1[k][f"{g}_pp"] - c0[k][f"{g}_pp"], 4) for g in groups},
             }
         )
 
     opm_delta = {
         g: round(shapley_end["opm_pct"][g] - shapley_start["opm_pct"][g], 4)
-        for g in ("all", "child", "working_age", "older_adult")
+        for g in groups
     }
     spm_delta = {
         g: round(shapley_end["spm_pct"][g] - shapley_start["spm_pct"][g], 4)
-        for g in ("all", "child", "working_age", "older_adult")
+        for g in groups
     }
     divergence = {
         g: round(spm_delta[g] - opm_delta[g], 4)
-        for g in ("all", "child", "working_age", "older_adult")
+        for g in groups
     }
     return {
         "from_year": y0,
@@ -383,14 +382,11 @@ def compute_marginal_element_effects(df: pd.DataFrame) -> List[Dict[str, object]
     """Census Table 5 style marginal effect of each element on official SPM."""
     ref_year = int(df["reference_year"].iloc[0])
     w = df["weight"].to_numpy(dtype=np.float64)
-    age = df["A_AGE"].to_numpy(dtype=np.int64)
-    child = age < 18
-    working = (age >= 18) & (age < 65)
-    older = age >= 65
+    masks_all = _group_masks(df)
 
     res = df["rec_spm_resources"].to_numpy(dtype=np.float64)
     thresh = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
-    base = _weighted_rates_4(res < thresh, w, child, working, older)
+    base = _weighted_rates_groups(res < thresh, w, masks_all)
 
     # (key, label, direction, column, sign_in_resources)
     elements = (
@@ -406,7 +402,7 @@ def compute_marginal_element_effects(df: pd.DataFrame) -> List[Dict[str, object]
         ("broadband", "Broadband subsidy (ACP)", "addition", "SPM_BBSUBVAL", 1.0),
         ("eitc", "EITC", "addition", "SPM_EITC", 1.0),
         ("actc", "Refundable CTC (ACTC)", "addition", "SPM_ACTC", 1.0),
-        ("other_credits", "Other refundable credits (2021 EIP/CDCC)", "addition", "spm_other_credits", 1.0),
+        ("other_credits", "Other refundable credits (2020-21 EIP/CDCC)", "addition", "spm_other_credits", 1.0),
         ("fedtax_bc", "Federal income tax (before credits)", "subtraction", "SPM_FEDTAXBC", -1.0),
         ("sttax", "State income tax", "subtraction", "rec_spm_sttax", -1.0),
         ("fica", "FICA payroll tax", "subtraction", "rec_spm_fica", -1.0),
@@ -417,26 +413,21 @@ def compute_marginal_element_effects(df: pd.DataFrame) -> List[Dict[str, object]
 
     rows = []
     for key, label, direction, col, sign in elements:
-        # Removing element from resources: res_without = res - sign * col
-        without = _weighted_rates_4(
+        without = _weighted_rates_groups(
             (res - sign * df[col].to_numpy(dtype=np.float64)) < thresh,
             w,
-            child,
-            working,
-            older,
+            masks_all,
         )
-        # Table 5 convention: effect = rate_with - rate_without
-        # (negative for transfers/credits that reduce poverty; positive for taxes/expenses)
         rows.append(
             {
                 "reference_year": ref_year,
                 "key": key,
                 "label": label,
                 "direction": direction,
-                "effect_all_pp": round(base[0] - without[0], 4),
-                "effect_child_pp": round(base[1] - without[1], 4),
-                "effect_working_age_pp": round(base[2] - without[2], 4),
-                "effect_older_adult_pp": round(base[3] - without[3], 4),
+                **{
+                    f"effect_{g}_pp": round(float(base[idx] - without[idx]), 4)
+                    for idx, g in enumerate(DECOMP_GROUPS)
+                },
             }
         )
     return rows

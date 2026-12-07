@@ -25,6 +25,8 @@ from .reference import (
     lookup_fpl_guidelines,
     lookup_opm_thresholds,
     ppm_housing_size_scale,
+    recover_acs_rent_index,
+    tfp_unit_size_adjustment,
 )
 from .spec import PovertyMeasure
 
@@ -178,6 +180,7 @@ def _unit_context(
             "hib": df["ppm_unit_hib"].to_numpy(dtype=np.float64),
             "prem": df["ppm_unit_prem"].to_numpy(dtype=np.float64),
             "nonprem_moop": df["ppm_unit_nonprem_moop"].to_numpy(dtype=np.float64),
+            "tfp": df["ppm_unit_tfp"].to_numpy(dtype=np.float64),
             "three_param_eq": df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64),
         }
 
@@ -213,6 +216,7 @@ def _unit_context(
             "hib": df["opm_unit_hib"].to_numpy(dtype=np.float64),
             "prem": df["opm_unit_prem"].to_numpy(dtype=np.float64),
             "nonprem_moop": df["opm_unit_nonprem_moop"].to_numpy(dtype=np.float64),
+            "tfp": df["opm_unit_tfp"].to_numpy(dtype=np.float64),
             "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
         }
 
@@ -270,6 +274,8 @@ def _unit_context(
         "hib": grp["ppm_person_hib"].transform("sum").to_numpy(dtype=np.float64),
         "prem": grp["ppm_person_prem"].transform("sum").to_numpy(dtype=np.float64),
         "nonprem_moop": grp["ppm_person_nonprem_moop"].transform("sum").to_numpy(dtype=np.float64),
+        "tfp": grp["ppm_person_tfp"].transform("sum").to_numpy(dtype=np.float64)
+        * tfp_unit_size_adjustment(nper),
         "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
     }
 
@@ -433,15 +439,21 @@ def _fmr_housing_need(
     df: pd.DataFrame,
     nper: np.ndarray,
     reference_year: int,
+    target_year: int,
     geographic_adjustment: str,
 ) -> np.ndarray:
+    """HUD 2BR FMR housing need scaled by bedroom factor and tenure-invariant ACS MGI."""
     cfg = load_ppm_benchmarks()
     fmr_2br_annual = (
-        float(cfg["years"][str(reference_year)]["fmr_2br_monthly"]) * 12.0
+        float(cfg["years"][str(target_year)]["fmr_2br_monthly"]) * 12.0
     )
     h_scale = ppm_housing_size_scale(nper)
     if geographic_adjustment == "acs_rent_index":
-        geoadj = df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
+        geoadj = recover_acs_rent_index(
+            df["SPM_GEOADJ"].to_numpy(dtype=np.float64),
+            df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64),
+            reference_year,
+        )
     elif geographic_adjustment == "alaska_hawaii":
         fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
         geoadj = np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
@@ -536,10 +548,11 @@ def compute_resources(
 
     # Health-insurance benefit & homeowner net resource flow
     if spec.include_health_insurance_benefit:
-        total += ctx["hib"] - ctx["prem"] - ctx["nonprem_moop"]
+        # Insured net HIB floored at 0 when actual premiums exceed SLCSP benchmark
+        total += np.maximum(ctx["hib"] - ctx["prem"], 0.0) - ctx["nonprem_moop"]
     if spec.include_homeowner_net_flow:
         fmr_unit = _fmr_housing_need(
-            df, ctx["nper"], ref_year, spec.geographic_adjustment
+            df, ctx["nper"], ref_year, ref_year, spec.geographic_adjustment
         )
         tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
         flow = np.zeros(len(df), dtype=np.float64)
@@ -647,10 +660,19 @@ def _component_basket_2a2c(
         food_4p + clothing_4p + telephone_4p + internet_4p + housing_pooled_4p
     )
     other_4p = (mult - 1.0) * core_pooled
-    non_housing_4p = food_4p + clothing_4p + telephone_4p + internet_4p + other_4p
+    non_food_non_housing_4p = clothing_4p + telephone_4p + internet_4p + other_4p
+    non_housing_4p = food_4p + non_food_non_housing_4p
 
     total_by_tenure = {
         t_code: non_housing_4p + housing_by_tenure[t_code]
+        for t_code in (1, 2, 3)
+    }
+    housing_share_by_tenure = {
+        t_code: (
+            housing_by_tenure[t_code] / total_by_tenure[t_code]
+            if total_by_tenure[t_code] > 0.0
+            else 0.0
+        )
         for t_code in (1, 2, 3)
     }
     pub_082 = ce_yr["published_bls_thresholds_082"]
@@ -664,8 +686,12 @@ def _component_basket_2a2c(
         for t_key in TENURE_CODE_TO_KEY.values()
     )
     return {
+        "food_4p": food_4p,
+        "non_food_non_housing_4p": non_food_non_housing_4p,
         "non_housing_4p": non_housing_4p,
         "housing_pooled_4p": housing_pooled_4p,
+        "housing_by_tenure": housing_by_tenure,
+        "housing_share_by_tenure": housing_share_by_tenure,
         "total_by_tenure": total_by_tenure,
         "default_bls_by_tenure": default_bls_by_tenure,
         "default_bls_pooled": default_bls_pooled,
@@ -709,7 +735,7 @@ def compute_thresholds(
 
     # --- Base non-health threshold ---
     if spec.threshold_structure == "orshansky_food_multiplier":
-        if anc_yr is None or (anc_yr == 2021 and spec.inflation_index == "cpi_u"):
+        if anc_yr is None:
             base = lookup_opm_thresholds(
                 ctx["nper"], ctx["kids"], ctx["hage"], ref_year
             )
@@ -741,13 +767,31 @@ def compute_thresholds(
     elif spec.threshold_structure == "component_basket":
         target_yr = ref_year if anc_yr is None else anc_yr
         comp = _component_basket_2a2c(target_yr, spec)
+        tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
+
+        def _custom_basket_geo(housing_share_map: Dict[int, float]) -> np.ndarray:
+            if spec.geographic_adjustment == "none":
+                return np.ones(len(df), dtype=np.float64)
+            if spec.geographic_adjustment == "alaska_hawaii":
+                fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
+                return np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
+            mgi = recover_acs_rent_index(
+                df["SPM_GEOADJ"].to_numpy(dtype=np.float64), tenure, ref_year
+            )
+            sh = np.empty(len(df), dtype=np.float64)
+            for tc in (1, 2, 3):
+                sh[tenure == tc] = float(housing_share_map[tc])
+            return sh * mgi + (1.0 - sh)
 
         if (
             spec.food_standard == "ce_expenditures"
             and spec.housing_standard == "ce_expenditures"
         ):
+            use_harmonized = spec.harmonize_ce_methodology or (
+                not _is_default_bls_ce_basket(spec)
+            )
             exact_census_ce = (
-                _is_default_bls_ce_basket(spec)
+                not use_harmonized
                 and spec.is_full_cohabiting_unit
                 and spec.geographic_adjustment == "acs_rent_index"
                 and spec.housing_tenure_split
@@ -756,9 +800,17 @@ def compute_thresholds(
             )
             if exact_census_ce:
                 base = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
+            elif use_harmonized:
+                # Build directly from harmonized BLS CE component means (2019R-2025),
+                # avoiding any 0.83/0.82 double-counting or 2019 pre-ITWG distortion.
+                ref_base = np.empty(len(df), dtype=np.float64)
+                for t_code in (1, 2, 3):
+                    ref_base[tenure == t_code] = comp["total_by_tenure"][t_code]
+                eq = _equivalence_scale_for_unit(ctx, spec)
+                geo = _custom_basket_geo(comp["housing_share_by_tenure"])
+                base = np.round(ref_base * factor * eq * geo)
             else:
                 bases = load_spm_base_thresholds()
-                tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
                 mix = comp["tenure_mix"]
                 asec_pooled = sum(
                     float(mix[t_key]) * bases[target_yr][t_code]
@@ -766,18 +818,11 @@ def compute_thresholds(
                 )
                 ref_base = np.empty(len(df), dtype=np.float64)
                 for t_code in (1, 2, 3):
-                    if spec.housing_tenure_split:
-                        ratio = (
-                            comp["total_by_tenure"][t_code]
-                            / comp["default_bls_by_tenure"][t_code]
-                        )
-                        val = bases[target_yr][t_code] * ratio
-                    else:
-                        ratio = (
-                            comp["total_by_tenure"][t_code]
-                            / comp["default_bls_pooled"]
-                        )
-                        val = asec_pooled * ratio
+                    val = (
+                        bases[target_yr][t_code]
+                        if spec.housing_tenure_split
+                        else asec_pooled
+                    )
                     ref_base[tenure == t_code] = val
                 ref_base = ref_base * factor
 
@@ -805,22 +850,48 @@ def compute_thresholds(
                     base = np.round(ref_base * eq * geo)
 
         elif spec.housing_standard == "ce_expenditures":
-            # Hybrid: e.g. USDA TFP food + CE housing
-            tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
-            ref_base = np.empty(len(df), dtype=np.float64)
-            for t_code in (1, 2, 3):
-                ref_base[tenure == t_code] = comp["total_by_tenure"][t_code]
+            # Hybrid: USDA TFP (person age-sex) food + CE housing/other
             eq = _equivalence_scale_for_unit(ctx, spec)
-            geo = _apply_geo_factor(df, spec.geographic_adjustment)
-            base = np.round(ref_base * factor * eq * geo)
+            ppm_all = load_ppm_benchmarks()["years"]
+            tfp_scale = (
+                float(ppm_all[str(target_yr)]["tfp_4p_monthly"])
+                / float(ppm_all[str(ref_year)]["tfp_4p_monthly"])
+            ) * factor
+            food_unit = ctx["tfp"] * tfp_scale
+            non_food_unit = comp["non_food_non_housing_4p"] * factor * eq
+            h_4p = np.empty(len(df), dtype=np.float64)
+            for t_code in (1, 2, 3):
+                h_4p[tenure == t_code] = comp["housing_by_tenure"][t_code]
+            if spec.geographic_adjustment == "acs_rent_index":
+                mgi = recover_acs_rent_index(
+                    df["SPM_GEOADJ"].to_numpy(dtype=np.float64), tenure, ref_year
+                )
+            elif spec.geographic_adjustment == "alaska_hawaii":
+                fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
+                mgi = np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
+            else:
+                mgi = np.ones(len(df), dtype=np.float64)
+            housing_unit = h_4p * factor * eq * mgi
+            base = np.round(food_unit + non_food_unit + housing_unit)
 
         else:
-            # HUD FMR housing (+ CE food or USDA TFP food, + optional CE clothing/telecom/internet + other)
+            # HUD FMR housing (via tenure-invariant inverted MGI) + USDA TFP (age-sex) or CE food + CE clothing/phone/internet/other
             eq = _equivalence_scale_for_unit(ctx, spec)
-            non_housing = comp["non_housing_4p"] * factor * eq
+            if spec.food_standard == "usda_tfp":
+                ppm_all = load_ppm_benchmarks()["years"]
+                tfp_scale = (
+                    float(ppm_all[str(target_yr)]["tfp_4p_monthly"])
+                    / float(ppm_all[str(ref_year)]["tfp_4p_monthly"])
+                ) * factor
+                non_housing = (
+                    ctx["tfp"] * tfp_scale
+                    + comp["non_food_non_housing_4p"] * factor * eq
+                )
+            else:
+                non_housing = comp["non_housing_4p"] * factor * eq
             housing = (
                 _fmr_housing_need(
-                    df, ctx["nper"], target_yr, spec.geographic_adjustment
+                    df, ctx["nper"], ref_year, target_yr, spec.geographic_adjustment
                 )
                 * factor
             )
@@ -873,7 +944,7 @@ def summarize_poverty_flags(
     insured = ins == 1
     uninsured = ins == 0
 
-    def _race_rate(col: str) -> float:
+    def _col_rate(col: str) -> float:
         if col not in df.columns:
             return 0.0
         rm = df[col].to_numpy(dtype=np.int64)[mask] == 1
@@ -884,10 +955,13 @@ def summarize_poverty_flags(
         "child_pct": round(_weighted_rate(p[child], w[child]), 4),
         "working_age_pct": round(_weighted_rate(p[working], w[working]), 4),
         "older_adult_pct": round(_weighted_rate(p[older], w[older]), 4),
-        "white_pct": _race_rate("is_white_nh"),
-        "black_pct": _race_rate("is_black_nh"),
-        "hispanic_pct": _race_rate("is_hispanic"),
-        "asian_pct": _race_rate("is_asian_nh"),
+        "white_pct": _col_rate("is_white_nh"),
+        "black_pct": _col_rate("is_black_nh"),
+        "hispanic_pct": _col_rate("is_hispanic"),
+        "asian_pct": _col_rate("is_asian_nh"),
+        "other_race_pct": _col_rate("is_other_nh"),
+        "metro_pct": _col_rate("is_metro"),
+        "nonmetro_pct": _col_rate("is_nonmetro"),
         "owner_with_mortgage_pct": round(
             _weighted_rate(p[owner_mort], w[owner_mort]), 4
         ),
@@ -918,6 +992,19 @@ def evaluate_measure(
     thresholds, meta = compute_thresholds(df, spec, ctx=ctx)
     poor = (resources < thresholds).astype(np.int64)
     stats = summarize_poverty_flags(df, poor, mask)
+    w_m = df["weight"].to_numpy(dtype=np.float64)[mask]
+    r_m = resources[mask]
+    t_m = thresholds[mask]
+    deep_50 = (r_m < 0.5 * t_m).astype(np.float64)
+    near_200 = (r_m < 2.0 * t_m).astype(np.float64)
+    gap_norm = np.where(
+        (t_m > 0.0) & (r_m < t_m),
+        np.clip((t_m - np.maximum(r_m, 0.0)) / np.where(t_m > 0.0, t_m, 1.0), 0.0, 1.0),
+        0.0,
+    )
+    stats["deep_50_pct"] = round(_weighted_rate(deep_50, w_m), 4)
+    stats["near_200_pct"] = round(_weighted_rate(near_200, w_m), 4)
+    stats["fgt1_pct"] = round(_weighted_rate(gap_norm, w_m), 4)
     return {
         "name": spec.name,
         "label": spec.label,

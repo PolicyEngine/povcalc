@@ -41,7 +41,28 @@ from povcalc import (
     verify_microdata_identities,
     write_web_unit_bundle,
 )
-from povcalc.engine import load_cached_overlays
+from povcalc.engine import (
+    _unit_context,
+    compute_resources,
+    compute_thresholds,
+    load_cached_overlays,
+)
+
+FIPS_TO_STATE = {
+    1: ("AL", "Alabama"), 2: ("AK", "Alaska"), 4: ("AZ", "Arizona"), 5: ("AR", "Arkansas"),
+    6: ("CA", "California"), 8: ("CO", "Colorado"), 9: ("CT", "Connecticut"), 10: ("DE", "Delaware"),
+    11: ("DC", "District of Columbia"), 12: ("FL", "Florida"), 13: ("GA", "Georgia"), 15: ("HI", "Hawaii"),
+    16: ("ID", "Idaho"), 17: ("IL", "Illinois"), 18: ("IN", "Indiana"), 19: ("IA", "Iowa"),
+    20: ("KS", "Kansas"), 21: ("KY", "Kentucky"), 22: ("LA", "Louisiana"), 23: ("ME", "Maine"),
+    24: ("MD", "Maryland"), 25: ("MA", "Massachusetts"), 26: ("MI", "Michigan"), 27: ("MN", "Minnesota"),
+    28: ("MS", "Mississippi"), 29: ("MO", "Missouri"), 30: ("MT", "Montana"), 31: ("NE", "Nebraska"),
+    32: ("NV", "Nevada"), 33: ("NH", "New Hampshire"), 34: ("NJ", "New Jersey"), 35: ("NM", "New Mexico"),
+    36: ("NY", "New York"), 37: ("NC", "North Carolina"), 38: ("ND", "North Dakota"), 39: ("OH", "Ohio"),
+    40: ("OK", "Oklahoma"), 41: ("OR", "Oregon"), 42: ("PA", "Pennsylvania"), 44: ("RI", "Rhode Island"),
+    45: ("SC", "South Carolina"), 46: ("SD", "South Dakota"), 47: ("TN", "Tennessee"), 48: ("TX", "Texas"),
+    49: ("UT", "Utah"), 50: ("VT", "Vermont"), 51: ("VA", "Virginia"), 53: ("WA", "Washington"),
+    54: ("WV", "West Virginia"), 55: ("WI", "Wisconsin"), 56: ("WY", "Wyoming"),
+}
 
 REPO = Path(__file__).resolve().parent.parent
 RECEIPT_OUT = REPO / "povcalc" / "data" / "receipt_2021_2025.json"
@@ -60,6 +81,11 @@ def main() -> None:
     opm_sweeps = {}
     spm_sweeps = {}
     bundle_sizes = {}
+    # Accumulators for 3-year pooled state poverty (2023-2025) and 2024-2025 transfer calibration ($B)
+    state_acc: dict[str, dict[int, list[float]]] = {
+        m: {f: [0.0, 0.0] for f in FIPS_TO_STATE} for m in ("opm", "spm", "hipm", "ppm_pilot")
+    }
+    cps_transfer_billions: dict[str, dict[str, dict[str, float]]] = {}
 
     for ry in REFERENCE_YEARS:
         df = load_asec_microdata(ry)
@@ -123,6 +149,73 @@ def main() -> None:
             df, preset="spm", anchor_year=2021
         )
 
+        # 3-year pooled state poverty accumulator (2023-2025)
+        if ry in (2023, 2024, 2025):
+            import numpy as np
+
+            w_arr = df["weight"].to_numpy(dtype=np.float64)
+            fips_arr = df["GESTFIPS"].to_numpy(dtype=np.int64)
+            for m_key in ("opm", "spm", "hipm", "ppm_pilot"):
+                sp = PRESETS[m_key]
+                msk = (
+                    (df["POV_UNIV"] == 1).to_numpy()
+                    if sp.exclude_unrelated_children_under_15
+                    else np.ones(len(df), dtype=bool)
+                )
+                ctx = _unit_context(df, sp)
+                res_v = compute_resources(df, sp, ctx=ctx)
+                thr_v, _ = compute_thresholds(df, sp, ctx=ctx)
+                poor_v = (res_v < thr_v).astype(np.float64)
+                for f_code in FIPS_TO_STATE:
+                    fm = msk & (fips_arr == f_code)
+                    if fm.any():
+                        state_acc[m_key][f_code][0] += float(np.dot(poor_v[fm], w_arr[fm]))
+                        state_acc[m_key][f_code][1] += float(w_arr[fm].sum())
+
+        # Aggregate weighted transfer dollars ($B) for 2024-2025 calibration audit
+        if ry in (2024, 2025):
+            import numpy as np
+
+            u_first = ~df["SPM_ID"].duplicated(keep="first")
+            u_df = df.loc[u_first]
+            # Census uses SPM unit head weight (MARSUPWT/100 of SPM_HEAD==1, fallback first person)
+            head_mask = df["SPM_HEAD"] == 1
+            if head_mask.sum() == len(u_df):
+                u_head = df.loc[head_mask]
+            else:
+                u_head = u_df
+            uw = u_head["weight"].to_numpy(dtype=np.float64)
+            pw = df["weight"].to_numpy(dtype=np.float64)
+            rep_b = {
+                "snap": round(float(np.dot(u_head["SPM_SNAPSUB"], uw)) / 1e9, 2),
+                "housing": round(float(np.dot(u_head["SPM_CAPHOUSESUB"], uw)) / 1e9, 2),
+                "school_lunch": round(float(np.dot(u_head["SPM_SCHLUNCH"], uw)) / 1e9, 2),
+                "liheap": round(float(np.dot(u_head["SPM_ENGVAL"], uw)) / 1e9, 2),
+                "wic": round(float(np.dot(u_head["SPM_WICVAL"], uw)) / 1e9, 2),
+                "ssi": round(float(np.dot(df["SSI_VAL"], pw)) / 1e9, 2),
+                "tanf": round(float(np.dot(df["PAW_VAL"], pw)) / 1e9, 2),
+                "eitc": round(float(np.dot(u_head["SPM_EITC"], uw)) / 1e9, 2),
+                "actc": round(float(np.dot(u_head["SPM_ACTC"], uw)) / 1e9, 2),
+                "social_security": round(float(np.dot(df["SS_VAL"], pw)) / 1e9, 2),
+            }
+            pe_b: dict[str, float] = {}
+            if "policyengine_transfer" in ov and "policyengine_tax" in ov:
+                tr_ov = ov["policyengine_transfer"]
+                tx_ov = ov["policyengine_tax"]
+                pe_b = {
+                    "snap": round(float(np.dot(tr_ov["snap"], pw)) / 1e9, 2),
+                    "housing": round(float(np.dot(tr_ov["housing"], pw)) / 1e9, 2),
+                    "school_lunch": round(float(np.dot(tr_ov["school_lunch"], pw)) / 1e9, 2),
+                    "liheap": round(float(np.dot(tr_ov["liheap"], pw)) / 1e9, 2),
+                    "wic": round(float(np.dot(tr_ov["wic"], pw)) / 1e9, 2),
+                    "ssi": round(float(np.dot(tr_ov["ssi"], pw)) / 1e9, 2),
+                    "tanf": round(float(np.dot(tr_ov["tanf"], pw)) / 1e9, 2),
+                    "eitc": round(float(np.dot(tx_ov["eitc"], pw)) / 1e9, 2),
+                    "actc": round(float(np.dot(tx_ov["actc"], pw)) / 1e9, 2),
+                    "social_security": rep_b["social_security"],
+                }
+            cps_transfer_billions[str(ry)] = {"cps_reported": rep_b, "pe_statutory": pe_b}
+
         # Write compact gzipped browser unit bundle
         b_path = WEB_DATA_DIR / f"units_{ry}.json.gz"
         b_bytes = write_web_unit_bundle(df, b_path)
@@ -179,6 +272,24 @@ def main() -> None:
             "opm": opm_sweeps,
             "spm_anchored": spm_sweeps,
         },
+        "state_3yr_2023_2025": [
+            {
+                "fips": f_code,
+                "abbr": abbr,
+                "name": name,
+                **{
+                    f"{m_key}_pct": round(
+                        (state_acc[m_key][f_code][0] / state_acc[m_key][f_code][1]) * 100.0,
+                        2,
+                    )
+                    if state_acc[m_key][f_code][1] > 0
+                    else 0.0
+                    for m_key in ("opm", "spm", "hipm", "ppm_pilot")
+                },
+            }
+            for f_code, (abbr, name) in sorted(FIPS_TO_STATE.items(), key=lambda x: x[1][1])
+        ],
+        "transfer_aggregates_billions": cps_transfer_billions,
     }
 
     mc_cache = Path.home() / ".cache" / "povcalc" / "microcosm" / "microcosm_summary.json"

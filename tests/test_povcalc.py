@@ -36,7 +36,11 @@ from povcalc import (
     verify_microdata_identities,
 )
 from povcalc.asec import PERSON_INCOME_COLUMNS, default_asec_zip_path
-from povcalc.reference import DATA_DIR, lookup_state_aca_silver_annual
+from povcalc.reference import (
+    DATA_DIR,
+    lookup_state_aca_silver_annual,
+    recover_acs_rent_index,
+)
 
 
 def _make_person(
@@ -267,11 +271,13 @@ def test_packaged_tables_and_five_year_receipt():
         assert sum(c["all_pp"] for c in sh["components"]) == pytest.approx(
             sh["total_gap_pp"]["all"], abs=1e-2
         )
-        # Race/ethnicity breakdowns populated across all years
+        # Race/ethnicity (5-group 100% partition) & depth breakdowns populated across all years
         for m in ("opm", "spm", "hipm", "ppm_pilot"):
             res = receipt["presets"][y][m]
-            for rk in ("white_pct", "black_pct", "hispanic_pct", "asian_pct"):
+            for rk in ("white_pct", "black_pct", "hispanic_pct", "asian_pct", "other_race_pct"):
                 assert 1.0 < res[rk] < 40.0
+            assert 0.5 < res["deep_50_pct"] < res["all_pct"] < res["near_200_pct"]
+            assert res["fgt1_pct"] > 0.5
         # Both HIPM and Pilot PPM show sharply higher uninsured poverty
         for m in ("hipm", "ppm_pilot"):
             res = receipt["presets"][y][m]
@@ -285,7 +291,7 @@ def test_packaged_tables_and_five_year_receipt():
             td["divergence_pp"]["all"], abs=1e-2
         )
 
-    # State-level ACA SLCSP: 51 jurisdictions & pure community rating in NY (36) and VT (50)
+    # State-level ACA SLCSP: 51 jurisdictions, NY/VT pure community rating, & tenure-invariant MGI recovery
     ppm_cfg = load_ppm_benchmarks()
     assert len(ppm_cfg["state_aca_silver_40_monthly"]["2025"]) == 51
     ny_25_60 = lookup_state_aca_silver_annual(np.array([36, 36]), np.array([25, 60]), 2025)
@@ -294,6 +300,10 @@ def test_packaged_tables_and_five_year_receipt():
     assert vt_10_60[0] == pytest.approx(vt_10_60[1], abs=1e-6)
     ca_25_60 = lookup_state_aca_silver_annual(np.array([6, 6]), np.array([25, 60]), 2025)
     assert ca_25_60[1] > ca_25_60[0] * 2.5
+    mgi_ca = recover_acs_rent_index(np.array([1.4659, 1.3388, 1.4713]), np.array([1, 2, 3]), 2025)
+    assert np.max(mgi_ca) - np.min(mgi_ca) < 0.01
+    # 3-year state table covers all 51 jurisdictions
+    assert len(receipt["state_3yr_2023_2025"]) == 51
 
 
 def test_atomic_unit_pooling_and_orthogonal_resources():
@@ -402,6 +412,9 @@ def test_exports_and_web_bundle():
         assert "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1" in native
         assert "from povcalc import" in bridge
         assert "evaluate_measure" in py
+    # Native Stata must fail loud (emit WARNING) on HIPM/TAXSIM instead of silently dropping
+    assert "WARNING:" in generate_stata_do(PRESETS["hipm"], 2025, mode="native")
+    assert "SPM_FEDTAX" in generate_stata_do(PRESETS["spm"], 2019, mode="native")
 
 
 def test_real_asec_2025_if_cached():

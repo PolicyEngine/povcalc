@@ -27,6 +27,8 @@ from povcalc.reference import (  # noqa: E402
     load_ppm_benchmarks,
     lookup_opm_thresholds,
     lookup_state_aca_silver_annual,
+    person_tfp_share_of_4p,
+    tfp_unit_size_adjustment,
 )
 
 RELEASE_NAME = "microcosm-us-2024-national"
@@ -109,6 +111,8 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     p_white = (~p_hisp) & (p_race == 1)
     p_black = (~p_hisp) & (p_race == 2)
     p_asian = (~p_hisp) & (p_race == 4)
+    p_other = (~p_hisp) & (~np.isin(p_race, [1, 2, 4])) & (p_race > 0)
+    p_is_male = ~(np.asarray(sim.calculate("is_female", yr).values, dtype=bool))
 
     # Insurance status & person health benchmarks (HIPM / Pilot PPM)
     p_medicare = np.asarray(sim.calculate("is_enrolled_in_medicare", yr).values, dtype=bool) if "is_enrolled_in_medicare" in sim.tax_benefit_system.variables else (p_age >= 65)
@@ -130,11 +134,22 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     yr_str = str(yr)
     ppm_yr = ppm_cfg["years"][yr_str]
     mcare_annual = float(ppm_yr["medicare_benchmark_annual"])
-    moop_cap_noneld = float(ppm_cfg["default_moop_cap_insured"]["non_elderly"])
-    moop_cap_mcare = float(ppm_cfg["default_moop_cap_insured"]["medicare"])
+    moop_cap_noneld = float(ppm_yr.get("aca_oop_max_individual", ppm_cfg["default_moop_cap_insured"]["non_elderly"]))
+    moop_cap_mcare = float(ppm_yr.get("medicare_oop_cap_individual", ppm_cfg["default_moop_cap_insured"]["medicare"]))
 
     p_aca_annual = lookup_state_aca_silver_annual(p_fips, p_age, yr)
-    p_hin = np.where(p_medicare, mcare_annual, p_aca_annual)
+    p_hin_raw = np.where(p_medicare, mcare_annual, p_aca_annual)
+    # Statutory ACA 3-child (<21) rating cap on SPM unit
+    is_aca_kid = (~p_medicare) & (p_age < 21)
+    p_hin = p_hin_raw.copy()
+    if is_aca_kid.any():
+        k_idx = np.flatnonzero(is_aca_kid)
+        order = np.lexsort((-p_hin_raw[k_idx], p_spm_id[k_idx]))
+        s_idx = k_idx[order]
+        s_u = p_spm_id[s_idx]
+        _, fp = np.unique(s_u, return_index=True)
+        g_starts = np.repeat(fp, np.diff(np.append(fp, len(s_u))))
+        p_hin[s_idx[(np.arange(len(s_u)) - g_starts) >= 3]] = 0.0
     p_hib = np.where(p_insured, p_hin, 0.0)
     p_prem = (
         _calc_sum_to_entity(sim, "health_insurance_premiums", yr, "person")
@@ -142,8 +157,9 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     )
     p_moop_total = _calc_sum_to_entity(sim, "medical_out_of_pocket_expenses", yr, "person")
     p_nonprem_raw = np.maximum(p_moop_total - p_prem, 0.0)
-    p_moop_cap = np.where(p_medicare, moop_cap_mcare, moop_cap_noneld)
+    p_moop_cap = np.where(p_medicaid & (~p_medicare), 0.0, np.where(p_medicare, moop_cap_mcare, moop_cap_noneld))
     p_nonprem = np.where(p_insured, np.minimum(p_nonprem_raw, p_moop_cap), p_nonprem_raw)
+    p_tfp = person_tfp_share_of_4p(p_age, p_is_male) * (float(ppm_yr["tfp_4p_monthly"]) * 12.0)
 
     # ---- SPM-unit (cohabiting) calculated totals ----
     u_id = np.asarray(sim.calculate("spm_unit_id", yr).values, dtype=np.int64)
@@ -244,10 +260,12 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
             "w_black": np.where(p_black, p_weight, 0.0),
             "w_hisp": np.where(p_hisp, p_weight, 0.0),
             "w_asian": np.where(p_asian, p_weight, 0.0),
+            "w_other": np.where(p_other, p_weight, 0.0),
             "hin": p_hin,
             "hib": p_hib,
             "prem": p_prem,
             "nonprem": p_nonprem,
+            "tfp": p_tfp,
         }
     )
 
@@ -262,6 +280,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         w_black=("w_black", "sum"),
         w_hisp=("w_hisp", "sum"),
         w_asian=("w_asian", "sum"),
+        w_other=("w_other", "sum"),
         nper=("age", "count"),
         kids=("is_kid", "sum"),
         adults=("is_adult", "sum"),
@@ -270,6 +289,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         hib=("hib", "sum"),
         prem=("prem", "sum"),
         nonprem=("nonprem", "sum"),
+        tfp=("tfp", "sum"),
     ).loc[u_id]
 
     # Betson 3-parameter equivalence scale for each SPM unit
@@ -313,6 +333,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "w_black": np.round(u_agg["w_black"].to_numpy()[keep_u] * 100).astype(int).tolist(),
         "w_hisp": np.round(u_agg["w_hisp"].to_numpy()[keep_u] * 100).astype(int).tolist(),
         "w_asian": np.round(u_agg["w_asian"].to_numpy()[keep_u] * 100).astype(int).tolist(),
+        "w_other": np.round(u_agg["w_other"].to_numpy()[keep_u] * 100).astype(int).tolist(),
         "fips": u_fips[keep_u].astype(int).tolist(),
         "nper": u_agg["nper"].to_numpy()[keep_u].astype(int).tolist(),
         "kids": u_agg["kids"].to_numpy()[keep_u].astype(int).tolist(),
@@ -351,6 +372,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "hib": _i(u_agg["hib"].to_numpy(), keep_u),
         "prem": _i(u_agg["prem"].to_numpy(), keep_u),
         "nonprem": _i(u_agg["nonprem"].to_numpy(), keep_u),
+        "tfp": _i(u_agg["tfp"].to_numpy() * tfp_unit_size_adjustment(u_agg["nper"].to_numpy()), keep_u),
     }
 
     # ---- Related-family units (`family_id`, for OPM / HHS FPL / legal-family rules) ----
@@ -366,6 +388,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         w_black=("w_black", "sum"),
         w_hisp=("w_hisp", "sum"),
         w_asian=("w_asian", "sum"),
+        w_other=("w_other", "sum"),
         nper=("age", "count"),
         kids=("is_kid", "sum"),
         adults=("is_adult", "sum"),
@@ -374,6 +397,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         hib=("hib", "sum"),
         prem=("prem", "sum"),
         nonprem=("nonprem", "sum"),
+        tfp=("tfp", "sum"),
     ).loc[f_id]
 
     # Map SPM-unit cash & taxes proportionally by family-to-SPM person share (exact when 1 family = 1 SPM unit, ~92% of units)
@@ -441,6 +465,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "w_black": np.round(f_agg["w_black"].to_numpy()[keep_f] * 100).astype(int).tolist(),
         "w_hisp": np.round(f_agg["w_hisp"].to_numpy()[keep_f] * 100).astype(int).tolist(),
         "w_asian": np.round(f_agg["w_asian"].to_numpy()[keep_f] * 100).astype(int).tolist(),
+        "w_other": np.round(f_agg["w_other"].to_numpy()[keep_f] * 100).astype(int).tolist(),
         "fips": f_fips[keep_f].astype(int).tolist(),
         "nper": f_nper[keep_f].astype(int).tolist(),
         "kids": f_kids[keep_f].astype(int).tolist(),
@@ -468,6 +493,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "hib": _i(f_agg["hib"].to_numpy(), keep_f),
         "prem": _i(f_agg["prem"].to_numpy(), keep_f),
         "nonprem": _i(f_agg["nonprem"].to_numpy(), keep_f),
+        "tfp": _i(f_agg["tfp"].to_numpy() * tfp_unit_size_adjustment(f_nper), keep_f),
         "orsh_thresh": _i(f_orsh, keep_f),
     }
 
@@ -500,18 +526,23 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
 
 
 def main() -> None:
-    from policyengine_us import Microsimulation
-    from policyengine_us.data import USSingleYearDataset
-
     h5 = resolve_microcosm_h5()
-    print(f"Loading Microcosm US H5: {h5}", flush=True)
-    ds = USSingleYearDataset(str(h5))
-    sim = Microsimulation(dataset=ds)
-
     out_dir = REPO_ROOT / "web/public/data"
     cache_dir = Path.home() / ".cache/povcalc/microcosm"
     cache_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    need_sim = "--force" in sys.argv or any(
+        not (out_dir / f"units_microcosm_{yr}.json.gz").exists() for yr in YEARS
+    )
+    sim = None
+    if need_sim:
+        from policyengine_us import Microsimulation
+        from policyengine_us.data import USSingleYearDataset
+
+        print(f"Loading Microcosm US H5: {h5}", flush=True)
+        ds = USSingleYearDataset(str(h5))
+        sim = Microsimulation(dataset=ds)
 
     from povcalc.microcosm import evaluate_microcosm_measure
     from povcalc.spec import PRESETS, PovertyMeasure
@@ -520,7 +551,12 @@ def main() -> None:
     preset_summary = {}
     preset_keys = [
         "opm",
+        "opm_deep_50pct",
+        "opm_200pct",
         "spm",
+        "spm_consistent_2026",
+        "spm_deep_50pct",
+        "spm_200pct",
         "fpl_100pct",
         "hipm",
         "ppm_pilot",
@@ -539,12 +575,66 @@ def main() -> None:
         "spm_usda_tfp_food",
         "spm_hud_fmr_housing",
     ]
+    transfer_billions = {}
     for yr in YEARS:
         cached_path = out_dir / f"units_microcosm_{yr}.json.gz"
         if cached_path.exists() and "--force" not in sys.argv:
             print(f"\n=== Reusing cached Microcosm US ({yr}) bundle: {cached_path} ===", flush=True)
             with gzip.open(cached_path, "rt", encoding="utf-8") as fh:
                 bundle = json.load(fh)
+            if "--patch-fast" in sys.argv:
+                import h5py
+
+                with h5py.File(h5, "r") as hf:
+                    pt = hf["person"]["table"]
+                    p_age_h = np.asarray(pt["age"], dtype=np.int64)
+                    p_male_h = ~np.asarray(pt["is_female"], dtype=bool)
+                    p_spm_h = np.asarray(pt["person_spm_unit_id"], dtype=np.int64)
+                    p_fam_h = np.asarray(pt["person_family_id"], dtype=np.int64)
+                    u_ids_h = np.asarray(hf["spm_unit"]["table"]["spm_unit_id"], dtype=np.int64)
+                    f_ids_h = np.asarray(hf["family"]["table"]["family_id"], dtype=np.int64)
+                ppm_yr_f = load_ppm_benchmarks()["years"][str(yr)]
+                p_tfp_h = person_tfp_share_of_4p(p_age_h, p_male_h) * (
+                    float(ppm_yr_f["tfp_4p_monthly"]) * 12.0
+                )
+                for sec_key, pid_col, uid_arr in (
+                    ("cohabiting", p_spm_h, u_ids_h),
+                    ("related", p_fam_h, f_ids_h),
+                ):
+                    u_sec = bundle[sec_key]
+                    wa = np.asarray(u_sec["w_all"], dtype=np.int64)
+                    w_oth = np.maximum(
+                        wa
+                        - np.asarray(u_sec["w_white"], dtype=np.int64)
+                        - np.asarray(u_sec["w_black"], dtype=np.int64)
+                        - np.asarray(u_sec["w_hisp"], dtype=np.int64)
+                        - np.asarray(u_sec["w_asian"], dtype=np.int64),
+                        0,
+                    )
+                    u_sec["w_other"] = w_oth.tolist()
+                    # Map unit TFP from H5 demographics in exact bundle order
+                    nper_sec = np.asarray(u_sec["nper"], dtype=np.int64)
+                    tfp_sum_s = pd.Series(p_tfp_h).groupby(pid_col, sort=False).sum()
+                    if sec_key == "cohabiting" and len(u_sec["w_all"]) == len(uid_arr):
+                        u_tfp_v = tfp_sum_s.reindex(uid_arr, fill_value=0.0).to_numpy()
+                    else:
+                        # Filter families matching bundle's keep_f mask (nper==1 & hage<15 excluded)
+                        f_df_h = pd.DataFrame({"fid": pid_col, "age": p_age_h, "tfp": p_tfp_h})
+                        f_agg_h = f_df_h.groupby("fid", sort=False).agg(
+                            nper=("age", "count"), hage=("age", "max"), tfp=("tfp", "sum")
+                        ).reindex(uid_arr)
+                        keep_mask_h = ~((f_agg_h["nper"].to_numpy() == 1) & (f_agg_h["hage"].to_numpy() < 15))
+                        if int(keep_mask_h.sum()) == len(u_sec["w_all"]):
+                            u_tfp_v = f_agg_h["tfp"].to_numpy()[keep_mask_h]
+                        else:
+                            u_tfp_v = (float(ppm_yr_f["tfp_4p_monthly"]) * 12.0) * (nper_sec / 4.0)
+                    u_sec["tfp"] = np.round(u_tfp_v * tfp_unit_size_adjustment(nper_sec)).astype(int).tolist()
+                bundle["split_related"] = bundle["related"]
+                raw = json.dumps(bundle, separators=(",", ":")).encode("utf-8")
+                for dest in [cached_path, cache_dir / f"units_microcosm_{yr}.json.gz"]:
+                    with gzip.open(dest, "wb", compresslevel=9) as fh:
+                        fh.write(raw)
+                print(f"  Patched w_other & age-sex tfp into units_microcosm_{yr}.json.gz ({cached_path.stat().st_size/1e6:.2f} MB)", flush=True)
             spm_r = evaluate_microcosm_measure(yr, PovertyMeasure.from_preset("spm"), bundle=bundle)
             opm_r = evaluate_microcosm_measure(yr, PovertyMeasure.from_preset("opm"), bundle=bundle)
             audit = bundle.get("audit") or {
@@ -574,6 +664,25 @@ def main() -> None:
             print(f"  Wrote units_microcosm_{yr}.json.gz ({sz_mb:.2f} MB)", flush=True)
         audits[str(yr)] = audit
 
+        # Weighted aggregate transfer dollars ($B) from Microcosm cohabiting units
+        uc = bundle["cohabiting"]
+        # Unit weight = w_all / (100 * nper)
+        uw_mc = (np.asarray(uc["w_all"], dtype=np.float64) / 100.0) / np.maximum(
+            np.asarray(uc["nper"], dtype=np.float64), 1.0
+        )
+        transfer_billions[str(yr)] = {
+            "snap": round(float(np.dot(uc["snap"], uw_mc)) / 1e9, 2),
+            "housing": round(float(np.dot(uc["house"], uw_mc)) / 1e9, 2),
+            "school_lunch": round(float(np.dot(uc["lunch"], uw_mc)) / 1e9, 2),
+            "liheap": round(float(np.dot(uc["liheap"], uw_mc)) / 1e9, 2),
+            "wic": round(float(np.dot(uc["wic"], uw_mc)) / 1e9, 2),
+            "ssi": round(float(np.dot(uc["ssi"], uw_mc)) / 1e9, 2),
+            "tanf": round(float(np.dot(uc["tanf"], uw_mc)) / 1e9, 2),
+            "eitc": round(float(np.dot(uc["eitc"], uw_mc)) / 1e9, 2),
+            "actc": round(float(np.dot(uc["actc"], uw_mc)) / 1e9, 2),
+            "social_security": round(float(np.dot(uc["ss"], uw_mc)) / 1e9, 2),
+        }
+
         yr_presets = {}
         for pk in preset_keys:
             if pk in PRESETS:
@@ -590,6 +699,7 @@ def main() -> None:
         "years": YEARS,
         "calculated_only": True,
         "audits": audits,
+        "transfer_aggregates_billions": transfer_billions,
         "presets": preset_summary,
     }
     meta_path = cache_dir / "microcosm_summary.json"
