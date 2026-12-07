@@ -41,7 +41,7 @@ FIPS_TO_SOI: Dict[int, int] = {
     56: 51,
 }
 
-TAXSIM_YEARS: Tuple[int, ...] = (2021, 2022, 2023, 2024, 2025)
+TAXSIM_YEARS: Tuple[int, ...] = (2019, 2020, 2021, 2022, 2023, 2024, 2025)
 
 DEFAULT_TAXSIM_BIN = Path(
     os.environ.get(
@@ -304,8 +304,11 @@ def build_taxsim_year(
 
 
 def main() -> None:
+    import sys
+
     OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    for ry in TAXSIM_YEARS:
+    years = [int(a) for a in sys.argv[1:]] if len(sys.argv) > 1 else list(TAXSIM_YEARS)
+    for ry in years:
         ov = build_taxsim_year(ry)
         out_path = OVERLAY_CACHE_DIR / f"taxsim_{ry}.csv.gz"
         ov.to_csv(out_path, index=False, compression="gzip")

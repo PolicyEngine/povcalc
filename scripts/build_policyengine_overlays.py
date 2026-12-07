@@ -369,8 +369,11 @@ def build_policyengine_year(
 
 
 def main() -> None:
+    import sys
+
     OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    for ry in REFERENCE_YEARS:
+    years = [int(a) for a in sys.argv[1:]] if len(sys.argv) > 1 else list(REFERENCE_YEARS)
+    for ry in years:
         tax_ov, tr_ov = build_policyengine_year(ry)
         tax_ov.to_csv(
             OVERLAY_CACHE_DIR / f"policyengine_tax_{ry}.csv.gz",

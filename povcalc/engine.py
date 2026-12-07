@@ -873,11 +873,21 @@ def summarize_poverty_flags(
     insured = ins == 1
     uninsured = ins == 0
 
+    def _race_rate(col: str) -> float:
+        if col not in df.columns:
+            return 0.0
+        rm = df[col].to_numpy(dtype=np.int64)[mask] == 1
+        return round(_weighted_rate(p[rm], w[rm]), 4)
+
     return {
         "all_pct": round(_weighted_rate(p, w), 4),
         "child_pct": round(_weighted_rate(p[child], w[child]), 4),
         "working_age_pct": round(_weighted_rate(p[working], w[working]), 4),
         "older_adult_pct": round(_weighted_rate(p[older], w[older]), 4),
+        "white_pct": _race_rate("is_white_nh"),
+        "black_pct": _race_rate("is_black_nh"),
+        "hispanic_pct": _race_rate("is_hispanic"),
+        "asian_pct": _race_rate("is_asian_nh"),
         "owner_with_mortgage_pct": round(
             _weighted_rate(p[owner_mort], w[owner_mort]), 4
         ),

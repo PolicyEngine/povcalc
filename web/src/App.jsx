@@ -21,7 +21,7 @@ import {
 } from "./components/Wizard.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 
-const YEARS = [2021, 2022, 2023, 2024, 2025];
+const YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
@@ -53,6 +53,22 @@ const VARIANT_PRESETS = {
       include_liheap: true,
       include_wic: true,
       include_broadband_subsidies: true,
+    }),
+  },
+  spm_anchored_2019_cpi_u: {
+    label: "Anchored SPM (2019 base, CPI-U)",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      anchor_year: 2019,
+      inflation_index: "cpi_u",
+    }),
+  },
+  spm_anchored_2019_pce: {
+    label: "Anchored SPM (2019 base, BEA PCE)",
+    apply: () => ({
+      ...defaultSpecForPreset("spm"),
+      anchor_year: 2019,
+      inflation_index: "pce",
     }),
   },
   spm_anchored_cpi_u: {
@@ -172,6 +188,8 @@ function fmtDelta(v) {
 
 const VARIANT_TO_SUMMARY_KEY = {
   opm_plus: ["presets", "opm_plus"],
+  spm_anchored_2019_cpi_u: ["presets", "spm_anchored_2019_cpi_u"],
+  spm_anchored_2019_pce: ["presets", "spm_anchored_2019_pce"],
   spm_anchored_cpi_u: ["presets", "spm_anchored_2021_cpi_u"],
   spm_anchored_pce: ["presets", "spm_anchored_2021_pce"],
   spm_no_geoadj: ["presets", "spm_no_geoadj"],
@@ -280,12 +298,13 @@ export default function App() {
   const [decompMode, setDecompMode] = useState("shapley");
   const [decompAge, setDecompAge] = useState("all");
   const [infBase, setInfBase] = useState("opm");
+  const [infAnchor, setInfAnchor] = useState(2019);
   const [infFilter, setInfFilter] = useState("aggregate");
 
   useEffect(() => {
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
-    const DATA_VERSION = "2026-12-07-mc1";
+    const DATA_VERSION = "2026-12-07-v3";
     // 1. Load tiny summary & reference tables first (<50 KB over the wire) for instant first paint
     Promise.all([
       fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
@@ -296,7 +315,7 @@ export default function App() {
         setSummary(sum);
         setRefData(ref);
         // 2. Stream unit bundles sequentially (newest first) so mobile bandwidth isn't saturated
-        for (const yr of [2025, 2024, 2023, 2022, 2021]) {
+        for (const yr of [2025, 2024, 2023, 2022, 2021, 2020, 2019]) {
           if (cancelled) return;
           setLoadProgress({
             activeYear: yr,
@@ -649,7 +668,30 @@ export default function App() {
               values: liveYearResults.map((r) => (r ? r.older_adult_pct : null)),
             },
           ]
-        : breakdown === "housing"
+        : breakdown === "race"
+          ? [
+              {
+                name: "Black (non-Hispanic)",
+                color: "#b91c1c",
+                values: liveYearResults.map((r) => (r ? r.black_pct : null)),
+              },
+              {
+                name: "Hispanic",
+                color: "#d97706",
+                values: liveYearResults.map((r) => (r ? r.hispanic_pct : null)),
+              },
+              {
+                name: "Asian (non-Hispanic)",
+                color: "#0ea5e9",
+                values: liveYearResults.map((r) => (r ? r.asian_pct : null)),
+              },
+              {
+                name: "White (non-Hispanic)",
+                color: "#2c7a7b",
+                values: liveYearResults.map((r) => (r ? r.white_pct : null)),
+              },
+            ]
+          : breakdown === "housing"
           ? [
               {
                 name: "Renters",
@@ -692,7 +734,14 @@ export default function App() {
           ["Working-age (18–64)", liveResult.working_age_pct, "#0ea5e9"],
           ["Older adults (65+)", liveResult.older_adult_pct, "#d97706"],
         ]
-      : breakdown === "housing"
+      : breakdown === "race"
+        ? [
+            ["White (NH)", liveResult.white_pct, "#2c7a7b"],
+            ["Black (NH)", liveResult.black_pct, "#b91c1c"],
+            ["Hispanic", liveResult.hispanic_pct, "#d97706"],
+            ["Asian (NH)", liveResult.asian_pct, "#0ea5e9"],
+          ]
+        : breakdown === "housing"
         ? [
             ["Renters", liveResult.renter_pct, "#b91c1c"],
             ["Owners (mortgage)", liveResult.owner_with_mortgage_pct, "#0ea5e9"],
@@ -876,7 +925,7 @@ export default function App() {
                   value={dataset}
                   onValueChange={switchDataset}
                   options={[
-                    { value: "cps", label: "CPS ASEC public-use (2021–2025)" },
+                    { value: "cps", label: "CPS ASEC public-use (2019–2025)" },
                     { value: "microcosm", label: "Microcosm US (2024–2025, calc)" },
                   ]}
                 />
@@ -1090,7 +1139,7 @@ export default function App() {
                     type="checkbox"
                     checked={spec.anchor_year !== null}
                     onChange={(e) =>
-                      updateToggle("anchor_year", e.target.checked ? 2021 : null)
+                      updateToggle("anchor_year", e.target.checked ? 2019 : null)
                     }
                   />
                   Anchor to fixed base year
@@ -1494,11 +1543,12 @@ export default function App() {
                     marginBottom: 4,
                   }}
                 >
-                  <h2 style={{ margin: 0 }}>2021–2025 Poverty Rate</h2>
+                  <h2 style={{ margin: 0 }}>2019–2025 Poverty Rate</h2>
                   <div className="segment sm" role="tablist" aria-label="Chart breakdown">
                     {[
                       ["overall", "Overall"],
                       ["age", "By age"],
+                      ["race", "By race"],
                       ["housing", "By housing"],
                       ["health", "By insurance"],
                     ].map(([k, lbl]) => (
@@ -1518,14 +1568,16 @@ export default function App() {
                   {dataset === "microcosm"
                     ? breakdown === "overall"
                       ? "Microcosm US (teal, 2024–2025 PolicyEngine calculated with calibrated take-up) vs. CPS ASEC Official OPM and Official SPM."
-                      : `Microcosm US (2024–2025) broken down by ${breakdown === "age" ? "age group" : breakdown === "housing" ? "housing tenure" : "health insurance coverage"}.`
+                      : `Microcosm US (2024–2025) broken down by ${breakdown === "age" ? "age group" : breakdown === "race" ? "race and ethnicity (mutually exclusive Census P60 groups)" : breakdown === "housing" ? "housing tenure" : "health insurance coverage"}.`
                     : breakdown === "overall"
-                      ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC."
+                      ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC (2019–2025)."
                       : breakdown === "age"
-                        ? "Selected measure broken down by age group across CPS ASEC (2021–2025)."
-                        : breakdown === "housing"
-                          ? "Selected measure broken down by housing tenure across CPS ASEC (2021–2025)."
-                          : "Selected measure broken down by health insurance coverage across CPS ASEC (2021–2025)."}
+                        ? "Selected measure broken down by age group across CPS ASEC (2019–2025)."
+                        : breakdown === "race"
+                          ? "Selected measure broken down by mutually exclusive Census P60 race/ethnicity groups across CPS ASEC (2019–2025)."
+                          : breakdown === "housing"
+                            ? "Selected measure broken down by housing tenure across CPS ASEC (2019–2025)."
+                            : "Selected measure broken down by health insurance coverage across CPS ASEC (2019–2025)."}
                 </p>
                 <TrendChart years={YEARS} series={chartSeries} />
               </div>
@@ -1569,7 +1621,7 @@ export default function App() {
               <p className="pov-pumf-note">
                 {dataset === "microcosm"
                   ? "Computed from PolicyEngine Microcosm US (microcosm-us-2024-national, populace-us-2024-spm-20260915) using PolicyEngine US calculated taxes and transfers with calibrated administrative take-up. Survey-reported values are not tracked on PUF replicates."
-                  : "Computed from CPS ASEC public-use microdata (2021–2025; 0 row-level mismatches against PUMF OPM/SPM indicators). Rates may differ slightly (~0.0–0.1 pp) from published Census reports due to public-use disclosure protections (top-coding, geographic masking, and rounding)."}
+                  : "Computed from CPS ASEC public-use microdata (2019–2025; 0 row-level mismatches against PUMF OPM/SPM indicators). Rates may differ slightly (~0.0–0.1 pp) from published Census reports due to public-use disclosure protections (top-coding, geographic masking, and rounding)."}
               </p>
             </main>
           </div>
@@ -1584,6 +1636,7 @@ export default function App() {
               {[
                 ["shapley", "Shapley"],
                 ["waterfall", "10-Step Bridge"],
+                ["trend_19", "2019→2025 Trend"],
                 ["trend_21", "2021→2025 Trend"],
                 ["trend_22", "2022→2025 Trend"],
                 ["marginal", "Table 5 Elements"],
@@ -1666,8 +1719,13 @@ export default function App() {
             );
           })()}
 
-          {(decompMode === "trend_21" || decompMode === "trend_22") && (() => {
-            const key = decompMode === "trend_21" ? "2021_to_2025" : "2022_to_2025";
+          {(decompMode === "trend_19" || decompMode === "trend_21" || decompMode === "trend_22") && (() => {
+            const key =
+              decompMode === "trend_19"
+                ? "2019_to_2025"
+                : decompMode === "trend_21"
+                  ? "2021_to_2025"
+                  : "2022_to_2025";
             const td = summary.trend_divergence[key];
             const field = `${decompAge}_pp`;
             return (
@@ -1711,10 +1769,17 @@ export default function App() {
 
       {/* ==================== TAB 3: INFLATION ==================== */}
       {tab === "inflation" && (() => {
+        const sweepRoot =
+          infAnchor === 2019 && summary.inflation_sweeps_from_2019
+            ? summary.inflation_sweeps_from_2019
+            : summary.inflation_sweeps_from_2021;
+        const infYears = infAnchor === 2019 ? [2025, 2024, 2023, 2022, 2021, 2020] : [2025, 2024, 2023, 2022];
+        const effYear = infYears.includes(year) ? year : 2025;
+        const effYrStr = String(effYear);
         const raw =
           infBase === "opm"
-            ? summary.inflation_sweeps_from_2021.opm[yrStr]
-            : summary.inflation_sweeps_from_2021.spm_anchored[yrStr];
+            ? sweepRoot.opm[effYrStr]
+            : sweepRoot.spm_anchored[effYrStr];
         const filtered =
           infFilter === "aggregate"
             ? raw.filter((r) => r.category === "aggregate")
@@ -1723,19 +1788,35 @@ export default function App() {
         return (
           <div>
             <div className="action-bar">
-              <div className="segment">
-                <button
-                  className={infBase === "opm" ? "active" : ""}
-                  onClick={() => setInfBase("opm")}
-                >
-                  OPM (2021 base)
-                </button>
-                <button
-                  className={infBase === "spm" ? "active" : ""}
-                  onClick={() => setInfBase("spm")}
-                >
-                  Anchored SPM (2021 base)
-                </button>
+              <div className="inline-controls">
+                <div className="segment">
+                  <button
+                    className={infBase === "opm" ? "active" : ""}
+                    onClick={() => setInfBase("opm")}
+                  >
+                    OPM
+                  </button>
+                  <button
+                    className={infBase === "spm" ? "active" : ""}
+                    onClick={() => setInfBase("spm")}
+                  >
+                    Anchored SPM
+                  </button>
+                </div>
+                <div className="segment sm">
+                  <button
+                    className={infAnchor === 2019 ? "active" : ""}
+                    onClick={() => setInfAnchor(2019)}
+                  >
+                    2019 base
+                  </button>
+                  <button
+                    className={infAnchor === 2021 ? "active" : ""}
+                    onClick={() => setInfAnchor(2021)}
+                  >
+                    2021 base
+                  </button>
+                </div>
               </div>
               <div className="inline-controls">
                 <div className="segment sm">
@@ -1756,9 +1837,9 @@ export default function App() {
                   ariaLabel="Inflation comparison year"
                   size="sm"
                   className="w-[88px]"
-                  value={String(year)}
+                  value={String(effYear)}
                   onValueChange={(v) => setYear(Number(v))}
-                  options={[2025, 2024, 2023, 2022].map((yr) => ({
+                  options={infYears.map((yr) => ({
                     value: String(yr),
                     label: String(yr),
                   }))}
@@ -1766,7 +1847,7 @@ export default function App() {
               </div>
             </div>
             <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-              {year} {infBase === "opm" ? "OPM" : "Anchored SPM"} Uprated from 2021
+              {effYear} {infBase === "opm" ? "OPM" : "Anchored SPM"} Uprated from {infAnchor}
             </h2>
             <p className="chart-sub">
               Teal = official CPI-U benchmark; blue = aggregate BLS/BEA indices; gray = CPI-U
@@ -1795,7 +1876,7 @@ export default function App() {
           <p className="chart-sub">
             Reconstructed from public-use CPS ASEC microdata (person-level income columns,
             FTYPE 3→1 pooling, official 48-cell OPM tables, and SPM resource identities across
-            2021–2025). Aggregate rates may differ slightly (~0.0–0.1 pp) from published Census
+            2019–2025). Aggregate rates may differ slightly (~0.0–0.1 pp) from published Census
             P60 tables due to public-use top-coding, geographic masking, and rounding.
           </p>
           <div className="table-scroll">
@@ -1855,6 +1936,10 @@ export default function App() {
                     ["All persons", "all_pct"],
                     ["Children (<18)", "child_pct"],
                     ["Older adults (65+)", "older_adult_pct"],
+                    ["White (non-Hispanic)", "white_pct"],
+                    ["Black (non-Hispanic)", "black_pct"],
+                    ["Hispanic", "hispanic_pct"],
+                    ["Asian (non-Hispanic)", "asian_pct"],
                     ["Owners (no mortgage)", "owner_without_mortgage_pct"],
                     ["Renters", "renter_pct"],
                     ["Insured", "insured_pct"],
@@ -1878,14 +1963,15 @@ export default function App() {
 
           <div className="section-gap">
             <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-              Published Census Bureau Benchmarks vs. povcalc (2021–2025)
+              Published Census Bureau Benchmarks vs. povcalc (2019–2025)
             </h2>
             <p className="chart-sub">
               Cross-check of <code>povcalc</code> CPS ASEC public-use outputs against published
-              Census Bureau <em>Poverty in the United States</em> reports (P60-277 through 2025
+              Census Bureau <em>Poverty in the United States</em> reports (P60-270 through 2025
               release) and Census HIPM working papers. Official OPM, SPM, and Table 5 marginal
-              effects match published reports to the reported decimal; HIPM differs by 0.08–0.33 pp
-              because public-use files omit county ACA rating areas.
+              effects match published reports to the reported decimal; HIPM uses 51-state ACA
+              SLCSP benchmarks with NY/VT pure community rating (public-use files omit county
+              rating areas).
             </p>
             <div className="table-scroll">
               <table className="clean-table">
@@ -1922,6 +2008,10 @@ export default function App() {
                       ["2022 SPM (All persons)", "Census P60-280", 12.4, summary.presets["2022"].spm.all_pct, "pct"],
                       ["2021 OPM (All persons)", "Census P60-277", 11.6, summary.presets["2021"].opm.all_pct, "pct"],
                       ["2021 SPM (All persons)", "Census P60-277", 7.8, summary.presets["2021"].spm.all_pct, "pct"],
+                      ["2020 OPM (All persons)", "Census P60-273", 11.4, summary.presets["2020"].opm.all_pct, "pct"],
+                      ["2020 SPM (All persons)", "Census P60-275", 9.1, summary.presets["2020"].spm.all_pct, "pct"],
+                      ["2019 OPM (All persons)", "Census P60-270", 10.5, summary.presets["2019"].opm.all_pct, "pct"],
+                      ["2019 SPM (All persons)", "Census P60-272", 11.7, summary.presets["2019"].spm.all_pct, "pct"],
                       ["2025 Table 5: Social Security", "Census P60 (2025)", -28.8, getMargM("2025", "Social Security"), "m"],
                       ["2024 Table 5: Social Security", "Census P60-287", -28.7, getMargM("2024", "Social Security"), "m"],
                       ["2023 Table 5: Social Security", "Census P60-283", -27.6, getMargM("2023", "Social Security"), "m"],
@@ -1963,10 +2053,11 @@ export default function App() {
               </table>
             </div>
             <p className="pov-pumf-note">
-              *HIPM uses national KFF/CMS age-40 SLCSP premiums rated by the statutory 3:1 CMS ACA
-              age curve plus a national Medicare benchmark because public-use CPS ASEC omits county
-              ACA rating areas. BLS 0.82-share CE component thresholds (2021–2025) match published
-              BLS reference thresholds to &lt;$0.0001.
+              *HIPM uses 51-jurisdiction state-level ACA age-40 SLCSP benchmarks rated by the
+              statutory 3:1 CMS ACA age curve (with pure community rating in NY and VT) plus a
+              national Medicare benchmark because public-use CPS ASEC omits county ACA rating
+              areas. BLS 0.82-share CE component thresholds (2019 Revised–2025) match published
+              BLS reference thresholds to &lt;$0.0002.
             </p>
           </div>
 
@@ -2020,14 +2111,14 @@ export default function App() {
       {/* ==================== TAB 5: WORKING PAPER ==================== */}
       {tab === "paper" && (() => {
         const base = import.meta.env.BASE_URL || "/";
-        const paperWebHref = `${base}papers/web/index.html`;
-        const paperPdfHref = `${base}papers/us-poverty-measurement.pdf`;
+        const paperWebHref = `${base}papers/web/index.html?v=2026-12-07-v3`;
+        const paperPdfHref = `${base}papers/us-poverty-measurement.pdf?v=2026-12-07-v3`;
         return (
           <div>
             <div className="action-bar" style={{ marginBottom: 16 }}>
               <div>
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                  Working Paper: Composable US Poverty Measurement (2021–2025)
+                  Working Paper: Composable US Poverty Measurement (2019–2025)
                 </h2>
                 <p className="chart-sub" style={{ margin: 0 }}>
                   Formal specification, exact CPS ASEC &amp; Microcosm verification proofs,

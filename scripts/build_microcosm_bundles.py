@@ -24,9 +24,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from povcalc.reference import (  # noqa: E402
-    cms_aca_age_ratio_to_40,
     load_ppm_benchmarks,
     lookup_opm_thresholds,
+    lookup_state_aca_silver_annual,
 )
 
 RELEASE_NAME = "microcosm-us-2024-national"
@@ -103,6 +103,12 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     p_spm_id = np.asarray(sim.calculate("person_spm_unit_id", yr).values, dtype=np.int64)
     p_fam_id = np.asarray(sim.calculate("person_family_id", yr).values, dtype=np.int64)
     p_hh_id = np.asarray(sim.calculate("person_household_id", yr).values, dtype=np.int64)
+    p_fips = np.asarray(sim.map_result(sim.calculate("state_fips", yr).values, "household", "person"), dtype=np.int64)
+    p_race = np.asarray(sim.calculate("cps_race", yr).values, dtype=np.int64)
+    p_hisp = np.asarray(sim.calculate("is_hispanic", yr).values, dtype=bool)
+    p_white = (~p_hisp) & (p_race == 1)
+    p_black = (~p_hisp) & (p_race == 2)
+    p_asian = (~p_hisp) & (p_race == 4)
 
     # Insurance status & person health benchmarks (HIPM / Pilot PPM)
     p_medicare = np.asarray(sim.calculate("is_enrolled_in_medicare", yr).values, dtype=bool) if "is_enrolled_in_medicare" in sim.tax_benefit_system.variables else (p_age >= 65)
@@ -123,12 +129,12 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     ppm_cfg = load_ppm_benchmarks()
     yr_str = str(yr)
     ppm_yr = ppm_cfg["years"][yr_str]
-    aca_40_annual = float(ppm_yr["aca_silver_40_monthly"]) * 12.0
     mcare_annual = float(ppm_yr["medicare_benchmark_annual"])
     moop_cap_noneld = float(ppm_cfg["default_moop_cap_insured"]["non_elderly"])
     moop_cap_mcare = float(ppm_cfg["default_moop_cap_insured"]["medicare"])
 
-    p_hin = np.where(p_medicare, mcare_annual, aca_40_annual * cms_aca_age_ratio_to_40(p_age))
+    p_aca_annual = lookup_state_aca_silver_annual(p_fips, p_age, yr)
+    p_hin = np.where(p_medicare, mcare_annual, p_aca_annual)
     p_hib = np.where(p_insured, p_hin, 0.0)
     p_prem = (
         _calc_sum_to_entity(sim, "health_insurance_premiums", yr, "person")
@@ -234,6 +240,10 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
             "w_old": np.where(p_age >= 65, p_weight, 0.0),
             "w_ins": np.where(p_insured, p_weight, 0.0),
             "w_unins": np.where(~p_insured, p_weight, 0.0),
+            "w_white": np.where(p_white, p_weight, 0.0),
+            "w_black": np.where(p_black, p_weight, 0.0),
+            "w_hisp": np.where(p_hisp, p_weight, 0.0),
+            "w_asian": np.where(p_asian, p_weight, 0.0),
             "hin": p_hin,
             "hib": p_hib,
             "prem": p_prem,
@@ -248,6 +258,10 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         w_old=("w_old", "sum"),
         w_ins=("w_ins", "sum"),
         w_unins=("w_unins", "sum"),
+        w_white=("w_white", "sum"),
+        w_black=("w_black", "sum"),
+        w_hisp=("w_hisp", "sum"),
+        w_asian=("w_asian", "sum"),
         nper=("age", "count"),
         kids=("is_kid", "sum"),
         adults=("is_adult", "sum"),
@@ -295,6 +309,10 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "w_old": np.round(u_agg["w_old"].to_numpy()[keep_u] * 100).astype(int).tolist(),
         "w_ins": np.round(u_agg["w_ins"].to_numpy()[keep_u] * 100).astype(int).tolist(),
         "w_unins": np.round(u_agg["w_unins"].to_numpy()[keep_u] * 100).astype(int).tolist(),
+        "w_white": np.round(u_agg["w_white"].to_numpy()[keep_u] * 100).astype(int).tolist(),
+        "w_black": np.round(u_agg["w_black"].to_numpy()[keep_u] * 100).astype(int).tolist(),
+        "w_hisp": np.round(u_agg["w_hisp"].to_numpy()[keep_u] * 100).astype(int).tolist(),
+        "w_asian": np.round(u_agg["w_asian"].to_numpy()[keep_u] * 100).astype(int).tolist(),
         "fips": u_fips[keep_u].astype(int).tolist(),
         "nper": u_agg["nper"].to_numpy()[keep_u].astype(int).tolist(),
         "kids": u_agg["kids"].to_numpy()[keep_u].astype(int).tolist(),
@@ -344,6 +362,10 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         w_old=("w_old", "sum"),
         w_ins=("w_ins", "sum"),
         w_unins=("w_unins", "sum"),
+        w_white=("w_white", "sum"),
+        w_black=("w_black", "sum"),
+        w_hisp=("w_hisp", "sum"),
+        w_asian=("w_asian", "sum"),
         nper=("age", "count"),
         kids=("is_kid", "sum"),
         adults=("is_adult", "sum"),
@@ -415,6 +437,10 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "w_old": np.round(f_agg["w_old"].to_numpy()[keep_f] * 100).astype(int).tolist(),
         "w_ins": np.round(f_agg["w_ins"].to_numpy()[keep_f] * 100).astype(int).tolist(),
         "w_unins": np.round(f_agg["w_unins"].to_numpy()[keep_f] * 100).astype(int).tolist(),
+        "w_white": np.round(f_agg["w_white"].to_numpy()[keep_f] * 100).astype(int).tolist(),
+        "w_black": np.round(f_agg["w_black"].to_numpy()[keep_f] * 100).astype(int).tolist(),
+        "w_hisp": np.round(f_agg["w_hisp"].to_numpy()[keep_f] * 100).astype(int).tolist(),
+        "w_asian": np.round(f_agg["w_asian"].to_numpy()[keep_f] * 100).astype(int).tolist(),
         "fips": f_fips[keep_f].astype(int).tolist(),
         "nper": f_nper[keep_f].astype(int).tolist(),
         "kids": f_kids[keep_f].astype(int).tolist(),
@@ -499,6 +525,8 @@ def main() -> None:
         "hipm",
         "ppm_pilot",
         "opm_plus",
+        "spm_anchored_2019_cpi_u",
+        "spm_anchored_2019_pce",
         "spm_anchored_2021_cpi_u",
         "spm_anchored_2021_pce",
         "spm_no_geoadj",

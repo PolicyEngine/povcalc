@@ -55,6 +55,8 @@ def main() -> None:
     marginals = {}
     presets_by_year = {}
     model_comparisons = {}
+    opm_sweeps_19 = {}
+    spm_sweeps_19 = {}
     opm_sweeps = {}
     spm_sweeps = {}
     bundle_sizes = {}
@@ -108,6 +110,12 @@ def main() -> None:
                 },
             )
         model_comparisons[str(ry)] = mc
+        opm_sweeps_19[str(ry)] = evaluate_inflation_index_sweep(
+            df, preset="opm", anchor_year=2019
+        )
+        spm_sweeps_19[str(ry)] = evaluate_inflation_index_sweep(
+            df, preset="spm", anchor_year=2019
+        )
         opm_sweeps[str(ry)] = evaluate_inflation_index_sweep(
             df, preset="opm", anchor_year=2021
         )
@@ -131,6 +139,7 @@ def main() -> None:
             f"HIPM={hipm['uninsured_pct']:.2f}%, PPM={ppm['uninsured_pct']:.2f}%)"
         )
 
+    trend_19_25 = compute_trend_divergence(shapleys["2019"], shapleys["2025"])
     trend_21_25 = compute_trend_divergence(shapleys["2021"], shapleys["2025"])
     trend_22_25 = compute_trend_divergence(shapleys["2022"], shapleys["2025"])
 
@@ -149,17 +158,30 @@ def main() -> None:
         "opm_to_spm_bridges": bridges,
         "shapley_opm_to_spm": shapleys,
         "trend_divergence": {
+            "2019_to_2025": trend_19_25,
             "2021_to_2025": trend_21_25,
             "2022_to_2025": trend_22_25,
         },
         "marginal_element_effects": marginals,
         "presets": presets_by_year,
         "model_comparisons": model_comparisons,
+        "inflation_sweeps_from_2019": {
+            "opm": opm_sweeps_19,
+            "spm_anchored": spm_sweeps_19,
+        },
         "inflation_sweeps_from_2021": {
             "opm": opm_sweeps,
             "spm_anchored": spm_sweeps,
         },
     }
+
+    mc_cache = Path.home() / ".cache" / "povcalc" / "microcosm" / "microcosm_summary.json"
+    if mc_cache.exists():
+        payload["microcosm"] = json.loads(mc_cache.read_text(encoding="utf-8"))
+    elif (WEB_DATA_DIR / "summary.json").exists():
+        prev = json.loads((WEB_DATA_DIR / "summary.json").read_text(encoding="utf-8"))
+        if "microcosm" in prev:
+            payload["microcosm"] = prev["microcosm"]
 
     RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
     RECEIPT_OUT.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
@@ -193,7 +215,7 @@ def main() -> None:
         json.dumps(web_ref, separators=(",", ":")), encoding="utf-8"
     )
     print(
-        f"Verified {total_persons:,} rows across 5 years (0 core mismatches). "
+        f"Verified {total_persons:,} rows across {len(REFERENCE_YEARS)} years (0 core mismatches). "
         f"Total gzipped unit bundles: {sum(bundle_sizes.values())/1e6:.2f} MB."
     )
 

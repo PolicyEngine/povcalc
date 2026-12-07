@@ -9,7 +9,7 @@
 <meta name="author" content="Max Ghenis">
 <meta name="dcterms.date" content="2026-12-07">
 
-<title>Composable US poverty measurement: exact microdata verification, OPM–SPM decomposition, and cross-model comparison (2021–2025)</title>
+<title>Composable US poverty measurement: exact microdata verification, OPM–SPM decomposition, and cross-model comparison (2019–2025)</title>
 <style>
 
 code{white-space: pre-wrap;}
@@ -2336,28 +2336,28 @@ window.Quarto = {
   <li><a href="#atomic-specification-povertymeasure" id="toc-atomic-specification-povertymeasure" class="nav-link" data-scroll-target="#atomic-specification-povertymeasure">Atomic specification (<code>PovertyMeasure</code>)</a></li>
   <li><a href="#exact-microdata-verification-and-external-benchmarks" id="toc-exact-microdata-verification-and-external-benchmarks" class="nav-link" data-scroll-target="#exact-microdata-verification-and-external-benchmarks">Exact microdata verification and external benchmarks</a>
   <ul class="collapse">
-  <li><a href="#row-level-cps-asec-identities-20212025" id="toc-row-level-cps-asec-identities-20212025" class="nav-link" data-scroll-target="#row-level-cps-asec-identities-20212025">Row-level CPS ASEC identities (2021–2025)</a></li>
+  <li><a href="#row-level-cps-asec-identities-20192025" id="toc-row-level-cps-asec-identities-20192025" class="nav-link" data-scroll-target="#row-level-cps-asec-identities-20192025">Row-level CPS ASEC identities (2019–2025)</a></li>
   <li><a href="#bls-ce-threshold-formula-verification" id="toc-bls-ce-threshold-formula-verification" class="nav-link" data-scroll-target="#bls-ce-threshold-formula-verification">BLS CE threshold formula verification</a></li>
   <li><a href="#microcosm-us-calculated-verification-20242025" id="toc-microcosm-us-calculated-verification-20242025" class="nav-link" data-scroll-target="#microcosm-us-calculated-verification-20242025">Microcosm US calculated verification (2024–2025)</a></li>
   <li><a href="#external-benchmarks-vs.-published-census-bureau-reports" id="toc-external-benchmarks-vs.-published-census-bureau-reports" class="nav-link" data-scroll-target="#external-benchmarks-vs.-published-census-bureau-reports">External benchmarks vs. published Census Bureau reports</a></li>
   </ul></li>
-  <li><a href="#key-empirical-findings-20212025" id="toc-key-empirical-findings-20212025" class="nav-link" data-scroll-target="#key-empirical-findings-20212025">Key empirical findings (2021–2025)</a>
+  <li><a href="#key-empirical-findings-20192025" id="toc-key-empirical-findings-20192025" class="nav-link" data-scroll-target="#key-empirical-findings-20192025">Key empirical findings (2019–2025)</a>
   <ul class="collapse">
-  <li><a href="#why-opm-and-spm-diverged-64-coalition-shapley-decomposition" id="toc-why-opm-and-spm-diverged-64-coalition-shapley-decomposition" class="nav-link" data-scroll-target="#why-opm-and-spm-diverged-64-coalition-shapley-decomposition">Why OPM and SPM diverged: 64-coalition Shapley decomposition</a></li>
+  <li><a href="#why-opm-and-spm-diverged-20192025-vs.-20212025-shapley-decompositions" id="toc-why-opm-and-spm-diverged-20192025-vs.-20212025-shapley-decompositions" class="nav-link" data-scroll-target="#why-opm-and-spm-diverged-20192025-vs.-20212025-shapley-decompositions">Why OPM and SPM diverged: 2019–2025 vs. 2021–2025 Shapley decompositions</a></li>
+  <li><a href="#raceethnicity-profiles-across-poverty-definitions" id="toc-raceethnicity-profiles-across-poverty-definitions" class="nav-link" data-scroll-target="#raceethnicity-profiles-across-poverty-definitions">Race/ethnicity profiles across poverty definitions</a></li>
   <li><a href="#modular-threshold-and-inflation-index-sensitivity" id="toc-modular-threshold-and-inflation-index-sensitivity" class="nav-link" data-scroll-target="#modular-threshold-and-inflation-index-sensitivity">Modular threshold and inflation-index sensitivity</a></li>
   <li><a href="#tax-models-transfer-accounting-and-microcosm-us" id="toc-tax-models-transfer-accounting-and-microcosm-us" class="nav-link" data-scroll-target="#tax-models-transfer-accounting-and-microcosm-us">Tax models, transfer accounting, and Microcosm US</a></li>
   </ul></li>
   <li><a href="#public-use-approximations-and-limitations" id="toc-public-use-approximations-and-limitations" class="nav-link" data-scroll-target="#public-use-approximations-and-limitations">Public-use approximations and limitations</a></li>
-  <li><a href="#conclusion" id="toc-conclusion" class="nav-link" data-scroll-target="#conclusion">Conclusion</a></li>
   <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references">References</a></li>
   </ul>
-<div class="quarto-alternate-formats"><h2>Other Formats</h2><ul><li><a href="index.html"><i class="bi bi-file-pdf"></i>PDF</a></li></ul></div></nav>
+<div class="quarto-alternate-formats"><h2>Other Formats</h2><ul><li><a href="us-poverty-measurement.pdf"><i class="bi bi-file-pdf"></i>PDF</a></li></ul></div></nav>
 </div>
 <main class="content" id="quarto-document-content">
 
 <header id="title-block-header" class="quarto-title-block default">
 <div class="quarto-title">
-<h1 class="title">Composable US poverty measurement: exact microdata verification, OPM–SPM decomposition, and cross-model comparison (2021–2025)</h1>
+<h1 class="title">Composable US poverty measurement: exact microdata verification, OPM–SPM decomposition, and cross-model comparison (2019–2025)</h1>
 </div>
 
 
@@ -2391,7 +2391,7 @@ window.Quarto = {
 <div>
   <div class="abstract">
     <div class="block-title">Abstract</div>
-    <p>Public discussions of US poverty routinely cite divergent numbers because the Official Poverty Measure (OPM), Supplemental Poverty Measure (SPM), Anchored SPM, HHS Poverty Guidelines (FPL), Health-Inclusive Poverty Measure (HIPM), and Pilot Principal Poverty Measure (PPM) bundle dozens of independent design choices into opaque labels. This paper documents <code>povcalc</code>, an open-source Python package and client-side web explorer that expresses every US absolute poverty measure through a single measure-agnostic schema of atomic rules over sharing units, resources, expenses, thresholds, indexing, and tax-benefit microsimulation models. Across 719,984 person records in the 2021–2025 CPS ASEC public-use microdata, <code>povcalc</code> reproduces Census family income (<code>FTOTVAL</code>), OPM poverty status, SPM resource identities, and SPM poverty status with zero row-level mismatches, and matches published Census Bureau P60 headline rates, age breakdowns, and Table 5 marginal program effects to the reported decimal. Applying the same specification to PolicyEngine’s calibrated Microcosm US population (2024–2025; 59,900 SPM units) matches <code>policyengine-us</code> poverty status with zero unit mismatches. Using exact 64-coalition Shapley decompositions, we show that 89 percent of the +6.70 percentage-point divergence between SPM (+5.34 pp) and OPM (-1.35 pp) from 2021 to 2025 reflects two forces: the expiration of 2021 refundable federal tax credits (+3.82 pp) and real growth in the BLS spending threshold relative to CPI-U (+2.15 pp). Cross-model comparisons show tight agreement across Census Tax Model (13.11%), NBER TAXSIM 35 (13.01%), and PolicyEngine US taxes (13.09%) in 2025, while transfer accounting cleanly spans the survey-underreporting frontier from survey-reported dollars only (14.11%) to CPS reported receipt (13.11%), Microcosm calibrated administrative take-up (12.76%), and PolicyEngine US full statutory eligibility (12.31%).</p>
+    <p>Public discussions of US poverty routinely cite divergent numbers because the Official Poverty Measure (OPM), Supplemental Poverty Measure (SPM), Anchored SPM, HHS Poverty Guidelines (FPL), Health-Inclusive Poverty Measure (HIPM), and Pilot Principal Poverty Measure (PPM) bundle dozens of independent design choices into opaque labels. This paper documents <code>povcalc</code>, an open-source Python package and client-side web explorer that expresses every US absolute poverty measure through a single measure-agnostic schema of atomic rules over sharing units, resources, expenses, thresholds, indexing, and tax-benefit microsimulation models. Across 1,041,486 person records in the 2019–2025 CPS ASEC public-use microdata, <code>povcalc</code> reproduces Census family income (<code>FTOTVAL</code>), OPM arithmetic poverty status, SPM resource identities, and SPM poverty status with zero row-level arithmetic mismatches, and matches published Census Bureau P60 headline rates, age breakdowns, and Table 5 marginal program effects to the reported decimal. Upgrading HIPM to 51-jurisdiction state-level ACA second-lowest-cost Silver plan (SLCSP) benchmarks with pure community rating in New York and Vermont brings public-use HIPM within 0.07–0.28 percentage points of Census’s internal county-rating-area HIPM paper across 2022–2024. Applying the same specification to PolicyEngine’s calibrated Microcosm US population (2024–2025; 59,900 SPM units) matches <code>policyengine-us</code> poverty status with zero unit mismatches. Using exact 64-coalition Shapley decompositions, we show that from pre-pandemic 2019 to 2025, real growth in the BLS spending threshold (+2.08 pp) explains more than 100 percent of the +1.66 pp divergence between SPM (+1.40 pp) and OPM (-0.26 pp)—holding the 2019 SPM threshold fixed in real CPI-U terms turns the 2019–2025 SPM trend from a +1.40 pp increase (11.71% to 13.11%) into a -1.46 pp decline (11.71% to 10.25%). From 2021 to 2025, 89 percent of the +6.70 pp SPM–OPM divergence reflects expiring 2021 refundable credits (+3.82 pp) and real threshold growth (+2.15 pp). Cross-model comparisons show tight agreement across the Census Tax Model, NBER TAXSIM 35, and PolicyEngine US taxes across all seven years, while transfer accounting spans the survey-underreporting frontier from survey-reported dollars only (14.11% in 2025) to CPS reported receipt (13.11%), Microcosm calibrated administrative take-up (12.76%), and PolicyEngine US full statutory eligibility (12.31%).</p>
   </div>
 </div>
 
@@ -2401,13 +2401,13 @@ window.Quarto = {
 
 <section id="introduction" class="level1">
 <h1>Introduction</h1>
-<p>Between 2021 and 2025, the two primary US federal poverty statistics told opposite stories. Under the Official Poverty Measure (OPM), US poverty fell from 11.6 percent to 10.2 percent, and child poverty reached a historic low of 13.4 percent <span class="citation" data-cites="census2022p60277 census2026poverty2025">(<a href="#ref-census2022p60277" role="doc-biblioref">Creamer et al. 2022</a>; <a href="#ref-census2026poverty2025" role="doc-biblioref">U.S. Census Bureau 2026</a>)</span>. Under the Supplemental Poverty Measure (SPM), US poverty rose sharply from 7.8 percent in 2021 to 13.1 percent in 2025, with older-adult poverty reaching 15.4 percent <span class="citation" data-cites="census2026poverty2025">(<a href="#ref-census2026poverty2025" role="doc-biblioref">U.S. Census Bureau 2026</a>)</span>. Meanwhile, researchers and federal working groups have proposed an anchored SPM, the Health-Inclusive Poverty Measure (HIPM), and the National Academies’ Pilot Principal Poverty Measure (PPM), each producing a different headline rate and age profile <span class="citation" data-cites="nasem2023ppm korenman2016hipm creamer2024hipm">(<a href="#ref-nasem2023ppm" role="doc-biblioref">National Academies of Sciences, Engineering, and Medicine 2023</a>; <a href="#ref-korenman2016hipm" role="doc-biblioref">Korenman and Remler 2016</a>; <a href="#ref-creamer2024hipm" role="doc-biblioref">Creamer 2025</a>)</span>.</p>
+<p>Between pre-pandemic 2019 and 2025—and even more sharply between 2021 and 2025—the two primary US federal poverty statistics told opposite stories. Under the Official Poverty Measure (OPM), US poverty fell slightly from 10.5 percent in 2019 (and 11.6 percent in 2021) to 10.2 percent in 2025, with child poverty reaching a historic low of 13.4 percent <span class="citation" data-cites="census2020p60270 census2022p60277 census2026poverty2025">(<a href="#ref-census2020p60270" role="doc-biblioref">Semega et al. 2020</a>; <a href="#ref-census2022p60277" role="doc-biblioref">Creamer et al. 2022</a>; <a href="#ref-census2026poverty2025" role="doc-biblioref">U.S. Census Bureau 2026</a>)</span>. Under the Supplemental Poverty Measure (SPM), US poverty plunged during the 2020–2021 pandemic expansions (from 11.7 percent in 2019 to 9.1 percent in 2020 and 7.8 percent in 2021) before climbing to 13.1 percent in 2025—1.4 percentage points above its pre-pandemic level, with older-adult poverty reaching 15.4 percent <span class="citation" data-cites="census2020p60272 census2021p60275 census2026poverty2025">(<a href="#ref-census2020p60272" role="doc-biblioref">Fox 2020</a>; <a href="#ref-census2021p60275" role="doc-biblioref">Fox and Burns 2021</a>; <a href="#ref-census2026poverty2025" role="doc-biblioref">U.S. Census Bureau 2026</a>)</span>. Meanwhile, researchers and federal working groups have proposed an anchored SPM, the Health-Inclusive Poverty Measure (HIPM), and the National Academies’ Pilot Principal Poverty Measure (PPM), each producing a different headline rate, age profile, and racial/ethnic distribution <span class="citation" data-cites="nasem2023ppm korenman2016hipm creamer2024hipm">(<a href="#ref-nasem2023ppm" role="doc-biblioref">National Academies of Sciences, Engineering, and Medicine 2023</a>; <a href="#ref-korenman2016hipm" role="doc-biblioref">Korenman and Remler 2016</a>; <a href="#ref-creamer2024hipm" role="doc-biblioref">Creamer 2025</a>)</span>.</p>
 <p>Disagreements over US poverty rarely stem from arithmetic errors inside a shared formula. They arise because named measures bundle orthogonal choices: who pools resources inside a household, which cash and non-cash transfers count, which taxes and necessary expenses are subtracted, whether health insurance and homeownership flows are valued, how the needs threshold is constructed and updated over time, and which microdata file and tax-benefit model supply the underlying dollars.</p>
 <p>This paper documents <code>povcalc</code> and the interactive US Poverty Explorer (<code>policyengine.org/poverty</code>), built at PolicyEngine to make every one of those assumptions explicit, modular, and verifiable <span class="citation" data-cites="policyengine2026povcalc">(<a href="#ref-policyengine2026povcalc" role="doc-biblioref">Ghenis 2026</a>)</span>. The contribution is threefold:</p>
 <ol type="1">
 <li><strong>A measure-agnostic atomic specification.</strong> Every major US poverty measure (OPM, OPM+, SPM, Anchored SPM, HHS FPL, HIPM, and Pilot PPM) is expressed as a preset over orthogonal primitives rather than bespoke code branches.</li>
-<li><strong>Row-level and external verification.</strong> We prove exact zero-mismatch reconstruction across all 719,984 person records in the 2021–2025 CPS ASEC public-use files, zero-mismatch unit reconciliation on PolicyEngine’s calibrated Microcosm US dataset (2024–2025), sub-cent replication of the Bureau of Labor Statistics (BLS) Consumer Expenditure (CE) 0.82-share threshold formula, and close agreement with published Census Bureau P60 tables and working papers.</li>
-<li><strong>Transparent empirical decompositions.</strong> Using order-independent Shapley decompositions, 24-index inflation sweeps, modular threshold toggles, and cross-model tax and transfer overlays (Census Tax Model, NBER TAXSIM 35, PolicyEngine US, and Microcosm), we quantify how each assumption moves US poverty rates and trends.</li>
+<li><strong>Row-level and external verification.</strong> We prove exact zero-mismatch arithmetic reconstruction across all 1,041,486 person records in the 2019–2025 CPS ASEC public-use files, zero-mismatch unit reconciliation on PolicyEngine’s calibrated Microcosm US dataset (2024–2025), sub-cent replication of the Bureau of Labor Statistics (BLS) Consumer Expenditure (CE) 0.82-share threshold formula (2019 Revised–2025), and close agreement with published Census Bureau P60 tables and HIPM working papers.</li>
+<li><strong>Transparent empirical decompositions.</strong> Using order-independent Shapley decompositions (2019–2025, 2021–2025, and 2022–2025), 24-index inflation sweeps, race/ethnicity and age breakdowns, modular threshold toggles, and cross-model tax and transfer overlays (Census Tax Model, NBER TAXSIM 35, PolicyEngine US, and Microcosm), we quantify how each assumption moves US poverty rates and trends.</li>
 </ol>
 </section>
 <section id="atomic-specification-povertymeasure" class="level1">
@@ -2416,19 +2416,19 @@ window.Quarto = {
 <ol type="1">
 <li><strong>Sharing unit and universe.</strong> Atomic pooling flags control whether related subfamilies (<code>A_FAMTYP == 3</code> in CPS ASEC), cohabiting partners, foster children, and unrelated children under 15 pool resources with the primary family, and whether unrelated children under 15 are excluded from the poverty universe.</li>
 <li><strong>Cash and in-kind resources.</strong> Individual toggles govern six cash transfer programs (Social Security, SSI, TANF/public assistance, unemployment insurance, workers’ compensation, and child support received) and six in-kind programs (SNAP, capped housing subsidies, school lunch, LIHEAP energy assistance, WIC, and 2021–2024 ACP broadband subsidies).</li>
-<li><strong>Taxes and refundable credits.</strong> Pre-credit federal income tax, EITC, refundable Child Tax Credit (ACTC), other refundable credits (such as 2021 Economic Impact Payments and expanded CDCC), state income tax, and FICA payroll tax are toggled independently.</li>
+<li><strong>Taxes and refundable credits.</strong> Pre-credit federal income tax, EITC, refundable Child Tax Credit (ACTC), other refundable credits (such as 2020–2021 Economic Impact Payments and expanded CDCC), state income tax, and FICA payroll tax are toggled independently.</li>
 <li><strong>Necessary expenses and non-cash flows.</strong> Medical out-of-pocket expenses (MOOP), capped or uncapped work and childcare expenses, and child support paid can be deducted independently. Optional health-inclusive resource flows (benchmark insurance value less premiums and capped non-premium MOOP) and implicit homeowner net flows support HIPM and Pilot PPM specifications.</li>
-<li><strong>Modular thresholds, geography, scale, and anchoring.</strong> Three threshold structures are supported: (a) the 1963 Orshansky 48-cell food-multiplier matrix <span class="citation" data-cites="orshansky1965counting">(<a href="#ref-orshansky1965counting" role="doc-biblioref">Orshansky 1965</a>)</span>, (b) a modular component basket combining either BLS CE spending <span class="citation" data-cites="bls2026spmthresholds">(<a href="#ref-bls2026spmthresholds" role="doc-biblioref">U.S. Bureau of Labor Statistics 2026</a>)</span> or the USDA Thrifty Food Plan for food, BLS CE shelter and utilities or HUD 2-bedroom Fair Market Rent for housing, optional clothing/telephone/internet/in-kind CE components, a configurable CE reference band share (0.82 current BLS, 0.83 pre-2026 BLS, or 0.86 legacy), and a configurable other-needs multiplier (default <span class="math inline">\(1.20\times\)</span>), and (c) HHS administrative linear guidelines. Geographic adjustment (<code>none</code>, ACS rent index, or Alaska/Hawaii schedule), equivalence scale (48-cell Orshansky, Betson 3-parameter, 1995 NAS <span class="math inline">\((A + 0.7K)^{0.7}\)</span> <span class="citation" data-cites="citro1995measuring">(<a href="#ref-citro1995measuring" role="doc-biblioref">Citro and Michael 1995</a>)</span>, or linear per-person), threshold multiplier (e.g., 50%, 100%, 130%, 200%), optional health insurance need, and base-year anchoring across 24 BLS and BEA inflation indices are all orthogonal.</li>
-<li><strong>Microdata source and tax-benefit model.</strong> On CPS ASEC (2021–2025), users can switch on the fly across three tax models (Census Tax Model, NBER TAXSIM 35 <span class="citation" data-cites="feenberg1993taxsim">(<a href="#ref-feenberg1993taxsim" role="doc-biblioref">Feenberg and Coutts 1993</a>)</span>, and PolicyEngine US) and three transfer sources (CPS ASEC reported receipt, survey-reported dollars only using <code>HFDVAL</code>/<code>HENGVAL</code>, and PolicyEngine US statutory full-take-up transfers). Users can also switch the underlying microdata to PolicyEngine’s calibrated <strong>Microcosm US</strong> dataset (2024–2025), which fuses CPS ASEC, IRS PUF, ACS, SIPP, and SCF and computes all taxes and transfers via PolicyEngine US with calibrated administrative take-up draws (since survey-reported values do not exist on PUF replicates).</li>
+<li><strong>Modular thresholds, geography, scale, and anchoring.</strong> Three threshold structures are supported: (a) the 1963 Orshansky 48-cell food-multiplier matrix <span class="citation" data-cites="orshansky1965counting">(<a href="#ref-orshansky1965counting" role="doc-biblioref">Orshansky 1965</a>)</span>, (b) a modular component basket combining either BLS CE spending <span class="citation" data-cites="bls2026spmthresholds">(<a href="#ref-bls2026spmthresholds" role="doc-biblioref">U.S. Bureau of Labor Statistics 2026</a>)</span> or the USDA Thrifty Food Plan for food, BLS CE shelter and utilities or HUD 2-bedroom Fair Market Rent for housing, optional clothing/telephone/internet/in-kind CE components, a configurable CE reference band share (0.82 current BLS, 0.83 pre-2026 BLS, or 0.86 legacy), and a configurable other-needs multiplier (default <span class="math inline">\(1.20\times\)</span>), and (c) HHS administrative linear guidelines. Geographic adjustment (<code>none</code>, ACS rent index, or Alaska/Hawaii schedule), equivalence scale (48-cell Orshansky, Betson 3-parameter, 1995 NAS <span class="math inline">\((A + 0.7K)^{0.7}\)</span> <span class="citation" data-cites="citro1995measuring">(<a href="#ref-citro1995measuring" role="doc-biblioref">Citro and Michael 1995</a>)</span>, or linear per-person), threshold multiplier (e.g., 50%, 100%, 130%, 200%), optional health insurance need (using 51-jurisdiction state-level ACA SLCSP benchmarks with NY/VT pure community rating plus a Medicare benchmark), and base-year anchoring across 24 BLS and BEA inflation indices are all orthogonal.</li>
+<li><strong>Microdata source and tax-benefit model.</strong> On CPS ASEC (2019–2025), users can switch on the fly across three tax models (Census Tax Model, NBER TAXSIM 35 <span class="citation" data-cites="feenberg1993taxsim">(<a href="#ref-feenberg1993taxsim" role="doc-biblioref">Feenberg and Coutts 1993</a>)</span>, and PolicyEngine US) and three transfer sources (CPS ASEC reported receipt, survey-reported dollars only using <code>HFDVAL</code>/<code>HENGVAL</code>, and PolicyEngine US statutory full-take-up transfers). Users can also switch the underlying microdata to PolicyEngine’s calibrated <strong>Microcosm US</strong> dataset (2024–2025), which fuses CPS ASEC, IRS PUF, ACS, SIPP, and SCF and computes all taxes and transfers via PolicyEngine US with calibrated administrative take-up draws (since survey-reported values do not exist on PUF replicates).</li>
 </ol>
 </section>
 <section id="exact-microdata-verification-and-external-benchmarks" class="level1">
 <h1>Exact microdata verification and external benchmarks</h1>
-<section id="row-level-cps-asec-identities-20212025" class="level2">
-<h2 class="anchored" data-anchor-id="row-level-cps-asec-identities-20212025">Row-level CPS ASEC identities (2021–2025)</h2>
-<p>Every CPS ASEC release (survey years 2022–2026, covering income reference years 2021–2025) is assembled directly from raw Census person (<code>pppub</code>), family (<code>ffpub</code>), and household (<code>hhpub</code>) CSV files. Related subfamilies (<code>FTYPE == 3</code>) are pooled into primary families (<code>FTYPE == 1</code>) for OPM while retaining <code>A_FAMTYP == 3</code> and <code>A_FAMNUM</code> identifiers so users can evaluate unpooled subfamilies as a counterfactual. Table 1 confirms <strong>zero mismatches</strong> across all 719,984 person records in 2021–2025 for family income summed from the 21 raw person income components (<code>FTOTVAL</code>), official poverty status (<code>PERLIS == 1</code>), SPM resource identities (<code>SPM_RESOURCES</code>), and SPM poverty status (<code>SPM_POOR</code>).</p>
+<section id="row-level-cps-asec-identities-20192025" class="level2">
+<h2 class="anchored" data-anchor-id="row-level-cps-asec-identities-20192025">Row-level CPS ASEC identities (2019–2025)</h2>
+<p>Every CPS ASEC release (survey years 2020–2026, covering income reference years 2019–2025) is assembled directly from raw Census person (<code>pppub</code>), family (<code>ffpub</code>), and household (<code>hhpub</code>) CSV files. Related subfamilies (<code>FTYPE == 3</code>) are pooled into primary families (<code>FTYPE == 1</code>) for OPM while retaining <code>A_FAMTYP == 3</code> and <code>A_FAMNUM</code> identifiers so users can evaluate unpooled subfamilies as a counterfactual. Table 1 confirms <strong>zero arithmetic mismatches</strong> across all 1,041,486 person records in 2019–2025 for family income summed from the 21 raw person income components (<code>FTOTVAL</code>), OPM arithmetic poverty status (<code>opm_ftotval &lt; opm_fpovcut</code>), SPM resource identities (<code>SPM_RESOURCES</code>), and SPM poverty status (<code>SPM_POOR</code>). In RY2020 alone, public-use <code>INT_VAL</code> disclosure rounding causes Census’s own <code>PERLIS</code> flag to differ from Census’s own <code>opm_ftotval &lt; opm_fpovcut</code> on 3 of 163,543 persons (<code>PH_SEQ</code> 3525 and 21555; 0 rows in all other six years).</p>
 <table class="caption-top table">
-<caption>Table 1: Row-by-row CPS ASEC public-use microdata reconstruction audit (2021–2025).</caption>
+<caption>Table 1: Row-by-row CPS ASEC public-use microdata reconstruction audit (2019–2025). *In 2020, 3 of 163,543 persons have <code>opm_ftotval &lt; opm_fpovcut</code> while <code>PERLIS == 2</code> due to public-use <code>INT_VAL</code> disclosure rounding (0 arithmetic mismatches).</caption>
 <colgroup>
 <col style="width: 12%">
 <col style="width: 12%">
@@ -2452,6 +2452,26 @@ window.Quarto = {
 </tr>
 </thead>
 <tbody>
+<tr class="odd">
+<td style="text-align: right;">2019</td>
+<td style="text-align: right;">157,959</td>
+<td style="text-align: right;">67,381</td>
+<td style="text-align: right;">63,092</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">2020</td>
+<td style="text-align: right;">163,543</td>
+<td style="text-align: right;">70,490</td>
+<td style="text-align: right;">65,620</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0*</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
 <tr class="odd">
 <td style="text-align: right;">2021</td>
 <td style="text-align: right;">152,732</td>
@@ -2504,7 +2524,7 @@ window.Quarto = {
 </tr>
 <tr class="even">
 <td style="text-align: right;"><strong>Total</strong></td>
-<td style="text-align: right;"><strong>719,984</strong></td>
+<td style="text-align: right;"><strong>1,041,486</strong></td>
 <td style="text-align: right;">—</td>
 <td style="text-align: right;">—</td>
 <td style="text-align: right;"><strong>0</strong></td>
@@ -2521,17 +2541,17 @@ window.Quarto = {
 <p><span class="math display">\[
 T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c + \sum_{h \in \mathcal{H}} E_{h,\text{tenure}} + 0.20 \cdot \text{FCSUti}_{\text{pooled}}\right),
 \]</span></p>
-<p>where <span class="math inline">\(\mathcal{C}\)</span> includes food (plus NSLP and WIC in-kind values), clothing, telephone, and internet (plus broadband subsidies), and <span class="math inline">\(\mathcal{H}\)</span> includes shelter and utilities (plus LIHEAP and rental assistance). Across all five years (2021–2025) and all three housing tenure groups, our component implementation in <code>povcalc/data/ce_components.json</code> matches published BLS 0.82-share thresholds to less than $0.0001.</p>
+<p>where <span class="math inline">\(\mathcal{C}\)</span> includes food (plus NSLP and WIC in-kind values), clothing, telephone, and internet (plus broadband subsidies), and <span class="math inline">\(\mathcal{H}\)</span> includes shelter and utilities (plus LIHEAP and rental assistance). Across all seven years (2019 Revised–2025) and all three housing tenure groups, our component implementation in <code>povcalc/data/ce_components.json</code> matches published BLS 0.82-share thresholds to less than $0.0002.</p>
 </section>
 <section id="microcosm-us-calculated-verification-20242025" class="level2">
 <h2 class="anchored" data-anchor-id="microcosm-us-calculated-verification-20242025">Microcosm US calculated verification (2024–2025)</h2>
-<p>For Microcosm US (<code>microcosm-us-2024-national</code>, build <code>populace-us-2024-spm-20260915</code>; 166,321 persons and 59,900 nonzero-weight SPM units), we extract unit-level market income, calculated PolicyEngine US cash and in-kind benefits (with calibrated take-up draws), federal/state/FICA taxes, refundable credits, and SPM expenses. Reconstructed SPM net income matches <code>policyengine-us</code> <code>spm_unit_net_income</code> within $0.24 (from integer rounding) and reproduces <code>in_poverty</code> with <strong>0 / 59,900 unit mismatches</strong> in both 2024 (13.21% SPM, 10.83% OPM, 340.1M population) and 2025 (12.76% SPM, 10.78% OPM, 343.2M population). Client-side JavaScript (<code>povEngine.js</code>) matches Python across all 20 Microcosm 2024–2025 parity tests with a maximum difference of 0.00000 percentage points (and across all 25 five-year CPS ASEC parity tests within 0.0067 percentage points).</p>
+<p>For Microcosm US (<code>microcosm-us-2024-national</code>, build <code>populace-us-2024-spm-20260915</code>; 166,321 persons and 59,900 nonzero-weight SPM units), we extract unit-level market income, calculated PolicyEngine US cash and in-kind benefits (with calibrated take-up draws), federal/state/FICA taxes, refundable credits, SPM expenses, mutually exclusive race/ethnicity weights (<code>cps_race</code> + <code>is_hispanic</code>), and 51-state ACA SLCSP health benchmarks. Reconstructed SPM net income matches <code>policyengine-us</code> <code>spm_unit_net_income</code> within $0.24 (from integer rounding) and reproduces <code>in_poverty</code> with <strong>0 / 59,900 unit mismatches</strong> in both 2024 (13.21% SPM, 10.83% OPM, 340.1M population) and 2025 (12.76% SPM, 10.78% OPM, 343.2M population). Client-side JavaScript (<code>povEngine.js</code>) matches Python across all 42 seven-year CPS ASEC parity checks within 0.0045 pp overall (and 0.0078 pp across race/ethnicity subgroups) and across all Microcosm parity checks to 0.00000 pp.</p>
 </section>
 <section id="external-benchmarks-vs.-published-census-bureau-reports" class="level2">
 <h2 class="anchored" data-anchor-id="external-benchmarks-vs.-published-census-bureau-reports">External benchmarks vs. published Census Bureau reports</h2>
-<p>Because <code>povcalc</code> runs on public-use CPS ASEC files (PUMF) rather than internal Census production files, minor differences (~0.0–0.1 pp) can arise from public-use disclosure protections (top-coding, geographic masking, and rounding). Table 2 compares <code>povcalc</code> directly against published Census Bureau <em>Poverty in the United States</em> P60 reports <span class="citation" data-cites="census2022p60277 census2023p60280 census2024p60283 census2025p60287 census2026poverty2025">(<a href="#ref-census2022p60277" role="doc-biblioref">Creamer et al. 2022</a>; <a href="#ref-census2023p60280" role="doc-biblioref">Shrider and Creamer 2023</a>; <a href="#ref-census2024p60283" role="doc-biblioref">Shrider 2024</a>, <a href="#ref-census2025p60287" role="doc-biblioref">2025</a>; <a href="#ref-census2026poverty2025" role="doc-biblioref">U.S. Census Bureau 2026</a>)</span> and Census HIPM working papers <span class="citation" data-cites="creamer2024hipm">(<a href="#ref-creamer2024hipm" role="doc-biblioref">Creamer 2025</a>)</span>.</p>
+<p>Because <code>povcalc</code> runs on public-use CPS ASEC files (PUMF) rather than internal Census production files, minor differences (~0.0–0.1 pp) can arise from public-use disclosure protections (top-coding, geographic masking, and rounding). Table 2 compares <code>povcalc</code> directly against published Census Bureau <em>Poverty in the United States</em> P60 reports <span class="citation" data-cites="census2020p60270 census2020p60272 census2021p60273 census2021p60275 census2022p60277 census2023p60280 census2024p60283 census2025p60287 census2026poverty2025">(<a href="#ref-census2020p60270" role="doc-biblioref">Semega et al. 2020</a>; <a href="#ref-census2020p60272" role="doc-biblioref">Fox 2020</a>; <a href="#ref-census2021p60273" role="doc-biblioref">Shrider et al. 2021</a>; <a href="#ref-census2021p60275" role="doc-biblioref">Fox and Burns 2021</a>; <a href="#ref-census2022p60277" role="doc-biblioref">Creamer et al. 2022</a>; <a href="#ref-census2023p60280" role="doc-biblioref">Shrider and Creamer 2023</a>; <a href="#ref-census2024p60283" role="doc-biblioref">Shrider 2024</a>, <a href="#ref-census2025p60287" role="doc-biblioref">2025</a>; <a href="#ref-census2026poverty2025" role="doc-biblioref">U.S. Census Bureau 2026</a>)</span> and Census HIPM working papers <span class="citation" data-cites="creamer2024hipm">(<a href="#ref-creamer2024hipm" role="doc-biblioref">Creamer 2025</a>)</span>.</p>
 <table class="caption-top table">
-<caption>Table 2: External validation of <code>povcalc</code> CPS ASEC outputs against published Census Bureau reports and working papers. *HIPM uses national KFF/CMS age-40 SLCSP benchmarks rated by the statutory 3:1 CMS ACA age curve because public-use files omit county ACA rating areas.</caption>
+<caption>Table 2: External validation of <code>povcalc</code> CPS ASEC outputs (2019–2025) against published Census Bureau reports and working papers. *HIPM uses 51-state ACA age-40 SLCSP benchmarks rated by the statutory 3:1 CMS ACA age curve (with pure community rating in NY and VT) because public-use files omit county rating areas.</caption>
 <colgroup>
 <col style="width: 16%">
 <col style="width: 16%">
@@ -2592,108 +2612,115 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <td style="text-align: right;">-0.02 pp</td>
 </tr>
 <tr class="odd">
-<td>2024 OPM (All / &lt;18)</td>
+<td>2024 OPM / SPM (All)</td>
 <td>Census P60-287</td>
-<td style="text-align: right;">10.6% / 14.3%</td>
-<td style="text-align: right;">10.64% / 14.27%</td>
-<td style="text-align: right;">+0.04 / -0.03 pp</td>
+<td style="text-align: right;">10.6% / 12.9%</td>
+<td style="text-align: right;">10.64% / 12.93%</td>
+<td style="text-align: right;">+0.04 / +0.03 pp</td>
 </tr>
 <tr class="even">
-<td>2024 SPM (All persons)</td>
-<td>Census P60-287</td>
-<td style="text-align: right;">12.9%</td>
-<td style="text-align: right;">12.93%</td>
-<td style="text-align: right;">+0.03 pp</td>
-</tr>
-<tr class="odd">
 <td>2023 OPM / SPM (All)</td>
 <td>Census P60-283</td>
 <td style="text-align: right;">11.1% / 12.9%</td>
 <td style="text-align: right;">11.09% / 12.93%</td>
 <td style="text-align: right;">-0.01 / +0.03 pp</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>2022 OPM / SPM (All)</td>
 <td>Census P60-280</td>
 <td style="text-align: right;">11.5% / 12.4%</td>
 <td style="text-align: right;">11.49% / 12.39%</td>
 <td style="text-align: right;">-0.01 / -0.01 pp</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>2021 OPM / SPM (All)</td>
 <td>Census P60-277</td>
 <td style="text-align: right;">11.6% / 7.8%</td>
 <td style="text-align: right;">11.56% / 7.77%</td>
 <td style="text-align: right;">-0.04 / -0.03 pp</td>
 </tr>
+<tr class="odd">
+<td>2020 OPM / SPM (All)</td>
+<td>Census P60-273/275</td>
+<td style="text-align: right;">11.4% / 9.1%</td>
+<td style="text-align: right;">11.44% / 9.13%</td>
+<td style="text-align: right;">+0.04 / +0.03 pp</td>
+</tr>
 <tr class="even">
+<td>2019 OPM / SPM (All)</td>
+<td>Census P60-270/272</td>
+<td style="text-align: right;">10.5% / 11.7%</td>
+<td style="text-align: right;">10.46% / 11.71%</td>
+<td style="text-align: right;">-0.04 / +0.01 pp</td>
+</tr>
+<tr class="odd">
 <td>2025 Table 5: Social Security</td>
 <td>Census P60 (2025)</td>
 <td style="text-align: right;">-28.8M</td>
 <td style="text-align: right;">-28.79M</td>
 <td style="text-align: right;">+0.01M</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>2024 Table 5: Social Security</td>
 <td>Census P60-287</td>
 <td style="text-align: right;">-28.7M</td>
 <td style="text-align: right;">-28.62M</td>
 <td style="text-align: right;">+0.08M</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>2023 Table 5: Social Security</td>
 <td>Census P60-283</td>
 <td style="text-align: right;">-27.6M</td>
 <td style="text-align: right;">-27.58M</td>
 <td style="text-align: right;">+0.02M</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>2023 Table 5: Medical OOP</td>
 <td>Census P60-283</td>
 <td style="text-align: right;">+7.4M</td>
 <td style="text-align: right;">+7.44M</td>
 <td style="text-align: right;">+0.04M</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>2025 Table 5: SNAP</td>
 <td>Census P60 (2025)</td>
 <td style="text-align: right;">-3.1M</td>
 <td style="text-align: right;">-3.13M</td>
 <td style="text-align: right;">-0.03M</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>2024 HIPM (All persons)*</td>
 <td>Census HIPM Paper</td>
 <td style="text-align: right;">14.8%</td>
-<td style="text-align: right;">14.47%</td>
-<td style="text-align: right;">-0.33 pp</td>
+<td style="text-align: right;">14.52%</td>
+<td style="text-align: right;">-0.28 pp</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>2023 HIPM (All persons)*</td>
 <td>Census HIPM Paper</td>
 <td style="text-align: right;">14.8%</td>
-<td style="text-align: right;">14.53%</td>
-<td style="text-align: right;">-0.27 pp</td>
+<td style="text-align: right;">14.66%</td>
+<td style="text-align: right;">-0.14 pp</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>2022 HIPM (All persons)*</td>
 <td>Census HIPM Paper</td>
 <td style="text-align: right;">14.0%</td>
-<td style="text-align: right;">13.92%</td>
-<td style="text-align: right;">-0.08 pp</td>
+<td style="text-align: right;">14.07%</td>
+<td style="text-align: right;">+0.07 pp</td>
 </tr>
 </tbody>
 </table>
-<p>Every official OPM rate, SPM rate, age-group rate, and Table 5 marginal program effect matches published Census Bureau figures to the published decimal place.</p>
+<p>Every official OPM rate, SPM rate, age-group rate, and Table 5 marginal program effect across all seven years (2019–2025) matches published Census Bureau figures to the published decimal place, and state-level ACA SLCSP benchmarks bring public-use HIPM within 0.07–0.28 pp of Census’s internal county-rating-area HIPM estimates.</p>
 </section>
 </section>
-<section id="key-empirical-findings-20212025" class="level1">
-<h1>Key empirical findings (2021–2025)</h1>
-<section id="why-opm-and-spm-diverged-64-coalition-shapley-decomposition" class="level2">
-<h2 class="anchored" data-anchor-id="why-opm-and-spm-diverged-64-coalition-shapley-decomposition">Why OPM and SPM diverged: 64-coalition Shapley decomposition</h2>
-<p>Sequential waterfalls from OPM to SPM depend on the ordering of steps because thresholds and resources interact non-linearly. <code>povcalc</code> computes exact order-independent Shapley attributions over all <span class="math inline">\(2^6 = 64\)</span> coalitions of the six resource and threshold blocks separating OPM from SPM (with unit pooling evaluated cleanly across resource coalitions). Table 3 shows both the 2025 level gap (+2.91 pp: 10.20% OPM to 13.11% SPM) and the 2021–2025 difference-in-differences divergence (+6.70 pp: OPM fell -1.35 pp while SPM rose +5.34 pp).</p>
+<section id="key-empirical-findings-20192025" class="level1">
+<h1>Key empirical findings (2019–2025)</h1>
+<section id="why-opm-and-spm-diverged-20192025-vs.-20212025-shapley-decompositions" class="level2">
+<h2 class="anchored" data-anchor-id="why-opm-and-spm-diverged-20192025-vs.-20212025-shapley-decompositions">Why OPM and SPM diverged: 2019–2025 vs. 2021–2025 Shapley decompositions</h2>
+<p>Sequential waterfalls from OPM to SPM depend on the ordering of steps because thresholds and resources interact non-linearly. <code>povcalc</code> computes exact order-independent Shapley attributions over all <span class="math inline">\(2^6 = 64\)</span> coalitions of the six resource and threshold blocks separating OPM from SPM (with unit pooling evaluated cleanly across resource coalitions). Table 3 compares the 2025 level gap (+2.91 pp: 10.20% OPM to 13.11% SPM) alongside both the <strong>pre-pandemic 2019–2025 divergence</strong> (+1.66 pp: OPM fell -0.26 pp while SPM rose +1.40 pp) and the <strong>post-ARP 2021–2025 divergence</strong> (+6.70 pp: OPM fell -1.35 pp while SPM rose +5.34 pp).</p>
 <table class="caption-top table">
-<caption>Table 3: Exact Shapley attribution of the 2025 OPM–SPM level gap and 2021–2025 trend divergence.</caption>
+<caption>Table 3: Exact Shapley attribution of the 2025 OPM–SPM level gap and both the 2019–2025 and 2021–2025 trend divergences.</caption>
 <colgroup>
 <col style="width: 13%">
 <col style="width: 17%">
@@ -2706,8 +2733,8 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <tr class="header">
 <th>Dimension</th>
 <th style="text-align: right;">2025 Level Gap (All)</th>
-<th style="text-align: right;">2025 Level Gap (&lt;18)</th>
-<th style="text-align: right;">2025 Level Gap (65+)</th>
+<th style="text-align: right;">2019-2025 Divergence (All)</th>
+<th style="text-align: right;">2019-2025 Divergence (&lt;18)</th>
 <th style="text-align: right;">2021-2025 Divergence (All)</th>
 <th style="text-align: right;">2021-2025 Divergence (&lt;18)</th>
 </tr>
@@ -2716,74 +2743,141 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <tr class="odd">
 <td>Unit &amp; universe pooling</td>
 <td style="text-align: right;">-1.17 pp</td>
-<td style="text-align: right;">-1.60 pp</td>
-<td style="text-align: right;">-0.32 pp</td>
+<td style="text-align: right;">-0.02 pp</td>
+<td style="text-align: right;">-0.09 pp</td>
 <td style="text-align: right;">+0.15 pp</td>
 <td style="text-align: right;">+0.07 pp</td>
 </tr>
 <tr class="even">
 <td>In-kind transfers (SNAP, housing, etc.)</td>
 <td style="text-align: right;">-1.72 pp</td>
-<td style="text-align: right;">-3.07 pp</td>
-<td style="text-align: right;">-1.70 pp</td>
+<td style="text-align: right;">+0.08 pp</td>
+<td style="text-align: right;">+0.04 pp</td>
 <td style="text-align: right;">+0.26 pp</td>
 <td style="text-align: right;">+0.20 pp</td>
 </tr>
 <tr class="odd">
 <td>Refundable tax credits (EITC, ACTC, EIP)</td>
 <td style="text-align: right;">-1.52 pp</td>
-<td style="text-align: right;">-3.84 pp</td>
-<td style="text-align: right;">-0.09 pp</td>
+<td style="text-align: right;">+0.37 pp</td>
+<td style="text-align: right;">+0.75 pp</td>
 <td style="text-align: right;"><strong>+3.82 pp</strong></td>
 <td style="text-align: right;"><strong>+6.57 pp</strong></td>
 </tr>
 <tr class="even">
 <td>Pre-credit federal, state &amp; FICA taxes</td>
 <td style="text-align: right;">+1.05 pp</td>
-<td style="text-align: right;">+1.40 pp</td>
-<td style="text-align: right;">+0.34 pp</td>
+<td style="text-align: right;">-0.11 pp</td>
+<td style="text-align: right;">-0.21 pp</td>
 <td style="text-align: right;">+0.16 pp</td>
 <td style="text-align: right;">+0.11 pp</td>
 </tr>
 <tr class="odd">
 <td>Work/childcare &amp; child support paid</td>
 <td style="text-align: right;">+0.84 pp</td>
-<td style="text-align: right;">+1.30 pp</td>
-<td style="text-align: right;">+0.21 pp</td>
+<td style="text-align: right;">-0.51 pp</td>
+<td style="text-align: right;">-0.78 pp</td>
 <td style="text-align: right;">+0.01 pp</td>
 <td style="text-align: right;">+0.18 pp</td>
 </tr>
 <tr class="even">
 <td>Medical out-of-pocket (MOOP)</td>
 <td style="text-align: right;">+1.69 pp</td>
-<td style="text-align: right;">+1.41 pp</td>
-<td style="text-align: right;">+3.08 pp</td>
+<td style="text-align: right;">-0.24 pp</td>
+<td style="text-align: right;">-0.21 pp</td>
 <td style="text-align: right;">+0.15 pp</td>
 <td style="text-align: right;">+0.23 pp</td>
 </tr>
 <tr class="odd">
 <td>SPM threshold (CE + tenure + geoadj)</td>
 <td style="text-align: right;">+3.75 pp</td>
-<td style="text-align: right;">+4.38 pp</td>
-<td style="text-align: right;">+4.08 pp</td>
+<td style="text-align: right;"><strong>+2.08 pp</strong></td>
+<td style="text-align: right;"><strong>+2.47 pp</strong></td>
 <td style="text-align: right;"><strong>+2.15 pp</strong></td>
 <td style="text-align: right;"><strong>+2.72 pp</strong></td>
 </tr>
 <tr class="even">
 <td><strong>Total (SPM minus OPM)</strong></td>
 <td style="text-align: right;"><strong>+2.91 pp</strong></td>
-<td style="text-align: right;"><strong>-0.02 pp</strong></td>
-<td style="text-align: right;"><strong>+5.61 pp</strong></td>
+<td style="text-align: right;"><strong>+1.66 pp</strong></td>
+<td style="text-align: right;"><strong>+1.97 pp</strong></td>
 <td style="text-align: right;"><strong>+6.70 pp</strong></td>
 <td style="text-align: right;"><strong>+10.08 pp</strong></td>
 </tr>
 </tbody>
 </table>
-<p>Two forces explain <strong>89 percent</strong> (+5.97 pp of +6.70 pp) of the 2021–2025 divergence between SPM and OPM:</p>
+<p>Comparing the two horizons isolates two distinct stories:</p>
 <ul>
-<li><strong>Expiration of 2021 refundable federal tax credits (+3.82 pp overall; +6.57 pp for children):</strong> OPM excludes taxes and refundable credits, so the 2021 American Rescue Plan expansions (Economic Impact Payments and expanded Child Tax Credit) and their subsequent expiration appear solely in SPM.</li>
-<li><strong>Real growth in the BLS spending threshold (+2.15 pp overall; +2.72 pp for children; +2.41 pp for 65+):</strong> Because SPM thresholds re-estimate a 5-year moving average of consumer spending on food, clothing, shelter, utilities, telephone, and internet, real expenditure growth lifted the SPM line faster than CPI-U. Anchoring the 2021 SPM threshold to CPI-U reduces 2025 SPM from 13.11% to <strong>10.56%</strong> (and to <strong>10.14%</strong> under BEA PCE).</li>
+<li><strong>Pre-pandemic 2019 to 2025:</strong> Real growth in the BLS spending threshold (<strong>+2.08 pp</strong> overall; <strong>+2.47 pp</strong> for children; <strong>+2.35 pp</strong> for 65+) explains <strong>more than 100 percent</strong> of the +1.66 pp divergence between SPM (+1.40 pp) and OPM (-0.26 pp), partially offset by lower work/childcare (-0.51 pp) and MOOP (-0.24 pp) burdens. Holding the 2019 pre-pandemic SPM threshold fixed in real CPI-U terms reverses the headline 2019–2025 SPM trend completely: <strong>2019-anchored SPM fell by -1.46 pp</strong> from 11.71% in 2019 to <strong>10.25%</strong> in 2025 (and to <strong>9.67%</strong> under Core PCE)—nearly 3 percentage points below unanchored 2025 SPM (13.11%).</li>
+<li><strong>Post-ARP 2021 to 2025:</strong> Two forces explain <strong>89 percent</strong> (+5.97 pp of +6.70 pp) of the divergence: expiring 2021 refundable credits (<strong>+3.82 pp</strong> overall; <strong>+6.57 pp</strong> for children) and real BLS threshold growth (<strong>+2.15 pp</strong> overall; <strong>+2.72 pp</strong> for children).</li>
 </ul>
+</section>
+<section id="raceethnicity-profiles-across-poverty-definitions" class="level2">
+<h2 class="anchored" data-anchor-id="raceethnicity-profiles-across-poverty-definitions">Race/ethnicity profiles across poverty definitions</h2>
+<p>Poverty disparities across mutually exclusive Census P60 race/ethnicity groups (<code>PRDTRACE</code> and <code>PRDTHSP</code> in CPS ASEC; <code>cps_race</code> and <code>is_hispanic</code> in Microcosm) shift substantially across measures (Table 4). Moving from OPM to SPM raises Hispanic poverty by +6.12 pp (13.91% to 20.03%, exceeding Black non-Hispanic poverty at 19.77%) and Asian non-Hispanic poverty by +5.10 pp (7.59% to 12.69%), largely due to higher metro housing costs captured by <code>SPM_GEOADJ</code>. Moving from SPM to HIPM lifts Hispanic poverty an additional +4.18 pp to <strong>24.21%</strong> due to higher uninsurance rates, whereas Pilot PPM’s HUD FMR housing and homeowner-flow adjustments place Black non-Hispanic poverty highest at <strong>22.38%</strong>.</p>
+<table class="caption-top table">
+<caption>Table 4: 2025 US poverty rates by mutually exclusive Census P60 race/ethnicity group across five measures.</caption>
+<colgroup>
+<col style="width: 13%">
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 17%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>2025 Measure (CPS ASEC)</th>
+<th style="text-align: right;">All Persons</th>
+<th style="text-align: right;">White (NH)</th>
+<th style="text-align: right;">Black (NH)</th>
+<th style="text-align: right;">Hispanic</th>
+<th style="text-align: right;">Asian (NH)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Official OPM</td>
+<td style="text-align: right;">10.20%</td>
+<td style="text-align: right;">7.49%</td>
+<td style="text-align: right;">17.31%</td>
+<td style="text-align: right;">13.91%</td>
+<td style="text-align: right;">7.59%</td>
+</tr>
+<tr class="even">
+<td>Official SPM</td>
+<td style="text-align: right;">13.11%</td>
+<td style="text-align: right;">9.25%</td>
+<td style="text-align: right;">19.77%</td>
+<td style="text-align: right;">20.03%</td>
+<td style="text-align: right;">12.69%</td>
+</tr>
+<tr class="odd">
+<td>Anchored SPM (2019 base, CPI-U)</td>
+<td style="text-align: right;">10.25%</td>
+<td style="text-align: right;">7.42%</td>
+<td style="text-align: right;">15.34%</td>
+<td style="text-align: right;">15.36%</td>
+<td style="text-align: right;">9.66%</td>
+</tr>
+<tr class="even">
+<td>Health-Inclusive (HIPM)</td>
+<td style="text-align: right;">14.45%</td>
+<td style="text-align: right;">9.58%</td>
+<td style="text-align: right;">21.34%</td>
+<td style="text-align: right;">24.21%</td>
+<td style="text-align: right;">12.89%</td>
+</tr>
+<tr class="odd">
+<td>Pilot PPM</td>
+<td style="text-align: right;">13.83%</td>
+<td style="text-align: right;">9.60%</td>
+<td style="text-align: right;">22.38%</td>
+<td style="text-align: right;">21.33%</td>
+<td style="text-align: right;">11.14%</td>
+</tr>
+</tbody>
+</table>
 </section>
 <section id="modular-threshold-and-inflation-index-sensitivity" class="level2">
 <h2 class="anchored" data-anchor-id="modular-threshold-and-inflation-index-sensitivity">Modular threshold and inflation-index sensitivity</h2>
@@ -2791,15 +2885,15 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <ul>
 <li>Excluding in-kind benefits from the CE threshold reduces 2025 SPM by -1.00 pp (13.11% to <strong>12.11%</strong>); excluding internet reduces it by -0.63 pp (<strong>12.48%</strong>).</li>
 <li>Replacing the Betson 3-parameter scale with the 1995 NAS scale lowers 2025 SPM to <strong>12.34%</strong>; removing geographic rent adjustment lowers it to <strong>12.85%</strong>; removing MOOP deductions lowers it to <strong>10.86%</strong>.</li>
-<li>Replacing BLS CE food with the USDA Thrifty Food Plan lowers 2025 SPM to <strong>12.69%</strong>. Replacing BLS CE shelter with HUD 2-bedroom Fair Market Rent alone raises 2025 SPM to <strong>19.92%</strong> (28.22% among adults 65+), whereas the full Pilot PPM specification—which adds implicit homeowner net flows and health-inclusive accounting—yields <strong>13.71%</strong> (13.43% for children, 14.54% for adults 65+).</li>
-<li>Across eight aggregate BLS and BEA inflation indices uprated from 2021 to 2025, OPM spans <strong>9.96%</strong> (Core PCE) to <strong>10.49%</strong> (FCSUti CPI; official CPI-U is 10.20%), and Anchored SPM spans <strong>10.10%</strong> (Core PCE) to <strong>11.10%</strong> (FCSUti CPI; CPI-U is 10.56%).</li>
+<li>Replacing BLS CE food with the USDA Thrifty Food Plan lowers 2025 SPM to <strong>12.69%</strong>. Replacing BLS CE shelter with HUD 2-bedroom Fair Market Rent alone raises 2025 SPM to <strong>19.92%</strong> (28.22% among adults 65+), whereas the full Pilot PPM specification—which adds implicit homeowner net flows and state-level health-inclusive accounting—yields <strong>13.83%</strong>.</li>
+<li>Across eight aggregate BLS and BEA inflation indices uprated from 2019 to 2025, OPM spans <strong>9.83%</strong> (Core PCE) to <strong>10.47%</strong> (FCSUti CPI; official CPI-U is 10.20%), and 2019-Anchored SPM spans <strong>9.67%</strong> (Core PCE) to <strong>10.74%</strong> (FCSUti CPI; CPI-U is 10.25%).</li>
 </ul>
 </section>
 <section id="tax-models-transfer-accounting-and-microcosm-us" class="level2">
 <h2 class="anchored" data-anchor-id="tax-models-transfer-accounting-and-microcosm-us">Tax models, transfer accounting, and Microcosm US</h2>
-<p>Table 4 compares 2021–2025 SPM rates across three independent tax simulators on CPS ASEC—the Census Tax Model, NBER TAXSIM 35 (compiled natively from <code>PolicyEngine/taxsim</code>), and PolicyEngine US—alongside four transfer and microdata regimes spanning the survey-underreporting frontier.</p>
+<p>Table 5 compares 2019–2025 SPM rates across three independent tax simulators on CPS ASEC—the Census Tax Model, NBER TAXSIM 35 (compiled natively from <code>PolicyEngine/taxsim</code>), and PolicyEngine US—alongside four transfer and microdata regimes spanning the survey-underreporting frontier.</p>
 <table class="caption-top table">
-<caption>Table 4: Cross-model and cross-dataset SPM poverty rates (2021–2025).</caption>
+<caption>Table 5: Cross-model and cross-dataset SPM poverty rates (2019–2025).</caption>
 <colgroup>
 <col style="width: 14%">
 <col style="width: 14%">
@@ -2821,6 +2915,24 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 </tr>
 </thead>
 <tbody>
+<tr class="odd">
+<td style="text-align: right;">2019</td>
+<td style="text-align: right;">12.94%</td>
+<td style="text-align: right;">11.71%</td>
+<td style="text-align: right;">11.76%</td>
+<td style="text-align: right;">11.70%</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">11.15%</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">2020</td>
+<td style="text-align: right;">9.98%</td>
+<td style="text-align: right;">9.13%</td>
+<td style="text-align: right;">9.22%</td>
+<td style="text-align: right;">8.93%</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">6.40%</td>
+</tr>
 <tr class="odd">
 <td style="text-align: right;">2021</td>
 <td style="text-align: right;">8.72%</td>
@@ -2854,7 +2966,7 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <td style="text-align: right;">12.93%</td>
 <td style="text-align: right;">12.88%</td>
 <td style="text-align: right;">12.96%</td>
-<td style="text-align: right;">13.20%</td>
+<td style="text-align: right;">13.21%</td>
 <td style="text-align: right;">11.95%</td>
 </tr>
 <tr class="odd">
@@ -2870,8 +2982,8 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 </table>
 <p>Three takeaways stand out:</p>
 <ol type="1">
-<li><strong>Tax models closely agree.</strong> Switching from the Census Tax Model to NBER TAXSIM 35 or PolicyEngine US changes 2025 SPM by at most 0.10 percentage points (13.11% vs. 13.01% and 13.09%), and remains within 0.27 pp across all five years.</li>
-<li><strong>Transfer valuation and take-up matter much more than tax-model choice.</strong> Restricting CPS ASEC to survey-reported dollar fields (<code>HFDVAL</code> SNAP and <code>HENGVAL</code> LIHEAP, setting Census-imputed housing, lunch, WIC, and broadband to zero) raises 2025 SPM by +1.00 pp to 14.11%. Conversely, replacing underreported survey benefits with full 100-percent statutory eligible take-up in PolicyEngine US lowers 2025 SPM by -0.80 pp to 12.31% (and by -2.32 pp in 2021).</li>
+<li><strong>Tax models closely agree across all seven years.</strong> Switching from the Census Tax Model to NBER TAXSIM 35 or PolicyEngine US changes 2025 SPM by at most 0.10 percentage points (13.11% vs. 13.01% and 13.09%), 2019 SPM by at most 0.05 pp (11.71% vs. 11.76% and 11.70%), and remains within 0.27 pp across all seven years.</li>
+<li><strong>Transfer valuation and take-up matter far more than tax-model choice.</strong> Restricting CPS ASEC to survey-reported dollar fields (<code>HFDVAL</code> SNAP and <code>HENGVAL</code> LIHEAP, setting Census-imputed housing, lunch, WIC, and broadband to zero) raises 2025 SPM by +1.00 pp to 14.11%. Conversely, replacing underreported survey benefits with full 100-percent statutory eligible take-up in PolicyEngine US lowers 2025 SPM by -0.80 pp to 12.31% (and by -2.73 pp in 2020 and -2.32 pp in 2021 during pandemic SNAP emergency allotments).</li>
 <li><strong>Microcosm bridges survey underreporting and statutory full take-up.</strong> In 2025, Microcosm US—which calibrates benefit take-up draws to administrative program totals while fusing IRS PUF and ACS records—produces a 12.76% SPM rate, sitting squarely between CPS survey-reported receipt (13.11%) and full statutory eligibility (12.31%).</li>
 </ol>
 </section>
@@ -2880,15 +2992,11 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <h1>Public-use approximations and limitations</h1>
 <p>Transparency requires marking the exact boundary between exact microdata identities and public-use approximations:</p>
 <ul>
-<li><strong>CPS ASEC disclosure protections:</strong> Public-use files apply top-coding, income swapping, and geographic suppression relative to internal Census files, though Table 2 shows published OPM, SPM, and Table 5 figures still agree to the published decimal.</li>
-<li><strong>HIPM health benchmarks:</strong> Because public-use CPS ASEC omits county ACA rating areas, <code>povcalc</code> values non-elderly health insurance need using the KFF/CMS national average age-40 SLCSP rated by the statutory 3:1 CMS ACA age curve plus a national Medicare benchmark. This tracks Census’s internal HIPM working paper within 0.08–0.33 pp across 2022–2024.</li>
+<li><strong>CPS ASEC disclosure protections:</strong> Public-use files apply top-coding, income swapping, and geographic suppression relative to internal Census files, including 3 RY2020 persons whose rounded <code>INT_VAL</code> falls below <code>FPOVCUT</code> while <code>PERLIS == 2</code>. Even so, Table 2 shows published OPM, SPM, and Table 5 figures agree to the published decimal across all seven years.</li>
+<li><strong>HIPM health benchmarks:</strong> Because public-use CPS ASEC omits county ACA rating areas, <code>povcalc</code> values non-elderly health insurance need using 51-jurisdiction state-level ACA age-40 SLCSP benchmarks (PolicyEngine US / KFF rating-area means) rated by the statutory 3:1 CMS ACA age curve—with pure community rating in New York (0.412 under 21, 1.000 ages 21+) and Vermont (1.000 all ages)—plus a national Medicare benchmark. This tracks Census’s internal HIPM working paper within 0.07–0.28 pp across 2022–2024.</li>
 <li><strong>Pilot PPM housing and homeowner flows:</strong> Public-use files lack county Fair Market Rents and parcel-level home valuations, so Pilot PPM scales the national 2-bedroom HUD FMR by unit-size bedroom factors and <code>SPM_GEOADJ</code>, and models homeowner net flows via configurable shares of avoided rent (15% with mortgage, 70% free and clear).</li>
 <li><strong>Microcosm calculated-only design:</strong> Because Microcosm incorporates IRS PUF replicates that lack survey-reported Census transfers or tax outputs, all Microcosm estimates use PolicyEngine US calculated taxes and transfers with calibrated take-up. Historical Microcosm coverage currently spans 2024–2025.</li>
 </ul>
-</section>
-<section id="conclusion" class="level1">
-<h1>Conclusion</h1>
-<p><code>povcalc</code> demonstrates that US poverty measurement does not require choosing a single black-box headline. By expressing OPM, SPM, Anchored SPM, HHS FPL, HIPM, and Pilot PPM inside one verified, measure-agnostic schema—and exposing sharing units, transfers, taxes, expenses, thresholds, inflation indices, and microdata sources in an instant browser explorer and open-source Python package—researchers and policymakers can inspect exactly which assumptions drive any poverty estimate.</p>
 </section>
 <section id="references" class="level1 unnumbered">
 
@@ -2908,6 +3016,12 @@ Creamer, John, Emily A. Shrider, Kalee Burns, and Frances Chen. 2022. <em>Povert
 <div id="ref-feenberg1993taxsim" class="csl-entry" role="listitem">
 Feenberg, Daniel, and Elisabeth Coutts. 1993. <span>“An Introduction to the TAXSIM Model.”</span> <em>Journal of Policy Analysis and Management</em> 12 (1): 189–94.
 </div>
+<div id="ref-census2020p60272" class="csl-entry" role="listitem">
+Fox, Liana. 2020. <em>The Supplemental Poverty Measure: 2019</em>. Nos. P60-272. U.S. Census Bureau. <a href="https://www.census.gov/library/publications/2020/demo/p60-272.html">https://www.census.gov/library/publications/2020/demo/p60-272.html</a>.
+</div>
+<div id="ref-census2021p60275" class="csl-entry" role="listitem">
+Fox, Liana, and Kalee Burns. 2021. <em>The Supplemental Poverty Measure: 2020</em>. Nos. P60-275. U.S. Census Bureau. <a href="https://www.census.gov/library/publications/2021/demo/p60-275.html">https://www.census.gov/library/publications/2021/demo/p60-275.html</a>.
+</div>
 <div id="ref-policyengine2026povcalc" class="csl-entry" role="listitem">
 Ghenis, Max. 2026. <em>Povcalc: Composable US Poverty Measurement, Verification, and Decomposition</em>. PolicyEngine. <a href="https://github.com/PolicyEngine/povcalc">https://github.com/PolicyEngine/povcalc</a>.
 </div>
@@ -2920,6 +3034,9 @@ National Academies of Sciences, Engineering, and Medicine. 2023. <em>An Updated 
 <div id="ref-orshansky1965counting" class="csl-entry" role="listitem">
 Orshansky, Mollie. 1965. <span>“Counting the Poor: Another Look at the Poverty Profile.”</span> <em>Social Security Bulletin</em> 28 (1): 3–29.
 </div>
+<div id="ref-census2020p60270" class="csl-entry" role="listitem">
+Semega, Jessica, Melissa Kollar, Emily A. Shrider, and John F. Creamer. 2020. <em>Income and Poverty in the United States: 2019</em>. Nos. P60-270. U.S. Census Bureau. <a href="https://www.census.gov/library/publications/2020/demo/p60-270.html">https://www.census.gov/library/publications/2020/demo/p60-270.html</a>.
+</div>
 <div id="ref-census2024p60283" class="csl-entry" role="listitem">
 Shrider, Emily A. 2024. <em>Poverty in the United States: 2023</em>. Nos. P60-283. U.S. Census Bureau. <a href="https://www.census.gov/library/publications/2024/demo/p60-283.html">https://www.census.gov/library/publications/2024/demo/p60-283.html</a>.
 </div>
@@ -2928,6 +3045,9 @@ Shrider, Emily A. 2025. <em>Poverty in the United States: 2024</em>. Nos. P60-28
 </div>
 <div id="ref-census2023p60280" class="csl-entry" role="listitem">
 Shrider, Emily A., and John Creamer. 2023. <em>Poverty in the United States: 2022</em>. Nos. P60-280. U.S. Census Bureau. <a href="https://www.census.gov/library/publications/2023/demo/p60-280.html">https://www.census.gov/library/publications/2023/demo/p60-280.html</a>.
+</div>
+<div id="ref-census2021p60273" class="csl-entry" role="listitem">
+Shrider, Emily A., Melissa Kollar, Frances Chen, and Jessica Semega. 2021. <em>Income and Poverty in the United States: 2020</em>. Nos. P60-273. U.S. Census Bureau. <a href="https://www.census.gov/library/publications/2021/demo/p60-273.html">https://www.census.gov/library/publications/2021/demo/p60-273.html</a>.
 </div>
 <div id="ref-bls2026spmthresholds" class="csl-entry" role="listitem">
 U.S. Bureau of Labor Statistics. 2026. <em>Research Experimental Supplemental Poverty Measure Thresholds (2019–2025, July 2026 Revision)</em>. Division of Price and Index Number Research, U.S. Bureau of Labor Statistics. <a href="https://www.bls.gov/pir/spmhome.htm">https://www.bls.gov/pir/spmhome.htm</a>.

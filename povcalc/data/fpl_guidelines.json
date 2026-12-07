@@ -7,35 +7,110 @@
  },
  "note": "HHS Federal Poverty Guidelines (FPL) are administrative guidelines used for program eligibility (SNAP 130% FPL, Medicaid 138% FPL, WIC 185% FPL, etc.) and differ from Census Bureau Official Poverty Measure (OPM) thresholds in both levels and Alaska/Hawaii adjustments.",
  "years": {
+  "2019": {
+   "published": "2019-02-01",
+   "contiguous_48_dc": {
+    "base_1": 12490,
+    "increment": 4420
+   },
+   "alaska": {
+    "base_1": 15600,
+    "increment": 5530
+   },
+   "hawaii": {
+    "base_1": 14380,
+    "increment": 5080
+   }
+  },
+  "2020": {
+   "published": "2020-01-17",
+   "contiguous_48_dc": {
+    "base_1": 12760,
+    "increment": 4480
+   },
+   "alaska": {
+    "base_1": 15950,
+    "increment": 5600
+   },
+   "hawaii": {
+    "base_1": 14680,
+    "increment": 5150
+   }
+  },
   "2021": {
    "published": "2021-02-01",
-   "contiguous_48_dc": {"base_1": 12880, "increment": 4540},
-   "alaska": {"base_1": 16090, "increment": 5680},
-   "hawaii": {"base_1": 14820, "increment": 5220}
+   "contiguous_48_dc": {
+    "base_1": 12880,
+    "increment": 4540
+   },
+   "alaska": {
+    "base_1": 16090,
+    "increment": 5680
+   },
+   "hawaii": {
+    "base_1": 14820,
+    "increment": 5220
+   }
   },
   "2022": {
    "published": "2022-01-21",
-   "contiguous_48_dc": {"base_1": 13590, "increment": 4720},
-   "alaska": {"base_1": 16990, "increment": 5900},
-   "hawaii": {"base_1": 15630, "increment": 5430}
+   "contiguous_48_dc": {
+    "base_1": 13590,
+    "increment": 4720
+   },
+   "alaska": {
+    "base_1": 16990,
+    "increment": 5900
+   },
+   "hawaii": {
+    "base_1": 15630,
+    "increment": 5430
+   }
   },
   "2023": {
    "published": "2023-01-19",
-   "contiguous_48_dc": {"base_1": 14580, "increment": 5140},
-   "alaska": {"base_1": 18210, "increment": 6430},
-   "hawaii": {"base_1": 16770, "increment": 5910}
+   "contiguous_48_dc": {
+    "base_1": 14580,
+    "increment": 5140
+   },
+   "alaska": {
+    "base_1": 18210,
+    "increment": 6430
+   },
+   "hawaii": {
+    "base_1": 16770,
+    "increment": 5910
+   }
   },
   "2024": {
    "published": "2024-01-17",
-   "contiguous_48_dc": {"base_1": 15060, "increment": 5380},
-   "alaska": {"base_1": 18810, "increment": 6730},
-   "hawaii": {"base_1": 17310, "increment": 6190}
+   "contiguous_48_dc": {
+    "base_1": 15060,
+    "increment": 5380
+   },
+   "alaska": {
+    "base_1": 18810,
+    "increment": 6730
+   },
+   "hawaii": {
+    "base_1": 17310,
+    "increment": 6190
+   }
   },
   "2025": {
    "published": "2025-01-17",
-   "contiguous_48_dc": {"base_1": 15650, "increment": 5500},
-   "alaska": {"base_1": 19550, "increment": 6880},
-   "hawaii": {"base_1": 17990, "increment": 6330}
+   "contiguous_48_dc": {
+    "base_1": 15650,
+    "increment": 5500
+   },
+   "alaska": {
+    "base_1": 19550,
+    "increment": 6880
+   },
+   "hawaii": {
+    "base_1": 17990,
+    "increment": 6330
+   }
   }
  }
 }

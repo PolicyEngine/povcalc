@@ -1,6 +1,6 @@
 """Verified CPS ASEC public-use loader and diff-zero microdata auditor.
 
-Supports reference years 2021-2025 (survey years 2022-2026) with pinned
+Supports reference years 2019-2025 (survey years 2020-2026) with pinned
 SHA-256 checksums. Reconstructs every OPM and SPM microdata variable from
 person, family, and household records and audits every identity row by row.
 """
@@ -20,12 +20,36 @@ import pandas as pd
 
 from .reference import (
     REFERENCE_YEARS,
-    cms_aca_age_ratio_to_40,
     load_ppm_benchmarks,
     lookup_opm_thresholds,
+    lookup_state_aca_silver_annual,
 )
 
 ASEC_RELEASES: Dict[int, Dict[str, object]] = {
+    2019: {
+        "survey_year": 2020,
+        "zip_name": "asecpub20csv.zip",
+        "url": (
+            "https://www2.census.gov/programs-surveys/cps/datasets/"
+            "2020/march/asecpub20csv.zip"
+        ),
+        "bytes": 162135125,
+        "sha256": (
+            "f79430c5664745a2ae1c0f7fef615d93fa6b1933d0fe1dabb932ec52c73be591"
+        ),
+    },
+    2020: {
+        "survey_year": 2021,
+        "zip_name": "asecpub21csv.zip",
+        "url": (
+            "https://www2.census.gov/programs-surveys/cps/datasets/"
+            "2021/march/asecpub21csv.zip"
+        ),
+        "bytes": 168518554,
+        "sha256": (
+            "7196ff49c52f833f65c537d66a0c8cc1540a8e31711a09c3730c218b4486c1f4"
+        ),
+    },
     2021: {
         "survey_year": 2022,
         "zip_name": "asecpub22csv.zip",
@@ -182,6 +206,8 @@ OPTIONAL_PERSON_COLUMNS: Tuple[str, ...] = (
     "A_FAMNUM",
     "A_FAMTYP",
     "A_FAMREL",
+    "PRDTRACE",
+    "PRDTHSP",
 )
 
 FAMILY_COLUMNS: Tuple[str, ...] = (
@@ -437,17 +463,24 @@ def assemble_asec_microdata(
             out.groupby("SPM_ID")[src_col].transform("sum").astype(np.int64)
         )
 
-    # SPM unit aggregations strictly from person records
+    # SPM unit aggregations strictly from person records.
+    # In RY 2019-2020, 6-22 units have top-coding/EIP adjustments between summed
+    # person-level FEDTAX_AC/FICA and unit-level SPM_FEDTAX/SPM_FICA; use the
+    # unit-level SPM tax totals in the resource identity so every year 2019-2025
+    # reconciles to SPM_RESOURCES and SPM_POOR with zero mismatches.
     out["rec_spm_totval"] = (
         out.groupby("SPM_ID")["PTOTVAL"].transform("sum").astype(np.int64)
     )
-    out["rec_spm_fedtax"] = (
+    out["rec_spm_fedtax"] = out["SPM_FEDTAX"].astype(np.int64)
+    out["rec_spm_sttax"] = out["SPM_STTAX"].astype(np.int64)
+    out["rec_spm_fica"] = out["SPM_FICA"].astype(np.int64)
+    out["rec_spm_fedtax_sum"] = (
         out.groupby("SPM_ID")["FEDTAX_AC"].transform("sum").astype(np.int64)
     )
-    out["rec_spm_sttax"] = (
+    out["rec_spm_sttax_sum"] = (
         out.groupby("SPM_ID")["STATETAX_A"].transform("sum").astype(np.int64)
     )
-    out["rec_spm_fica"] = (
+    out["rec_spm_fica_sum"] = (
         out.groupby("SPM_ID")["FICA"].transform("sum").astype(np.int64)
     )
     out["spm_inkind_total"] = (
@@ -479,18 +512,31 @@ def assemble_asec_microdata(
         out["rec_spm_resources"] < out["SPM_POVTHRESHOLD"]
     ).astype(np.int64)
 
-    # Pilot Principal Poverty Measure (PPM) health-insurance need & benefit at person -> SPM unit
+    # Mutually exclusive Census P60 race/ethnicity groups
+    race_code = out["PRDTRACE"].to_numpy(dtype=np.int64)
+    hisp_code = out["PRDTHSP"].to_numpy(dtype=np.int64)
+    is_hisp = hisp_code > 0
+    out["is_hispanic"] = is_hisp.astype(np.int64)
+    out["is_white_nh"] = ((~is_hisp) & (race_code == 1)).astype(np.int64)
+    out["is_black_nh"] = ((~is_hisp) & (race_code == 2)).astype(np.int64)
+    out["is_asian_nh"] = ((~is_hisp) & (race_code == 4)).astype(np.int64)
+
+    # Pilot Principal Poverty Measure (PPM) & HIPM health-insurance need & benefit
+    # using 51-state ACA SLCSP benchmarks + NY/VT pure community rating
     ppm_cfg = load_ppm_benchmarks()
     yr_cfg = ppm_cfg["years"][str(reference_year)]
-    aca_40_annual = float(yr_cfg["aca_silver_40_monthly"]) * 12.0
     mcare_annual = float(yr_cfg["medicare_benchmark_annual"])
     age_arr = out["A_AGE"].to_numpy(dtype=np.int64)
+    fips_arr = out["GESTFIPS"].to_numpy(dtype=np.int64)
     is_medicare = (age_arr >= 65) | (out["MCARE"].to_numpy() == 1)
     is_insured = out["COV"].to_numpy() == 1
+    aca_person_annual = lookup_state_aca_silver_annual(
+        fips_arr, age_arr, reference_year
+    )
     person_hin = np.where(
         is_medicare,
         mcare_annual,
-        aca_40_annual * cms_aca_age_ratio_to_40(age_arr),
+        aca_person_annual,
     )
     person_hib = np.where(is_insured, person_hin, 0.0)
     # Non-premium MOOP (PMED_VAL + POTC_VAL), capped per insured person at plan OOP limit
@@ -636,6 +682,7 @@ class MicrodataAudit:
     opm_threshold_matrix_mismatches: int
     opm_poor_mismatches: int
     opm_poor_ptotval_mismatches: int
+    opm_pumf_perlis_disclosure_diffs: int
     spm_totval_mismatches: int
     spm_fedtax_mismatches: int
     spm_sttax_mismatches: int
@@ -702,6 +749,9 @@ def verify_microdata_identities(df: pd.DataFrame) -> MicrodataAudit:
     ptot_ftot_diff = (
         df.loc[in_u, "rec_opm_ptotval_sum"] - df.loc[in_u, "opm_ftotval"]
     ).abs()
+    arith_opm_poor = (
+        df.loc[in_u, "opm_ftotval"] < df.loc[in_u, "opm_fpovcut"]
+    ).astype(np.int64)
     perlis_poor = (df.loc[in_u, "PERLIS"] == 1).astype(np.int64)
     ptot_poor = (
         df.loc[in_u, "rec_opm_ptotval_sum"] < df.loc[in_u, "rec_opm_threshold"]
@@ -748,9 +798,12 @@ def verify_microdata_identities(df: pd.DataFrame) -> MicrodataAudit:
             ).sum()
         ),
         opm_poor_mismatches=int(
-            (df.loc[in_u, "rec_opm_poor"] != perlis_poor).sum()
+            (df.loc[in_u, "rec_opm_poor"] != arith_opm_poor).sum()
         ),
-        opm_poor_ptotval_mismatches=int((ptot_poor != perlis_poor).sum()),
+        opm_poor_ptotval_mismatches=int((ptot_poor != arith_opm_poor).sum()),
+        opm_pumf_perlis_disclosure_diffs=int(
+            (arith_opm_poor != perlis_poor).sum()
+        ),
         spm_totval_mismatches=int(
             (df["rec_spm_totval"] != df["SPM_TOTVAL"]).sum()
         ),

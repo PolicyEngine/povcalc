@@ -345,6 +345,10 @@ def build_web_unit_bundle(
         w = frame["weight"].to_numpy(dtype=np.float64)
         age = frame["A_AGE"].to_numpy(dtype=np.int64)
         ins = frame["is_insured"].to_numpy(dtype=np.int64)
+        wh = frame["is_white_nh"].to_numpy(dtype=np.int64) if "is_white_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
+        bl = frame["is_black_nh"].to_numpy(dtype=np.int64) if "is_black_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
+        hi = frame["is_hispanic"].to_numpy(dtype=np.int64) if "is_hispanic" in frame.columns else np.zeros(len(frame), dtype=np.int64)
+        as_ = frame["is_asian_nh"].to_numpy(dtype=np.int64) if "is_asian_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
         helper = pd.DataFrame(
             {
                 key_col: frame[key_col].to_numpy(),
@@ -354,6 +358,10 @@ def build_web_unit_bundle(
                 "w_old": np.where(age >= 65, w, 0.0),
                 "w_ins": np.where(ins == 1, w, 0.0),
                 "w_unins": np.where(ins == 0, w, 0.0),
+                "w_white": np.where(wh == 1, w, 0.0),
+                "w_black": np.where(bl == 1, w, 0.0),
+                "w_hisp": np.where(hi == 1, w, 0.0),
+                "w_asian": np.where(as_ == 1, w, 0.0),
             }
         )
         return helper.groupby(key_col, sort=False).sum()
@@ -370,6 +378,10 @@ def build_web_unit_bundle(
         "w_old": np.round(cohab_w["w_old"].to_numpy() * 100).astype(int).tolist(),
         "w_ins": np.round(cohab_w["w_ins"].to_numpy() * 100).astype(int).tolist(),
         "w_unins": np.round(cohab_w["w_unins"].to_numpy() * 100).astype(int).tolist(),
+        "w_white": np.round(cohab_w["w_white"].to_numpy() * 100).astype(int).tolist(),
+        "w_black": np.round(cohab_w["w_black"].to_numpy() * 100).astype(int).tolist(),
+        "w_hisp": np.round(cohab_w["w_hisp"].to_numpy() * 100).astype(int).tolist(),
+        "w_asian": np.round(cohab_w["w_asian"].to_numpy() * 100).astype(int).tolist(),
         "fips": cohab_u["GESTFIPS"].astype(int).tolist(),
         "nper": cohab_u["SPM_NUMPER"].astype(int).tolist(),
         "kids": cohab_u["SPM_NUMKIDS"].astype(int).tolist(),
@@ -428,6 +440,10 @@ def build_web_unit_bundle(
         "w_old": np.round(rel_w["w_old"].to_numpy() * 100).astype(int).tolist(),
         "w_ins": np.round(rel_w["w_ins"].to_numpy() * 100).astype(int).tolist(),
         "w_unins": np.round(rel_w["w_unins"].to_numpy() * 100).astype(int).tolist(),
+        "w_white": np.round(rel_w["w_white"].to_numpy() * 100).astype(int).tolist(),
+        "w_black": np.round(rel_w["w_black"].to_numpy() * 100).astype(int).tolist(),
+        "w_hisp": np.round(rel_w["w_hisp"].to_numpy() * 100).astype(int).tolist(),
+        "w_asian": np.round(rel_w["w_asian"].to_numpy() * 100).astype(int).tolist(),
         "fips": rel_u["GESTFIPS"].astype(int).tolist(),
         "nper": rel_nper.tolist(),
         "kids": rel_u["rec_opm_relu18"].astype(int).tolist(),
@@ -506,6 +522,10 @@ def build_web_unit_bundle(
         "w_old": np.round(split_w["w_old"].to_numpy() * 100).astype(int).tolist(),
         "w_ins": np.round(split_w["w_ins"].to_numpy() * 100).astype(int).tolist(),
         "w_unins": np.round(split_w["w_unins"].to_numpy() * 100).astype(int).tolist(),
+        "w_white": np.round(split_w["w_white"].to_numpy() * 100).astype(int).tolist(),
+        "w_black": np.round(split_w["w_black"].to_numpy() * 100).astype(int).tolist(),
+        "w_hisp": np.round(split_w["w_hisp"].to_numpy() * 100).astype(int).tolist(),
+        "w_asian": np.round(split_w["w_asian"].to_numpy() * 100).astype(int).tolist(),
         "fips": split_u["GESTFIPS"].astype(int).tolist(),
         "nper": split_nper.tolist(),
         "kids": split_kids_c.tolist(),

@@ -27,11 +27,11 @@ const STARTING_CARDS = [
       "Pre-tax cash income for legal families compared against 1963 Orshansky food-cost thresholds uprated by CPI-U.",
   },
   {
-    id: "spm_anchored_cpi_u",
+    id: "spm_anchored_2019_cpi_u",
     kind: "variant",
-    title: "Anchored SPM (2021 base, CPI-U)",
+    title: "Anchored SPM (2019 base, CPI-U)",
     description:
-      "Holds the 2021 SPM threshold fixed in real terms via CPI-U to separate living-standard changes from threshold drift.",
+      "Holds the pre-pandemic 2019 SPM threshold fixed in real terms via CPI-U to separate living-standard changes from threshold drift.",
   },
   {
     id: "hipm",
@@ -68,7 +68,7 @@ const IN_KIND_ITEMS = [
 const TAX_ITEMS = [
   ["include_eitc", "+ EITC"],
   ["include_refundable_ctc", "+ Refundable CTC"],
-  ["include_other_refundable_credits", "+ 2021 EIP / CDCC"],
+  ["include_other_refundable_credits", "+ 2020–21 EIP / CDCC"],
   ["include_federal_income_tax", "− Federal income tax"],
   ["include_state_income_tax", "− State income tax"],
   ["include_payroll_tax", "− FICA payroll"],
@@ -192,7 +192,7 @@ export function parseScenarioQuery(search, variantPresets) {
   const dsRaw = params.get("dataset");
   const dataset = dsRaw === "microcosm" ? "microcosm" : "cps";
   const allowedYears =
-    dataset === "microcosm" ? [2024, 2025] : [2021, 2022, 2023, 2024, 2025];
+    dataset === "microcosm" ? [2024, 2025] : [2019, 2020, 2021, 2022, 2023, 2024, 2025];
   const yearRaw = Number(params.get("year"));
   const year = allowedYears.includes(yearRaw) ? yearRaw : 2025;
   const variant = params.get("variant");
@@ -384,7 +384,7 @@ export function Wizard({
           <div className="wiz-step-body">
             <p className="wiz-subtitle">
               Pick a standard measure as your baseline. Every choice updates the
-              2021–2025 chart live.
+              2019–2025 chart live.
             </p>
             <div className="wiz-card-stack">
               {STARTING_CARDS.map((card) => {
@@ -441,7 +441,7 @@ export function Wizard({
             <div className="wiz-card-stack">
               <OptionCard
                 selected={dataset === "cps"}
-                title="CPS ASEC public-use microdata (2021–2025)"
+                title="CPS ASEC public-use microdata (2019–2025)"
                 badge="Default"
                 description="Census Bureau Annual Social and Economic Supplement (~144k persons/yr, 0 row-level PUMF mismatches). Supports survey-reported benefits, Census Tax Model, NBER TAXSIM 35, and PolicyEngine US overlays."
                 onClick={() => onSwitchDataset?.("cps")}
@@ -980,7 +980,7 @@ export function Wizard({
                 <ToggleChip
                   selected={spec.anchor_year !== null}
                   onClick={() =>
-                    updateToggle("anchor_year", spec.anchor_year ?? 2021)
+                    updateToggle("anchor_year", spec.anchor_year ?? 2019)
                   }
                 >
                   Anchored to base year
@@ -1175,7 +1175,7 @@ export function WizardSummary({
             <strong>
               {dataset === "microcosm"
                 ? "Microcosm US (2024–2025, calculated)"
-                : "CPS ASEC public-use (2021–2025)"}
+                : "CPS ASEC public-use (2019–2025)"}
             </strong>
           </div>
         </div>

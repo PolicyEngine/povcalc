@@ -1,12 +1,12 @@
-"""Packaged reference tables for US poverty measurement (2021-2025).
+"""Packaged reference tables for US poverty measurement (2019-2025).
 
 Includes:
 - 24 official BLS/BEA inflation indices (2005-2025)
-- Official Census 48-cell OPM threshold matrices (thresh21..25.xlsx)
+- Official Census 48-cell OPM threshold matrices (2019-2025)
 - Official HHS ASPE Federal Poverty Guidelines (48+DC, Alaska, Hawaii)
 - BLS/Census SPM base thresholds matching CPS ASEC public-use releases
 - Pilot Principal Poverty Measure (PPM) policy benchmarks (USDA TFP,
-  HUD/NLIHC 2BR FMR, KFF/CMS ACA Silver + Medicare benchmarks)
+  HUD/NLIHC 2BR FMR, 51-state ACA SLCSP + Medicare benchmarks)
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Dict, Tuple
 import numpy as np
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
-REFERENCE_YEARS: Tuple[int, ...] = (2021, 2022, 2023, 2024, 2025)
+REFERENCE_YEARS: Tuple[int, ...] = (2019, 2020, 2021, 2022, 2023, 2024, 2025)
 
 
 @lru_cache(maxsize=1)
@@ -187,6 +187,37 @@ def cms_aca_age_ratio_to_40(ages: np.ndarray) -> np.ndarray:
     )
     raw = np.interp(np.clip(a, 0, 64), curve_ages, curve_vals)
     return raw / 1.278
+
+
+def lookup_state_aca_silver_annual(
+    state_fips: np.ndarray,
+    ages: np.ndarray,
+    reference_year: int,
+) -> np.ndarray:
+    """Compute annual non-elderly ACA SLCSP benchmark by state FIPS and age.
+
+    Uses 51-jurisdiction age-40 monthly SLCSP averages (PolicyEngine US / KFF)
+    rated by the statutory CMS 3:1 age curve, with pure community rating in
+    New York (FIPS 36: 0.412 under 21, 1.000 ages 21+) and Vermont (FIPS 50:
+    1.000 for all ages).
+    """
+    cfg = load_ppm_benchmarks()
+    yr_str = str(reference_year)
+    fallback = float(cfg["years"][yr_str]["aca_silver_40_monthly"])
+    st_table = cfg.get("state_aca_silver_40_monthly", {}).get(yr_str, {})
+    fips = np.asarray(state_fips, dtype=np.int64)
+    a = np.asarray(ages, dtype=np.int64)
+
+    base_monthly = np.full(len(fips), fallback, dtype=np.float64)
+    for fips_str, val in st_table.items():
+        base_monthly[fips == int(fips_str)] = float(val)
+
+    age_ratio = cms_aca_age_ratio_to_40(a)
+    ny = fips == 36
+    vt = fips == 50
+    age_ratio = np.where(ny, np.where(a < 21, 0.412, 1.0), age_ratio)
+    age_ratio = np.where(vt, 1.0, age_ratio)
+    return base_monthly * 12.0 * age_ratio
 
 
 def ppm_housing_size_scale(unit_size: np.ndarray) -> np.ndarray:

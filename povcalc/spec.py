@@ -289,6 +289,16 @@ PRESETS: Dict[str, PovertyMeasure] = {
         label="Supplemental Poverty Measure (SPM)",
         **_after_tax_inkind_kwargs(),
     ),
+    "spm_anchored_2019_cpi_u": PovertyMeasure(
+        name="spm_anchored_2019_cpi_u",
+        label="Anchored SPM (2019 Pre-Pandemic Base, CPI-U Uprated)",
+        **_after_tax_inkind_kwargs(anchor_year=2019, inflation_index="cpi_u"),
+    ),
+    "spm_anchored_2019_pce": PovertyMeasure(
+        name="spm_anchored_2019_pce",
+        label="Anchored SPM (2019 Pre-Pandemic Base, BEA PCE Uprated)",
+        **_after_tax_inkind_kwargs(anchor_year=2019, inflation_index="pce"),
+    ),
     "spm_anchored_2021_cpi_u": PovertyMeasure(
         name="spm_anchored_2021_cpi_u",
         label="Anchored SPM (2021 Base, CPI-U Uprated)",

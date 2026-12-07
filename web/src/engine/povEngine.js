@@ -301,6 +301,10 @@ export function evaluateBundle(bundle, refData, spec) {
   const wOld = u.w_old;
   const wIns = u.w_ins;
   const wUnins = u.w_unins;
+  const wWhite = u.w_white || null;
+  const wBlack = u.w_black || null;
+  const wHisp = u.w_hisp || null;
+  const wAsian = u.w_asian || null;
   const tenArr = u.ten;
   const fipsArr = u.fips;
   const nperArr = u.nper;
@@ -461,6 +465,14 @@ export function evaluateBundle(bundle, refData, spec) {
     poorIns = 0;
   let totUnins = 0,
     poorUnins = 0;
+  let totWhite = 0,
+    poorWhite = 0;
+  let totBlack = 0,
+    poorBlack = 0;
+  let totHisp = 0,
+    poorHisp = 0;
+  let totAsian = 0,
+    poorAsian = 0;
   let totMort = 0,
     poorMort = 0;
   let totNoMort = 0,
@@ -628,6 +640,10 @@ export function evaluateBundle(bundle, refData, spec) {
     const wo = wOld[i];
     const wi = wIns[i];
     const wu = wUnins[i];
+    const wwh = wWhite ? wWhite[i] : 0;
+    const wbl = wBlack ? wBlack[i] : 0;
+    const whi = wHisp ? wHisp[i] : 0;
+    const was = wAsian ? wAsian[i] : 0;
 
     totAll += wa;
     totChild += wc;
@@ -635,6 +651,10 @@ export function evaluateBundle(bundle, refData, spec) {
     totOld += wo;
     totIns += wi;
     totUnins += wu;
+    totWhite += wwh;
+    totBlack += wbl;
+    totHisp += whi;
+    totAsian += was;
     if (ten === 1) totMort += wa;
     else if (ten === 2) totNoMort += wa;
     else totRent += wa;
@@ -646,6 +666,10 @@ export function evaluateBundle(bundle, refData, spec) {
       poorOld += wo;
       poorIns += wi;
       poorUnins += wu;
+      poorWhite += wwh;
+      poorBlack += wbl;
+      poorHisp += whi;
+      poorAsian += was;
       if (ten === 1) poorMort += wa;
       else if (ten === 2) poorNoMort += wa;
       else poorRent += wa;
@@ -663,6 +687,10 @@ export function evaluateBundle(bundle, refData, spec) {
     child_pct: pct(poorChild, totChild),
     working_age_pct: pct(poorWork, totWork),
     older_adult_pct: pct(poorOld, totOld),
+    white_pct: pct(poorWhite, totWhite),
+    black_pct: pct(poorBlack, totBlack),
+    hispanic_pct: pct(poorHisp, totHisp),
+    asian_pct: pct(poorAsian, totAsian),
     owner_with_mortgage_pct: pct(poorMort, totMort),
     owner_without_mortgage_pct: pct(poorNoMort, totNoMort),
     renter_pct: pct(poorRent, totRent),

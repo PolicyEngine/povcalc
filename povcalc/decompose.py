@@ -182,6 +182,12 @@ def compute_opm_to_spm_bridge(df: pd.DataFrame) -> Dict[str, object]:
         "opm_official_diff_count": int(
             (
                 df.loc[in_u, "rec_opm_poor"]
+                != (df.loc[in_u, "opm_ftotval"] < df.loc[in_u, "opm_fpovcut"]).astype(np.int64)
+            ).sum()
+        ),
+        "opm_pumf_perlis_disclosure_diffs": int(
+            (
+                (df.loc[in_u, "opm_ftotval"] < df.loc[in_u, "opm_fpovcut"]).astype(np.int64)
                 != (df.loc[in_u, "PERLIS"] == 1).astype(np.int64)
             ).sum()
         ),

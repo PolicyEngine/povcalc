@@ -145,6 +145,10 @@ def evaluate_microcosm_measure(
     w_old = np.asarray(u["w_old"], dtype=np.float64)
     w_ins = np.asarray(u["w_ins"], dtype=np.float64)
     w_unins = np.asarray(u["w_unins"], dtype=np.float64)
+    w_white = np.asarray(u.get("w_white", np.zeros_like(w_all)), dtype=np.float64)
+    w_black = np.asarray(u.get("w_black", np.zeros_like(w_all)), dtype=np.float64)
+    w_hisp = np.asarray(u.get("w_hisp", np.zeros_like(w_all)), dtype=np.float64)
+    w_asian = np.asarray(u.get("w_asian", np.zeros_like(w_all)), dtype=np.float64)
     ten = np.asarray(u["ten"], dtype=np.int64)
     fips = np.asarray(u["fips"], dtype=np.int64)
     nper = np.asarray(u["nper"], dtype=np.int64)
@@ -411,6 +415,10 @@ def evaluate_microcosm_measure(
         "child_pct": _pct(w_child),
         "working_age_pct": _pct(w_work),
         "older_adult_pct": _pct(w_old),
+        "white_pct": _pct(w_white),
+        "black_pct": _pct(w_black),
+        "hispanic_pct": _pct(w_hisp),
+        "asian_pct": _pct(w_asian),
         "owner_with_mortgage_pct": _pct(np.where(ten == 1, w_all, 0.0)),
         "owner_without_mortgage_pct": _pct(np.where(ten == 2, w_all, 0.0)),
         "renter_pct": _pct(np.where(ten == 3, w_all, 0.0)),

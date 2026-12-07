@@ -36,7 +36,7 @@ from povcalc import (
     verify_microdata_identities,
 )
 from povcalc.asec import PERSON_INCOME_COLUMNS, default_asec_zip_path
-from povcalc.reference import DATA_DIR
+from povcalc.reference import DATA_DIR, lookup_state_aca_silver_annual
 
 
 def _make_person(
@@ -257,7 +257,7 @@ def test_packaged_tables_and_five_year_receipt():
 
     receipt = json.loads((DATA_DIR / "receipt_2021_2025.json").read_text())
     assert receipt["all_years_core_zero"] is True
-    assert receipt["total_person_rows_verified"] == 719984
+    assert receipt["total_person_rows_verified"] == 1041486
     for yr in REFERENCE_YEARS:
         y = str(yr)
         assert receipt["microdata_audits"][y]["all_core_zero"] is True
@@ -267,6 +267,11 @@ def test_packaged_tables_and_five_year_receipt():
         assert sum(c["all_pp"] for c in sh["components"]) == pytest.approx(
             sh["total_gap_pp"]["all"], abs=1e-2
         )
+        # Race/ethnicity breakdowns populated across all years
+        for m in ("opm", "spm", "hipm", "ppm_pilot"):
+            res = receipt["presets"][y][m]
+            for rk in ("white_pct", "black_pct", "hispanic_pct", "asian_pct"):
+                assert 1.0 < res[rk] < 40.0
         # Both HIPM and Pilot PPM show sharply higher uninsured poverty
         for m in ("hipm", "ppm_pilot"):
             res = receipt["presets"][y][m]
@@ -274,10 +279,21 @@ def test_packaged_tables_and_five_year_receipt():
         ppm = receipt["presets"][y]["ppm_pilot"]
         assert ppm["renter_pct"] > ppm["owner_without_mortgage_pct"] + 10.0
 
-    td = receipt["trend_divergence"]["2021_to_2025"]
-    assert sum(d["all_pp"] for d in td["drivers"]) == pytest.approx(
-        td["divergence_pp"]["all"], abs=1e-2
-    )
+    for key in ("2019_to_2025", "2021_to_2025", "2022_to_2025"):
+        td = receipt["trend_divergence"][key]
+        assert sum(d["all_pp"] for d in td["drivers"]) == pytest.approx(
+            td["divergence_pp"]["all"], abs=1e-2
+        )
+
+    # State-level ACA SLCSP: 51 jurisdictions & pure community rating in NY (36) and VT (50)
+    ppm_cfg = load_ppm_benchmarks()
+    assert len(ppm_cfg["state_aca_silver_40_monthly"]["2025"]) == 51
+    ny_25_60 = lookup_state_aca_silver_annual(np.array([36, 36]), np.array([25, 60]), 2025)
+    assert ny_25_60[0] == pytest.approx(ny_25_60[1], abs=1e-6)
+    vt_10_60 = lookup_state_aca_silver_annual(np.array([50, 50]), np.array([10, 60]), 2025)
+    assert vt_10_60[0] == pytest.approx(vt_10_60[1], abs=1e-6)
+    ca_25_60 = lookup_state_aca_silver_annual(np.array([6, 6]), np.array([25, 60]), 2025)
+    assert ca_25_60[1] > ca_25_60[0] * 2.5
 
 
 def test_atomic_unit_pooling_and_orthogonal_resources():
