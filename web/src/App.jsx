@@ -285,10 +285,11 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
+    const DATA_VERSION = "2026-12-07-mc1";
     // 1. Load tiny summary & reference tables first (<50 KB over the wire) for instant first paint
     Promise.all([
-      fetch(`${base}data/summary.json`).then((r) => r.json()),
-      fetch(`${base}data/reference.json`).then((r) => r.json()),
+      fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
+      fetch(`${base}data/reference.json?v=${DATA_VERSION}`).then((r) => r.json()),
     ])
       .then(async ([sum, ref]) => {
         if (cancelled) return;
