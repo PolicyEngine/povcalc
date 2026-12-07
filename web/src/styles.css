@@ -733,6 +733,14 @@ select.clean-select {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-height: calc(100vh - 180px);
+  min-height: calc(100dvh - 180px);
+}
+
+@media (max-width: 860px) {
+  .wiz-container {
+    min-height: calc(100svh - 120px);
+  }
 }
 
 .wiz-progress-row {
@@ -962,7 +970,7 @@ select.clean-select {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 8px;
+  margin-top: auto;
   padding: 12px 0 calc(10px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.96);
@@ -975,6 +983,8 @@ select.clean-select {
   color: #ffffff;
   border-radius: 999px;
   padding: 8px 18px;
+  min-width: 144px;
+  text-align: center;
   font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
@@ -991,19 +1001,27 @@ select.clean-select {
   color: var(--color-gray-900);
   border-radius: 999px;
   padding: 8px 16px;
+  min-width: 96px;
+  text-align: center;
   font-size: 0.84rem;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease;
+  transition: border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
 }
 
-.wiz-btn-secondary:hover {
+.wiz-btn-secondary:hover:not(:disabled) {
   border-color: var(--primary);
   color: var(--primary);
 }
 
+.wiz-btn-secondary:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .wiz-btn-primary.sm,
 .wiz-btn-secondary.sm {
+  min-width: auto;
   padding: 6px 13px;
   font-size: 0.78rem;
 }

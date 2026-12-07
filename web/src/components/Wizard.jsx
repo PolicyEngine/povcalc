@@ -970,17 +970,14 @@ export function Wizard({
       {renderStep()}
 
       <div className="wiz-footer">
-        <div>
-          {clampedStep > 0 && (
-            <button
-              type="button"
-              className="wiz-btn-secondary"
-              onClick={() => setStep(clampedStep - 1)}
-            >
-              Back
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          className="wiz-btn-secondary"
+          disabled={clampedStep === 0}
+          onClick={() => setStep(Math.max(0, clampedStep - 1))}
+        >
+          ← Back
+        </button>
         <button
           type="button"
           className="wiz-btn-primary"
@@ -989,7 +986,7 @@ export function Wizard({
             else setStep(clampedStep + 1);
           }}
         >
-          {isLast ? "Review summary" : `Next: ${WIZARD_STEPS[clampedStep + 1].short}`}
+          {isLast ? "Review summary" : "Next →"}
         </button>
       </div>
     </div>
