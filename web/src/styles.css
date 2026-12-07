@@ -1,3 +1,7 @@
+@import "tailwindcss";
+@import "@policyengine/ui-kit/theme.css";
+@source "../node_modules/@policyengine/ui-kit/dist";
+
 :root {
   --pe-bg: #ffffff;
   --pe-subtle-bg: #f8fafc;
