@@ -1,12 +1,31 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+
+function useIsCompactViewport() {
+  const [compact, setCompact] = useState(
+    () => typeof window !== "undefined" && window.innerWidth <= 640,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 640px)");
+    const onChange = () => setCompact(mq.matches);
+    onChange();
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+  return compact;
+}
 
 /**
  * Clean multi-series SVG trend chart (2021-2025).
  */
 export function TrendChart({ years, series }) {
-  const width = 760;
-  const height = 250;
-  const pad = { top: 24, right: 64, bottom: 32, left: 52 };
+  const compact = useIsCompactViewport();
+  const width = compact ? 440 : 760;
+  const height = compact ? 270 : 295;
+  const pad = compact
+    ? { top: 24, right: 56, bottom: 30, left: 38 }
+    : { top: 24, right: 66, bottom: 34, left: 48 };
+  const fontSizeAxis = compact ? "12" : "11";
+  const fontSizeLabel = compact ? "12" : "11";
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -70,10 +89,10 @@ export function TrendChart({ years, series }) {
               strokeWidth="1"
             />
             <text
-              x={pad.left - 10}
+              x={pad.left - 8}
               y={yOf(t) + 4}
               textAnchor="end"
-              fontSize="11"
+              fontSize={fontSizeAxis}
               fill="#64748b"
             >
               {t.toFixed(0)}%
@@ -86,7 +105,7 @@ export function TrendChart({ years, series }) {
             x={xOf(i)}
             y={height - 8}
             textAnchor="middle"
-            fontSize="11"
+            fontSize={fontSizeAxis}
             fill="#475569"
           >
             {yr}
@@ -121,7 +140,7 @@ export function TrendChart({ years, series }) {
                         x={p.x}
                         y={p.y - 9}
                         textAnchor="middle"
-                        fontSize="11"
+                        fontSize={fontSizeLabel}
                         fontWeight="700"
                         fill={s.color}
                         stroke="#ffffff"
@@ -143,7 +162,7 @@ export function TrendChart({ years, series }) {
             x={width - pad.right + 8}
             y={el.y + 4}
             textAnchor="start"
-            fontSize="10.5"
+            fontSize={compact ? "11.5" : "10.5"}
             fontWeight={el.dashed ? "600" : "700"}
             fill={el.color}
           >
