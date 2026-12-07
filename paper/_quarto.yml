@@ -1,0 +1,19 @@
+project:
+  type: default
+
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    embed-resources: true
+    theme: cosmo
+  pdf:
+    pdf-engine: pdflatex
+    geometry: margin=1in
+    fontsize: 11pt
+    linestretch: 1.15
+    number-sections: false
+    colorlinks: true
+
+execute:
+  enabled: false

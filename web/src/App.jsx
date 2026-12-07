@@ -720,6 +720,7 @@ export default function App() {
               ["decompose", "OPM → SPM"],
               ["inflation", "Inflation"],
               ["audit", "Verification"],
+              ["paper", "Paper"],
             ].map(([id, label]) => (
               <button
                 key={id}
@@ -1875,6 +1876,100 @@ export default function App() {
             </div>
           </div>
 
+          <div className="section-gap">
+            <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+              Published Census Bureau Benchmarks vs. povcalc (2021–2025)
+            </h2>
+            <p className="chart-sub">
+              Cross-check of <code>povcalc</code> CPS ASEC public-use outputs against published
+              Census Bureau <em>Poverty in the United States</em> reports (P60-277 through 2025
+              release) and Census HIPM working papers. Official OPM, SPM, and Table 5 marginal
+              effects match published reports to the reported decimal; HIPM differs by 0.08–0.33 pp
+              because public-use files omit county ACA rating areas.
+            </p>
+            <div className="table-scroll">
+              <table className="clean-table">
+                <thead>
+                  <tr>
+                    <th>Benchmark</th>
+                    <th>Source</th>
+                    <th className="num">Published</th>
+                    <th className="num">povcalc</th>
+                    <th className="num">Diff</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(() => {
+                    const getMargM = (yrKey, needle) => {
+                      const rows = summary.marginal_element_effects?.[yrKey] || [];
+                      const row = rows.find((r) => r.label.includes(needle));
+                      const popM = (summary.presets?.[yrKey]?.spm?.universe_thousands || 0) / 1000;
+                      return row ? (row.effect_all_pp / 100) * popM : null;
+                    };
+                    const benchRows = [
+                      ["2025 OPM (All persons)", "Census P60 (2025)", 10.2, summary.presets["2025"].opm.all_pct, "pct"],
+                      ["2025 OPM (Children <18)", "Census P60 (2025)", 13.4, summary.presets["2025"].opm.child_pct, "pct"],
+                      ["2025 OPM (Older adults 65+)", "Census P60 (2025)", 9.8, summary.presets["2025"].opm.older_adult_pct, "pct"],
+                      ["2025 SPM (All persons)", "Census P60 (2025)", 13.1, summary.presets["2025"].spm.all_pct, "pct"],
+                      ["2025 SPM (Children <18)", "Census P60 (2025)", 13.4, summary.presets["2025"].spm.child_pct, "pct"],
+                      ["2025 SPM (Older adults 65+)", "Census P60 (2025)", 15.4, summary.presets["2025"].spm.older_adult_pct, "pct"],
+                      ["2024 OPM (All persons)", "Census P60-287", 10.6, summary.presets["2024"].opm.all_pct, "pct"],
+                      ["2024 OPM (Children <18)", "Census P60-287", 14.3, summary.presets["2024"].opm.child_pct, "pct"],
+                      ["2024 SPM (All persons)", "Census P60-287", 12.9, summary.presets["2024"].spm.all_pct, "pct"],
+                      ["2023 OPM (All persons)", "Census P60-283", 11.1, summary.presets["2023"].opm.all_pct, "pct"],
+                      ["2023 SPM (All persons)", "Census P60-283", 12.9, summary.presets["2023"].spm.all_pct, "pct"],
+                      ["2022 OPM (All persons)", "Census P60-280", 11.5, summary.presets["2022"].opm.all_pct, "pct"],
+                      ["2022 SPM (All persons)", "Census P60-280", 12.4, summary.presets["2022"].spm.all_pct, "pct"],
+                      ["2021 OPM (All persons)", "Census P60-277", 11.6, summary.presets["2021"].opm.all_pct, "pct"],
+                      ["2021 SPM (All persons)", "Census P60-277", 7.8, summary.presets["2021"].spm.all_pct, "pct"],
+                      ["2025 Table 5: Social Security", "Census P60 (2025)", -28.8, getMargM("2025", "Social Security"), "m"],
+                      ["2024 Table 5: Social Security", "Census P60-287", -28.7, getMargM("2024", "Social Security"), "m"],
+                      ["2023 Table 5: Social Security", "Census P60-283", -27.6, getMargM("2023", "Social Security"), "m"],
+                      ["2023 Table 5: Medical OOP (MOOP)", "Census P60-283", 7.4, getMargM("2023", "Medical out-of-pocket"), "m"],
+                      ["2025 Table 5: SNAP", "Census P60 (2025)", -3.1, getMargM("2025", "SNAP"), "m"],
+                      ["2024 HIPM (All persons)*", "Census HIPM Paper", 14.8, summary.presets["2024"].hipm.all_pct, "pct"],
+                      ["2023 HIPM (All persons)*", "Census HIPM Paper", 14.8, summary.presets["2023"].hipm.all_pct, "pct"],
+                      ["2022 HIPM (All persons)*", "Census HIPM Paper", 14.0, summary.presets["2022"].hipm.all_pct, "pct"],
+                    ];
+                    return benchRows.map(([label, src, pub, calc, kind]) => {
+                      if (calc == null) return null;
+                      const diff = calc - pub;
+                      const pubFmt =
+                        kind === "pct"
+                          ? `${pub.toFixed(1)}%`
+                          : `${pub >= 0 ? "+" : ""}${pub.toFixed(1)}M`;
+                      const calcFmt =
+                        kind === "pct"
+                          ? `${calc.toFixed(2)}%`
+                          : `${calc >= 0 ? "+" : ""}${calc.toFixed(2)}M`;
+                      const diffFmt =
+                        kind === "pct"
+                          ? `${diff >= 0 ? "+" : ""}${diff.toFixed(2)} pp`
+                          : `${diff >= 0 ? "+" : ""}${diff.toFixed(2)}M`;
+                      const isClose =
+                        kind === "pct" ? Math.abs(diff) < 0.06 : Math.abs(diff) < 0.1;
+                      return (
+                        <tr key={`${label}-${src}`}>
+                          <td>{label}</td>
+                          <td style={{ color: "var(--muted-foreground)" }}>{src}</td>
+                          <td className="num">{pubFmt}</td>
+                          <td className="num"><strong>{calcFmt}</strong></td>
+                          <td className={`num ${isClose ? "neg" : ""}`}>{diffFmt}</td>
+                        </tr>
+                      );
+                    });
+                  })()}
+                </tbody>
+              </table>
+            </div>
+            <p className="pov-pumf-note">
+              *HIPM uses national KFF/CMS age-40 SLCSP premiums rated by the statutory 3:1 CMS ACA
+              age curve plus a national Medicare benchmark because public-use CPS ASEC omits county
+              ACA rating areas. BLS 0.82-share CE component thresholds (2021–2025) match published
+              BLS reference thresholds to &lt;$0.0001.
+            </p>
+          </div>
+
           {summary.microcosm?.audits && (
             <div className="section-gap">
               <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
@@ -1921,6 +2016,55 @@ export default function App() {
           )}
         </div>
       )}
+
+      {/* ==================== TAB 5: WORKING PAPER ==================== */}
+      {tab === "paper" && (() => {
+        const base = import.meta.env.BASE_URL || "/";
+        const paperWebHref = `${base}papers/web/index.html`;
+        const paperPdfHref = `${base}papers/us-poverty-measurement.pdf`;
+        return (
+          <div>
+            <div className="action-bar" style={{ marginBottom: 16 }}>
+              <div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
+                  Working Paper: Composable US Poverty Measurement (2021–2025)
+                </h2>
+                <p className="chart-sub" style={{ margin: 0 }}>
+                  Formal specification, exact CPS ASEC &amp; Microcosm verification proofs,
+                  published Census P60 benchmarks, and OPM–SPM Shapley decompositions.
+                </p>
+              </div>
+              <div className="inline-controls">
+                <a
+                  href={paperWebHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-outline"
+                  style={{ textDecoration: "none" }}
+                >
+                  Open full page ↗
+                </a>
+                <a
+                  href={paperPdfHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-outline"
+                  style={{ textDecoration: "none" }}
+                >
+                  Download PDF ↗
+                </a>
+              </div>
+            </div>
+            <div className="paper-frame-wrap">
+              <iframe
+                title="Composable US Poverty Measurement working paper"
+                src={paperWebHref}
+                className="paper-frame"
+              />
+            </div>
+          </div>
+        );
+      })()}
       </div>
       {tab === "explore" && liveResult && !heroVisible && (
         <div className="pov-mobile-sticky" role="status" aria-live="polite">
