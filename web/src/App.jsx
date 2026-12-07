@@ -23,6 +23,7 @@ import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
+const DATA_VERSION = "2026-12-07-v5";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -304,7 +305,6 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
-    const DATA_VERSION = "2026-12-07-v4";
     // 1. Load tiny summary & reference tables first (<50 KB over the wire) for instant first paint
     Promise.all([
       fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
@@ -325,7 +325,9 @@ export default function App() {
             pct: 0,
           });
           try {
-            const b = await fetchGzipJson(`${base}data/units_${yr}.json.gz`, (p) => {
+            const b = await fetchGzipJson(
+              `${base}data/units_${yr}.json.gz?v=${DATA_VERSION}`,
+              (p) => {
               if (!cancelled) {
                 setLoadProgress({ activeYear: yr, ...p });
               }
@@ -366,7 +368,7 @@ export default function App() {
         });
         try {
           const b = await fetchGzipJson(
-            `${base}data/units_microcosm_${yr}.json.gz`,
+            `${base}data/units_microcosm_${yr}.json.gz?v=${DATA_VERSION}`,
             (p) => {
               if (!cancelled) {
                 setMcLoadProgress({ activeYear: yr, ...p });
@@ -2172,8 +2174,8 @@ export default function App() {
       {/* ==================== TAB 5: WORKING PAPER ==================== */}
       {tab === "paper" && (() => {
         const base = import.meta.env.BASE_URL || "/";
-        const paperWebHref = `${base}papers/web/index.html?v=2026-12-07-v3`;
-        const paperPdfHref = `${base}papers/us-poverty-measurement.pdf?v=2026-12-07-v3`;
+        const paperWebHref = `${base}papers/web/index.html?v=${DATA_VERSION}`;
+        const paperPdfHref = `${base}papers/us-poverty-measurement.pdf?v=${DATA_VERSION}`;
         return (
           <div>
             <div className="action-bar" style={{ marginBottom: 16 }}>
