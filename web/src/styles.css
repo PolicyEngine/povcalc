@@ -526,3 +526,62 @@ select.clean-select {
   width: 40%;
   animation: pov-indeterminate 1.2s ease-in-out infinite;
 }
+
+/* Mobile-only sticky live readout when scrolling settings below hero */
+.pov-mobile-sticky {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .pov-mobile-sticky {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background: rgba(16, 24, 40, 0.94);
+    color: #ffffff;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+    backdrop-filter: blur(8px);
+    font-feature-settings: "tnum" 1;
+  }
+
+  .pov-mobile-sticky-main {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .pov-mobile-sticky-rate {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #9ee7df;
+  }
+
+  .pov-mobile-sticky-meta {
+    font-size: 0.78rem;
+    color: #cbd5e1;
+    white-space: nowrap;
+  }
+
+  .pov-mobile-sticky-btn {
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    border-radius: 7px;
+    padding: 5px 10px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+}

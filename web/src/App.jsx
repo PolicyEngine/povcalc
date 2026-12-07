@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
   defaultSpecForPreset,
@@ -233,6 +233,8 @@ export default function App() {
   const [showCode, setShowCode] = useState(false);
   const [codeTab, setCodeTab] = useState("python");
   const [copied, setCopied] = useState(false);
+  const [heroVisible, setHeroVisible] = useState(true);
+  const heroRef = useRef(null);
 
   const [decompMode, setDecompMode] = useState("shapley");
   const [decompAge, setDecompAge] = useState("all");
@@ -340,6 +342,17 @@ export default function App() {
     setActivePreset(preset);
     setSpec(defaultSpecForPreset(preset));
   };
+
+  useEffect(() => {
+    const el = heroRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      ([entry]) => setHeroVisible(entry.isIntersecting),
+      { threshold: 0.1 },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [tab, Boolean(liveResult)]);
 
   const codeText = useMemo(() => {
     return codeTab === "python"
@@ -1115,7 +1128,7 @@ export default function App() {
               )}
 
               {liveResult ? (
-                <div className="hero-row">
+                <div className="hero-row" ref={heroRef}>
                   <div>
                     <div className="hero-number">{liveResult.all_pct.toFixed(2)}%</div>
                     <div className="hero-caption">
@@ -1541,6 +1554,28 @@ export default function App() {
         </div>
       )}
       </div>
+      {tab === "explore" && liveResult && !heroVisible && (
+        <div className="pov-mobile-sticky" role="status" aria-live="polite">
+          <div className="pov-mobile-sticky-main">
+            <span className="pov-mobile-sticky-rate">
+              {liveResult.all_pct.toFixed(2)}%
+            </span>
+            <span className="pov-mobile-sticky-meta">
+              {year} · {(liveResult.poor_thousands / 1000).toFixed(1)}M ·{" "}
+              {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs SPM
+            </span>
+          </div>
+          <button
+            type="button"
+            className="pov-mobile-sticky-btn"
+            onClick={() =>
+              heroRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }
+          >
+            Chart ↑
+          </button>
+        </div>
+      )}
     </PolicyEngineShell>
   );
 }
