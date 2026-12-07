@@ -92,48 +92,51 @@ export function TrendChart({ years, series }) {
             {yr}
           </text>
         ))}
-        {series.map((s) => {
-          const pts = s.values
-            .map((v, i) => (v == null ? null : { x: xOf(i), y: yOf(v), v, yr: years[i] }))
-            .filter(Boolean);
-          if (pts.length === 0) return null;
-          const d = pts
-            .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-            .join(" ");
-          return (
-            <g key={s.name}>
-              <path
-                d={d}
-                fill="none"
-                stroke={s.color}
-                strokeWidth={s.dashed ? 2 : 3}
-                strokeDasharray={s.dashed ? "5 4" : undefined}
-              />
-              {pts.map((p, i) => (
-                <g key={i}>
-                  <circle cx={p.x} cy={p.y} r={s.dashed ? 3 : 4.2} fill={s.color}>
-                    <title>{`${s.name} (${p.yr}): ${p.v.toFixed(2)}%`}</title>
-                  </circle>
-                  {!s.dashed && i < pts.length - 1 && (
-                    <text
-                      x={p.x}
-                      y={p.y - 9}
-                      textAnchor="middle"
-                      fontSize="11"
-                      fontWeight="700"
-                      fill={s.color}
-                      stroke="#ffffff"
-                      strokeWidth="3.5"
-                      paintOrder="stroke"
-                    >
-                      {p.v.toFixed(2)}%
-                    </text>
-                  )}
-                </g>
-              ))}
-            </g>
-          );
-        })}
+        {(() => {
+          const solidCount = series.filter((s) => !s.dashed).length;
+          return series.map((s) => {
+            const pts = s.values
+              .map((v, i) => (v == null ? null : { x: xOf(i), y: yOf(v), v, yr: years[i] }))
+              .filter(Boolean);
+            if (pts.length === 0) return null;
+            const d = pts
+              .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+              .join(" ");
+            return (
+              <g key={s.name}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={s.color}
+                  strokeWidth={s.dashed ? 2 : 3}
+                  strokeDasharray={s.dashed ? "5 4" : undefined}
+                />
+                {pts.map((p, i) => (
+                  <g key={i}>
+                    <circle cx={p.x} cy={p.y} r={s.dashed ? 3 : 4.2} fill={s.color}>
+                      <title>{`${s.name} (${p.yr}): ${p.v.toFixed(2)}%`}</title>
+                    </circle>
+                    {!s.dashed && solidCount === 1 && i < pts.length - 1 && (
+                      <text
+                        x={p.x}
+                        y={p.y - 9}
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="700"
+                        fill={s.color}
+                        stroke="#ffffff"
+                        strokeWidth="3.5"
+                        paintOrder="stroke"
+                      >
+                        {p.v.toFixed(2)}%
+                      </text>
+                    )}
+                  </g>
+                ))}
+              </g>
+            );
+          });
+        })()}
         {endLabels.map((el) => (
           <text
             key={el.name}

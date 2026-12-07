@@ -181,7 +181,7 @@ export default function App() {
   const [activePreset, setActivePreset] = useState("spm");
   const [spec, setSpec] = useState(() => defaultSpecForPreset("spm"));
   const [variantSelect, setVariantSelect] = useState("");
-  const [breakdown, setBreakdown] = useState("age");
+  const [breakdown, setBreakdown] = useState("overall");
   const [openGroup, setOpenGroup] = useState(null);
   const [showCode, setShowCode] = useState(false);
   const [codeTab, setCodeTab] = useState("python");
@@ -226,15 +226,20 @@ export default function App() {
     return evaluateBundle(bundles[year], refData, spec);
   }, [bundles, refData, spec, year]);
 
-  const liveSeries = useMemo(() => {
+  const liveYearResults = useMemo(() => {
     if (!refData) return YEARS.map(() => null);
     return YEARS.map((yr) => {
       if (!bundles[yr]) return null;
       const r = evaluateBundle(bundles[yr], refData, spec);
       if (!r.tax_model_available || !r.transfer_source_available) return null;
-      return r.all_pct;
+      return r;
     });
   }, [bundles, refData, spec]);
+
+  const liveSeries = useMemo(
+    () => liveYearResults.map((r) => (r ? r.all_pct : null)),
+    [liveYearResults],
+  );
 
   const updateToggle = (key, value) => {
     setVariantSelect("");
@@ -329,23 +334,103 @@ export default function App() {
     "include_child_support_received",
   ];
 
+  const chartSeries =
+    breakdown === "overall"
+      ? [
+          {
+            name: "Official OPM",
+            color: "#94a3b8",
+            dashed: true,
+            values: YEARS.map((yr) => summary.presets[String(yr)].opm.all_pct),
+          },
+          {
+            name: "Official SPM",
+            color: "#0ea5e9",
+            dashed: true,
+            values: YEARS.map((yr) => summary.presets[String(yr)].spm.all_pct),
+          },
+          {
+            name: "Selected measure",
+            color: "#2c7a7b",
+            values: liveSeries,
+          },
+        ]
+      : breakdown === "age"
+        ? [
+            {
+              name: "Children (<18)",
+              color: "#2c7a7b",
+              values: liveYearResults.map((r) => (r ? r.child_pct : null)),
+            },
+            {
+              name: "Working-age (18–64)",
+              color: "#0ea5e9",
+              values: liveYearResults.map((r) => (r ? r.working_age_pct : null)),
+            },
+            {
+              name: "Older adults (65+)",
+              color: "#d97706",
+              values: liveYearResults.map((r) => (r ? r.older_adult_pct : null)),
+            },
+          ]
+        : breakdown === "housing"
+          ? [
+              {
+                name: "Renters",
+                color: "#b91c1c",
+                values: liveYearResults.map((r) => (r ? r.renter_pct : null)),
+              },
+              {
+                name: "Owners (mortgage)",
+                color: "#0ea5e9",
+                values: liveYearResults.map((r) =>
+                  r ? r.owner_with_mortgage_pct : null,
+                ),
+              },
+              {
+                name: "Owners (no mortgage)",
+                color: "#2c7a7b",
+                values: liveYearResults.map((r) =>
+                  r ? r.owner_without_mortgage_pct : null,
+                ),
+              },
+            ]
+          : [
+              {
+                name: "Uninsured",
+                color: "#b91c1c",
+                values: liveYearResults.map((r) => (r ? r.uninsured_pct : null)),
+              },
+              {
+                name: "Insured",
+                color: "#2c7a7b",
+                values: liveYearResults.map((r) => (r ? r.insured_pct : null)),
+              },
+            ];
+
   const breakdownStats =
     breakdown === "age"
       ? [
-          ["Children (<18)", liveResult.child_pct],
-          ["Working (18–64)", liveResult.working_age_pct],
-          ["Older (65+)", liveResult.older_adult_pct],
+          ["Children (<18)", liveResult.child_pct, "#2c7a7b"],
+          ["Working-age (18–64)", liveResult.working_age_pct, "#0ea5e9"],
+          ["Older adults (65+)", liveResult.older_adult_pct, "#d97706"],
         ]
       : breakdown === "housing"
         ? [
-            ["Owner (mortgage)", liveResult.owner_with_mortgage_pct],
-            ["Owner (no mortgage)", liveResult.owner_without_mortgage_pct],
-            ["Renter", liveResult.renter_pct],
+            ["Renters", liveResult.renter_pct, "#b91c1c"],
+            ["Owners (mortgage)", liveResult.owner_with_mortgage_pct, "#0ea5e9"],
+            ["Owners (no mortgage)", liveResult.owner_without_mortgage_pct, "#2c7a7b"],
           ]
-        : [
-            ["Insured", liveResult.insured_pct],
-            ["Uninsured", liveResult.uninsured_pct],
-          ];
+        : breakdown === "health"
+          ? [
+              ["Uninsured", liveResult.uninsured_pct, "#b91c1c"],
+              ["Insured", liveResult.insured_pct, "#2c7a7b"],
+            ]
+          : [
+              ["Children (<18)", liveResult.child_pct, null],
+              ["Working-age (18–64)", liveResult.working_age_pct, null],
+              ["Older adults (65+)", liveResult.older_adult_pct, null],
+            ];
 
   return (
     <PolicyEngineShell country="us">
@@ -932,15 +1017,54 @@ export default function App() {
                     {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs SPM
                   </div>
                 </div>
-                <div className="breakdown-panel">
-                  <div className="segment sm">
+                <div className="stat-line">
+                  {breakdownStats.map(([lbl, val, dotColor]) => (
+                    <div className="stat-item" key={lbl}>
+                      <div className="k">
+                        {dotColor && (
+                          <span
+                            style={{
+                              display: "inline-block",
+                              width: 7,
+                              height: 7,
+                              borderRadius: "50%",
+                              background: dotColor,
+                              marginRight: 5,
+                              verticalAlign: "middle",
+                            }}
+                          />
+                        )}
+                        {lbl}
+                      </div>
+                      <div className="v">{val.toFixed(2)}%</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="chart-block">
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    marginBottom: 4,
+                  }}
+                >
+                  <h2 style={{ margin: 0 }}>2021–2025 Poverty Rate</h2>
+                  <div className="segment sm" role="tablist" aria-label="Chart breakdown">
                     {[
-                      ["age", "Age"],
-                      ["housing", "Housing"],
-                      ["health", "Insurance"],
+                      ["overall", "Overall"],
+                      ["age", "By age"],
+                      ["housing", "By housing"],
+                      ["health", "By insurance"],
                     ].map(([k, lbl]) => (
                       <button
                         key={k}
+                        role="tab"
+                        aria-selected={breakdown === k}
                         className={breakdown === k ? "active" : ""}
                         onClick={() => setBreakdown(k)}
                       >
@@ -948,44 +1072,17 @@ export default function App() {
                       </button>
                     ))}
                   </div>
-                  <div className="stat-line">
-                    {breakdownStats.map(([lbl, val]) => (
-                      <div className="stat-item" key={lbl}>
-                        <div className="k">{lbl}</div>
-                        <div className="v">{val.toFixed(2)}%</div>
-                      </div>
-                    ))}
-                  </div>
                 </div>
-              </div>
-
-              <div className="chart-block">
-                <h2>2021–2025 Poverty Rate</h2>
                 <p className="chart-sub">
-                  Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC.
+                  {breakdown === "overall"
+                    ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC."
+                    : breakdown === "age"
+                      ? "Selected measure broken down by age group across CPS ASEC (2021–2025)."
+                      : breakdown === "housing"
+                        ? "Selected measure broken down by housing tenure across CPS ASEC (2021–2025)."
+                        : "Selected measure broken down by health insurance coverage across CPS ASEC (2021–2025)."}
                 </p>
-                <TrendChart
-                  years={YEARS}
-                  series={[
-                    {
-                      name: "Official OPM",
-                      color: "#94a3b8",
-                      dashed: true,
-                      values: YEARS.map((yr) => summary.presets[String(yr)].opm.all_pct),
-                    },
-                    {
-                      name: "Official SPM",
-                      color: "#0ea5e9",
-                      dashed: true,
-                      values: YEARS.map((yr) => summary.presets[String(yr)].spm.all_pct),
-                    },
-                    {
-                      name: "Selected measure",
-                      color: "#2c7a7b",
-                      values: liveSeries,
-                    },
-                  ]}
-                />
+                <TrendChart years={YEARS} series={chartSeries} />
               </div>
 
               <div className="drawer">
