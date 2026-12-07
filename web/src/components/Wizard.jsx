@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { defaultSpecForPreset } from "../engine/povEngine.js";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -270,6 +270,7 @@ export function Wizard({
   onDone,
 }) {
   const [showCashDetails, setShowCashDetails] = useState(false);
+  const savedCohabFlagsRef = useRef(null);
   const clampedStep = Math.max(0, Math.min(step, WIZARD_STEPS.length - 1));
   const current = WIZARD_STEPS[clampedStep];
   const isLast = clampedStep === WIZARD_STEPS.length - 1;
@@ -286,8 +287,11 @@ export function Wizard({
 
   function applyUnitMode(mode) {
     if (mode === "extended") {
+      const restored = savedCohabFlagsRef.current || {};
+      savedCohabFlagsRef.current = null;
       setSpecBulk((prev) => ({
         ...prev,
+        ...restored,
         pool_related_subfamilies: true,
         pool_cohabiting_partners: true,
         pool_foster_children: true,
@@ -295,6 +299,18 @@ export function Wizard({
         exclude_unrelated_children_under_15: false,
       }));
     } else if (mode === "legal_family") {
+      if (spec.pool_cohabiting_partners) {
+        savedCohabFlagsRef.current = {
+          include_snap: spec.include_snap,
+          include_housing_subsidies: spec.include_housing_subsidies,
+          include_school_lunch: spec.include_school_lunch,
+          include_liheap: spec.include_liheap,
+          include_wic: spec.include_wic,
+          include_broadband_subsidies: spec.include_broadband_subsidies,
+          deduct_work_and_childcare: spec.deduct_work_and_childcare,
+          deduct_child_support_paid: spec.deduct_child_support_paid,
+        };
+      }
       setSpecBulk((prev) => ({
         ...prev,
         pool_related_subfamilies: true,
@@ -312,6 +328,18 @@ export function Wizard({
         deduct_child_support_paid: false,
       }));
     } else {
+      if (spec.pool_cohabiting_partners) {
+        savedCohabFlagsRef.current = {
+          include_snap: spec.include_snap,
+          include_housing_subsidies: spec.include_housing_subsidies,
+          include_school_lunch: spec.include_school_lunch,
+          include_liheap: spec.include_liheap,
+          include_wic: spec.include_wic,
+          include_broadband_subsidies: spec.include_broadband_subsidies,
+          deduct_work_and_childcare: spec.deduct_work_and_childcare,
+          deduct_child_support_paid: spec.deduct_child_support_paid,
+        };
+      }
       setSpecBulk((prev) => ({
         ...prev,
         pool_related_subfamilies: false,
@@ -562,12 +590,10 @@ export function Wizard({
               <div className="wiz-subsection">
                 <span className="wiz-label">Tax &amp; transfer model</span>
                 <div className="wiz-chip-group">
-                  <span className="wiz-chip selected" style={{ cursor: "default" }}>
+                  <span className="wiz-info-badge">
                     PolicyEngine US (calculated)
                   </span>
-                  <span className="wiz-chip selected" style={{ cursor: "default" }}>
-                    Calibrated take-up
-                  </span>
+                  <span className="wiz-info-badge">Calibrated take-up</span>
                 </div>
                 <p className="wiz-note">
                   Microcosm fuses CPS, IRS PUF, ACS, SIPP &amp; SCF with

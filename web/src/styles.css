@@ -950,6 +950,18 @@ select.clean-select {
   color: #ffffff;
 }
 
+.wiz-info-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-teal-200);
+  background: var(--color-teal-50);
+  color: var(--primary);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .wiz-two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
