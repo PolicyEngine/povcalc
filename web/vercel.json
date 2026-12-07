@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "VITE_BASE_PATH=/poverty/ npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/poverty", "destination": "/" },
+    { "source": "/poverty/", "destination": "/" },
+    { "source": "/poverty/:path*", "destination": "/:path*" }
+  ],
+  "headers": [
+    {
+      "source": "/data/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/poverty/data/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    }
+  ]
+}

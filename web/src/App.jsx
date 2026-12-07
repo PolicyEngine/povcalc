@@ -193,10 +193,11 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    const base = import.meta.env.BASE_URL || "/";
     Promise.all([
-      fetch("/data/summary.json").then((r) => r.json()),
-      fetch("/data/reference.json").then((r) => r.json()),
-      fetchGzipJson("/data/units_2025.json.gz"),
+      fetch(`${base}data/summary.json`).then((r) => r.json()),
+      fetch(`${base}data/reference.json`).then((r) => r.json()),
+      fetchGzipJson(`${base}data/units_2025.json.gz`),
     ])
       .then(([sum, ref, b25]) => {
         if (cancelled) return;
@@ -204,7 +205,7 @@ export default function App() {
         setRefData(ref);
         setBundles({ 2025: b25 });
         [2024, 2023, 2022, 2021].forEach((yr) => {
-          fetchGzipJson(`/data/units_${yr}.json.gz`)
+          fetchGzipJson(`${base}data/units_${yr}.json.gz`)
             .then((b) => {
               if (!cancelled) setBundles((prev) => ({ ...prev, [yr]: b }));
             })
@@ -344,7 +345,16 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="wordmark">povcalc</div>
+        <div className="wordmark" style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+          <a
+            href="https://policyengine.org"
+            style={{ color: "var(--accent)", textDecoration: "none", fontWeight: 700 }}
+          >
+            PolicyEngine
+          </a>
+          <span style={{ color: "var(--border)", fontWeight: 400 }}>/</span>
+          <span>Poverty</span>
+        </div>
         <nav className="nav">
           {[
             ["explore", "Explore"],
