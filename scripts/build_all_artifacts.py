@@ -118,6 +118,8 @@ def policyengine_us_label(build: dict) -> str:
     if build.get("editable"):
         return f"{version} (dev build {commit})"
     return version
+
+
 WEB_DATA_DIR = REPO / "web" / "public" / "data"
 
 

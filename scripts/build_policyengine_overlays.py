@@ -51,7 +51,10 @@ OVERLAY_CACHE_DIR = Path(
 )
 
 PE_BUILD_OUT = (
-    Path(__file__).resolve().parent.parent / "povcalc" / "data" / "policyengine_us_build.json"
+    Path(__file__).resolve().parent.parent
+    / "povcalc"
+    / "data"
+    / "policyengine_us_build.json"
 )
 
 
@@ -503,7 +506,8 @@ def main() -> None:
 
     OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     PE_BUILD_OUT.write_text(
-        json.dumps(policyengine_us_provenance(), indent=1) + "\n", encoding="utf-8"
+        json.dumps(policyengine_us_provenance(), indent=1) + "\n",
+        encoding="utf-8",
     )
     years = (
         [int(a) for a in sys.argv[1:]]
