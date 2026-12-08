@@ -1,6 +1,6 @@
 """Verified CPS ASEC public-use loader and diff-zero microdata auditor.
 
-Supports reference years 2019-2025 (survey years 2020-2026) with pinned
+Supports reference years 2018-2025 (survey years 2019-2026) with pinned
 SHA-256 checksums. Reconstructs every OPM and SPM microdata variable from
 person, family, and household records and audits every identity row by row.
 """
@@ -26,6 +26,18 @@ from .reference import (
 )
 
 ASEC_RELEASES: Dict[int, Dict[str, object]] = {
+    2018: {
+        "survey_year": 2019,
+        "zip_name": "asecpub19csv.zip",
+        "url": (
+            "https://www2.census.gov/programs-surveys/cps/datasets/"
+            "2019/march/asecpub19csv.zip"
+        ),
+        "bytes": 183520738,
+        "sha256": (
+            "88d8688ac5e5a1d4d4bd9daf72946d8fd34edda9360b3bbfde602d6ca55fb604"
+        ),
+    },
     2019: {
         "survey_year": 2020,
         "zip_name": "asecpub20csv.zip",
@@ -399,7 +411,9 @@ def assemble_asec_microdata(
     ).astype(np.int64)
 
     # Bottom-up person-level sums from the 21 money-income components
-    out["raw_earnings"] = out[list(EARNINGS_COLUMNS)].sum(axis=1).astype(np.int64)
+    out["raw_earnings"] = (
+        out[list(EARNINGS_COLUMNS)].sum(axis=1).astype(np.int64)
+    )
     out["raw_other_income"] = (
         out[list(OTHER_INCOME_COLUMNS)].sum(axis=1).astype(np.int64)
     )
@@ -408,18 +422,19 @@ def assemble_asec_microdata(
     ).astype(np.int64)
 
     # OPM unit reconstruction strictly from person records
-    out["rec_pov_univ"] = (~((out["FTYPE"] == 5) & (out["A_AGE"] < 15))).astype(
-        np.int64
-    )
+    out["rec_pov_univ"] = (
+        ~((out["FTYPE"] == 5) & (out["A_AGE"] < 15))
+    ).astype(np.int64)
     out["rec_opm_nper"] = (
         out.groupby("opm_unit_id")["P_SEQ"].transform("count").astype(np.int64)
     )
-    is_opm_head = (
-        (out["FTYPE"].isin([1, 4]) & (out["FAMREL"] == 1))
-        | out["FTYPE"].isin([2, 5])
-    )
+    is_opm_head = (out["FTYPE"].isin([1, 4]) & (out["FAMREL"] == 1)) | out[
+        "FTYPE"
+    ].isin([2, 5])
     out["rec_opm_head_count"] = (
-        is_opm_head.groupby(out["opm_unit_id"]).transform("sum").astype(np.int64)
+        is_opm_head.groupby(out["opm_unit_id"])
+        .transform("sum")
+        .astype(np.int64)
     )
     out["rec_opm_head_age"] = (
         out["A_AGE"]
@@ -434,7 +449,9 @@ def assemble_asec_microdata(
         & (~(out["FTYPE"].isin([1, 4]) & out["FAMREL"].isin([1, 2])))
     )
     out["rec_opm_relu18_raw"] = (
-        is_rel_kid.groupby(out["opm_unit_id"]).transform("sum").astype(np.int64)
+        is_rel_kid.groupby(out["opm_unit_id"])
+        .transform("sum")
+        .astype(np.int64)
     )
     out["rec_opm_relu18"] = np.minimum(out["rec_opm_relu18_raw"], 9)
     out["rec_opm_raw21_sum"] = (
@@ -465,7 +482,9 @@ def assemble_asec_microdata(
         ("CSP_VAL", "csp_rec"),
     ):
         out[f"opm_{short}"] = (
-            out.groupby("opm_unit_id")[src_col].transform("sum").astype(np.int64)
+            out.groupby("opm_unit_id")[src_col]
+            .transform("sum")
+            .astype(np.int64)
         )
         out[f"spm_{short}"] = (
             out.groupby("SPM_ID")[src_col].transform("sum").astype(np.int64)
@@ -532,8 +551,12 @@ def assemble_asec_microdata(
         (~is_hisp) & (~np.isin(race_code, [1, 2, 4])) & (race_code > 0)
     ).astype(np.int64)
     # Metro/non-metro status (GTMETSTA: 1=metropolitan, 2=non-metropolitan, 3=not identified)
-    out["is_metro"] = (out["GTMETSTA"].to_numpy(dtype=np.int64) == 1).astype(np.int64)
-    out["is_nonmetro"] = (out["GTMETSTA"].to_numpy(dtype=np.int64) == 2).astype(np.int64)
+    out["is_metro"] = (out["GTMETSTA"].to_numpy(dtype=np.int64) == 1).astype(
+        np.int64
+    )
+    out["is_nonmetro"] = (
+        out["GTMETSTA"].to_numpy(dtype=np.int64) == 2
+    ).astype(np.int64)
 
     # Health-Inclusive Poverty Measure (HIPM) health-insurance need & benefit
     # using 51-state ACA SLCSP benchmarks + NY/VT/MA/DC statutory curves + ACA 3-child (<21) cap
@@ -557,18 +580,24 @@ def assemble_asec_microdata(
 
     # Enforce statutory ACA 3-child rating cap (45 CFR 147.102): at most 3 non-Medicare
     # children under age 21 per sharing unit are rated in ACA premium benchmarks.
-    def _apply_aca_3child_cap(hin_raw: np.ndarray, unit_ids: pd.Series) -> np.ndarray:
+    def _apply_aca_3child_cap(
+        hin_raw: np.ndarray, unit_ids: pd.Series
+    ) -> np.ndarray:
         is_aca_child = (~is_medicare) & (age_arr < 21)
         if not is_aca_child.any():
             return hin_raw
         capped = hin_raw.copy()
         child_idx = np.flatnonzero(is_aca_child)
         # Sort by unit_id asc, hin_raw desc so the 3 highest-rated children are kept
-        order = np.lexsort((-hin_raw[child_idx], unit_ids.to_numpy()[child_idx]))
+        order = np.lexsort(
+            (-hin_raw[child_idx], unit_ids.to_numpy()[child_idx])
+        )
         sorted_idx = child_idx[order]
         sorted_u = unit_ids.to_numpy()[sorted_idx]
         _, first_pos = np.unique(sorted_u, return_index=True)
-        group_starts = np.repeat(first_pos, np.diff(np.append(first_pos, len(sorted_u))))
+        group_starts = np.repeat(
+            first_pos, np.diff(np.append(first_pos, len(sorted_u)))
+        )
         ranks = np.arange(len(sorted_u)) - group_starts
         drop_idx = sorted_idx[ranks >= 3]
         capped[drop_idx] = 0.0
@@ -584,10 +613,9 @@ def assemble_asec_microdata(
     # MOOP cap ($6,700-$9,350), or $0 for Medicaid / dual-eligible enrollees (MCAID == 1)
     moop_cap_noneld = float(yr_cfg["aca_oop_max_individual"])
     moop_cap_mcare = float(yr_cfg["medicare_ma_moop_cap_individual"])
-    person_nonprem_moop = (
-        out["PMED_VAL"].to_numpy(dtype=np.float64)
-        + out["POTC_VAL"].to_numpy(dtype=np.float64)
-    )
+    person_nonprem_moop = out["PMED_VAL"].to_numpy(dtype=np.float64) + out[
+        "POTC_VAL"
+    ].to_numpy(dtype=np.float64)
     person_moop_cap = np.where(
         is_medicaid,
         0.0,
@@ -600,27 +628,26 @@ def assemble_asec_microdata(
     )
     # Include both private/other premiums (PHIP_VAL) and Medicare Part B premiums (PEMCPREM),
     # matching SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL) to $0 across 2019-2025.
-    person_prem = (
-        out["PHIP_VAL"].to_numpy(dtype=np.float64)
-        + out["PEMCPREM"].to_numpy(dtype=np.float64)
-    )
+    person_prem = out["PHIP_VAL"].to_numpy(dtype=np.float64) + out[
+        "PEMCPREM"
+    ].to_numpy(dtype=np.float64)
 
     out["hipm_person_hin"] = person_hin_spm
     out["hipm_person_hib"] = person_hib_spm
     out["hipm_person_prem"] = person_prem
     out["hipm_person_nonprem_moop"] = person_hipm_nonprem
-    out["hipm_unit_hin"] = (
-        out.groupby("SPM_ID")["hipm_person_hin"].transform("sum")
+    out["hipm_unit_hin"] = out.groupby("SPM_ID")["hipm_person_hin"].transform(
+        "sum"
     )
-    out["hipm_unit_hib"] = (
-        out.groupby("SPM_ID")["hipm_person_hib"].transform("sum")
+    out["hipm_unit_hib"] = out.groupby("SPM_ID")["hipm_person_hib"].transform(
+        "sum"
     )
-    out["hipm_unit_prem"] = (
-        out.groupby("SPM_ID")["hipm_person_prem"].transform("sum")
-    )
-    out["hipm_unit_nonprem_moop"] = (
-        out.groupby("SPM_ID")["hipm_person_nonprem_moop"].transform("sum")
-    )
+    out["hipm_unit_prem"] = out.groupby("SPM_ID")[
+        "hipm_person_prem"
+    ].transform("sum")
+    out["hipm_unit_nonprem_moop"] = out.groupby("SPM_ID")[
+        "hipm_person_nonprem_moop"
+    ].transform("sum")
     out["person_moop_total"] = (
         out["PHIP_VAL"].to_numpy(dtype=np.float64)
         + out["PEMCPREM"].to_numpy(dtype=np.float64)
@@ -629,16 +656,24 @@ def assemble_asec_microdata(
     )
     # Related-family (OPM unit) aggregations of person-level taxes, MOOP, and health flows
     out["opm_fedtax"] = (
-        out.groupby("opm_unit_id")["FEDTAX_AC"].transform("sum").astype(np.int64)
+        out.groupby("opm_unit_id")["FEDTAX_AC"]
+        .transform("sum")
+        .astype(np.int64)
     )
     out["opm_fedtax_bc"] = (
-        out.groupby("opm_unit_id")["FEDTAX_BC"].transform("sum").astype(np.int64)
+        out.groupby("opm_unit_id")["FEDTAX_BC"]
+        .transform("sum")
+        .astype(np.int64)
     )
     out["opm_eitc"] = (
-        out.groupby("opm_unit_id")["EIT_CRED"].transform("sum").astype(np.int64)
+        out.groupby("opm_unit_id")["EIT_CRED"]
+        .transform("sum")
+        .astype(np.int64)
     )
     out["opm_actc"] = (
-        out.groupby("opm_unit_id")["ACTC_CRD"].transform("sum").astype(np.int64)
+        out.groupby("opm_unit_id")["ACTC_CRD"]
+        .transform("sum")
+        .astype(np.int64)
     )
     out["opm_other_credits"] = (
         (out["opm_fedtax_bc"] - out["opm_fedtax"])
@@ -646,33 +681,47 @@ def assemble_asec_microdata(
         - out["opm_actc"]
     ).astype(np.int64)
     out["opm_sttax"] = (
-        out.groupby("opm_unit_id")["STATETAX_A"].transform("sum").astype(np.int64)
+        out.groupby("opm_unit_id")["STATETAX_A"]
+        .transform("sum")
+        .astype(np.int64)
     )
     out["opm_fica"] = (
         out.groupby("opm_unit_id")["FICA"].transform("sum").astype(np.int64)
     )
-    out["opm_moop"] = (
-        out.groupby("opm_unit_id")["person_moop_total"].transform("sum")
-    )
+    out["opm_moop"] = out.groupby("opm_unit_id")[
+        "person_moop_total"
+    ].transform("sum")
     out["opm_unit_hin"] = (
-        pd.Series(person_hin_opm, index=out.index).groupby(out["opm_unit_id"]).transform("sum")
+        pd.Series(person_hin_opm, index=out.index)
+        .groupby(out["opm_unit_id"])
+        .transform("sum")
     )
     out["opm_unit_hib"] = (
-        pd.Series(person_hib_opm, index=out.index).groupby(out["opm_unit_id"]).transform("sum")
+        pd.Series(person_hib_opm, index=out.index)
+        .groupby(out["opm_unit_id"])
+        .transform("sum")
     )
-    out["opm_unit_prem"] = (
-        out.groupby("opm_unit_id")["hipm_person_prem"].transform("sum")
-    )
-    out["opm_unit_nonprem_moop"] = (
-        out.groupby("opm_unit_id")["hipm_person_nonprem_moop"].transform("sum")
-    )
+    out["opm_unit_prem"] = out.groupby("opm_unit_id")[
+        "hipm_person_prem"
+    ].transform("sum")
+    out["opm_unit_nonprem_moop"] = out.groupby("opm_unit_id")[
+        "hipm_person_nonprem_moop"
+    ].transform("sum")
     out["is_insured"] = is_insured.astype(np.int64)
 
     # Household survey-reported SNAP (HFDVAL) & LIHEAP (HENGVAL) allocated proportionally
     # by unit size within PH_SEQ (prevents double-counting in multi-unit households)
-    hh_nper = out.groupby("PH_SEQ")["P_SEQ"].transform("count").to_numpy(dtype=np.float64)
-    spm_share = out["SPM_NUMPER"].to_numpy(dtype=np.float64) / np.where(hh_nper > 0, hh_nper, 1.0)
-    opm_share = out["rec_opm_nper"].to_numpy(dtype=np.float64) / np.where(hh_nper > 0, hh_nper, 1.0)
+    hh_nper = (
+        out.groupby("PH_SEQ")["P_SEQ"]
+        .transform("count")
+        .to_numpy(dtype=np.float64)
+    )
+    spm_share = out["SPM_NUMPER"].to_numpy(dtype=np.float64) / np.where(
+        hh_nper > 0, hh_nper, 1.0
+    )
+    opm_share = out["rec_opm_nper"].to_numpy(dtype=np.float64) / np.where(
+        hh_nper > 0, hh_nper, 1.0
+    )
     hfd = out["HFDVAL"].to_numpy(dtype=np.float64)
     heng = out["HENGVAL"].to_numpy(dtype=np.float64)
     out["spm_reported_snap"] = np.round(hfd * spm_share).astype(np.int64)
@@ -681,6 +730,14 @@ def assemble_asec_microdata(
     out["opm_reported_liheap"] = np.round(heng * opm_share).astype(np.int64)
 
     return out.reset_index(drop=True)
+
+
+def find_zip_member(archive: zipfile.ZipFile, filename: str) -> str:
+    """Locate ``filename`` at root or inside a nested directory in ``archive``."""
+    for name in archive.namelist():
+        if name == filename or name.endswith(f"/{filename}"):
+            return name
+    raise KeyError(f"{filename!r} not found in archive {archive.filename}")
 
 
 def load_asec_microdata(
@@ -696,11 +753,17 @@ def load_asec_microdata(
     yy = f"{sy % 100:02d}"
     want_person = set(PERSON_CORE_COLUMNS) | set(OPTIONAL_PERSON_COLUMNS)
     with zipfile.ZipFile(path) as archive:
-        with archive.open(f"pppub{yy}.csv") as handle:
+        with archive.open(
+            find_zip_member(archive, f"pppub{yy}.csv")
+        ) as handle:
             persons = pd.read_csv(handle, usecols=lambda c: c in want_person)
-        with archive.open(f"ffpub{yy}.csv") as handle:
+        with archive.open(
+            find_zip_member(archive, f"ffpub{yy}.csv")
+        ) as handle:
             families = pd.read_csv(handle, usecols=list(FAMILY_COLUMNS))
-        with archive.open(f"hhpub{yy}.csv") as handle:
+        with archive.open(
+            find_zip_member(archive, f"hhpub{yy}.csv")
+        ) as handle:
             households = pd.read_csv(handle, usecols=list(HOUSEHOLD_COLUMNS))
     return assemble_asec_microdata(
         persons, families, households, reference_year=reference_year
@@ -820,7 +883,9 @@ def verify_microdata_identities(df: pd.DataFrame) -> MicrodataAudit:
             (df.loc[in_u, "rec_opm_head_count"] != 1).sum()
         ),
         opm_nper_mismatches=int(
-            (df.loc[in_u, "rec_opm_nper"] != df.loc[in_u, "opm_fpersons"]).sum()
+            (
+                df.loc[in_u, "rec_opm_nper"] != df.loc[in_u, "opm_fpersons"]
+            ).sum()
         ),
         opm_relu18_mismatches=int(
             (
@@ -835,7 +900,8 @@ def verify_microdata_identities(df: pd.DataFrame) -> MicrodataAudit:
         person_ptotval_unexplained_mismatches=ptot_unexp,
         opm_ftotval_vs_raw21_mismatches=int(
             (
-                df.loc[in_u, "rec_opm_raw21_sum"] != df.loc[in_u, "opm_ftotval"]
+                df.loc[in_u, "rec_opm_raw21_sum"]
+                != df.loc[in_u, "opm_ftotval"]
             ).sum()
         ),
         opm_ftotval_vs_ptotval_mismatches=int((ptot_ftot_diff != 0).sum()),
@@ -868,7 +934,5 @@ def verify_microdata_identities(df: pd.DataFrame) -> MicrodataAudit:
         spm_resources_mismatches=int(
             (df["rec_spm_resources"] != df["SPM_RESOURCES"]).sum()
         ),
-        spm_poor_mismatches=int(
-            (df["rec_spm_poor"] != df["SPM_POOR"]).sum()
-        ),
+        spm_poor_mismatches=int((df["rec_spm_poor"] != df["SPM_POOR"]).sum()),
     )

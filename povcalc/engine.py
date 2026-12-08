@@ -72,12 +72,20 @@ def load_cached_overlays(
     cache_dir: Optional[Path] = None,
 ) -> Dict[str, pd.DataFrame]:
     """Load any precomputed TAXSIM / PolicyEngine overlays cached for ``reference_year``."""
-    base = default_overlay_cache_dir() if cache_dir is None else Path(cache_dir)
+    base = (
+        default_overlay_cache_dir() if cache_dir is None else Path(cache_dir)
+    )
     out: Dict[str, pd.DataFrame] = {}
     candidates = (
         ("taxsim", base / f"taxsim_{reference_year}.csv.gz"),
-        ("policyengine_tax", base / f"policyengine_tax_{reference_year}.csv.gz"),
-        ("policyengine_transfer", base / f"policyengine_transfer_{reference_year}.csv.gz"),
+        (
+            "policyengine_tax",
+            base / f"policyengine_tax_{reference_year}.csv.gz",
+        ),
+        (
+            "policyengine_transfer",
+            base / f"policyengine_transfer_{reference_year}.csv.gz",
+        ),
     )
     for key, path in candidates:
         if path.exists():
@@ -132,10 +140,9 @@ def _resolve_custom_unit_ids(
     elif "split_unit_id" in df.columns:
         base_id = df["split_unit_id"].to_numpy(dtype=np.int64)
     else:
-        base_id = (
-            df["PH_SEQ"].to_numpy(dtype=np.int64) * 100
-            + df["PF_SEQ"].to_numpy(dtype=np.int64)
-        )
+        base_id = df["PH_SEQ"].to_numpy(dtype=np.int64) * 100 + df[
+            "PF_SEQ"
+        ].to_numpy(dtype=np.int64)
     merge_mask = np.zeros(len(df), dtype=bool)
     if spec.pool_cohabiting_partners:
         merge_mask |= df["SPM_WCOHABIT"].to_numpy() == 1
@@ -147,9 +154,7 @@ def _resolve_custom_unit_ids(
     return pd.Series(np.where(merge_mask, spm_key, base_id), index=df.index)
 
 
-def _unit_context(
-    df: pd.DataFrame, spec: PovertyMeasure
-) -> Dict[str, object]:
+def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     """Return unit-aggregated demographics and resource columns for ``spec``."""
     if spec.is_full_cohabiting_unit:
         return {
@@ -166,19 +171,27 @@ def _unit_context(
             "ui": df["spm_ui"].to_numpy(dtype=np.float64),
             "wc": df["spm_wc"].to_numpy(dtype=np.float64),
             "csp_rec": df["spm_csp_rec"].to_numpy(dtype=np.float64),
-            "reported_snap": df["spm_reported_snap"].to_numpy(dtype=np.float64),
-            "reported_liheap": df["spm_reported_liheap"].to_numpy(dtype=np.float64),
+            "reported_snap": df["spm_reported_snap"].to_numpy(
+                dtype=np.float64
+            ),
+            "reported_liheap": df["spm_reported_liheap"].to_numpy(
+                dtype=np.float64
+            ),
             "fedtax_bc": df["SPM_FEDTAXBC"].to_numpy(dtype=np.float64),
             "eitc": df["SPM_EITC"].to_numpy(dtype=np.float64),
             "actc": df["SPM_ACTC"].to_numpy(dtype=np.float64),
-            "other_credits": df["spm_other_credits"].to_numpy(dtype=np.float64),
+            "other_credits": df["spm_other_credits"].to_numpy(
+                dtype=np.float64
+            ),
             "sttax": df["rec_spm_sttax"].to_numpy(dtype=np.float64),
             "fica": df["rec_spm_fica"].to_numpy(dtype=np.float64),
             "moop": df["SPM_MEDXPNS"].to_numpy(dtype=np.float64),
             "hin": df["hipm_unit_hin"].to_numpy(dtype=np.float64),
             "hib": df["hipm_unit_hib"].to_numpy(dtype=np.float64),
             "prem": df["hipm_unit_prem"].to_numpy(dtype=np.float64),
-            "nonprem_moop": df["hipm_unit_nonprem_moop"].to_numpy(dtype=np.float64),
+            "nonprem_moop": df["hipm_unit_nonprem_moop"].to_numpy(
+                dtype=np.float64
+            ),
             "three_param_eq": df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64),
         }
 
@@ -201,19 +214,27 @@ def _unit_context(
             "ui": df["opm_ui"].to_numpy(dtype=np.float64),
             "wc": df["opm_wc"].to_numpy(dtype=np.float64),
             "csp_rec": df["opm_csp_rec"].to_numpy(dtype=np.float64),
-            "reported_snap": df["opm_reported_snap"].to_numpy(dtype=np.float64),
-            "reported_liheap": df["opm_reported_liheap"].to_numpy(dtype=np.float64),
+            "reported_snap": df["opm_reported_snap"].to_numpy(
+                dtype=np.float64
+            ),
+            "reported_liheap": df["opm_reported_liheap"].to_numpy(
+                dtype=np.float64
+            ),
             "fedtax_bc": df["opm_fedtax_bc"].to_numpy(dtype=np.float64),
             "eitc": df["opm_eitc"].to_numpy(dtype=np.float64),
             "actc": df["opm_actc"].to_numpy(dtype=np.float64),
-            "other_credits": df["opm_other_credits"].to_numpy(dtype=np.float64),
+            "other_credits": df["opm_other_credits"].to_numpy(
+                dtype=np.float64
+            ),
             "sttax": df["opm_sttax"].to_numpy(dtype=np.float64),
             "fica": df["opm_fica"].to_numpy(dtype=np.float64),
             "moop": df["opm_moop"].to_numpy(dtype=np.float64),
             "hin": df["opm_unit_hin"].to_numpy(dtype=np.float64),
             "hib": df["opm_unit_hib"].to_numpy(dtype=np.float64),
             "prem": df["opm_unit_prem"].to_numpy(dtype=np.float64),
-            "nonprem_moop": df["opm_unit_nonprem_moop"].to_numpy(dtype=np.float64),
+            "nonprem_moop": df["opm_unit_nonprem_moop"].to_numpy(
+                dtype=np.float64
+            ),
             "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
         }
 
@@ -222,9 +243,17 @@ def _unit_context(
     grp = df.groupby(uid, sort=False)
     nper = grp["P_SEQ"].transform("count").to_numpy(dtype=np.int64)
     if "A_FAMREL" in df.columns and (df["A_FAMTYP"] == 3).any():
-        is_kid = ((df["A_AGE"].to_numpy() < 18) & (df["A_FAMREL"].to_numpy() == 3)).astype(np.int64)
+        is_kid = (
+            (df["A_AGE"].to_numpy() < 18) & (df["A_FAMREL"].to_numpy() == 3)
+        ).astype(np.int64)
         is_head = df["A_FAMREL"].isin([0, 1])
-        hage = df["A_AGE"].where(is_head, -1).groupby(uid).transform("max").to_numpy(dtype=np.int64)
+        hage = (
+            df["A_AGE"]
+            .where(is_head, -1)
+            .groupby(uid)
+            .transform("max")
+            .to_numpy(dtype=np.int64)
+        )
     else:
         is_kid = (df["A_AGE"].to_numpy() < 18).astype(np.int64)
         hage = grp["A_AGE"].transform("max").to_numpy(dtype=np.int64)
@@ -240,7 +269,11 @@ def _unit_context(
     fed_bc = grp["FEDTAX_BC"].transform("sum").to_numpy(dtype=np.float64)
     eitc = grp["EIT_CRED"].transform("sum").to_numpy(dtype=np.float64)
     actc = grp["ACTC_CRD"].transform("sum").to_numpy(dtype=np.float64)
-    hh_nper = df.groupby("PH_SEQ")["P_SEQ"].transform("count").to_numpy(dtype=np.float64)
+    hh_nper = (
+        df.groupby("PH_SEQ")["P_SEQ"]
+        .transform("count")
+        .to_numpy(dtype=np.float64)
+    )
     u_share = nper.astype(np.float64) / np.where(hh_nper > 0, hh_nper, 1.0)
     rep_snap = np.round(df["HFDVAL"].to_numpy(dtype=np.float64) * u_share)
     rep_liheap = np.round(df["HENGVAL"].to_numpy(dtype=np.float64) * u_share)
@@ -251,7 +284,9 @@ def _unit_context(
         "kids": np.minimum(kids, 9),
         "adults": adults,
         "hage": hage,
-        "cash": grp["raw21_income"].transform("sum").to_numpy(dtype=np.float64),
+        "cash": grp["raw21_income"]
+        .transform("sum")
+        .to_numpy(dtype=np.float64),
         "ss": grp["SS_VAL"].transform("sum").to_numpy(dtype=np.float64),
         "ssi": grp["SSI_VAL"].transform("sum").to_numpy(dtype=np.float64),
         "tanf": grp["PAW_VAL"].transform("sum").to_numpy(dtype=np.float64),
@@ -266,11 +301,21 @@ def _unit_context(
         "other_credits": (fed_bc - fed_ac) - eitc - actc,
         "sttax": grp["STATETAX_A"].transform("sum").to_numpy(dtype=np.float64),
         "fica": grp["FICA"].transform("sum").to_numpy(dtype=np.float64),
-        "moop": grp["person_moop_total"].transform("sum").to_numpy(dtype=np.float64),
-        "hin": grp["hipm_person_hin"].transform("sum").to_numpy(dtype=np.float64),
-        "hib": grp["hipm_person_hib"].transform("sum").to_numpy(dtype=np.float64),
-        "prem": grp["hipm_person_prem"].transform("sum").to_numpy(dtype=np.float64),
-        "nonprem_moop": grp["hipm_person_nonprem_moop"].transform("sum").to_numpy(dtype=np.float64),
+        "moop": grp["person_moop_total"]
+        .transform("sum")
+        .to_numpy(dtype=np.float64),
+        "hin": grp["hipm_person_hin"]
+        .transform("sum")
+        .to_numpy(dtype=np.float64),
+        "hib": grp["hipm_person_hib"]
+        .transform("sum")
+        .to_numpy(dtype=np.float64),
+        "prem": grp["hipm_person_prem"]
+        .transform("sum")
+        .to_numpy(dtype=np.float64),
+        "nonprem_moop": grp["hipm_person_nonprem_moop"]
+        .transform("sum")
+        .to_numpy(dtype=np.float64),
         "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
     }
 
@@ -343,7 +388,9 @@ def _resolve_tax_vectors(
             f"Pass overlays={{'tax': df_tax}} (or overlays={{{spec.tax_model!r}: df_tax}}) "
             f"with person-level columns {TAX_OVERLAY_COLUMNS}, or use tax_model='census_tax_model'."
         )
-    aligned = _align_and_sum_overlay(df, ov_df, ctx["unit_id"], TAX_OVERLAY_COLUMNS)
+    aligned = _align_and_sum_overlay(
+        df, ov_df, ctx["unit_id"], TAX_OVERLAY_COLUMNS
+    )
     zeros = np.zeros(len(df), dtype=np.float64)
     return {k: aligned.get(k, zeros) for k in TAX_OVERLAY_COLUMNS}
 
@@ -425,7 +472,14 @@ def _resolve_transfer_vectors(
     }
     inkind_out = {
         k: aligned.get(k, zeros)
-        for k in ("snap", "housing", "school_lunch", "liheap", "wic", "broadband")
+        for k in (
+            "snap",
+            "housing",
+            "school_lunch",
+            "liheap",
+            "wic",
+            "broadband",
+        )
     }
     return cash_out, inkind_out
 
@@ -441,9 +495,8 @@ def compute_resources(
         ctx = _unit_context(df, spec)
 
     if (
-        (spec.deduct_work_and_childcare or spec.deduct_child_support_paid)
-        and not spec.is_full_cohabiting_unit
-    ):
+        spec.deduct_work_and_childcare or spec.deduct_child_support_paid
+    ) and not spec.is_full_cohabiting_unit:
         raise ValueError(
             "Work/childcare expenses and child support paid are published only "
             "at the full cohabiting-unit level in CPS ASEC; enable "
@@ -506,10 +559,9 @@ def compute_resources(
         if spec.cap_work_and_childcare:
             total -= df["SPM_CAPWKCCXPNS"].to_numpy(dtype=np.float64)
         else:
-            total -= (
-                df["SPM_WKXPNS"].to_numpy(dtype=np.float64)
-                + df["SPM_CHILDCAREXPNS"].to_numpy(dtype=np.float64)
-            )
+            total -= df["SPM_WKXPNS"].to_numpy(dtype=np.float64) + df[
+                "SPM_CHILDCAREXPNS"
+            ].to_numpy(dtype=np.float64)
     if spec.deduct_child_support_paid:
         total -= df["SPM_CHILDSUPPD"].to_numpy(dtype=np.float64)
 
@@ -598,7 +650,9 @@ def _component_basket_2a2c(
         food_4p + clothing_4p + telephone_4p + internet_4p + housing_pooled_4p
     )
     other_4p = (mult - 1.0) * core_pooled
-    non_food_non_housing_4p = clothing_4p + telephone_4p + internet_4p + other_4p
+    non_food_non_housing_4p = (
+        clothing_4p + telephone_4p + internet_4p + other_4p
+    )
     non_housing_4p = food_4p + non_food_non_housing_4p
 
     total_by_tenure = {
@@ -705,12 +759,16 @@ def compute_thresholds(
         comp = _component_basket_2a2c(target_yr, spec)
         tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
 
-        def _custom_basket_geo(housing_share_map: Dict[int, float]) -> np.ndarray:
+        def _custom_basket_geo(
+            housing_share_map: Dict[int, float],
+        ) -> np.ndarray:
             if spec.geographic_adjustment == "none":
                 return np.ones(len(df), dtype=np.float64)
             if spec.geographic_adjustment == "alaska_hawaii":
                 fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
-                return np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
+                return np.where(
+                    fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0)
+                )
             mgi = recover_acs_rent_index(
                 df["SPM_GEOADJ"].to_numpy(dtype=np.float64), tenure, ref_year
             )
@@ -883,7 +941,11 @@ def evaluate_measure(
     near_200 = (r_m < 2.0 * t_m).astype(np.float64)
     gap_norm = np.where(
         (t_m > 0.0) & (r_m < t_m),
-        np.clip((t_m - np.maximum(r_m, 0.0)) / np.where(t_m > 0.0, t_m, 1.0), 0.0, 1.0),
+        np.clip(
+            (t_m - np.maximum(r_m, 0.0)) / np.where(t_m > 0.0, t_m, 1.0),
+            0.0,
+            1.0,
+        ),
         0.0,
     )
     stats["deep_50_pct"] = round(_weighted_rate(deep_50, w_m), 4)

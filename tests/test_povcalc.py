@@ -156,47 +156,153 @@ def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
     mat = load_opm_threshold_matrices()[reference_year]
     rows = [
         _make_person(
-            ph_seq=1, pf_seq=1, p_seq=1, age=40, famrel=1, spm_id=1001,
-            spm_head=1, spm_hage=40, spm_numper=3, spm_numkids=1, spm_numadults=2,
-            spm_equiv=0.88, spm_geoadj=1.15, spm_ten=3, perlis=1, cov=2,
-            incomes={"WSAL_VAL": 22000}, fedtax_ac=-3000, fedtax_bc=500,
-            eit_cred=3500, statetax_a=200, fica=1683, spm_snap=3600,
-            spm_work_cc=1200, spm_moop=1500, pmed=1500, spm_thresh=36000,
+            ph_seq=1,
+            pf_seq=1,
+            p_seq=1,
+            age=40,
+            famrel=1,
+            spm_id=1001,
+            spm_head=1,
+            spm_hage=40,
+            spm_numper=3,
+            spm_numkids=1,
+            spm_numadults=2,
+            spm_equiv=0.88,
+            spm_geoadj=1.15,
+            spm_ten=3,
+            perlis=1,
+            cov=2,
+            incomes={"WSAL_VAL": 22000},
+            fedtax_ac=-3000,
+            fedtax_bc=500,
+            eit_cred=3500,
+            statetax_a=200,
+            fica=1683,
+            spm_snap=3600,
+            spm_work_cc=1200,
+            spm_moop=1500,
+            pmed=1500,
+            spm_thresh=36000,
         ),
         _make_person(
-            ph_seq=1, pf_seq=2, p_seq=2, age=20, famrel=3, spm_id=1001,
-            spm_hage=40, spm_numper=3, spm_numkids=1, spm_numadults=2,
-            spm_equiv=0.88, spm_geoadj=1.15, spm_ten=3, perlis=1, cov=1,
+            ph_seq=1,
+            pf_seq=2,
+            p_seq=2,
+            age=20,
+            famrel=3,
+            spm_id=1001,
+            spm_hage=40,
+            spm_numper=3,
+            spm_numkids=1,
+            spm_numadults=2,
+            spm_equiv=0.88,
+            spm_geoadj=1.15,
+            spm_ten=3,
+            perlis=1,
+            cov=1,
             incomes={"WSAL_VAL": 500, "SEMP_VAL": -500},
-            pearnval=1, pothval=0, ptotval=1, spm_snap=3600, spm_work_cc=1200,
-            spm_moop=1500, spm_thresh=36000,
+            pearnval=1,
+            pothval=0,
+            ptotval=1,
+            spm_snap=3600,
+            spm_work_cc=1200,
+            spm_moop=1500,
+            spm_thresh=36000,
         ),
         _make_person(
-            ph_seq=1, pf_seq=2, p_seq=3, age=5, famrel=6, spm_id=1001,
-            spm_hage=40, spm_numper=3, spm_numkids=1, spm_numadults=2,
-            spm_equiv=0.88, spm_geoadj=1.15, spm_ten=3, perlis=1, cov=1,
-            spm_snap=3600, spm_work_cc=1200, spm_moop=1500, spm_thresh=36000,
+            ph_seq=1,
+            pf_seq=2,
+            p_seq=3,
+            age=5,
+            famrel=6,
+            spm_id=1001,
+            spm_hage=40,
+            spm_numper=3,
+            spm_numkids=1,
+            spm_numadults=2,
+            spm_equiv=0.88,
+            spm_geoadj=1.15,
+            spm_ten=3,
+            perlis=1,
+            cov=1,
+            spm_snap=3600,
+            spm_work_cc=1200,
+            spm_moop=1500,
+            spm_thresh=36000,
         ),
         _make_person(
-            ph_seq=2, pf_seq=1, p_seq=1, age=70, famrel=0, spm_id=2001,
-            spm_head=1, spm_hage=70, spm_numper=2, spm_numkids=1, spm_numadults=1,
-            spm_equiv=0.6535, spm_geoadj=1.05, spm_ten=2, perlis=2, cov=1, mcare=1,
-            wui_lt15=1, phip=2000, pmed=2000, incomes={"SS_VAL": 17000},
-            spm_moop=4000, spm_thresh=23000,
+            ph_seq=2,
+            pf_seq=1,
+            p_seq=1,
+            age=70,
+            famrel=0,
+            spm_id=2001,
+            spm_head=1,
+            spm_hage=70,
+            spm_numper=2,
+            spm_numkids=1,
+            spm_numadults=1,
+            spm_equiv=0.6535,
+            spm_geoadj=1.05,
+            spm_ten=2,
+            perlis=2,
+            cov=1,
+            mcare=1,
+            wui_lt15=1,
+            phip=2000,
+            pmed=2000,
+            incomes={"SS_VAL": 17000},
+            spm_moop=4000,
+            spm_thresh=23000,
         ),
         _make_person(
-            ph_seq=2, pf_seq=2, p_seq=2, age=10, famrel=0, spm_id=2001,
-            spm_hage=70, spm_numper=2, spm_numkids=1, spm_numadults=1,
-            spm_equiv=0.6535, spm_geoadj=1.05, spm_ten=2, pov_univ=0, perlis=0,
-            cov=1, wui_lt15=1, spm_moop=4000, spm_thresh=23000,
+            ph_seq=2,
+            pf_seq=2,
+            p_seq=2,
+            age=10,
+            famrel=0,
+            spm_id=2001,
+            spm_hage=70,
+            spm_numper=2,
+            spm_numkids=1,
+            spm_numadults=1,
+            spm_equiv=0.6535,
+            spm_geoadj=1.05,
+            spm_ten=2,
+            pov_univ=0,
+            perlis=0,
+            cov=1,
+            wui_lt15=1,
+            spm_moop=4000,
+            spm_thresh=23000,
         ),
         _make_person(
-            ph_seq=3, pf_seq=1, p_seq=1, age=35, famrel=0, spm_id=3001,
-            spm_head=1, spm_hage=35, spm_numper=1, spm_numkids=0, spm_numadults=1,
-            spm_equiv=0.4635, spm_geoadj=1.10, spm_ten=1, perlis=2, cov=1,
-            phip=2400, pmed=500, incomes={"WSAL_VAL": 80000},
-            fedtax_ac=10000, fedtax_bc=10000, statetax_a=4000, fica=6120,
-            spm_work_cc=2000, spm_moop=2900, spm_thresh=22000,
+            ph_seq=3,
+            pf_seq=1,
+            p_seq=1,
+            age=35,
+            famrel=0,
+            spm_id=3001,
+            spm_head=1,
+            spm_hage=35,
+            spm_numper=1,
+            spm_numkids=0,
+            spm_numadults=1,
+            spm_equiv=0.4635,
+            spm_geoadj=1.10,
+            spm_ten=1,
+            perlis=2,
+            cov=1,
+            phip=2400,
+            pmed=500,
+            incomes={"WSAL_VAL": 80000},
+            fedtax_ac=10000,
+            fedtax_bc=10000,
+            statetax_a=4000,
+            fica=6120,
+            spm_work_cc=2000,
+            spm_moop=2900,
+            spm_thresh=22000,
         ),
     ]
     persons = pd.DataFrame(rows)
@@ -207,7 +313,9 @@ def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
         fedtax_bc = int(grp["FEDTAX_BC"].sum())
         sttax = int(grp["STATETAX_A"].sum())
         fica = int(grp["FICA"].sum())
-        inkind = int(grp["SPM_SNAPSUB"].iloc[0] + grp["SPM_CAPHOUSESUB"].iloc[0])
+        inkind = int(
+            grp["SPM_SNAPSUB"].iloc[0] + grp["SPM_CAPHOUSESUB"].iloc[0]
+        )
         exp = int(grp["SPM_CAPWKCCXPNS"].iloc[0] + grp["SPM_MEDXPNS"].iloc[0])
         res = totval + inkind - fedtax - sttax - fica - exp
         thresh = int(grp["SPM_POVTHRESHOLD"].iloc[0])
@@ -222,17 +330,68 @@ def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
 
     families = pd.DataFrame(
         [
-            {"FH_SEQ": 1, "FFPOS": 1, "FTYPE": 1, "FTOTVAL": 22000, "FPOVCUT": mat[(3, 1, False)], "FPERSONS": 3, "FRELU18": 1, "FAMLIS": 1},
-            {"FH_SEQ": 1, "FFPOS": 2, "FTYPE": 3, "FTOTVAL": 0, "FPOVCUT": mat[(2, 1, False)], "FPERSONS": 2, "FRELU18": 1, "FAMLIS": 1},
-            {"FH_SEQ": 2, "FFPOS": 1, "FTYPE": 2, "FTOTVAL": 17000, "FPOVCUT": mat[(1, 0, True)], "FPERSONS": 1, "FRELU18": 0, "FAMLIS": 2},
-            {"FH_SEQ": 2, "FFPOS": 2, "FTYPE": 5, "FTOTVAL": 0, "FPOVCUT": 0, "FPERSONS": 1, "FRELU18": 0, "FAMLIS": 0},
-            {"FH_SEQ": 3, "FFPOS": 1, "FTYPE": 2, "FTOTVAL": 80000, "FPOVCUT": mat[(1, 0, False)], "FPERSONS": 1, "FRELU18": 0, "FAMLIS": 2},
+            {
+                "FH_SEQ": 1,
+                "FFPOS": 1,
+                "FTYPE": 1,
+                "FTOTVAL": 22000,
+                "FPOVCUT": mat[(3, 1, False)],
+                "FPERSONS": 3,
+                "FRELU18": 1,
+                "FAMLIS": 1,
+            },
+            {
+                "FH_SEQ": 1,
+                "FFPOS": 2,
+                "FTYPE": 3,
+                "FTOTVAL": 0,
+                "FPOVCUT": mat[(2, 1, False)],
+                "FPERSONS": 2,
+                "FRELU18": 1,
+                "FAMLIS": 1,
+            },
+            {
+                "FH_SEQ": 2,
+                "FFPOS": 1,
+                "FTYPE": 2,
+                "FTOTVAL": 17000,
+                "FPOVCUT": mat[(1, 0, True)],
+                "FPERSONS": 1,
+                "FRELU18": 0,
+                "FAMLIS": 2,
+            },
+            {
+                "FH_SEQ": 2,
+                "FFPOS": 2,
+                "FTYPE": 5,
+                "FTOTVAL": 0,
+                "FPOVCUT": 0,
+                "FPERSONS": 1,
+                "FRELU18": 0,
+                "FAMLIS": 0,
+            },
+            {
+                "FH_SEQ": 3,
+                "FFPOS": 1,
+                "FTYPE": 2,
+                "FTOTVAL": 80000,
+                "FPOVCUT": mat[(1, 0, False)],
+                "FPERSONS": 1,
+                "FRELU18": 0,
+                "FAMLIS": 2,
+            },
         ]
     )
     households = pd.DataFrame(
-        [{"H_SEQ": 1, "GESTFIPS": 6}, {"H_SEQ": 2, "GESTFIPS": 2}, {"H_SEQ": 3, "GESTFIPS": 15}]
+        [
+            {"H_SEQ": 1, "GESTFIPS": 6},
+            {"H_SEQ": 2, "GESTFIPS": 2},
+            {"H_SEQ": 3, "GESTFIPS": 15},
+        ]
     )
-    return assemble_asec_microdata(persons, families, households, reference_year)
+    return assemble_asec_microdata(
+        persons, families, households, reference_year
+    )
 
 
 def test_spec_schema_is_measure_agnostic_and_excludes_relative_poverty():
@@ -240,7 +399,9 @@ def test_spec_schema_is_measure_agnostic_and_excludes_relative_poverty():
     for f in fields(PovertyMeasure):
         fname = f.name.lower()
         for tok in banned_tokens:
-            assert tok not in fname, f"Field {f.name!r} should not name {tok!r}"
+            assert tok not in fname, (
+                f"Field {f.name!r} should not name {tok!r}"
+            )
         if isinstance(f.default, str):
             for tok in banned_tokens:
                 assert tok not in f.default.lower(), (
@@ -256,12 +417,16 @@ def test_packaged_tables_and_five_year_receipt():
     assert set(load_opm_threshold_matrices()) == set(REFERENCE_YEARS)
     assert set(load_fpl_guidelines()) == set(REFERENCE_YEARS)
     assert set(load_spm_base_thresholds()) == set(REFERENCE_YEARS)
-    assert set(load_hipm_benchmarks()["years"]) == {str(y) for y in REFERENCE_YEARS}
-    assert set(load_ce_components()["years"]) == {str(y) for y in REFERENCE_YEARS}
+    assert set(load_hipm_benchmarks()["years"]) == {
+        str(y) for y in REFERENCE_YEARS
+    }
+    assert set(load_ce_components()["years"]) == {
+        str(y) for y in REFERENCE_YEARS
+    }
 
     receipt = json.loads((DATA_DIR / "receipt_2021_2025.json").read_text())
     assert receipt["all_years_core_zero"] is True
-    assert receipt["total_person_rows_verified"] == 1041486
+    assert receipt["total_person_rows_verified"] == 1221587
     for yr in REFERENCE_YEARS:
         y = str(yr)
         assert receipt["microdata_audits"][y]["all_core_zero"] is True
@@ -274,9 +439,17 @@ def test_packaged_tables_and_five_year_receipt():
         # Race/ethnicity (5-group 100% partition) & depth breakdowns populated across all years
         for m in ("opm", "spm", "hipm"):
             res = receipt["presets"][y][m]
-            for rk in ("white_pct", "black_pct", "hispanic_pct", "asian_pct", "other_race_pct"):
+            for rk in (
+                "white_pct",
+                "black_pct",
+                "hispanic_pct",
+                "asian_pct",
+                "other_race_pct",
+            ):
                 assert 1.0 < res[rk] < 40.0
-            assert 0.5 < res["deep_50_pct"] < res["all_pct"] < res["near_200_pct"]
+            assert (
+                0.5 < res["deep_50_pct"] < res["all_pct"] < res["near_200_pct"]
+            )
             assert res["fgt1_pct"] > 0.5
         # Statutory HIPM shows sharply higher uninsured poverty and tracks Census 2022-2024 closely
         hipm_res = receipt["presets"][y]["hipm"]
@@ -291,13 +464,21 @@ def test_packaged_tables_and_five_year_receipt():
     # State-level ACA SLCSP: 51 jurisdictions, NY/VT pure community rating, & tenure-invariant MGI recovery
     hipm_cfg = load_hipm_benchmarks()
     assert len(hipm_cfg["state_aca_silver_40_monthly"]["2025"]) == 51
-    ny_25_60 = lookup_state_aca_silver_annual(np.array([36, 36]), np.array([25, 60]), 2025)
+    ny_25_60 = lookup_state_aca_silver_annual(
+        np.array([36, 36]), np.array([25, 60]), 2025
+    )
     assert ny_25_60[0] == pytest.approx(ny_25_60[1], abs=1e-6)
-    vt_10_60 = lookup_state_aca_silver_annual(np.array([50, 50]), np.array([10, 60]), 2025)
+    vt_10_60 = lookup_state_aca_silver_annual(
+        np.array([50, 50]), np.array([10, 60]), 2025
+    )
     assert vt_10_60[0] == pytest.approx(vt_10_60[1], abs=1e-6)
-    ca_25_60 = lookup_state_aca_silver_annual(np.array([6, 6]), np.array([25, 60]), 2025)
+    ca_25_60 = lookup_state_aca_silver_annual(
+        np.array([6, 6]), np.array([25, 60]), 2025
+    )
     assert ca_25_60[1] > ca_25_60[0] * 2.5
-    mgi_ca = recover_acs_rent_index(np.array([1.4659, 1.3388, 1.4713]), np.array([1, 2, 3]), 2025)
+    mgi_ca = recover_acs_rent_index(
+        np.array([1.4659, 1.3388, 1.4713]), np.array([1, 2, 3]), 2025
+    )
     assert np.max(mgi_ca) - np.min(mgi_ca) < 0.01
     # 3-year state table covers all 51 jurisdictions
     assert len(receipt["state_3yr_2023_2025"]) == 51
@@ -331,15 +512,21 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     assert 0.0 <= evaluate_measure(df, partial_pool)["all_pct"] <= 100.0
 
     # Un-pooled related subfamilies (FTYPE 3 / A_FAMTYP 3 evaluated separately)
-    split_subfam = PovertyMeasure.from_preset("opm", pool_related_subfamilies=False)
+    split_subfam = PovertyMeasure.from_preset(
+        "opm", pool_related_subfamilies=False
+    )
     assert 0.0 <= evaluate_measure(df, split_subfam)["all_pct"] <= 100.0
 
     # Modular CE component swaps & reported-only transfers
     for custom in (
         PovertyMeasure.from_preset("spm", ce_include_inkind=False),
         PovertyMeasure.from_preset("spm", ce_include_internet=False),
-        PovertyMeasure.from_preset("spm", ce_reference_share=0.83, other_needs_multiplier=1.15),
-        PovertyMeasure.from_preset("spm", transfer_source="reported_dollars_only"),
+        PovertyMeasure.from_preset(
+            "spm", ce_reference_share=0.83, other_needs_multiplier=1.15
+        ),
+        PovertyMeasure.from_preset(
+            "spm", transfer_source="reported_dollars_only"
+        ),
     ):
         assert 0.0 <= evaluate_measure(df, custom)["all_pct"] <= 100.0
 
@@ -362,7 +549,9 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     res_taxsim = evaluate_measure(df, taxsim_spec, overlays={"tax": pe_tax_df})
     assert res_taxsim["tax_model"] == "taxsim"
 
-    pe_tr_spec = PovertyMeasure.from_preset("spm", transfer_source="policyengine")
+    pe_tr_spec = PovertyMeasure.from_preset(
+        "spm", transfer_source="policyengine"
+    )
     with pytest.raises(ValueError, match="policyengine"):
         evaluate_measure(df, pe_tr_spec, overlays={})
     pe_tr_df = pd.DataFrame(
@@ -372,7 +561,9 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
             "snap": np.where(df["P_SEQ"] == 1, 5000.0, 0.0),
         }
     )
-    res_pe_tr = evaluate_measure(df, pe_tr_spec, overlays={"transfer": pe_tr_df})
+    res_pe_tr = evaluate_measure(
+        df, pe_tr_spec, overlays={"transfer": pe_tr_df}
+    )
     assert res_pe_tr["transfer_source"] == "policyengine"
 
     # Decompositions
@@ -387,11 +578,21 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     assert len(compute_marginal_element_effects(df)) == 19
 
     # AK/HI guidelines + inflation sweeps
-    fpl = lookup_fpl_guidelines(np.array([1, 1, 1]), np.array([6, 2, 15]), 2025)
+    fpl = lookup_fpl_guidelines(
+        np.array([1, 1, 1]), np.array([6, 2, 15]), 2025
+    )
     assert list(fpl) == [15650.0, 19550.0, 17990.0]
-    assert len(evaluate_inflation_index_sweep(df, preset="opm", anchor_year=2021)) == 24
-    assert len(evaluate_inflation_index_sweep(df, preset="spm", anchor_year=2021)) == 24
-    assert inflation_factor("cpi_u", 2021, 2025) > inflation_factor("pce", 2021, 2025)
+    assert (
+        len(evaluate_inflation_index_sweep(df, preset="opm", anchor_year=2021))
+        == 24
+    )
+    assert (
+        len(evaluate_inflation_index_sweep(df, preset="spm", anchor_year=2021))
+        == 24
+    )
+    assert inflation_factor("cpi_u", 2021, 2025) > inflation_factor(
+        "pce", 2021, 2025
+    )
 
 
 def test_exports_and_web_bundle():
@@ -399,17 +600,31 @@ def test_exports_and_web_bundle():
     bundle = build_web_unit_bundle(df)
     assert bundle["n_cohabiting_units"] == 3
     assert bundle["n_related_units"] == 3
-    for preset_name in ("opm", "opm_plus", "spm", "spm_no_geoadj", "hipm", "fpl_200pct"):
+    for preset_name in (
+        "opm",
+        "opm_plus",
+        "spm",
+        "spm_no_geoadj",
+        "hipm",
+        "fpl_200pct",
+    ):
         spec = PRESETS[preset_name]
         native = generate_stata_do(spec, 2025, mode="native")
         bridge = generate_stata_do(spec, 2025, mode="python_bridge")
         py = generate_python_snippet(spec, 2025)
-        assert "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1" in native
+        assert (
+            "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1"
+            in native
+        )
         assert "from povcalc import" in bridge
         assert "evaluate_measure" in py
     # Native Stata must fail loud (emit WARNING) on HIPM/TAXSIM instead of silently dropping
-    assert "WARNING:" in generate_stata_do(PRESETS["hipm"], 2025, mode="native")
-    assert "SPM_FEDTAX" in generate_stata_do(PRESETS["spm"], 2019, mode="native")
+    assert "WARNING:" in generate_stata_do(
+        PRESETS["hipm"], 2025, mode="native"
+    )
+    assert "SPM_FEDTAX" in generate_stata_do(
+        PRESETS["spm"], 2019, mode="native"
+    )
 
 
 def test_real_asec_2025_if_cached():

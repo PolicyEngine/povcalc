@@ -20,7 +20,7 @@ const STARTING_CARDS = [
       "Modern Census benchmark: after-tax cash + in-kind benefits, minus medical and work expenses, against a geographically adjusted CE spending threshold.",
     info: {
       concept: "Census Bureau's modern after-tax, post-transfer poverty measure using BLS Consumer Expenditure thresholds.",
-      method: "Reconstructs SPM_RESOURCES and SPM_POVTHRESHOLD from raw CPS ASEC person/family/household columns with 0 mismatches across 1,041,486 rows (2019–2025).",
+      method: "Reconstructs SPM_RESOURCES and SPM_POVTHRESHOLD from raw CPS ASEC person/family/household columns with 0 mismatches across 1,221,587 rows (2018–2025).",
     },
   },
   {
@@ -64,7 +64,7 @@ const STARTING_CARDS = [
       "Administrative linear per-person guidelines with Alaska and Hawaii schedules, used for federal benefit eligibility.",
     info: {
       concept: "Annual HHS ASPE administrative guidelines used for SNAP (130%), Medicaid (138%), WIC (185%), and ACA PTC eligibility.",
-      method: "Exact published Federal Register schedules for 48 states + DC, Alaska, and Hawaii (2019–2025) applied to related-family pre-tax cash income.",
+      method: "Exact published Federal Register schedules for 48 states + DC, Alaska, and Hawaii (2018–2025) applied to related-family pre-tax cash income.",
     },
   },
 ];
@@ -388,10 +388,9 @@ export function Wizard({
     } else if (mode === "legal_family") {
       if (spec.pool_cohabiting_partners) {
         savedCohabFlagsRef.current = {
-          include_snap: spec.include_snap,
+          transfer_source: spec.transfer_source,
           include_housing_subsidies: spec.include_housing_subsidies,
           include_school_lunch: spec.include_school_lunch,
-          include_liheap: spec.include_liheap,
           include_wic: spec.include_wic,
           include_broadband_subsidies: spec.include_broadband_subsidies,
           deduct_work_and_childcare: spec.deduct_work_and_childcare,
@@ -405,10 +404,12 @@ export function Wizard({
         pool_foster_children: false,
         pool_unrelated_children_under_15: false,
         exclude_unrelated_children_under_15: true,
-        include_snap: false,
+        transfer_source:
+          prev.transfer_source === "reported_receipt"
+            ? "reported_dollars_only"
+            : prev.transfer_source,
         include_housing_subsidies: false,
         include_school_lunch: false,
-        include_liheap: false,
         include_wic: false,
         include_broadband_subsidies: false,
         deduct_work_and_childcare: false,
@@ -417,10 +418,9 @@ export function Wizard({
     } else {
       if (spec.pool_cohabiting_partners) {
         savedCohabFlagsRef.current = {
-          include_snap: spec.include_snap,
+          transfer_source: spec.transfer_source,
           include_housing_subsidies: spec.include_housing_subsidies,
           include_school_lunch: spec.include_school_lunch,
-          include_liheap: spec.include_liheap,
           include_wic: spec.include_wic,
           include_broadband_subsidies: spec.include_broadband_subsidies,
           deduct_work_and_childcare: spec.deduct_work_and_childcare,
@@ -434,7 +434,10 @@ export function Wizard({
         pool_foster_children: false,
         pool_unrelated_children_under_15: false,
         exclude_unrelated_children_under_15: true,
-        transfer_source: "reported_dollars_only",
+        transfer_source:
+          prev.transfer_source === "reported_receipt"
+            ? "reported_dollars_only"
+            : prev.transfer_source,
         include_housing_subsidies: false,
         include_school_lunch: false,
         include_wic: false,
@@ -473,7 +476,7 @@ export function Wizard({
           <div className="wiz-step-body">
             <p className="wiz-subtitle">
               Pick a standard measure as your baseline. Every choice updates the
-              2019–2025 chart live.
+              2018–2025 chart live.
             </p>
             <div className="wiz-card-stack">
               {STARTING_CARDS.map((card) => {
@@ -577,10 +580,10 @@ export function Wizard({
               <OptionCard
                 selected={unitMode === "legal_family"}
                 title="Legal family only (OPM)"
-                description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Disables SPM-unit-only benefits."
+                description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Keeps SNAP & LIHEAP via reported household dollars."
                 info={{
                   concept: "Official Poverty Measure legal family (related by birth, marriage, or adoption; unrelated individuals evaluated alone).",
-                  method: "Merges CPS ASEC related subfamilies (FTYPE == 3) into primary families (FTYPE == 1) and applies POV_UNIV == 1 (excludes unrelated children <15). Taxes and MOOP still aggregate cleanly at the legal-family level.",
+                  method: "Merges CPS ASEC related subfamilies (FTYPE == 3) into primary families (FTYPE == 1) and applies POV_UNIV == 1 (excludes unrelated children <15). Taxes, MOOP, and reported-dollar SNAP/LIHEAP aggregate cleanly; Census SPM-unit-only imputed benefits & work/childcare are suspended until extended pooling is restored.",
                 }}
                 onClick={() => applyUnitMode("legal_family")}
               />
@@ -602,6 +605,14 @@ export function Wizard({
                 </p>
               )}
             </div>
+            {unitMode !== "extended" && (
+              <p className="wiz-note" style={{ marginTop: 8 }}>
+                In CPS ASEC, Census publishes imputed housing, school lunch, WIC, broadband,
+                work/childcare, and child support paid only at the cohabiting-unit (<code>SPM_ID</code>)
+                level. SNAP and LIHEAP switch to reported household dollars (<code>HFDVAL</code>/<code>HENGVAL</code>)
+                while SPM-unit-only fields are temporarily suspended; switching back to Extended restores them.
+              </p>
+            )}
           </div>
         );
 
@@ -728,7 +739,7 @@ export function Wizard({
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Because CPS ASEC does not ask respondents for their tax returns, taxes and refundable credits (EITC, ACTC) are simulated by a tax model."
-                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). NBER TAXSIM 35 covers 2021–2024 on TAX_ID units. PolicyEngine US (v${peVer}) covers 2021–2025 on TAX_ID units (splitting CPS interest 90/10 taxable/exempt, dividends 75/25 qualified, pensions 85/15 taxable).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). NBER TAXSIM 35 (PolicyEngine/taxsim@550e194, federal & state law through 2025) covers 2018–2025 on TAX_ID units. PolicyEngine US (v${peVer}) covers 2018–2025 on TAX_ID units (splitting CPS interest 90/10 taxable/exempt, dividends 75/25 qualified, pensions 85/15 taxable).`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -745,7 +756,7 @@ export function Wizard({
                   {spec.tax_model === "policyengine" && (
                     <p className="wiz-note">
                       Federal, state, and payroll taxes calculated on CPS ASEC
-                      units with <code>policyengine-us v{peVer}</code> (2021–2025).
+                      units with <code>policyengine-us v{peVer}</code> (2018–2025).
                     </p>
                   )}
                 </div>
@@ -756,7 +767,7 @@ export function Wizard({
                     <InfoTip
                       title="Transfer valuation & take-up source"
                       concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or full statutory eligibility."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2021–2025) simulates 100% eligible take-up (zero assets) for SNAP, SSI, TANF, WIC, and school meals while retaining CPS ASEC housing, LIHEAP, and broadband.`}
+                      method={`Reported receipt uses exact CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2018–2025) simulates 100% eligible take-up for SNAP, SSI, TANF, WIC, and school meals while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent (no SNAP excess shelter deduction) and $0 assets (no SSI asset test).`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -780,8 +791,10 @@ export function Wizard({
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
                       Statutory SNAP, SSI, TANF, WIC &amp; school meals via{" "}
-                      <code>policyengine-us v{peVer}</code> (full eligible
-                      take-up; keeps CPS ASEC housing, LIHEAP &amp; broadband).
+                      <code>policyengine-us v{peVer}</code> (100% eligible
+                      take-up; CPS ASEC omits rent &amp; assets, so no SNAP
+                      shelter deduction or SSI asset test; keeps CPS ASEC
+                      housing, LIHEAP &amp; broadband).
                     </p>
                   )}
                 </div>
@@ -834,7 +847,7 @@ export function Wizard({
                   description="Subtracts insurance premiums (including Medicare Part B) and out-of-pocket medical care spending from resources."
                   info={{
                     concept: "SPM subtracts actual out-of-pocket medical spending and insurance premiums as non-discretionary expenses.",
-                    method: "Uses exact CPS ASEC SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL) (0 diffs across 2019–2025), or PolicyEngine US spm_unit_medical_out_of_pocket_expenses on Microcosm.",
+                    method: "Uses exact CPS ASEC SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL) (0 diffs across 2018–2025).",
                   }}
                   onClick={() =>
                     updateToggle("deduct_medical_oop", !spec.deduct_medical_oop)

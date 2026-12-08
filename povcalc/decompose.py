@@ -48,11 +48,21 @@ def _group_masks(df: pd.DataFrame) -> Tuple[np.ndarray, ...]:
         age < 18,
         (age >= 18) & (age < 65),
         age >= 65,
-        df["is_white_nh"].to_numpy(dtype=np.int64) == 1 if "is_white_nh" in df.columns else z,
-        df["is_black_nh"].to_numpy(dtype=np.int64) == 1 if "is_black_nh" in df.columns else z,
-        df["is_hispanic"].to_numpy(dtype=np.int64) == 1 if "is_hispanic" in df.columns else z,
-        df["is_asian_nh"].to_numpy(dtype=np.int64) == 1 if "is_asian_nh" in df.columns else z,
-        df["is_other_nh"].to_numpy(dtype=np.int64) == 1 if "is_other_nh" in df.columns else z,
+        df["is_white_nh"].to_numpy(dtype=np.int64) == 1
+        if "is_white_nh" in df.columns
+        else z,
+        df["is_black_nh"].to_numpy(dtype=np.int64) == 1
+        if "is_black_nh" in df.columns
+        else z,
+        df["is_hispanic"].to_numpy(dtype=np.int64) == 1
+        if "is_hispanic" in df.columns
+        else z,
+        df["is_asian_nh"].to_numpy(dtype=np.int64) == 1
+        if "is_asian_nh" in df.columns
+        else z,
+        df["is_other_nh"].to_numpy(dtype=np.int64) == 1
+        if "is_other_nh" in df.columns
+        else z,
     )
 
 
@@ -95,7 +105,9 @@ def compute_opm_to_spm_bridge(df: pd.DataFrame) -> Dict[str, object]:
     geoadj = df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
     spm_thresh = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
     # Strip geoadj for tenure-only SPM threshold; use tenure-weighted pooled base for Step 8
-    spm_thresh_no_geo = np.round(spm_thresh / np.where(geoadj > 0, geoadj, 1.0))
+    spm_thresh_no_geo = np.round(
+        spm_thresh / np.where(geoadj > 0, geoadj, 1.0)
+    )
     spm_thresh_unified_no_geo = np.round(
         spm_thresh_no_geo * (asec_pooled / cur_base)
     )
@@ -118,12 +130,17 @@ def compute_opm_to_spm_bridge(df: pd.DataFrame) -> Dict[str, object]:
     )
     r_spm = r_work_csp - df["SPM_MEDXPNS"].to_numpy(dtype=np.float64)
 
-    if float(
-        np.max(
-            np.abs(r_spm - df["SPM_RESOURCES"].to_numpy(dtype=np.float64))
+    if (
+        float(
+            np.max(
+                np.abs(r_spm - df["SPM_RESOURCES"].to_numpy(dtype=np.float64))
+            )
         )
-    ) != 0.0:
-        raise AssertionError("Terminal bridge resources diverge from SPM_RESOURCES")
+        != 0.0
+    ):
+        raise AssertionError(
+            "Terminal bridge resources diverge from SPM_RESOURCES"
+        )
 
     steps_spec = (
         (
@@ -208,12 +225,16 @@ def compute_opm_to_spm_bridge(df: pd.DataFrame) -> Dict[str, object]:
         "opm_official_diff_count": int(
             (
                 df.loc[in_u, "rec_opm_poor"]
-                != (df.loc[in_u, "opm_ftotval"] < df.loc[in_u, "opm_fpovcut"]).astype(np.int64)
+                != (
+                    df.loc[in_u, "opm_ftotval"] < df.loc[in_u, "opm_fpovcut"]
+                ).astype(np.int64)
             ).sum()
         ),
         "opm_pumf_perlis_disclosure_diffs": int(
             (
-                (df.loc[in_u, "opm_ftotval"] < df.loc[in_u, "opm_fpovcut"]).astype(np.int64)
+                (
+                    df.loc[in_u, "opm_ftotval"] < df.loc[in_u, "opm_fpovcut"]
+                ).astype(np.int64)
                 != (df.loc[in_u, "PERLIS"] == 1).astype(np.int64)
             ).sum()
         ),
@@ -225,12 +246,24 @@ def compute_opm_to_spm_bridge(df: pd.DataFrame) -> Dict[str, object]:
 
 
 SHAPLEY_PLAYERS: Tuple[Tuple[str, str], ...] = (
-    ("inkind_transfers", "In-kind transfers (SNAP, housing, lunch, LIHEAP, WIC, ACP)"),
-    ("refundable_credits", "Refundable federal tax credits (EITC, ACTC, 2021 EIP/CDCC)"),
+    (
+        "inkind_transfers",
+        "In-kind transfers (SNAP, housing, lunch, LIHEAP, WIC, ACP)",
+    ),
+    (
+        "refundable_credits",
+        "Refundable federal tax credits (EITC, ACTC, 2021 EIP/CDCC)",
+    ),
     ("taxes", "Pre-credit federal tax, state tax, and FICA"),
-    ("work_and_child_support", "Work/childcare expenses and child support paid"),
+    (
+        "work_and_child_support",
+        "Work/childcare expenses and child support paid",
+    ),
     ("moop", "Medical out-of-pocket expenses (MOOP)"),
-    ("spm_threshold", "SPM threshold (FCSUti + tenure + geographic adjustment)"),
+    (
+        "spm_threshold",
+        "SPM threshold (FCSUti + tenure + geographic adjustment)",
+    ),
 )
 
 
@@ -301,7 +334,9 @@ def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
             if mask & bit:
                 continue
             s_size = mask.bit_count()
-            wt = (fact[s_size] * fact[n_players - s_size - 1]) / fact[n_players]
+            wt = (fact[s_size] * fact[n_players - s_size - 1]) / fact[
+                n_players
+            ]
             shapley[i] += wt * (v[mask | bit] - v[mask])
 
     unit_shift = v[0] - opm_rates
@@ -311,7 +346,10 @@ def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
         {
             "key": "unit_and_universe",
             "label": "Unit & universe pooling (OPM family -> SPM unit)",
-            **{f"{g}_pp": round(float(unit_shift[idx]), 4) for idx, g in enumerate(DECOMP_GROUPS)},
+            **{
+                f"{g}_pp": round(float(unit_shift[idx]), 4)
+                for idx, g in enumerate(DECOMP_GROUPS)
+            },
         }
     ]
     for i, (key, label) in enumerate(SHAPLEY_PLAYERS):
@@ -319,14 +357,23 @@ def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
             {
                 "key": key,
                 "label": label,
-                **{f"{g}_pp": round(float(shapley[i, idx]), 4) for idx, g in enumerate(DECOMP_GROUPS)},
+                **{
+                    f"{g}_pp": round(float(shapley[i, idx]), 4)
+                    for idx, g in enumerate(DECOMP_GROUPS)
+                },
             }
         )
 
     return {
         "reference_year": ref_year,
-        "opm_pct": {g: round(float(opm_rates[idx]), 4) for idx, g in enumerate(DECOMP_GROUPS)},
-        "spm_pct": {g: round(float(spm_rates[idx]), 4) for idx, g in enumerate(DECOMP_GROUPS)},
+        "opm_pct": {
+            g: round(float(opm_rates[idx]), 4)
+            for idx, g in enumerate(DECOMP_GROUPS)
+        },
+        "spm_pct": {
+            g: round(float(spm_rates[idx]), 4)
+            for idx, g in enumerate(DECOMP_GROUPS)
+        },
         "total_gap_pp": {
             g: round(float(spm_rates[idx] - opm_rates[idx]), 4)
             for idx, g in enumerate(DECOMP_GROUPS)
@@ -352,7 +399,10 @@ def compute_trend_divergence(
             {
                 "key": k,
                 "label": c["label"],
-                **{f"{g}_pp": round(c1[k][f"{g}_pp"] - c0[k][f"{g}_pp"], 4) for g in groups},
+                **{
+                    f"{g}_pp": round(c1[k][f"{g}_pp"] - c0[k][f"{g}_pp"], 4)
+                    for g in groups
+                },
             }
         )
 
@@ -364,10 +414,7 @@ def compute_trend_divergence(
         g: round(shapley_end["spm_pct"][g] - shapley_start["spm_pct"][g], 4)
         for g in groups
     }
-    divergence = {
-        g: round(spm_delta[g] - opm_delta[g], 4)
-        for g in groups
-    }
+    divergence = {g: round(spm_delta[g] - opm_delta[g], 4) for g in groups}
     return {
         "from_year": y0,
         "to_year": y1,
@@ -378,7 +425,9 @@ def compute_trend_divergence(
     }
 
 
-def compute_marginal_element_effects(df: pd.DataFrame) -> List[Dict[str, object]]:
+def compute_marginal_element_effects(
+    df: pd.DataFrame,
+) -> List[Dict[str, object]]:
     """Census Table 5 style marginal effect of each element on official SPM."""
     ref_year = int(df["reference_year"].iloc[0])
     w = df["weight"].to_numpy(dtype=np.float64)
@@ -391,24 +440,72 @@ def compute_marginal_element_effects(df: pd.DataFrame) -> List[Dict[str, object]
     # (key, label, direction, column, sign_in_resources)
     elements = (
         ("ss", "Social Security", "addition", "spm_ss", 1.0),
-        ("ssi", "Supplemental Security Income (SSI)", "addition", "spm_ssi", 1.0),
+        (
+            "ssi",
+            "Supplemental Security Income (SSI)",
+            "addition",
+            "spm_ssi",
+            1.0,
+        ),
         ("tanf", "Public Assistance / TANF", "addition", "spm_tanf", 1.0),
         ("ui", "Unemployment Insurance", "addition", "spm_ui", 1.0),
         ("snap", "SNAP", "addition", "SPM_SNAPSUB", 1.0),
-        ("housing", "Housing subsidies (capped)", "addition", "SPM_CAPHOUSESUB", 1.0),
+        (
+            "housing",
+            "Housing subsidies (capped)",
+            "addition",
+            "SPM_CAPHOUSESUB",
+            1.0,
+        ),
         ("school_lunch", "School lunch", "addition", "SPM_SCHLUNCH", 1.0),
         ("liheap", "LIHEAP energy assistance", "addition", "SPM_ENGVAL", 1.0),
         ("wic", "WIC", "addition", "SPM_WICVAL", 1.0),
-        ("broadband", "Broadband subsidy (ACP)", "addition", "SPM_BBSUBVAL", 1.0),
+        (
+            "broadband",
+            "Broadband subsidy (ACP)",
+            "addition",
+            "SPM_BBSUBVAL",
+            1.0,
+        ),
         ("eitc", "EITC", "addition", "SPM_EITC", 1.0),
         ("actc", "Refundable CTC (ACTC)", "addition", "SPM_ACTC", 1.0),
-        ("other_credits", "Other refundable credits (2020-21 EIP/CDCC)", "addition", "spm_other_credits", 1.0),
-        ("fedtax_bc", "Federal income tax (before credits)", "subtraction", "SPM_FEDTAXBC", -1.0),
+        (
+            "other_credits",
+            "Other refundable credits (2020-21 EIP/CDCC)",
+            "addition",
+            "spm_other_credits",
+            1.0,
+        ),
+        (
+            "fedtax_bc",
+            "Federal income tax (before credits)",
+            "subtraction",
+            "SPM_FEDTAXBC",
+            -1.0,
+        ),
         ("sttax", "State income tax", "subtraction", "rec_spm_sttax", -1.0),
         ("fica", "FICA payroll tax", "subtraction", "rec_spm_fica", -1.0),
-        ("work_cc", "Work and childcare expenses (capped)", "subtraction", "SPM_CAPWKCCXPNS", -1.0),
-        ("moop", "Medical out-of-pocket expenses (MOOP)", "subtraction", "SPM_MEDXPNS", -1.0),
-        ("csp_paid", "Child support paid", "subtraction", "SPM_CHILDSUPPD", -1.0),
+        (
+            "work_cc",
+            "Work and childcare expenses (capped)",
+            "subtraction",
+            "SPM_CAPWKCCXPNS",
+            -1.0,
+        ),
+        (
+            "moop",
+            "Medical out-of-pocket expenses (MOOP)",
+            "subtraction",
+            "SPM_MEDXPNS",
+            -1.0,
+        ),
+        (
+            "csp_paid",
+            "Child support paid",
+            "subtraction",
+            "SPM_CHILDSUPPD",
+            -1.0,
+        ),
     )
 
     rows = []

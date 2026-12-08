@@ -65,17 +65,28 @@ def generate_stata_do(
         )
 
     if mode != "native":
-        raise ValueError(f"mode must be 'native' or 'python_bridge', got {mode!r}")
+        raise ValueError(
+            f"mode must be 'native' or 'python_bridge', got {mode!r}"
+        )
 
     inc_expr = " + ".join(PERSON_INCOME_COLUMNS)
     use_cohab = spec.is_full_cohabiting_unit
     unsupported: list[str] = []
     if spec.tax_model != "census_tax_model":
-        unsupported.append(f"tax_model='{spec.tax_model}' (native Stata uses Census Tax Model)")
+        unsupported.append(
+            f"tax_model='{spec.tax_model}' (native Stata uses Census Tax Model)"
+        )
     if spec.transfer_source == "policyengine":
-        unsupported.append("transfer_source='policyengine' (native Stata uses CPS ASEC reported transfers)")
-    if spec.include_health_insurance_benefit or spec.include_health_insurance_need:
-        unsupported.append("health-inclusive accounting (HIPM statutory ACA SLCSP + CMS Medicare benchmarks)")
+        unsupported.append(
+            "transfer_source='policyengine' (native Stata uses CPS ASEC reported transfers)"
+        )
+    if (
+        spec.include_health_insurance_benefit
+        or spec.include_health_insurance_need
+    ):
+        unsupported.append(
+            "health-inclusive accounting (HIPM statutory ACA SLCSP + CMS Medicare benchmarks)"
+        )
     if spec.threshold_structure == "component_basket":
         if (
             spec.harmonize_ce_methodology
@@ -87,8 +98,13 @@ def generate_stata_do(
             or abs(spec.other_needs_multiplier - 1.20) > 1e-9
         ):
             unsupported.append("custom BLS CE component shares/toggles")
-    if spec.geographic_adjustment == "alaska_hawaii" and spec.threshold_structure != "administrative_guideline":
-        unsupported.append("alaska_hawaii geographic adjustment on non-FPL threshold")
+    if (
+        spec.geographic_adjustment == "alaska_hawaii"
+        and spec.threshold_structure != "administrative_guideline"
+    ):
+        unsupported.append(
+            "alaska_hawaii geographic adjustment on non-FPL threshold"
+        )
 
     lines = [
         f"* Native Stata replication: {spec.label}",
@@ -192,8 +208,12 @@ def generate_stata_do(
         (spec.include_child_support_received, "CSP_VAL"),
     ):
         if not flag:
-            lines.append(f"bysort {unit_col}: egen double _excl_{col} = total({col})")
-            lines.append(f"replace alt_resources = alt_resources - _excl_{col}")
+            lines.append(
+                f"bysort {unit_col}: egen double _excl_{col} = total({col})"
+            )
+            lines.append(
+                f"replace alt_resources = alt_resources - _excl_{col}"
+            )
 
     if use_cohab:
         if spec.transfer_source == "reported_dollars_only":
@@ -272,7 +292,9 @@ def generate_stata_do(
                 (spec.deduct_medical_oop, "- _u_moop"),
             ):
                 if flag:
-                    lines.append(f"replace alt_resources = alt_resources {expr}")
+                    lines.append(
+                        f"replace alt_resources = alt_resources {expr}"
+                    )
         if spec.transfer_source == "reported_dollars_only" and (
             spec.include_snap or spec.include_liheap
         ):
@@ -285,9 +307,13 @@ def generate_stata_do(
                 ]
             )
             if spec.include_snap:
-                lines.append("replace alt_resources = alt_resources + _rep_snap")
+                lines.append(
+                    "replace alt_resources = alt_resources + _rep_snap"
+                )
             if spec.include_liheap:
-                lines.append("replace alt_resources = alt_resources + _rep_liheap")
+                lines.append(
+                    "replace alt_resources = alt_resources + _rep_liheap"
+                )
 
     lines.append(
         "gen byte alt_univ = (POV_UNIV == 1)"
@@ -302,17 +328,25 @@ def generate_stata_do(
             if spec.anchor_year is None or (
                 spec.anchor_year == 2021 and spec.inflation_index == "cpi_u"
             ):
-                lines.append(f"gen double alt_threshold = rel_fpovcut * {mult}")
+                lines.append(
+                    f"gen double alt_threshold = rel_fpovcut * {mult}"
+                )
             else:
                 f_idx = inflation_factor(
                     spec.inflation_index, spec.anchor_year, reference_year
                 )
-                f_cpi = inflation_factor("cpi_u", spec.anchor_year, reference_year)
+                f_cpi = inflation_factor(
+                    "cpi_u", spec.anchor_year, reference_year
+                )
                 lines.append(
                     f"gen double alt_threshold = round(rel_fpovcut * {f_idx / f_cpi:.8f}) * {mult}"
                 )
         else:
-            mat_yr = reference_year if spec.anchor_year is None else spec.anchor_year
+            mat_yr = (
+                reference_year
+                if spec.anchor_year is None
+                else spec.anchor_year
+            )
             table = load_opm_threshold_matrices()[mat_yr]
             lines.extend(
                 [
@@ -360,11 +394,19 @@ def generate_stata_do(
     ):
         bases = load_spm_base_thresholds()
         ce_mix = load_ce_components()["years"][
-            str(reference_year if spec.anchor_year is None else spec.anchor_year)
+            str(
+                reference_year
+                if spec.anchor_year is None
+                else spec.anchor_year
+            )
         ]["tenure_mix"]
         lines.append("gen double alt_threshold = SPM_POVTHRESHOLD")
         if spec.anchor_year is not None or not spec.housing_tenure_split:
-            anc_yr = reference_year if spec.anchor_year is None else spec.anchor_year
+            anc_yr = (
+                reference_year
+                if spec.anchor_year is None
+                else spec.anchor_year
+            )
             f_idx = (
                 1.0
                 if spec.anchor_year is None
@@ -447,13 +489,41 @@ def build_web_unit_bundle(
         w = frame["weight"].to_numpy(dtype=np.float64)
         age = frame["A_AGE"].to_numpy(dtype=np.int64)
         ins = frame["is_insured"].to_numpy(dtype=np.int64)
-        wh = frame["is_white_nh"].to_numpy(dtype=np.int64) if "is_white_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
-        bl = frame["is_black_nh"].to_numpy(dtype=np.int64) if "is_black_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
-        hi = frame["is_hispanic"].to_numpy(dtype=np.int64) if "is_hispanic" in frame.columns else np.zeros(len(frame), dtype=np.int64)
-        as_ = frame["is_asian_nh"].to_numpy(dtype=np.int64) if "is_asian_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
-        oth = frame["is_other_nh"].to_numpy(dtype=np.int64) if "is_other_nh" in frame.columns else np.zeros(len(frame), dtype=np.int64)
-        met = frame["is_metro"].to_numpy(dtype=np.int64) if "is_metro" in frame.columns else np.zeros(len(frame), dtype=np.int64)
-        nonmet = frame["is_nonmetro"].to_numpy(dtype=np.int64) if "is_nonmetro" in frame.columns else np.zeros(len(frame), dtype=np.int64)
+        wh = (
+            frame["is_white_nh"].to_numpy(dtype=np.int64)
+            if "is_white_nh" in frame.columns
+            else np.zeros(len(frame), dtype=np.int64)
+        )
+        bl = (
+            frame["is_black_nh"].to_numpy(dtype=np.int64)
+            if "is_black_nh" in frame.columns
+            else np.zeros(len(frame), dtype=np.int64)
+        )
+        hi = (
+            frame["is_hispanic"].to_numpy(dtype=np.int64)
+            if "is_hispanic" in frame.columns
+            else np.zeros(len(frame), dtype=np.int64)
+        )
+        as_ = (
+            frame["is_asian_nh"].to_numpy(dtype=np.int64)
+            if "is_asian_nh" in frame.columns
+            else np.zeros(len(frame), dtype=np.int64)
+        )
+        oth = (
+            frame["is_other_nh"].to_numpy(dtype=np.int64)
+            if "is_other_nh" in frame.columns
+            else np.zeros(len(frame), dtype=np.int64)
+        )
+        met = (
+            frame["is_metro"].to_numpy(dtype=np.int64)
+            if "is_metro" in frame.columns
+            else np.zeros(len(frame), dtype=np.int64)
+        )
+        nonmet = (
+            frame["is_nonmetro"].to_numpy(dtype=np.int64)
+            if "is_nonmetro" in frame.columns
+            else np.zeros(len(frame), dtype=np.int64)
+        )
         helper = pd.DataFrame(
             {
                 key_col: frame[key_col].to_numpy(),
@@ -480,27 +550,57 @@ def build_web_unit_bundle(
         df.drop_duplicates("SPM_ID").set_index("SPM_ID").loc[cohab_w.index]
     )
     cohab_cols = {
-        "w_all": np.round(cohab_w["w_all"].to_numpy() * 100).astype(int).tolist(),
-        "w_child": np.round(cohab_w["w_child"].to_numpy() * 100).astype(int).tolist(),
-        "w_work": np.round(cohab_w["w_work"].to_numpy() * 100).astype(int).tolist(),
-        "w_old": np.round(cohab_w["w_old"].to_numpy() * 100).astype(int).tolist(),
-        "w_ins": np.round(cohab_w["w_ins"].to_numpy() * 100).astype(int).tolist(),
-        "w_unins": np.round(cohab_w["w_unins"].to_numpy() * 100).astype(int).tolist(),
-        "w_white": np.round(cohab_w["w_white"].to_numpy() * 100).astype(int).tolist(),
-        "w_black": np.round(cohab_w["w_black"].to_numpy() * 100).astype(int).tolist(),
-        "w_hisp": np.round(cohab_w["w_hisp"].to_numpy() * 100).astype(int).tolist(),
-        "w_asian": np.round(cohab_w["w_asian"].to_numpy() * 100).astype(int).tolist(),
-        "w_other": np.round(cohab_w["w_other"].to_numpy() * 100).astype(int).tolist(),
-        "w_metro": np.round(cohab_w["w_metro"].to_numpy() * 100).astype(int).tolist(),
-        "w_nonmetro": np.round(cohab_w["w_nonmetro"].to_numpy() * 100).astype(int).tolist(),
+        "w_all": np.round(cohab_w["w_all"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_child": np.round(cohab_w["w_child"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_work": np.round(cohab_w["w_work"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_old": np.round(cohab_w["w_old"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_ins": np.round(cohab_w["w_ins"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_unins": np.round(cohab_w["w_unins"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_white": np.round(cohab_w["w_white"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_black": np.round(cohab_w["w_black"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_hisp": np.round(cohab_w["w_hisp"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_asian": np.round(cohab_w["w_asian"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_other": np.round(cohab_w["w_other"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_metro": np.round(cohab_w["w_metro"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_nonmetro": np.round(cohab_w["w_nonmetro"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
         "fips": cohab_u["GESTFIPS"].astype(int).tolist(),
         "nper": cohab_u["SPM_NUMPER"].astype(int).tolist(),
         "kids": cohab_u["SPM_NUMKIDS"].astype(int).tolist(),
         "adults": cohab_u["SPM_NUMADULTS"].astype(int).tolist(),
         "hage": cohab_u["SPM_HAGE"].astype(int).tolist(),
         "ten": cohab_u["SPM_TENMORTSTATUS"].astype(int).tolist(),
-        "eq10k": np.round(cohab_u["SPM_EQUIVSCALE"].to_numpy() * 10000).astype(int).tolist(),
-        "geo10k": np.round(cohab_u["SPM_GEOADJ"].to_numpy() * 10000).astype(int).tolist(),
+        "eq10k": np.round(cohab_u["SPM_EQUIVSCALE"].to_numpy() * 10000)
+        .astype(int)
+        .tolist(),
+        "geo10k": np.round(cohab_u["SPM_GEOADJ"].to_numpy() * 10000)
+        .astype(int)
+        .tolist(),
         "cash": cohab_u["rec_spm_totval"].astype(int).tolist(),
         "ss": cohab_u["spm_ss"].astype(int).tolist(),
         "ssi": cohab_u["spm_ssi"].astype(int).tolist(),
@@ -523,14 +623,24 @@ def build_web_unit_bundle(
         "sttax": cohab_u["rec_spm_sttax"].astype(int).tolist(),
         "fica": cohab_u["rec_spm_fica"].astype(int).tolist(),
         "wkcc_cap": cohab_u["SPM_CAPWKCCXPNS"].astype(int).tolist(),
-        "wkcc_uncap": (cohab_u["SPM_WKXPNS"] + cohab_u["SPM_CHILDCAREXPNS"]).astype(int).tolist(),
+        "wkcc_uncap": (cohab_u["SPM_WKXPNS"] + cohab_u["SPM_CHILDCAREXPNS"])
+        .astype(int)
+        .tolist(),
         "moop": cohab_u["SPM_MEDXPNS"].astype(int).tolist(),
         "csp_paid": cohab_u["SPM_CHILDSUPPD"].astype(int).tolist(),
         "ce_thresh": cohab_u["SPM_POVTHRESHOLD"].astype(int).tolist(),
-        "hin": np.round(cohab_u["hipm_unit_hin"].to_numpy()).astype(int).tolist(),
-        "hib": np.round(cohab_u["hipm_unit_hib"].to_numpy()).astype(int).tolist(),
-        "prem": np.round(cohab_u["hipm_unit_prem"].to_numpy()).astype(int).tolist(),
-        "nonprem": np.round(cohab_u["hipm_unit_nonprem_moop"].to_numpy()).astype(int).tolist(),
+        "hin": np.round(cohab_u["hipm_unit_hin"].to_numpy())
+        .astype(int)
+        .tolist(),
+        "hib": np.round(cohab_u["hipm_unit_hib"].to_numpy())
+        .astype(int)
+        .tolist(),
+        "prem": np.round(cohab_u["hipm_unit_prem"].to_numpy())
+        .astype(int)
+        .tolist(),
+        "nonprem": np.round(cohab_u["hipm_unit_nonprem_moop"].to_numpy())
+        .astype(int)
+        .tolist(),
     }
 
     # --- Related-family units (on POV_UNIV == 1, ~60k rows) ---
@@ -545,26 +655,54 @@ def build_web_unit_bundle(
     rel_kids_raw = rel_u["rec_opm_relu18_raw"].to_numpy(dtype=int)
     rel_adults = np.maximum(rel_nper - rel_kids_raw, 1)
     rel_cols = {
-        "w_all": np.round(rel_w["w_all"].to_numpy() * 100).astype(int).tolist(),
-        "w_child": np.round(rel_w["w_child"].to_numpy() * 100).astype(int).tolist(),
-        "w_work": np.round(rel_w["w_work"].to_numpy() * 100).astype(int).tolist(),
-        "w_old": np.round(rel_w["w_old"].to_numpy() * 100).astype(int).tolist(),
-        "w_ins": np.round(rel_w["w_ins"].to_numpy() * 100).astype(int).tolist(),
-        "w_unins": np.round(rel_w["w_unins"].to_numpy() * 100).astype(int).tolist(),
-        "w_white": np.round(rel_w["w_white"].to_numpy() * 100).astype(int).tolist(),
-        "w_black": np.round(rel_w["w_black"].to_numpy() * 100).astype(int).tolist(),
-        "w_hisp": np.round(rel_w["w_hisp"].to_numpy() * 100).astype(int).tolist(),
-        "w_asian": np.round(rel_w["w_asian"].to_numpy() * 100).astype(int).tolist(),
-        "w_other": np.round(rel_w["w_other"].to_numpy() * 100).astype(int).tolist(),
-        "w_metro": np.round(rel_w["w_metro"].to_numpy() * 100).astype(int).tolist(),
-        "w_nonmetro": np.round(rel_w["w_nonmetro"].to_numpy() * 100).astype(int).tolist(),
+        "w_all": np.round(rel_w["w_all"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_child": np.round(rel_w["w_child"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_work": np.round(rel_w["w_work"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_old": np.round(rel_w["w_old"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_ins": np.round(rel_w["w_ins"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_unins": np.round(rel_w["w_unins"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_white": np.round(rel_w["w_white"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_black": np.round(rel_w["w_black"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_hisp": np.round(rel_w["w_hisp"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_asian": np.round(rel_w["w_asian"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_other": np.round(rel_w["w_other"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_metro": np.round(rel_w["w_metro"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_nonmetro": np.round(rel_w["w_nonmetro"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
         "fips": rel_u["GESTFIPS"].astype(int).tolist(),
         "nper": rel_nper.tolist(),
         "kids": rel_u["rec_opm_relu18"].astype(int).tolist(),
         "adults": rel_adults.tolist(),
         "hage": rel_u["rec_opm_head_age"].astype(int).tolist(),
         "ten": rel_u["SPM_TENMORTSTATUS"].astype(int).tolist(),
-        "geo10k": np.round(rel_u["SPM_GEOADJ"].to_numpy() * 10000).astype(int).tolist(),
+        "geo10k": np.round(rel_u["SPM_GEOADJ"].to_numpy() * 10000)
+        .astype(int)
+        .tolist(),
         "cash": rel_u["rec_opm_raw21_sum"].astype(int).tolist(),
         "ss": rel_u["opm_ss"].astype(int).tolist(),
         "ssi": rel_u["opm_ssi"].astype(int).tolist(),
@@ -583,8 +721,12 @@ def build_web_unit_bundle(
         "moop": np.round(rel_u["opm_moop"].to_numpy()).astype(int).tolist(),
         "hin": np.round(rel_u["opm_unit_hin"].to_numpy()).astype(int).tolist(),
         "hib": np.round(rel_u["opm_unit_hib"].to_numpy()).astype(int).tolist(),
-        "prem": np.round(rel_u["opm_unit_prem"].to_numpy()).astype(int).tolist(),
-        "nonprem": np.round(rel_u["opm_unit_nonprem_moop"].to_numpy()).astype(int).tolist(),
+        "prem": np.round(rel_u["opm_unit_prem"].to_numpy())
+        .astype(int)
+        .tolist(),
+        "nonprem": np.round(rel_u["opm_unit_nonprem_moop"].to_numpy())
+        .astype(int)
+        .tolist(),
         "orsh_thresh": rel_u["rec_opm_threshold"].astype(int).tolist(),
     }
 
@@ -593,7 +735,9 @@ def build_web_unit_bundle(
     sgrp = rel_df.groupby("split_unit_id", sort=False)
     split_nper = sgrp["P_SEQ"].count().loc[split_w.index].to_numpy(dtype=int)
     if "A_FAMREL" in rel_df.columns and (rel_df["A_FAMTYP"] == 3).any():
-        s_is_kid = ((rel_df["A_AGE"] < 18) & (rel_df["A_FAMREL"] == 3)).astype(int)
+        s_is_kid = ((rel_df["A_AGE"] < 18) & (rel_df["A_FAMREL"] == 3)).astype(
+            int
+        )
         s_is_head = rel_df["A_FAMREL"].isin([0, 1])
         s_hage = (
             rel_df["A_AGE"]
@@ -627,81 +771,192 @@ def build_web_unit_bundle(
     s_oth_cred = (s_fed_bc - s_fed_ac) - s_eitc - s_actc
     hh_nper_all = df.groupby("PH_SEQ")["P_SEQ"].count()
     s_hh_nper = split_u["PH_SEQ"].map(hh_nper_all).to_numpy(dtype=np.float64)
-    s_share = split_nper.astype(np.float64) / np.where(s_hh_nper > 0, s_hh_nper, 1.0)
-    split_orsh = lookup_opm_thresholds(split_nper, split_kids_c, s_hage, ref_year).astype(int)
+    s_share = split_nper.astype(np.float64) / np.where(
+        s_hh_nper > 0, s_hh_nper, 1.0
+    )
+    split_orsh = lookup_opm_thresholds(
+        split_nper, split_kids_c, s_hage, ref_year
+    ).astype(int)
     split_cols = {
-        "w_all": np.round(split_w["w_all"].to_numpy() * 100).astype(int).tolist(),
-        "w_child": np.round(split_w["w_child"].to_numpy() * 100).astype(int).tolist(),
-        "w_work": np.round(split_w["w_work"].to_numpy() * 100).astype(int).tolist(),
-        "w_old": np.round(split_w["w_old"].to_numpy() * 100).astype(int).tolist(),
-        "w_ins": np.round(split_w["w_ins"].to_numpy() * 100).astype(int).tolist(),
-        "w_unins": np.round(split_w["w_unins"].to_numpy() * 100).astype(int).tolist(),
-        "w_white": np.round(split_w["w_white"].to_numpy() * 100).astype(int).tolist(),
-        "w_black": np.round(split_w["w_black"].to_numpy() * 100).astype(int).tolist(),
-        "w_hisp": np.round(split_w["w_hisp"].to_numpy() * 100).astype(int).tolist(),
-        "w_asian": np.round(split_w["w_asian"].to_numpy() * 100).astype(int).tolist(),
-        "w_other": np.round(split_w["w_other"].to_numpy() * 100).astype(int).tolist(),
-        "w_metro": np.round(split_w["w_metro"].to_numpy() * 100).astype(int).tolist(),
-        "w_nonmetro": np.round(split_w["w_nonmetro"].to_numpy() * 100).astype(int).tolist(),
+        "w_all": np.round(split_w["w_all"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_child": np.round(split_w["w_child"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_work": np.round(split_w["w_work"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_old": np.round(split_w["w_old"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_ins": np.round(split_w["w_ins"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_unins": np.round(split_w["w_unins"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_white": np.round(split_w["w_white"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_black": np.round(split_w["w_black"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_hisp": np.round(split_w["w_hisp"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_asian": np.round(split_w["w_asian"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_other": np.round(split_w["w_other"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_metro": np.round(split_w["w_metro"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_nonmetro": np.round(split_w["w_nonmetro"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
         "fips": split_u["GESTFIPS"].astype(int).tolist(),
         "nper": split_nper.tolist(),
         "kids": split_kids_c.tolist(),
         "adults": split_adults.tolist(),
         "hage": s_hage.tolist(),
         "ten": split_u["SPM_TENMORTSTATUS"].astype(int).tolist(),
-        "geo10k": np.round(split_u["SPM_GEOADJ"].to_numpy() * 10000).astype(int).tolist(),
-        "cash": sgrp["raw21_income"].sum().loc[split_w.index].astype(int).tolist(),
+        "geo10k": np.round(split_u["SPM_GEOADJ"].to_numpy() * 10000)
+        .astype(int)
+        .tolist(),
+        "cash": sgrp["raw21_income"]
+        .sum()
+        .loc[split_w.index]
+        .astype(int)
+        .tolist(),
         "ss": sgrp["SS_VAL"].sum().loc[split_w.index].astype(int).tolist(),
         "ssi": sgrp["SSI_VAL"].sum().loc[split_w.index].astype(int).tolist(),
         "tanf": sgrp["PAW_VAL"].sum().loc[split_w.index].astype(int).tolist(),
         "ui": sgrp["UC_VAL"].sum().loc[split_w.index].astype(int).tolist(),
         "wc": sgrp["WC_VAL"].sum().loc[split_w.index].astype(int).tolist(),
-        "csp_rec": sgrp["CSP_VAL"].sum().loc[split_w.index].astype(int).tolist(),
-        "rep_snap": np.round(split_u["HFDVAL"].to_numpy(dtype=np.float64) * s_share).astype(int).tolist(),
-        "rep_liheap": np.round(split_u["HENGVAL"].to_numpy(dtype=np.float64) * s_share).astype(int).tolist(),
+        "csp_rec": sgrp["CSP_VAL"]
+        .sum()
+        .loc[split_w.index]
+        .astype(int)
+        .tolist(),
+        "rep_snap": np.round(
+            split_u["HFDVAL"].to_numpy(dtype=np.float64) * s_share
+        )
+        .astype(int)
+        .tolist(),
+        "rep_liheap": np.round(
+            split_u["HENGVAL"].to_numpy(dtype=np.float64) * s_share
+        )
+        .astype(int)
+        .tolist(),
         "fedtax_bc": s_fed_bc.tolist(),
         "eitc": s_eitc.tolist(),
         "actc": s_actc.tolist(),
         "oth_cred": s_oth_cred.tolist(),
-        "sttax": sgrp["STATETAX_A"].sum().loc[split_w.index].astype(int).tolist(),
+        "sttax": sgrp["STATETAX_A"]
+        .sum()
+        .loc[split_w.index]
+        .astype(int)
+        .tolist(),
         "fica": sgrp["FICA"].sum().loc[split_w.index].astype(int).tolist(),
-        "moop": np.round(sgrp["person_moop_total"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
-        "hin": np.round(sgrp["hipm_person_hin"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
-        "hib": np.round(sgrp["hipm_person_hib"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
-        "prem": np.round(sgrp["hipm_person_prem"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
-        "nonprem": np.round(sgrp["hipm_person_nonprem_moop"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "moop": np.round(
+            sgrp["person_moop_total"].sum().loc[split_w.index].to_numpy()
+        )
+        .astype(int)
+        .tolist(),
+        "hin": np.round(
+            sgrp["hipm_person_hin"].sum().loc[split_w.index].to_numpy()
+        )
+        .astype(int)
+        .tolist(),
+        "hib": np.round(
+            sgrp["hipm_person_hib"].sum().loc[split_w.index].to_numpy()
+        )
+        .astype(int)
+        .tolist(),
+        "prem": np.round(
+            sgrp["hipm_person_prem"].sum().loc[split_w.index].to_numpy()
+        )
+        .astype(int)
+        .tolist(),
+        "nonprem": np.round(
+            sgrp["hipm_person_nonprem_moop"]
+            .sum()
+            .loc[split_w.index]
+            .to_numpy()
+        )
+        .astype(int)
+        .tolist(),
         "orsh_thresh": split_orsh.tolist(),
     }
 
     def _pack_overlay_cols(
-        frame: pd.DataFrame, key_col: str, unit_index: pd.Index, target: Dict[str, object]
+        frame: pd.DataFrame,
+        key_col: str,
+        unit_index: pd.Index,
+        target: Dict[str, object],
     ) -> None:
         uid = frame[key_col]
         first_mask = ~uid.duplicated(keep="first")
         first_uid = uid[first_mask]
-        pos_map = pd.Series(np.flatnonzero(first_mask), index=first_uid.to_numpy())
+        pos_map = pd.Series(
+            np.flatnonzero(first_mask), index=first_uid.to_numpy()
+        )
         take_pos = pos_map.loc[unit_index].to_numpy(dtype=np.int64)
 
-        tax_cols = ("fedtax_bc", "eitc", "actc", "other_credits", "sttax", "fica")
+        tax_cols = (
+            "fedtax_bc",
+            "eitc",
+            "actc",
+            "other_credits",
+            "sttax",
+            "fica",
+        )
         tax_short = ("fedtax_bc", "eitc", "actc", "oth_cred", "sttax", "fica")
         for ov_key, prefix in (("taxsim", "ts_"), ("policyengine_tax", "pe_")):
             if ov_key in ov:
-                summed = _align_and_sum_overlay(frame, ov[ov_key], uid, tax_cols)
+                summed = _align_and_sum_overlay(
+                    frame, ov[ov_key], uid, tax_cols
+                )
                 for col, short in zip(tax_cols, tax_short):
                     arr = summed.get(col)
                     if arr is not None:
-                        target[f"{prefix}{short}"] = np.round(arr[take_pos]).astype(int).tolist()
+                        target[f"{prefix}{short}"] = (
+                            np.round(arr[take_pos]).astype(int).tolist()
+                        )
 
         if "policyengine_transfer" in ov:
-            tr_cols = ("ssi", "tanf", "snap", "housing", "school_lunch", "liheap", "wic", "broadband")
-            tr_short = ("ssi", "tanf", "snap", "house", "lunch", "liheap", "wic", "bb")
+            tr_cols = (
+                "ssi",
+                "tanf",
+                "snap",
+                "housing",
+                "school_lunch",
+                "liheap",
+                "wic",
+                "broadband",
+            )
+            tr_short = (
+                "ssi",
+                "tanf",
+                "snap",
+                "house",
+                "lunch",
+                "liheap",
+                "wic",
+                "bb",
+            )
             summed = _align_and_sum_overlay(
                 frame, ov["policyengine_transfer"], uid, tr_cols
             )
             for col, short in zip(tr_cols, tr_short):
                 arr = summed.get(col)
                 if arr is not None:
-                    target[f"pe_{short}"] = np.round(arr[take_pos]).astype(int).tolist()
+                    target[f"pe_{short}"] = (
+                        np.round(arr[take_pos]).astype(int).tolist()
+                    )
 
     _pack_overlay_cols(df, "SPM_ID", cohab_w.index, cohab_cols)
     _pack_overlay_cols(rel_df, "opm_unit_id", rel_w.index, rel_cols)

@@ -1,16 +1,19 @@
-"""Precompute NBER TAXSIM 35 tax overlays on CPS ASEC (reference years 2021-2024).
+"""Precompute NBER TAXSIM 35 tax overlays on CPS ASEC (reference years 2018-2025).
 
 Uses the exact Census ``TAX_ID`` tax-unit structure from CPS ASEC so the
 comparison against the Census Tax Model is strictly apples-to-apples.
 
-Output per year (``~/.cache/povcalc/overlays/taxsim_<year>.parquet``):
+Output per year (``~/.cache/povcalc/overlays/taxsim_<year>.csv.gz``):
 person-level DataFrame keyed by ``(PH_SEQ, P_SEQ)`` with columns:
 ``fedtax_bc``, ``eitc``, ``actc``, ``other_credits``, ``sttax``, ``fica``
 assigned to the tax-unit primary filer (0 for other members of the same
 ``TAX_ID``) so unit summation over ``SPM_ID``, ``opm_unit_id``, or
 ``split_unit_id`` is exact and double-count-free.
 
-Note: NBER TAXSIM 35 supports federal & state tax law through 2024.
+Uses the PolicyEngine/taxsim Fortran build (commit ``550e194``, upstream
+NBER TAXSIM 35 compilation date ``2026120313``), which implements federal
+and state tax law through 2025 (``parameter(last=2025)`` in ``taxsim.for``
+and state modules) and FICA through 2026.
 """
 
 from __future__ import annotations
@@ -28,25 +31,85 @@ import numpy as np
 import pandas as pd
 
 from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata
-from povcalc.asec import ASEC_RELEASES, ensure_asec_zip
+from povcalc.asec import ASEC_RELEASES, ensure_asec_zip, find_zip_member
 
 # Exact inverse of NBER TAXSIM SOI state codes (1=AL..51=WY)
 FIPS_TO_SOI: Dict[int, int] = {
-    1: 1, 2: 2, 4: 3, 5: 4, 6: 5, 8: 6, 9: 7, 10: 8, 11: 9, 12: 10,
-    13: 11, 15: 12, 16: 13, 17: 14, 18: 15, 19: 16, 20: 17, 21: 18,
-    22: 19, 23: 20, 24: 21, 25: 22, 26: 23, 27: 24, 28: 25, 29: 26,
-    30: 27, 31: 28, 32: 29, 33: 30, 34: 31, 35: 32, 36: 33, 37: 34,
-    38: 35, 39: 36, 40: 37, 41: 38, 42: 39, 44: 40, 45: 41, 46: 42,
-    47: 43, 48: 44, 49: 45, 50: 46, 51: 47, 53: 48, 54: 49, 55: 50,
+    1: 1,
+    2: 2,
+    4: 3,
+    5: 4,
+    6: 5,
+    8: 6,
+    9: 7,
+    10: 8,
+    11: 9,
+    12: 10,
+    13: 11,
+    15: 12,
+    16: 13,
+    17: 14,
+    18: 15,
+    19: 16,
+    20: 17,
+    21: 18,
+    22: 19,
+    23: 20,
+    24: 21,
+    25: 22,
+    26: 23,
+    27: 24,
+    28: 25,
+    29: 26,
+    30: 27,
+    31: 28,
+    32: 29,
+    33: 30,
+    34: 31,
+    35: 32,
+    36: 33,
+    37: 34,
+    38: 35,
+    39: 36,
+    40: 37,
+    41: 38,
+    42: 39,
+    44: 40,
+    45: 41,
+    46: 42,
+    47: 43,
+    48: 44,
+    49: 45,
+    50: 46,
+    51: 47,
+    53: 48,
+    54: 49,
+    55: 50,
     56: 51,
 }
 
-TAXSIM_YEARS: Tuple[int, ...] = (2019, 2020, 2021, 2022, 2023, 2024, 2025)
+TAXSIM_YEARS: Tuple[int, ...] = (
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+)
 
 DEFAULT_TAXSIM_BIN = Path(
     os.environ.get(
         "POVCALC_TAXSIM_BIN",
-        str(Path.home() / ".cache" / "povcalc" / "taxsim-src" / "build" / "taxsim"),
+        str(
+            Path.home()
+            / ".cache"
+            / "povcalc"
+            / "taxsim-src"
+            / "build"
+            / "taxsim"
+        ),
     )
 )
 
@@ -90,9 +153,13 @@ def _load_tax_inputs(reference_year: int) -> pd.DataFrame:
     yy = f"{sy % 100:02d}"
     want = set(TAXSIM_PERSON_COLS) | {"CAP_VAL"}
     with zipfile.ZipFile(path) as archive:
-        with archive.open(f"pppub{yy}.csv") as handle:
+        with archive.open(
+            find_zip_member(archive, f"pppub{yy}.csv")
+        ) as handle:
             pp = pd.read_csv(handle, usecols=lambda c: c in want)
-        with archive.open(f"hhpub{yy}.csv") as handle:
+        with archive.open(
+            find_zip_member(archive, f"hhpub{yy}.csv")
+        ) as handle:
             hh = pd.read_csv(handle, usecols=["H_SEQ", "GESTFIPS"])
     if "CAP_VAL" not in pp.columns:
         pp["CAP_VAL"] = 0
@@ -123,7 +190,7 @@ def build_taxsim_year(
 
     # Assign role within each TAX_ID
     rank_in_tax = ordered.groupby("TAX_ID").cumcount().to_numpy()
-    nd_flag = (ordered["_is_dep"].to_numpy() == 0)
+    nd_flag = ordered["_is_dep"].to_numpy() == 0
     joint_flag = ordered["FILESTAT"].isin([1, 2, 3]).to_numpy()
 
     is_primary = rank_in_tax == 0
@@ -131,15 +198,35 @@ def build_taxsim_year(
     is_dep_row = (~is_primary) & (~is_spouse)
 
     # Primary filer table (one row per TAX_ID)
-    prim = ordered.loc[is_primary, [
-        "_row_idx", "TAX_ID", "PH_SEQ", "P_SEQ", "GESTFIPS", "FILESTAT",
-        "A_AGE", "WSAL_VAL", "SEMP_VAL", "FRSE_VAL", "UC_VAL",
-        "SPM_CHILDCAREXPNS",
-    ]].set_index("TAX_ID")
+    prim = ordered.loc[
+        is_primary,
+        [
+            "_row_idx",
+            "TAX_ID",
+            "PH_SEQ",
+            "P_SEQ",
+            "GESTFIPS",
+            "FILESTAT",
+            "A_AGE",
+            "WSAL_VAL",
+            "SEMP_VAL",
+            "FRSE_VAL",
+            "UC_VAL",
+            "SPM_CHILDCAREXPNS",
+        ],
+    ].set_index("TAX_ID")
 
-    sp = ordered.loc[is_spouse, [
-        "TAX_ID", "A_AGE", "WSAL_VAL", "SEMP_VAL", "FRSE_VAL", "UC_VAL",
-    ]].set_index("TAX_ID")
+    sp = ordered.loc[
+        is_spouse,
+        [
+            "TAX_ID",
+            "A_AGE",
+            "WSAL_VAL",
+            "SEMP_VAL",
+            "FRSE_VAL",
+            "UC_VAL",
+        ],
+    ].set_index("TAX_ID")
 
     # Unit-level unearned & capital income summed across primary + spouse
     filers = ordered.loc[is_primary | is_spouse]
@@ -147,9 +234,7 @@ def build_taxsim_year(
     dividends = fgrp["DIV_VAL"].sum()
     intrec = fgrp["INT_VAL"].sum()
     pensions = (
-        fgrp["PNSN_VAL"].sum()
-        + fgrp["ANN_VAL"].sum()
-        + fgrp["DBTN_VAL"].sum()
+        fgrp["PNSN_VAL"].sum() + fgrp["ANN_VAL"].sum() + fgrp["DBTN_VAL"].sum()
     )
     gssi = fgrp["SS_VAL"].sum()
     otherprop = fgrp["RNT_VAL"].sum()
@@ -192,35 +277,74 @@ def build_taxsim_year(
         {
             "taxsimid": np.arange(1, n_units + 1, dtype=np.int64),
             "year": np.full(n_units, reference_year, dtype=np.int64),
-            "state": prim["GESTFIPS"].map(FIPS_TO_SOI).fillna(0).astype(np.int64).to_numpy(),
+            "state": prim["GESTFIPS"]
+            .map(FIPS_TO_SOI)
+            .fillna(0)
+            .astype(np.int64)
+            .to_numpy(),
             "mstat": mstat,
             "page": np.maximum(prim["A_AGE"].to_numpy(dtype=np.int64), 1),
-            "sage": sp["A_AGE"].reindex(prim.index, fill_value=0).to_numpy(dtype=np.int64),
+            "sage": sp["A_AGE"]
+            .reindex(prim.index, fill_value=0)
+            .to_numpy(dtype=np.int64),
             "depx": depx.to_numpy(dtype=np.int64),
             "dep13": dep13.to_numpy(dtype=np.int64),
             "dep17": dep17.to_numpy(dtype=np.int64),
             "dep18": dep18.to_numpy(dtype=np.int64),
             "pwages": prim["WSAL_VAL"].to_numpy(dtype=np.int64),
-            "swages": sp["WSAL_VAL"].reindex(prim.index, fill_value=0).to_numpy(dtype=np.int64),
-            "psemp": (prim["SEMP_VAL"] + prim["FRSE_VAL"]).to_numpy(dtype=np.int64),
+            "swages": sp["WSAL_VAL"]
+            .reindex(prim.index, fill_value=0)
+            .to_numpy(dtype=np.int64),
+            "psemp": (prim["SEMP_VAL"] + prim["FRSE_VAL"]).to_numpy(
+                dtype=np.int64
+            ),
             "ssemp": (
                 sp["SEMP_VAL"].reindex(prim.index, fill_value=0)
                 + sp["FRSE_VAL"].reindex(prim.index, fill_value=0)
             ).to_numpy(dtype=np.int64),
-            "dividends": np.maximum(dividends.reindex(prim.index, fill_value=0).to_numpy(dtype=np.int64), 0),
-            "intrec": np.maximum(intrec.reindex(prim.index, fill_value=0).to_numpy(dtype=np.int64), 0),
-            "ltcg": ltcg.reindex(prim.index, fill_value=0).to_numpy(dtype=np.int64),
-            "pensions": np.maximum(pensions.reindex(prim.index, fill_value=0).to_numpy(dtype=np.int64), 0),
-            "gssi": np.maximum(gssi.reindex(prim.index, fill_value=0).to_numpy(dtype=np.int64), 0),
+            "dividends": np.maximum(
+                dividends.reindex(prim.index, fill_value=0).to_numpy(
+                    dtype=np.int64
+                ),
+                0,
+            ),
+            "intrec": np.maximum(
+                intrec.reindex(prim.index, fill_value=0).to_numpy(
+                    dtype=np.int64
+                ),
+                0,
+            ),
+            "ltcg": ltcg.reindex(prim.index, fill_value=0).to_numpy(
+                dtype=np.int64
+            ),
+            "pensions": np.maximum(
+                pensions.reindex(prim.index, fill_value=0).to_numpy(
+                    dtype=np.int64
+                ),
+                0,
+            ),
+            "gssi": np.maximum(
+                gssi.reindex(prim.index, fill_value=0).to_numpy(
+                    dtype=np.int64
+                ),
+                0,
+            ),
             "pui": np.maximum(prim["UC_VAL"].to_numpy(dtype=np.int64), 0),
-            "sui": np.maximum(sp["UC_VAL"].reindex(prim.index, fill_value=0).to_numpy(dtype=np.int64), 0),
+            "sui": np.maximum(
+                sp["UC_VAL"]
+                .reindex(prim.index, fill_value=0)
+                .to_numpy(dtype=np.int64),
+                0,
+            ),
             "otherprop": (
                 otherprop.reindex(prim.index, fill_value=0)
                 + np.maximum(otherinc.reindex(prim.index, fill_value=0), 0)
             ).to_numpy(dtype=np.int64),
             "childcare": np.where(
                 depx.to_numpy() > 0,
-                np.maximum(prim["SPM_CHILDCAREXPNS"].to_numpy(dtype=np.int64), 0),
+                np.maximum(
+                    prim["SPM_CHILDCAREXPNS"].to_numpy(dtype=np.int64), 0
+                ),
                 0,
             ),
             "idtl": np.full(n_units, 2, dtype=np.int64),
@@ -299,7 +423,9 @@ def build_taxsim_year(
     out.loc[p_idx, "fica"] = np.round(tfica, 2)
 
     elapsed = time.time() - t0
-    print(f"TAXSIM35 RY{reference_year}: {n_units:,} tax units in {elapsed:.1f}s")
+    print(
+        f"TAXSIM35 RY{reference_year}: {n_units:,} tax units in {elapsed:.1f}s"
+    )
     return out
 
 
@@ -307,7 +433,11 @@ def main() -> None:
     import sys
 
     OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    years = [int(a) for a in sys.argv[1:]] if len(sys.argv) > 1 else list(TAXSIM_YEARS)
+    years = (
+        [int(a) for a in sys.argv[1:]]
+        if len(sys.argv) > 1
+        else list(TAXSIM_YEARS)
+    )
     for ry in years:
         ov = build_taxsim_year(ry)
         out_path = OVERLAY_CACHE_DIR / f"taxsim_{ry}.csv.gz"
@@ -323,9 +453,16 @@ def main() -> None:
         )
         w = df["weight"].to_numpy()
         cen_fed = np.dot(df["FEDTAX_AC"], w) / 1e9
-        ts_fed = np.dot(
-            ov["fedtax_bc"] - ov["eitc"] - ov["actc"] - ov["other_credits"], w
-        ) / 1e9
+        ts_fed = (
+            np.dot(
+                ov["fedtax_bc"]
+                - ov["eitc"]
+                - ov["actc"]
+                - ov["other_credits"],
+                w,
+            )
+            / 1e9
+        )
         cen_st = np.dot(df["STATETAX_A"], w) / 1e9
         ts_st = np.dot(ov["sttax"], w) / 1e9
         cen_fica = np.dot(df["FICA"], w) / 1e9

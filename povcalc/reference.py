@@ -1,10 +1,10 @@
-"""Packaged reference tables for US poverty measurement (2019-2025).
+"""Packaged reference tables for US poverty measurement (2018-2025).
 
 Includes:
 - 24 official BLS/BEA inflation indices (2005-2025)
-- Official Census 48-cell OPM threshold matrices (2019-2025)
+- Official Census 48-cell OPM threshold matrices (2018-2025)
 - Official HHS ASPE Federal Poverty Guidelines (48+DC, Alaska, Hawaii)
-- BLS/Census SPM base thresholds & CE component means (2019R-2025)
+- BLS/Census SPM base thresholds & CE component means (2018, 2019R-2025)
 - Statutory ACA SLCSP (51 jurisdictions + exact 65-age curves) & CMS Medicare
   Part B/Part D/MA MOOP schedules for the Health-Inclusive Poverty Measure
 """
@@ -19,7 +19,16 @@ from typing import Dict, Tuple
 import numpy as np
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
-REFERENCE_YEARS: Tuple[int, ...] = (2019, 2020, 2021, 2022, 2023, 2024, 2025)
+REFERENCE_YEARS: Tuple[int, ...] = (
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+)
 
 
 @lru_cache(maxsize=1)
@@ -47,7 +56,9 @@ def inflation_factor(index_name: str, from_year: int, to_year: int) -> float:
 
 
 @lru_cache(maxsize=1)
-def load_opm_threshold_matrices() -> Dict[int, Dict[Tuple[int, int, bool], int]]:
+def load_opm_threshold_matrices() -> Dict[
+    int, Dict[Tuple[int, int, bool], int]
+]:
     """Return official Census 48-cell OPM threshold matrices for 2019-2025."""
     path = DATA_DIR / "opm_thresholds_2021_2025.json"
     raw = json.loads(path.read_text(encoding="utf-8"))["years"]
@@ -113,7 +124,9 @@ def lookup_opm_thresholds(
     table = matrices[reference_year]
     nper_c = np.clip(np.asarray(nper, dtype=np.int64), 1, 9)
     kids_c = np.clip(
-        np.minimum(np.asarray(kids, dtype=np.int64), np.maximum(nper_c - 1, 0)),
+        np.minimum(
+            np.asarray(kids, dtype=np.int64), np.maximum(nper_c - 1, 0)
+        ),
         0,
         8,
     )

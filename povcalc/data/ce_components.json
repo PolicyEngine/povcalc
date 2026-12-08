@@ -6,6 +6,59 @@
  "default_other_needs_multiplier": 1.2,
  "formula": "T_h = share * (food + nslp + wic + clothing + telephone + internet + broadband + shelter_h + utilities_h + liheap_h + rental_assistance_h + (other_needs_multiplier - 1) * FCSUti_pooled)",
  "years": {
+  "2018": {
+   "pooled": {
+    "broadband": 0.0,
+    "clothing": 1451.3054,
+    "food": 10201.9481,
+    "internet": 0.0,
+    "liheap": 0.0,
+    "nslp": 0.0,
+    "rental_assistance": 0.0,
+    "shelter": 11230.4841,
+    "telephone": 0.0,
+    "utilities": 5255.3779,
+    "wic": 0.0
+   },
+   "by_tenure": {
+    "owner_with_mortgage": {
+     "broadband": 0.0,
+     "liheap": 0.0,
+     "rental_assistance": 0.0,
+     "shelter": 11717.1429,
+     "utilities": 5567.0294
+    },
+    "owner_without_mortgage": {
+     "broadband": 0.0,
+     "liheap": 0.0,
+     "rental_assistance": 0.0,
+     "shelter": 5436.338,
+     "utilities": 6763.6396
+    },
+    "renter": {
+     "broadband": 0.0,
+     "liheap": 0.0,
+     "rental_assistance": 0.0,
+     "shelter": 12517.845,
+     "utilities": 4551.9688
+    }
+   },
+   "tenure_mix": {
+    "owner_with_mortgage": 0.393921,
+    "owner_without_mortgage": 0.137251,
+    "renter": 0.468827
+   },
+   "published_bls_thresholds_082": {
+    "owner_with_mortgage": 28343.5042,
+    "owner_without_mortgage": 24174.4645,
+    "renter": 28167.7301
+   },
+   "housing_share_of_threshold": {
+    "owner_with_mortgage": 0.500045,
+    "owner_without_mortgage": 0.413824,
+    "renter": 0.496925
+   }
+  },
   "2019": {
    "pooled": {
     "broadband": 0.0,

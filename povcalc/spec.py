@@ -310,7 +310,9 @@ PRESETS: Dict[str, PovertyMeasure] = {
     "spm_anchored_2021_c_cpi_u": PovertyMeasure(
         name="spm_anchored_2021_c_cpi_u",
         label="Anchored SPM (2021 Base, Chained CPI-U Uprated)",
-        **_after_tax_inkind_kwargs(anchor_year=2021, inflation_index="c_cpi_u"),
+        **_after_tax_inkind_kwargs(
+            anchor_year=2021, inflation_index="c_cpi_u"
+        ),
     ),
     "spm_anchored_2021_pce": PovertyMeasure(
         name="spm_anchored_2021_pce",

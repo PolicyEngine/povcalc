@@ -1,5 +1,5 @@
 ---
-title: "Composable US poverty measurement: exact microdata verification, OPM–SPM decomposition, and cross-model comparison (2019–2025)"
+title: "Composable US poverty measurement: exact microdata verification, OPM–SPM decomposition, and cross-model comparison (2018–2025)"
 author:
   - name: "Max Ghenis"
     affiliation: "PolicyEngine"
@@ -15,8 +15,8 @@ abstract: |
   absolute poverty measure through a single measure-agnostic schema of atomic
   rules over sharing units, resources, expenses, thresholds, indexing, and
   tax-benefit microsimulation models—intentionally excluding stylized proxies
-  that cannot be replicated from public-use microdata. Across 1,041,486 person
-  records in the 2019–2025 CPS ASEC public-use microdata, `povcalc` reproduces
+  that cannot be replicated from public-use microdata. Across 1,221,587 person
+  records in the 2018–2025 CPS ASEC public-use microdata, `povcalc` reproduces
   Census family income (`FTOTVAL`), OPM arithmetic poverty status, SPM
   resource identities, person-level medical out-of-pocket expenses
   (`SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL)`), and SPM
@@ -83,8 +83,8 @@ contribution is threefold:
    homeowner net rental flows and DOL-priced childcare needs) are intentionally
    excluded until backed by real household-level microdata inputs.
 2. **Row-level and external verification.** We prove exact zero-mismatch
-   arithmetic reconstruction across all 1,041,486 person records in the
-   2019–2025 CPS ASEC public-use files (including exact `SPM_MEDXPNS`
+   arithmetic reconstruction across all 1,221,587 person records in the
+   2018–2025 CPS ASEC public-use files (including exact `SPM_MEDXPNS`
    reconstruction from `PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL`), sub-cent
    replication of the Bureau of Labor Statistics (BLS) Consumer Expenditure
    (CE) 0.82-share threshold formula (2019 Revised–2025), close agreement with
@@ -150,35 +150,40 @@ measure-specific field names in the core schema:
    California). Equivalence scales include the 48-cell Orshansky matrix,
    Betson 3-parameter [@betson1996equivalence], 1995 NAS $(A + 0.7K)^{0.7}$
    [@citro1995measuring], and linear per-person.
-6. **Tax-benefit microsimulation overlays.** On CPS ASEC (2019–2025), users
+6. **Tax-benefit microsimulation overlays.** On CPS ASEC (2018–2025), users
    can switch on the fly across three tax models (Census Tax Model, NBER
-   TAXSIM 35 [@feenberg1993taxsim], and PolicyEngine US `policyengine-us`
+   TAXSIM 35 via `PolicyEngine/taxsim` commit `550e194`, federal and state law
+   through 2025 [@feenberg1993taxsim], and PolicyEngine US `policyengine-us`
    v1.822.5) and three transfer sources (CPS ASEC reported receipt,
    survey-reported dollars only using `HFDVAL`/`HENGVAL`, and PolicyEngine US
-   100% statutory eligible take-up). *(Experimental support for PolicyEngine's
-   Microcosm US dataset is retained in the Python package `povcalc.microcosm`
-   pending upstream housing-subsidy calibration.)*
+   100% statutory eligible take-up; note that because public-use CPS ASEC omits
+   rent paid and liquid assets, PolicyEngine US transfer overlays pass \$0 rent
+   and \$0 assets, omitting the SNAP excess shelter deduction and SSI asset
+   test). *(Experimental support for PolicyEngine's Microcosm US dataset is
+   retained in the Python package `povcalc.microcosm` pending upstream
+   housing-subsidy calibration.)*
 
 # Exact microdata verification and external benchmarks
 
-## Row-level CPS ASEC identities (2019–2025)
+## Row-level CPS ASEC identities (2018–2025)
 
-Every CPS ASEC release (survey years 2020–2026, covering income reference
-years 2019–2025) is assembled directly from raw Census person (`pppub`),
+Every CPS ASEC release (survey years 2019–2026, covering income reference
+years 2018–2025) is assembled directly from raw Census person (`pppub`),
 family (`ffpub`), and household (`hhpub`) CSV files. Related subfamilies
 (`FTYPE == 3`) are pooled into primary families (`FTYPE == 1`) for OPM while
 retaining `A_FAMTYP == 3` and `A_FAMNUM` identifiers so users can evaluate
 unpooled subfamilies as a counterfactual. Table 1 confirms **zero arithmetic
-mismatches** across all 1,041,486 person records in 2019–2025 for family
+mismatches** across all 1,221,587 person records in 2018–2025 for family
 income summed from the 21 raw person income components (`FTOTVAL`), OPM
 arithmetic poverty status (`opm_ftotval < opm_fpovcut`), SPM resource
 identities (`SPM_RESOURCES`), and SPM poverty status (`SPM_POOR`). In RY2020
 alone, public-use `INT_VAL` disclosure rounding causes Census's own `PERLIS`
 flag to differ from Census's own `opm_ftotval < opm_fpovcut` on 3 of 163,543
-persons (`PH_SEQ` 3525 and 21555; 0 rows in all other six years).
+persons (`PH_SEQ` 3525 and 21555; 0 rows in all other seven years).
 
 | Year | Persons | OPM Units | SPM Units | `FTOTVAL` Diffs | OPM Diffs | SPM Resource Diffs | SPM Diffs |
 |---:|---:|---:|---:|---:|---:|---:|---:|
+| 2018 | 180,101 | 76,534 | 71,517 | 0 | 0 | 0 | 0 |
 | 2019 | 157,959 | 67,381 | 63,092 | 0 | 0 | 0 | 0 |
 | 2020 | 163,543 | 70,490 | 65,620 | 0 | 0* | 0 | 0 |
 | 2021 | 152,732 | 66,233 | 61,622 | 0 | 0 | 0 | 0 |
@@ -186,9 +191,9 @@ persons (`PH_SEQ` 3525 and 21555; 0 rows in all other six years).
 | 2023 | 144,265 | 62,984 | 58,711 | 0 | 0 | 0 | 0 |
 | 2024 | 142,125 | 62,276 | 58,147 | 0 | 0 | 0 | 0 |
 | 2025 | 134,729 | 59,088 | 55,401 | 0 | 0 | 0 | 0 |
-| **Total** | **1,041,486** | — | — | **0** | **0** | **0** | **0** |
+| **Total** | **1,221,587** | — | — | **0** | **0** | **0** | **0** |
 
-: Table 1: Row-by-row CPS ASEC public-use microdata reconstruction audit (2019–2025). \*In 2020, 3 of 163,543 persons have `opm_ftotval < opm_fpovcut` while `PERLIS == 2` due to public-use `INT_VAL` disclosure rounding (0 arithmetic mismatches).
+: Table 1: Row-by-row CPS ASEC public-use microdata reconstruction audit (2018–2025). \*In 2020, 3 of 163,543 persons have `opm_ftotval < opm_fpovcut` while `PERLIS == 2` due to public-use `INT_VAL` disclosure rounding (0 arithmetic mismatches).
 
 ## BLS CE threshold formula and client-side JavaScript parity
 
@@ -199,10 +204,10 @@ $$
 T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c + \sum_{h \in \mathcal{H}} E_{h,\text{tenure}} + 0.20 \cdot \text{FCSUti}_{\text{pooled}}\right).
 $$
 
-Across all seven years (2019 Revised–2025) and all three housing tenure
-groups, `povcalc/data/ce_components.json` matches published BLS 0.82-share
+Across all eight years (2018 Published and 2019 Revised–2025) and all three housing tenure
+groups, `povcalc/data/ce_components.json` matches published BLS
 thresholds to less than \$0.0002. Client-side JavaScript (`povEngine.js`)
-replicates Python across all seven years of CPS ASEC unit bundles within
+replicates Python across all eight years of CPS ASEC unit bundles within
 0.0030 pp overall (0.0135 pp across all race, depth, and metro subgroups).
 
 ## External benchmarks vs. published Census Bureau reports
@@ -224,6 +229,7 @@ published Census Bureau *Poverty in the United States* P60 reports
 | 2021 OPM / SPM (All) | Census P60-277 | 11.6% / 7.8% | 11.56% / 7.77% | -0.04 / -0.03 pp |
 | 2020 OPM / SPM (All) | Census P60-273/275 | 11.4% / 9.1% | 11.44% / 9.13% | +0.04 / +0.03 pp |
 | 2019 OPM / SPM (All) | Census P60-270/272 | 10.5% / 11.7% | 10.46% / 11.71% | -0.04 / +0.01 pp |
+| 2018 OPM / SPM (All) | Census P60-266/268 | 11.8% / 12.7% | 11.78% / 12.73% | -0.02 / +0.03 pp |
 | 2025 Table 5: Social Security | Census P60 (2025) | -28.8M | -28.79M | +0.01M |
 | 2024 Table 5: Social Security | Census P60-287 | -28.7M | -28.62M | +0.08M |
 | 2023 Table 5: Social Security | Census P60-283 | -27.6M | -27.58M | +0.02M |
@@ -235,14 +241,14 @@ published Census Bureau *Poverty in the United States* P60 reports
 | 2023 HIPM (All persons)* | Census HIPM Paper | 14.7% | 14.72% | +0.02 pp |
 | 2022 HIPM (All persons)* | Census HIPM Paper | 14.2% | 14.20% | +0.00 pp |
 
-: Table 2: External validation of `povcalc` CPS ASEC outputs (2019–2025) against published Census Bureau reports and working papers. \*HIPM uses statutory 51-state ACA SLCSP benchmarks, exact 65-age curves (default, NY/VT, MA, DC), statutory ACA 3-child rating cap, statutory CMS Medicare Part B + Part D base premiums, actual `PHIP_VAL + PEMCPREM` premiums, statutory ACA and CMS Medicare Advantage in-network OOP caps, and \$0 Medicaid/dual-eligible OOP cap.
+: Table 2: External validation of `povcalc` CPS ASEC outputs (2018–2025) against published Census Bureau reports and working papers. \*HIPM uses statutory 51-state ACA SLCSP benchmarks, exact 65-age curves (default, NY/VT, MA, DC), statutory ACA 3-child rating cap, statutory CMS Medicare Part B + Part D base premiums, actual `PHIP_VAL + PEMCPREM` premiums, statutory ACA and CMS Medicare Advantage in-network OOP caps, and \$0 Medicaid/dual-eligible OOP cap.
 
-All headline OPM and SPM rates across 2019–2025 match published Census reports
+All headline OPM and SPM rates across 2018–2025 match published Census reports
 to the reported decimal, and all seven Table 5 marginal program checks
 (including Refundable Tax Credits and Housing Subsidies) match within 0.08M.
 Including person-level Medicare Part B premiums (`PEMCPREM`, which closes
 `SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL)` with **0
-mismatches across all 1,041,486 person records**) alongside statutory CMS
+mismatches across all 1,221,587 person records**) alongside statutory CMS
 Medicare Part B + Part D premiums and statutory CMS Medicare Advantage
 in-network OOP limits brings public-use HIPM within **0.00–0.14 pp** of
 Census's internal county-rating-area HIPM paper across 2022–2024 (14.20% vs.
@@ -355,12 +361,13 @@ Three patterns stand out:
 
 ## Tax models and transfer underreporting audit
 
-Table 5 compares 2019–2025 SPM rates across tax models and transfer regimes on
+Table 5 compares 2018–2025 SPM rates across tax models and transfer regimes on
 CPS ASEC, and Table 6 audits 2024 aggregate weighted program dollars (\$B)
 against FY2024 administrative outlays [@meyer2019underreporting].
 
 | Year | CPS Reported Dollars Only | CPS Reported Receipt (Official SPM) | CPS + TAXSIM 35 Taxes | CPS + PE US Taxes | CPS + PE US Taxes & 100% Take-up |
 |---:|---:|---:|---:|---:|---:|
+| 2018 | 14.18% | 12.73% | 12.78% | 12.64% | 11.92% |
 | 2019 | 12.94% | 11.71% | 11.76% | 11.70% | 11.15% |
 | 2020 | 9.98% | 9.13% | 9.22% | 8.93% | 6.40% |
 | 2021 | 8.72% | 7.77% | 8.04% | 7.73% | 5.45% |
@@ -369,7 +376,7 @@ against FY2024 administrative outlays [@meyer2019underreporting].
 | 2024 | 14.04% | 12.93% | 12.88% | 12.96% | 11.95% |
 | 2025 | 14.11% | 13.11% | 13.01% | 13.09% | 12.31% |
 
-: Table 5: Cross-model SPM poverty rates on CPS ASEC (2019–2025).
+: Table 5: Cross-model SPM poverty rates on CPS ASEC (2018–2025).
 
 | 2024 Program | CPS ASEC Reported | PE US 100% Take-up (CPS) | FY2024 Admin Benchmark |
 |---|---:|---:|---:|
@@ -385,8 +392,8 @@ against FY2024 administrative outlays [@meyer2019underreporting].
 
 : Table 6: 2024 aggregate weighted program dollars (\$B) in CPS ASEC reported receipt, PolicyEngine US 100% statutory eligibility on CPS ASEC, and approximate FY2024 administrative outlays.
 
-1. **Tax models agree tightly across all seven years** (within 0.10 pp in 2025
-   and 0.27 pp across 2019–2025), whereas transfer accounting spans 1.80 pp in
+1. **Tax models agree tightly across all eight years** (within 0.10 pp in 2025
+   and 0.27 pp across 2018–2025), whereas transfer accounting spans 1.80 pp in
    2025 (14.11% reported dollars only to 12.31% PolicyEngine 100% take-up).
 2. **Survey underreporting remains substantial on CPS ASEC:** Table 6 confirms
    that CPS ASEC captures roughly half of administrative SNAP (\$44.4B vs.

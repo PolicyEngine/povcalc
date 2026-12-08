@@ -71,7 +71,7 @@ def load_microcosm_bundle(
 def _betson_three_param(adults: np.ndarray, kids: np.ndarray) -> np.ndarray:
     a = np.where((adults == 0) & (kids > 0), 1.0, np.maximum(adults, 0.0))
     k = np.maximum(kids, 0.0)
-    ref = 3.0 ** 0.7
+    ref = 3.0**0.7
     return np.where(
         (a == 1) & (k == 0),
         1.0 / ref,
@@ -129,9 +129,10 @@ def evaluate_microcosm_measure(
         ]
     )
     if (
-        (uses_inkind or spec.deduct_work_and_childcare or spec.deduct_child_support_paid)
-        and not spec.is_full_cohabiting_unit
-    ):
+        uses_inkind
+        or spec.deduct_work_and_childcare
+        or spec.deduct_child_support_paid
+    ) and not spec.is_full_cohabiting_unit:
         raise ValueError(
             "In-kind benefits, work/childcare expenses, and child support paid "
             "require the full cohabiting (SPM) unit on Microcosm US."
@@ -145,11 +146,21 @@ def evaluate_microcosm_measure(
     w_old = np.asarray(u["w_old"], dtype=np.float64)
     w_ins = np.asarray(u["w_ins"], dtype=np.float64)
     w_unins = np.asarray(u["w_unins"], dtype=np.float64)
-    w_white = np.asarray(u.get("w_white", np.zeros_like(w_all)), dtype=np.float64)
-    w_black = np.asarray(u.get("w_black", np.zeros_like(w_all)), dtype=np.float64)
-    w_hisp = np.asarray(u.get("w_hisp", np.zeros_like(w_all)), dtype=np.float64)
-    w_asian = np.asarray(u.get("w_asian", np.zeros_like(w_all)), dtype=np.float64)
-    w_other = np.asarray(u.get("w_other", np.zeros_like(w_all)), dtype=np.float64)
+    w_white = np.asarray(
+        u.get("w_white", np.zeros_like(w_all)), dtype=np.float64
+    )
+    w_black = np.asarray(
+        u.get("w_black", np.zeros_like(w_all)), dtype=np.float64
+    )
+    w_hisp = np.asarray(
+        u.get("w_hisp", np.zeros_like(w_all)), dtype=np.float64
+    )
+    w_asian = np.asarray(
+        u.get("w_asian", np.zeros_like(w_all)), dtype=np.float64
+    )
+    w_other = np.asarray(
+        u.get("w_other", np.zeros_like(w_all)), dtype=np.float64
+    )
     ten = np.asarray(u["ten"], dtype=np.int64)
     fips = np.asarray(u["fips"], dtype=np.int64)
     nper = np.asarray(u["nper"], dtype=np.int64)
@@ -203,7 +214,9 @@ def evaluate_microcosm_measure(
     if use_cohab:
         if spec.deduct_work_and_childcare:
             res -= np.asarray(
-                u["wkcc_cap"] if spec.cap_work_and_childcare else u["wkcc_uncap"],
+                u["wkcc_cap"]
+                if spec.cap_work_and_childcare
+                else u["wkcc_uncap"],
                 dtype=np.float64,
             )
         if spec.deduct_child_support_paid:
@@ -262,7 +275,9 @@ def evaluate_microcosm_measure(
             else _betson_three_param(adults, kids)
         )
 
-    use_harmonized = spec.harmonize_ce_methodology or (not _is_default_bls_ce_basket(spec))
+    use_harmonized = spec.harmonize_ce_methodology or (
+        not _is_default_bls_ce_basket(spec)
+    )
     is_exact_pe_spm = (
         spec.threshold_structure == "component_basket"
         and not use_harmonized
@@ -274,7 +289,11 @@ def evaluate_microcosm_measure(
     )
 
     if spec.threshold_structure == "orshansky_food_multiplier":
-        if not use_cohab and anc_yr is None and spec.geographic_adjustment == "none":
+        if (
+            not use_cohab
+            and anc_yr is None
+            and spec.geographic_adjustment == "none"
+        ):
             thresh = np.asarray(u["orsh_thresh"], dtype=np.float64)
         else:
             base_orsh = lookup_opm_thresholds(nper, kids, hage, target_yr)
@@ -287,8 +306,16 @@ def evaluate_microcosm_measure(
         base_1 = np.full(len(nper), float(c48["base_1"]))
         inc = np.full(len(nper), float(c48["increment"]))
         if spec.geographic_adjustment == "alaska_hawaii":
-            base_1 = np.where(fips == 2, float(ak["base_1"]), np.where(fips == 15, float(hi["base_1"]), base_1))
-            inc = np.where(fips == 2, float(ak["increment"]), np.where(fips == 15, float(hi["increment"]), inc))
+            base_1 = np.where(
+                fips == 2,
+                float(ak["base_1"]),
+                np.where(fips == 15, float(hi["base_1"]), base_1),
+            )
+            inc = np.where(
+                fips == 2,
+                float(ak["increment"]),
+                np.where(fips == 15, float(hi["increment"]), inc),
+            )
         thresh = (base_1 + inc * np.maximum(nper - 1, 0)) * inf_fac
         if spec.geographic_adjustment == "acs_rent_index":
             thresh = thresh * geo_mult
@@ -302,7 +329,9 @@ def evaluate_microcosm_measure(
         omult = float(spec.other_needs_multiplier)
         inc_ik = bool(spec.ce_include_inkind)
 
-        food4p = share * (p["food"] + (p["nslp"] + p["wic"] if inc_ik else 0.0))
+        food4p = share * (
+            p["food"] + (p["nslp"] + p["wic"] if inc_ik else 0.0)
+        )
         cloth4p = share * p["clothing"] if spec.ce_include_clothing else 0.0
         tel4p = share * p["telephone"] if spec.ce_include_telephone else 0.0
         net4p = (
@@ -322,7 +351,11 @@ def evaluate_microcosm_measure(
                 h_by_ten[tc] = share * (
                     bt[tk]["shelter"]
                     + bt[tk]["utilities"]
-                    + (bt[tk]["liheap"] + bt[tk]["rental_assistance"] if inc_ik else 0.0)
+                    + (
+                        bt[tk]["liheap"] + bt[tk]["rental_assistance"]
+                        if inc_ik
+                        else 0.0
+                    )
                 )
             else:
                 h_by_ten[tc] = h_pool
@@ -333,7 +366,11 @@ def evaluate_microcosm_measure(
         non_housing4p = food4p + non_food_non_h4p
         total_by_ten = {tc: non_housing4p + h_by_ten[tc] for tc in (1, 2, 3)}
         h_share_by_ten = {
-            tc: (h_by_ten[tc] / total_by_ten[tc] if total_by_ten[tc] > 0 else 0.0)
+            tc: (
+                h_by_ten[tc] / total_by_ten[tc]
+                if total_by_ten[tc] > 0
+                else 0.0
+            )
             for tc in (1, 2, 3)
         }
 
@@ -353,15 +390,24 @@ def evaluate_microcosm_measure(
             mix = ce_yr["tenure_mix"]
             base_c = ce_bases[yr]
             base_t = ce_bases[target_yr]
-            asec_pool = sum(mix[_TENURE_CODE_TO_KEY[tc]] * base_t[tc] for tc in (1, 2, 3))
+            asec_pool = sum(
+                mix[_TENURE_CODE_TO_KEY[tc]] * base_t[tc] for tc in (1, 2, 3)
+            )
             ref_base = np.empty(len(ten), dtype=np.float64)
             cur_base = np.empty(len(ten), dtype=np.float64)
             for tc in (1, 2, 3):
-                val = (base_t[tc] if spec.housing_tenure_split else asec_pool) * inf_fac
+                val = (
+                    base_t[tc] if spec.housing_tenure_split else asec_pool
+                ) * inf_fac
                 ref_base[ten == tc] = val
                 cur_base[ten == tc] = base_c[tc]
-            if use_cohab and spec.geographic_adjustment in ("acs_rent_index", "none"):
-                t_arr = np.asarray(u["ce_thresh"], dtype=np.float64) * (ref_base / cur_base)
+            if use_cohab and spec.geographic_adjustment in (
+                "acs_rent_index",
+                "none",
+            ):
+                t_arr = np.asarray(u["ce_thresh"], dtype=np.float64) * (
+                    ref_base / cur_base
+                )
                 if spec.geographic_adjustment == "none":
                     t_arr = np.where(geo > 0, t_arr / geo, t_arr)
                 if spec.equivalence_scale != "three_parameter":
@@ -373,12 +419,17 @@ def evaluate_microcosm_measure(
 
     if spec.include_health_insurance_need:
         health_scale = (
-            (float(hipm_target["aca_silver_40_monthly"]) / float(hipm_cur["aca_silver_40_monthly"]))
+            (
+                float(hipm_target["aca_silver_40_monthly"])
+                / float(hipm_cur["aca_silver_40_monthly"])
+            )
             * inf_fac
             if anc_yr is not None
             else 1.0
         )
-        thresh = np.round(thresh + np.asarray(u["hin"], dtype=np.float64) * health_scale)
+        thresh = np.round(
+            thresh + np.asarray(u["hin"], dtype=np.float64) * health_scale
+        )
 
     thresh = thresh * mult
     poor = res < thresh
@@ -386,7 +437,12 @@ def evaluate_microcosm_measure(
     near_200 = res < 2.0 * thresh
     gap_norm = np.where(
         (thresh > 0.0) & poor,
-        np.clip((thresh - np.maximum(res, 0.0)) / np.where(thresh > 0.0, thresh, 1.0), 0.0, 1.0),
+        np.clip(
+            (thresh - np.maximum(res, 0.0))
+            / np.where(thresh > 0.0, thresh, 1.0),
+            0.0,
+            1.0,
+        ),
         0.0,
     )
 

@@ -33,7 +33,7 @@ from policyengine_core.data import Dataset
 from policyengine_us import Microsimulation
 
 from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata
-from povcalc.asec import ASEC_RELEASES, ensure_asec_zip
+from povcalc.asec import ASEC_RELEASES, ensure_asec_zip, find_zip_member
 from povcalc.reference import REFERENCE_YEARS
 
 OVERLAY_CACHE_DIR = Path(
@@ -126,14 +126,22 @@ def _load_asec_tables(
     yy = f"{sy % 100:02d}"
     want_p = set(PE_PERSON_COLS)
     with zipfile.ZipFile(path) as archive:
-        with archive.open(f"pppub{yy}.csv") as handle:
+        with archive.open(
+            find_zip_member(archive, f"pppub{yy}.csv")
+        ) as handle:
             pp = pd.read_csv(handle, usecols=lambda c: c in want_p)
-        with archive.open(f"ffpub{yy}.csv") as handle:
+        with archive.open(
+            find_zip_member(archive, f"ffpub{yy}.csv")
+        ) as handle:
             ff = pd.read_csv(handle, usecols=["FH_SEQ", "FFPOS"])
-        with archive.open(f"hhpub{yy}.csv") as handle:
+        with archive.open(
+            find_zip_member(archive, f"hhpub{yy}.csv")
+        ) as handle:
             hh = pd.read_csv(
                 handle,
-                usecols=lambda c: c in {"H_SEQ", "GESTFIPS", "HSUP_WGT", "GTCO"},
+                usecols=lambda c: (
+                    c in {"H_SEQ", "GESTFIPS", "HSUP_WGT", "GTCO"}
+                ),
             )
     for opt in ("SPM_BBSUBVAL", "CAP_VAL"):
         if opt not in pp.columns:
@@ -153,9 +161,15 @@ def _write_pe_h5(
     """Write a minimal PolicyEngine US HDF5 dataset from CPS ASEC tables."""
     yr = str(reference_year)
     # Keep only households & families referenced by persons
-    hh_used = hh[hh["H_SEQ"].isin(pp["PH_SEQ"].unique())].drop_duplicates("H_SEQ")
-    fam_keys = pp["PH_SEQ"].to_numpy(dtype=np.int64) * 100 + pp["PF_SEQ"].to_numpy(dtype=np.int64)
-    ff_ids = ff["FH_SEQ"].to_numpy(dtype=np.int64) * 100 + ff["FFPOS"].to_numpy(dtype=np.int64)
+    hh_used = hh[hh["H_SEQ"].isin(pp["PH_SEQ"].unique())].drop_duplicates(
+        "H_SEQ"
+    )
+    fam_keys = pp["PH_SEQ"].to_numpy(dtype=np.int64) * 100 + pp[
+        "PF_SEQ"
+    ].to_numpy(dtype=np.int64)
+    ff_ids = ff["FH_SEQ"].to_numpy(dtype=np.int64) * 100 + ff[
+        "FFPOS"
+    ].to_numpy(dtype=np.int64)
     ff_used_ids = np.unique(fam_keys)
     _ = ff_ids  # keep unique referenced families
 
@@ -171,10 +185,21 @@ def _write_pe_h5(
     mu_codes = pd.Series(raw_mu).rank(method="dense").to_numpy(dtype=np.int64)
     mu_unique = np.unique(mu_codes)
 
-    dis_cols = ["PEDISDRS", "PEDISEAR", "PEDISEYE", "PEDISOUT", "PEDISPHY", "PEDISREM"]
+    dis_cols = [
+        "PEDISDRS",
+        "PEDISEAR",
+        "PEDISEYE",
+        "PEDISOUT",
+        "PEDISPHY",
+        "PEDISREM",
+    ]
     is_disabled = (pp[dis_cols] == 1).any(axis=1).to_numpy(dtype=bool)
 
-    tenure_map = {1: "OWNER_WITH_MORTGAGE", 2: "OWNER_WITHOUT_MORTGAGE", 3: "RENTER"}
+    tenure_map = {
+        1: "OWNER_WITH_MORTGAGE",
+        2: "OWNER_WITHOUT_MORTGAGE",
+        3: "RENTER",
+    }
     tenure_str = (
         spm_u["SPM_TENMORTSTATUS"]
         .map(tenure_map)
@@ -183,7 +208,8 @@ def _write_pe_h5(
     )
 
     arrays: Dict[str, np.ndarray] = {
-        "person_id": pp["PH_SEQ"].to_numpy(dtype=np.int64) * 100 + pp["P_SEQ"].to_numpy(dtype=np.int64),
+        "person_id": pp["PH_SEQ"].to_numpy(dtype=np.int64) * 100
+        + pp["P_SEQ"].to_numpy(dtype=np.int64),
         "person_household_id": pp["PH_SEQ"].to_numpy(dtype=np.int64),
         "person_family_id": fam_keys,
         "person_tax_unit_id": pp["TAX_ID"].to_numpy(dtype=np.int64),
@@ -194,7 +220,8 @@ def _write_pe_h5(
         "tax_unit_id": tax_ids,
         "spm_unit_id": spm_ids,
         "marital_unit_id": mu_unique,
-        "household_weight": hh_used["HSUP_WGT"].to_numpy(dtype=np.float32) / 100.0,
+        "household_weight": hh_used["HSUP_WGT"].to_numpy(dtype=np.float32)
+        / 100.0,
         "state_fips": hh_used["GESTFIPS"].to_numpy(dtype=np.int32),
         "county_fips": hh_used["GTCO"].to_numpy(dtype=np.int32),
         "is_household_head": (pp["P_SEQ"].to_numpy() == 1),
@@ -206,39 +233,71 @@ def _write_pe_h5(
         "employment_income": pp["WSAL_VAL"].to_numpy(dtype=np.float32),
         "self_employment_income": pp["SEMP_VAL"].to_numpy(dtype=np.float32),
         "farm_income": pp["FRSE_VAL"].to_numpy(dtype=np.float32),
-        "taxable_interest_income": (pp["INT_VAL"].to_numpy(dtype=np.float32) * 0.9),
-        "tax_exempt_interest_income": (pp["INT_VAL"].to_numpy(dtype=np.float32) * 0.1),
-        "qualified_dividend_income": (pp["DIV_VAL"].to_numpy(dtype=np.float32) * 0.75),
-        "non_qualified_dividend_income": (pp["DIV_VAL"].to_numpy(dtype=np.float32) * 0.25),
+        "taxable_interest_income": (
+            pp["INT_VAL"].to_numpy(dtype=np.float32) * 0.9
+        ),
+        "tax_exempt_interest_income": (
+            pp["INT_VAL"].to_numpy(dtype=np.float32) * 0.1
+        ),
+        "qualified_dividend_income": (
+            pp["DIV_VAL"].to_numpy(dtype=np.float32) * 0.75
+        ),
+        "non_qualified_dividend_income": (
+            pp["DIV_VAL"].to_numpy(dtype=np.float32) * 0.25
+        ),
         "rental_income": pp["RNT_VAL"].to_numpy(dtype=np.float32),
         "long_term_capital_gains": pp["CAP_VAL"].to_numpy(dtype=np.float32),
         "taxable_private_pension_income": (
-            (pp["PNSN_VAL"] + pp["ANN_VAL"] + pp["DBTN_VAL"]).to_numpy(dtype=np.float32)
+            (pp["PNSN_VAL"] + pp["ANN_VAL"] + pp["DBTN_VAL"]).to_numpy(
+                dtype=np.float32
+            )
             * 0.85
         ),
         "tax_exempt_private_pension_income": (
-            (pp["PNSN_VAL"] + pp["ANN_VAL"] + pp["DBTN_VAL"]).to_numpy(dtype=np.float32)
+            (pp["PNSN_VAL"] + pp["ANN_VAL"] + pp["DBTN_VAL"]).to_numpy(
+                dtype=np.float32
+            )
             * 0.15
         ),
         "social_security_retirement": np.where(
-            pp["A_AGE"].to_numpy() >= 62, pp["SS_VAL"].to_numpy(dtype=np.float32), 0.0
+            pp["A_AGE"].to_numpy() >= 62,
+            pp["SS_VAL"].to_numpy(dtype=np.float32),
+            0.0,
         ),
         "social_security_disability": np.where(
-            pp["A_AGE"].to_numpy() < 62, pp["SS_VAL"].to_numpy(dtype=np.float32), 0.0
+            pp["A_AGE"].to_numpy() < 62,
+            pp["SS_VAL"].to_numpy(dtype=np.float32),
+            0.0,
         ),
         "unemployment_compensation": pp["UC_VAL"].to_numpy(dtype=np.float32),
         "workers_compensation": pp["WC_VAL"].to_numpy(dtype=np.float32),
         "child_support_received": pp["CSP_VAL"].to_numpy(dtype=np.float32),
         "disability_benefits": pp["DSAB_VAL"].to_numpy(dtype=np.float32),
-        "health_insurance_premiums_without_medicare_part_b": pp["PHIP_VAL"].to_numpy(dtype=np.float32),
-        "over_the_counter_health_expenses": pp["POTC_VAL"].to_numpy(dtype=np.float32),
+        "health_insurance_premiums_without_medicare_part_b": pp[
+            "PHIP_VAL"
+        ].to_numpy(dtype=np.float32),
+        "over_the_counter_health_expenses": pp["POTC_VAL"].to_numpy(
+            dtype=np.float32
+        ),
         "other_medical_expenses": pp["PMED_VAL"].to_numpy(dtype=np.float32),
-        "spm_unit_pre_subsidy_childcare_expenses": spm_u["SPM_CHILDCAREXPNS"].to_numpy(dtype=np.float32),
-        "spm_unit_capped_housing_subsidy_reported": spm_u["SPM_CAPHOUSESUB"].to_numpy(dtype=np.float32),
-        "free_school_meals_reported": spm_u["SPM_SCHLUNCH"].to_numpy(dtype=np.float32),
-        "spm_unit_energy_subsidy_reported": spm_u["SPM_ENGVAL"].to_numpy(dtype=np.float32),
-        "spm_unit_wic_reported": spm_u["SPM_WICVAL"].to_numpy(dtype=np.float32),
-        "spm_unit_broadband_subsidy_reported": spm_u["SPM_BBSUBVAL"].to_numpy(dtype=np.float32),
+        "spm_unit_pre_subsidy_childcare_expenses": spm_u[
+            "SPM_CHILDCAREXPNS"
+        ].to_numpy(dtype=np.float32),
+        "spm_unit_capped_housing_subsidy_reported": spm_u[
+            "SPM_CAPHOUSESUB"
+        ].to_numpy(dtype=np.float32),
+        "free_school_meals_reported": spm_u["SPM_SCHLUNCH"].to_numpy(
+            dtype=np.float32
+        ),
+        "spm_unit_energy_subsidy_reported": spm_u["SPM_ENGVAL"].to_numpy(
+            dtype=np.float32
+        ),
+        "spm_unit_wic_reported": spm_u["SPM_WICVAL"].to_numpy(
+            dtype=np.float32
+        ),
+        "spm_unit_broadband_subsidy_reported": spm_u["SPM_BBSUBVAL"].to_numpy(
+            dtype=np.float32
+        ),
         "spm_unit_tenure_type": tenure_str,
     }
 
@@ -263,12 +322,18 @@ def build_policyengine_year(
         sim = Microsimulation(dataset=ds)
 
         # --- Tax unit outputs ---
-        fed_net = np.asarray(sim.calculate("income_tax", reference_year), dtype=np.float64)
+        fed_net = np.asarray(
+            sim.calculate("income_tax", reference_year), dtype=np.float64
+        )
         fed_bc = np.asarray(
-            sim.calculate("income_tax_before_refundable_credits", reference_year),
+            sim.calculate(
+                "income_tax_before_refundable_credits", reference_year
+            ),
             dtype=np.float64,
         )
-        eitc_tu = np.asarray(sim.calculate("eitc", reference_year), dtype=np.float64)
+        eitc_tu = np.asarray(
+            sim.calculate("eitc", reference_year), dtype=np.float64
+        )
         actc_tu = np.asarray(
             sim.calculate("refundable_ctc", reference_year), dtype=np.float64
         )
@@ -276,10 +341,12 @@ def build_policyengine_year(
             sim.calculate("state_income_tax", reference_year), dtype=np.float64
         )
         emp_fica_tu = np.asarray(
-            sim.calculate("employee_payroll_tax", reference_year), dtype=np.float64
+            sim.calculate("employee_payroll_tax", reference_year),
+            dtype=np.float64,
         )
         se_fica_p = np.asarray(
-            sim.calculate("self_employment_tax", reference_year), dtype=np.float64
+            sim.calculate("self_employment_tax", reference_year),
+            dtype=np.float64,
         )
 
         # Ensure exact identity: fedtax_bc - eitc - actc - other_credits == fed_net
@@ -291,18 +358,27 @@ def build_policyengine_year(
             other_cred_tu = np.where(neg_mask, 0.0, other_cred_tu)
 
         # --- Transfer outputs ---
-        snap_spm = np.asarray(sim.calculate("snap", reference_year), dtype=np.float64)
-        tanf_spm = np.asarray(sim.calculate("tanf", reference_year), dtype=np.float64)
+        snap_spm = np.asarray(
+            sim.calculate("snap", reference_year), dtype=np.float64
+        )
+        tanf_spm = np.asarray(
+            sim.calculate("tanf", reference_year), dtype=np.float64
+        )
         fsm_spm = np.asarray(
-            sim.calculate("free_school_meals", reference_year), dtype=np.float64
+            sim.calculate("free_school_meals", reference_year),
+            dtype=np.float64,
         )
         rpsm_spm = np.asarray(
             sim.calculate("reduced_price_school_meals", reference_year),
             dtype=np.float64,
         )
         lunch_spm = fsm_spm + rpsm_spm
-        ssi_p = np.asarray(sim.calculate("ssi", reference_year), dtype=np.float64)
-        wic_p = np.asarray(sim.calculate("wic", reference_year), dtype=np.float64)
+        ssi_p = np.asarray(
+            sim.calculate("ssi", reference_year), dtype=np.float64
+        )
+        wic_p = np.asarray(
+            sim.calculate("wic", reference_year), dtype=np.float64
+        )
 
     n_persons = len(pp)
     # Assign tax_unit values to the first person of each TAX_ID (0 on other members)
@@ -359,12 +435,20 @@ def build_policyengine_year(
     tr_df.loc[spm_first_pos, "snap"] = np.round(snap_spm, 2)
     tr_df.loc[spm_first_pos, "school_lunch"] = np.round(lunch_spm, 2)
     # Keep CPS ASEC values for housing subsidy, LIHEAP, and ACP broadband
-    tr_df.loc[spm_first_pos, "housing"] = spm_u["SPM_CAPHOUSESUB"].to_numpy(dtype=np.float64)
-    tr_df.loc[spm_first_pos, "liheap"] = spm_u["SPM_ENGVAL"].to_numpy(dtype=np.float64)
-    tr_df.loc[spm_first_pos, "broadband"] = spm_u["SPM_BBSUBVAL"].to_numpy(dtype=np.float64)
+    tr_df.loc[spm_first_pos, "housing"] = spm_u["SPM_CAPHOUSESUB"].to_numpy(
+        dtype=np.float64
+    )
+    tr_df.loc[spm_first_pos, "liheap"] = spm_u["SPM_ENGVAL"].to_numpy(
+        dtype=np.float64
+    )
+    tr_df.loc[spm_first_pos, "broadband"] = spm_u["SPM_BBSUBVAL"].to_numpy(
+        dtype=np.float64
+    )
 
     elapsed = time.time() - t0
-    print(f"PolicyEngine US RY{reference_year}: {n_persons:,} persons in {elapsed:.1f}s")
+    print(
+        f"PolicyEngine US RY{reference_year}: {n_persons:,} persons in {elapsed:.1f}s"
+    )
     return tax_df, tr_df
 
 
@@ -372,7 +456,11 @@ def main() -> None:
     import sys
 
     OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    years = [int(a) for a in sys.argv[1:]] if len(sys.argv) > 1 else list(REFERENCE_YEARS)
+    years = (
+        [int(a) for a in sys.argv[1:]]
+        if len(sys.argv) > 1
+        else list(REFERENCE_YEARS)
+    )
     for ry in years:
         tax_ov, tr_ov = build_policyengine_year(ry)
         tax_ov.to_csv(

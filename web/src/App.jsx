@@ -22,9 +22,9 @@ import {
 import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 
-const YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
+const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-07-v7";
+const DATA_VERSION = "2026-12-07-v8";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -322,6 +322,7 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [heroVisible, setHeroVisible] = useState(true);
   const heroRef = useRef(null);
+  const savedCohabRef = useRef(null);
 
   const [decompMode, setDecompMode] = useState("shapley");
   const [decompAge, setDecompAge] = useState("all");
@@ -359,7 +360,7 @@ export default function App() {
     cpsFetchStartedRef.current = true;
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
-    const order = [year, ...[2025, 2024, 2023, 2022, 2021, 2020, 2019].filter((y) => y !== year)];
+    const order = [year, ...[...YEARS].reverse().filter((y) => y !== year)];
     (async () => {
       for (const yr of order) {
         if (cancelled) return;
@@ -1306,7 +1307,7 @@ export default function App() {
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Simulates federal, state, and payroll taxes plus EITC and ACTC on CPS ASEC tax units."
-                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). NBER TAXSIM 35 covers 2021–2024. PolicyEngine US v${versions.policyengine_us} covers 2021–2025 (90/10 interest, 75/25 dividends, 85/15 pensions split on raw CPS).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). NBER TAXSIM 35 (PolicyEngine/taxsim@${versions.taxsim_commit || "550e194"}, law through 2025) and PolicyEngine US v${versions.policyengine_us} cover 2018–2025 on identical TAX_ID units (PE US splits CPS interest 90/10, dividends 75/25, pensions 85/15).`}
                     />
                   </label>
                   <PeSelect
@@ -1328,7 +1329,7 @@ export default function App() {
                     <InfoTip
                       title="Transfer valuation & take-up source"
                       concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US statutory eligibility."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2021–2025) simulates 100% eligible take-up (zero assets) for SNAP, SSI, TANF, WIC & school meals while keeping CPS housing, LIHEAP & broadband.`}
+                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2018–2025) simulates 100% eligible take-up for SNAP, SSI, TANF, WIC & school meals while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent (no SNAP excess shelter deduction) and $0 assets (no SSI asset test).`}
                     />
                   </label>
                   <PeSelect
@@ -1353,14 +1354,15 @@ export default function App() {
                 {spec.tax_model === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     Federal, state &amp; FICA taxes calculated via{" "}
-                    <code>policyengine-us v{versions.policyengine_us}</code>.
+                    <code>policyengine-us v{versions.policyengine_us}</code> (2018–2025).
                   </p>
                 )}
                 {spec.transfer_source === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     Statutory SNAP, SSI, TANF, WIC &amp; school meals via{" "}
                     <code>policyengine-us v{versions.policyengine_us}</code>{" "}
-                    (full eligible take-up; keeps CPS ASEC housing, LIHEAP &amp; ACP).
+                    (100% take-up; CPS ASEC omits rent &amp; assets, so no SNAP shelter
+                    deduction or SSI asset test; keeps CPS housing, LIHEAP &amp; ACP).
                   </p>
                 )}
                   </>
@@ -1381,25 +1383,41 @@ export default function App() {
                       const on = e.target.checked;
                       setVariantSelect("");
                       setActivePreset(null);
-                      setSpec((prev) => ({
-                        ...prev,
-                        pool_related_subfamilies: on,
-                        ...(on
-                          ? {}
-                          : {
-                              pool_cohabiting_partners: false,
-                              pool_foster_children: false,
-                              pool_unrelated_children_under_15: false,
-                              exclude_unrelated_children_under_15: true,
-                              transfer_source: "reported_dollars_only",
-                              include_housing_subsidies: false,
-                              include_school_lunch: false,
-                              include_wic: false,
-                              include_broadband_subsidies: false,
-                              deduct_work_and_childcare: false,
-                              deduct_child_support_paid: false,
-                            }),
-                      }));
+                      setSpec((prev) => {
+                        if (!on && prev.pool_cohabiting_partners) {
+                          savedCohabRef.current = {
+                            transfer_source: prev.transfer_source,
+                            include_housing_subsidies: prev.include_housing_subsidies,
+                            include_school_lunch: prev.include_school_lunch,
+                            include_wic: prev.include_wic,
+                            include_broadband_subsidies: prev.include_broadband_subsidies,
+                            deduct_work_and_childcare: prev.deduct_work_and_childcare,
+                            deduct_child_support_paid: prev.deduct_child_support_paid,
+                          };
+                        }
+                        return {
+                          ...prev,
+                          pool_related_subfamilies: on,
+                          ...(on
+                            ? {}
+                            : {
+                                pool_cohabiting_partners: false,
+                                pool_foster_children: false,
+                                pool_unrelated_children_under_15: false,
+                                exclude_unrelated_children_under_15: true,
+                                transfer_source:
+                                  prev.transfer_source === "reported_receipt"
+                                    ? "reported_dollars_only"
+                                    : prev.transfer_source,
+                                include_housing_subsidies: false,
+                                include_school_lunch: false,
+                                include_wic: false,
+                                include_broadband_subsidies: false,
+                                deduct_work_and_childcare: false,
+                                deduct_child_support_paid: false,
+                              }),
+                        };
+                      });
                     }}
                   />
                   Pool related subfamilies
@@ -1412,30 +1430,59 @@ export default function App() {
                       const on = e.target.checked;
                       setVariantSelect("");
                       setActivePreset(null);
-                      setSpec((prev) => ({
-                        ...prev,
-                        ...(on ? { pool_related_subfamilies: true } : {}),
-                        pool_cohabiting_partners: on,
-                        pool_foster_children: on,
-                        pool_unrelated_children_under_15: on,
-                        exclude_unrelated_children_under_15: !on,
-                        ...(on
-                          ? {}
-                          : {
-                              include_snap: false,
-                              include_housing_subsidies: false,
-                              include_school_lunch: false,
-                              include_liheap: false,
-                              include_wic: false,
-                              include_broadband_subsidies: false,
-                              deduct_work_and_childcare: false,
-                              deduct_child_support_paid: false,
-                            }),
-                      }));
+                      setSpec((prev) => {
+                        if (!on && prev.pool_cohabiting_partners) {
+                          savedCohabRef.current = {
+                            transfer_source: prev.transfer_source,
+                            include_housing_subsidies: prev.include_housing_subsidies,
+                            include_school_lunch: prev.include_school_lunch,
+                            include_wic: prev.include_wic,
+                            include_broadband_subsidies: prev.include_broadband_subsidies,
+                            deduct_work_and_childcare: prev.deduct_work_and_childcare,
+                            deduct_child_support_paid: prev.deduct_child_support_paid,
+                          };
+                          return {
+                            ...prev,
+                            pool_cohabiting_partners: false,
+                            pool_foster_children: false,
+                            pool_unrelated_children_under_15: false,
+                            exclude_unrelated_children_under_15: true,
+                            transfer_source:
+                              prev.transfer_source === "reported_receipt"
+                                ? "reported_dollars_only"
+                                : prev.transfer_source,
+                            include_housing_subsidies: false,
+                            include_school_lunch: false,
+                            include_wic: false,
+                            include_broadband_subsidies: false,
+                            deduct_work_and_childcare: false,
+                            deduct_child_support_paid: false,
+                          };
+                        }
+                        const restored = on ? savedCohabRef.current || {} : {};
+                        if (on) savedCohabRef.current = null;
+                        return {
+                          ...prev,
+                          ...restored,
+                          ...(on ? { pool_related_subfamilies: true } : {}),
+                          pool_cohabiting_partners: on,
+                          pool_foster_children: on,
+                          pool_unrelated_children_under_15: on,
+                          exclude_unrelated_children_under_15: !on,
+                        };
+                      });
                     }}
                   />
                   Pool cohabitors, foster & unrelated kids &lt;15
                 </label>
+                {!spec.pool_cohabiting_partners && (
+                  <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "4px 0 0", lineHeight: 1.45 }}>
+                    CPS ASEC publishes imputed housing, lunch, WIC, broadband, work/childcare,
+                    and child support paid only at the cohabiting-unit (<code>SPM_ID</code>) level.
+                    SNAP &amp; LIHEAP use reported dollars (<code>HFDVAL</code>/<code>HENGVAL</code>);
+                    re-checking restores prior SPM-unit toggles.
+                  </p>
+                )}
               </Accordion>
 
               <Accordion
@@ -1623,12 +1670,15 @@ export default function App() {
                   <div>
                     <div className="hero-number">{liveResult.all_pct.toFixed(2)}%</div>
                     <div className="hero-caption">
-                      {year} US poverty rate
-                      {dataset === "microcosm" ? " (Microcosm)" : ""} ·{" "}
+                      {year} US poverty rate ·{" "}
                       {(liveResult.poor_thousands / 1000).toFixed(1)}M of{" "}
-                      {(liveResult.universe_thousands / 1000).toFixed(1)}M people ·{" "}
-                      {fmtDelta(liveResult.all_pct - officialOpm.all_pct)} vs CPS OPM ·{" "}
-                      {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs CPS SPM
+                      {(liveResult.universe_thousands / 1000).toFixed(1)}M people
+                      {Math.abs(liveResult.all_pct - officialOpm.all_pct) >= 0.005 && (
+                        <> · {fmtDelta(liveResult.all_pct - officialOpm.all_pct)} vs CPS OPM</>
+                      )}
+                      {Math.abs(liveResult.all_pct - officialSpm.all_pct) >= 0.005 && (
+                        <> · {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs CPS SPM</>
+                      )}
                     </div>
                     {liveResult.deep_50_pct != null && (
                       <div className="hero-caption" style={{ marginTop: 4 }}>
@@ -1690,9 +1740,7 @@ export default function App() {
                   }}
                 >
                   <h2 style={{ margin: 0 }}>
-                    {dataset === "microcosm" && breakdown !== "overall"
-                      ? "2024–2025 Poverty Rate (Microcosm)"
-                      : "2019–2025 Poverty Rate"}
+                    2018–2025 Poverty Rate
                   </h2>
                   <div className="segment sm" role="tablist" aria-label="Chart breakdown">
                     {[
@@ -1716,21 +1764,17 @@ export default function App() {
                   </div>
                 </div>
                 <p className="chart-sub">
-                  {dataset === "microcosm"
-                    ? breakdown === "overall"
-                      ? "Microcosm US (teal, 2024–2025 PolicyEngine calculated on 340–343M universe) vs. CPS ASEC Official OPM and Official SPM (338–339M universe)."
-                      : `Microcosm US (2024–2025) broken down by ${breakdown === "age" ? "age group" : breakdown === "race" ? "mutually exclusive Census P60 race/ethnicity (100% partition)" : breakdown === "housing" ? "housing tenure" : "health insurance coverage"}.`
-                    : breakdown === "overall"
-                      ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC (2019–2025). Click any year to inspect."
-                      : breakdown === "age"
-                        ? "Selected measure broken down by age group across CPS ASEC (2019–2025)."
-                        : breakdown === "race"
-                          ? "Selected measure broken down by mutually exclusive Census P60 race/ethnicity groups (100% population partition, 2019–2025)."
-                          : breakdown === "metro"
-                            ? "Selected measure broken down by metropolitan vs. non-metropolitan residence (GTMETSTA, 2019–2025)."
-                            : breakdown === "housing"
-                              ? "Selected measure broken down by housing tenure across CPS ASEC (2019–2025)."
-                              : "Selected measure broken down by health insurance coverage across CPS ASEC (2019–2025)."}
+                  {breakdown === "overall"
+                    ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC (2018–2025). Click any year to inspect."
+                    : breakdown === "age"
+                      ? "Selected measure broken down by age group across CPS ASEC (2018–2025)."
+                      : breakdown === "race"
+                        ? "Selected measure broken down by mutually exclusive Census P60 race/ethnicity groups (100% population partition, 2018–2025)."
+                        : breakdown === "metro"
+                          ? "Selected measure broken down by metropolitan vs. non-metropolitan residence (GTMETSTA, 2018–2025)."
+                          : breakdown === "housing"
+                            ? "Selected measure broken down by housing tenure across CPS ASEC (2018–2025)."
+                            : "Selected measure broken down by health insurance coverage across CPS ASEC (2018–2025)."}
                 </p>
                 <TrendChart
                   years={dataset === "microcosm" && breakdown !== "overall" ? MICROCOSM_YEARS : YEARS}
@@ -1888,7 +1932,7 @@ export default function App() {
                 ) : (
                   <>
                     Computed with <code>povcalc v{versions.povcalc}</code> from CPS ASEC
-                    public-use microdata (2019–2025; 0 row-level arithmetic mismatches).
+                    public-use microdata (2018–2025; 0 row-level arithmetic mismatches).
                     {peOverlayActive && (
                       <>
                         {" "}
@@ -2166,9 +2210,11 @@ export default function App() {
           </h2>
           <p className="chart-sub">
             Built with <code>povcalc v{versions.povcalc}</code> (PolicyEngine US overlays:{" "}
-            <code>policyengine-us v{versions.policyengine_us}</code>). Reconstructed from
+            <code>policyengine-us v{versions.policyengine_us}</code>; TAXSIM 35:{" "}
+            <code>{versions.taxsim_repo || "PolicyEngine/taxsim"}@{versions.taxsim_commit || "550e194"}</code>,
+            law through {versions.taxsim_law_through || 2025}). Reconstructed from
             public-use CPS ASEC microdata (person-level income columns, FTYPE 3→1 pooling,
-            official 48-cell OPM tables, and SPM resource identities across 2019–2025). Aggregate
+            official 48-cell OPM tables, and SPM resource identities across 2018–2025). Aggregate
             rates may differ slightly (~0.0–0.1 pp) from published Census P60 tables due to
             public-use top-coding, geographic masking, and rounding.
           </p>
@@ -2259,11 +2305,11 @@ export default function App() {
 
           <div className="section-gap">
             <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-              Published Census Bureau Benchmarks vs. povcalc (2019–2025)
+              Published Census Bureau Benchmarks vs. povcalc (2018–2025)
             </h2>
             <p className="chart-sub">
               Cross-check of <code>povcalc</code> CPS ASEC public-use outputs against published
-              Census Bureau <em>Poverty in the United States</em> reports (P60-270 through 2025
+              Census Bureau <em>Poverty in the United States</em> reports (P60-266 through 2025
               release) and Census HIPM working papers. Official OPM, SPM, and Table 5 marginal
               effects match published reports to the reported decimal; HIPM uses statutory 51-state
               ACA SLCSP + CMS Medicare Part B/D/MA schedules and exact <code>PHIP_VAL+PEMCPREM</code>{" "}
@@ -2309,6 +2355,8 @@ export default function App() {
                       ["2020 SPM (All persons)", "Census P60-275", 9.1, summary.presets["2020"].spm.all_pct, "pct"],
                       ["2019 OPM (All persons)", "Census P60-270", 10.5, summary.presets["2019"].opm.all_pct, "pct"],
                       ["2019 SPM (All persons)", "Census P60-272", 11.7, summary.presets["2019"].spm.all_pct, "pct"],
+                      ["2018 OPM (All persons)", "Census P60-266", 11.8, summary.presets["2018"].opm.all_pct, "pct"],
+                      ["2018 SPM (All persons)", "Census P60-268", 12.7, summary.presets["2018"].spm.all_pct, "pct"],
                       ["2025 Table 5: Social Security", "Census P60 (2025)", -28.8, getMargM("2025", "Social Security"), "m"],
                       ["2024 Table 5: Social Security", "Census P60-287", -28.7, getMargM("2024", "Social Security"), "m"],
                       ["2023 Table 5: Social Security", "Census P60-283", -27.6, getMargM("2023", "Social Security"), "m"],
@@ -2461,7 +2509,7 @@ export default function App() {
             <div className="action-bar" style={{ marginBottom: 16 }}>
               <div>
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                  Working Paper: Composable US Poverty Measurement (2019–2025)
+                  Working Paper: Composable US Poverty Measurement (2018–2025)
                 </h2>
                 <p className="chart-sub" style={{ margin: 0 }}>
                   Formal specification, exact CPS ASEC verification proofs,

@@ -7,6 +7,21 @@
  },
  "note": "HHS Federal Poverty Guidelines (FPL) are administrative guidelines used for program eligibility (SNAP 130% FPL, Medicaid 138% FPL, WIC 185% FPL, etc.) and differ from Census Bureau Official Poverty Measure (OPM) thresholds in both levels and Alaska/Hawaii adjustments.",
  "years": {
+  "2018": {
+   "published": "2018-01-18",
+   "contiguous_48_dc": {
+    "base_1": 12140,
+    "increment": 4320
+   },
+   "alaska": {
+    "base_1": 15180,
+    "increment": 5400
+   },
+   "hawaii": {
+    "base_1": 13960,
+    "increment": 4970
+   }
+  },
   "2019": {
    "published": "2019-02-01",
    "contiguous_48_dc": {

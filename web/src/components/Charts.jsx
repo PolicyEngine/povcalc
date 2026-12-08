@@ -326,14 +326,13 @@ export function DivergingBarChart({ items, unitSuffix = " pp" }) {
 export function HorizontalBarChart({ items, highlightKey }) {
   const compact = useIsCompactViewport();
   const maxVal = Math.max(1, ...items.map((it) => it.value));
-  const minVal = Math.max(0, Math.floor(Math.min(...items.map((it) => it.value)) - 1));
-  const span = Math.max(maxVal - minVal, 1);
+  const span = Math.max(maxVal, 1);
 
   if (compact) {
     return (
       <div className="compact-bar-list">
         {items.map((it) => {
-          const pct = Math.max(6, ((it.value - minVal) / span) * 100);
+          const pct = Math.max(2, (it.value / span) * 100);
           const isHi = it.key === highlightKey;
           const fill = isHi
             ? "#0f766e"
@@ -377,7 +376,7 @@ export function HorizontalBarChart({ items, highlightKey }) {
     <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
       {items.map((it, idx) => {
         const y = idx * rowH + 6;
-        const w = ((it.value - minVal) / span) * (chartW - 16) + 12;
+        const w = Math.max(2, (it.value / span) * (chartW - 12));
         const isHi = it.key === highlightKey;
         const fill = isHi
           ? "#0f766e"
