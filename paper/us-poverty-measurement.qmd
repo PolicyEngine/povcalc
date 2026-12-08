@@ -70,7 +70,7 @@ insurance and homeownership flows are valued, how the needs threshold is
 constructed and updated over time, and which microdata file and tax-benefit
 model supply the underlying dollars.
 
-This paper documents `povcalc` (v0.1.0) and the interactive US Poverty Explorer
+This paper documents `povcalc` (v0.1.0) and the interactive Poverty Explorer
 (`policyengine.org/poverty`), built at PolicyEngine to make every one of those
 assumptions explicit, modular, and verifiable [@policyengine2026povcalc]. The
 contribution is threefold:

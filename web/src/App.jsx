@@ -662,7 +662,7 @@ export default function App() {
         <div className="pov-shell">
           <div className="pov-loading-screen" role="status" aria-live="polite">
             <div className="pov-spinner lg" />
-            <div>Loading US Poverty Explorer…</div>
+            <div>Loading Poverty Explorer…</div>
           </div>
         </div>
       </PolicyEngineShell>
@@ -894,8 +894,8 @@ export default function App() {
     <PolicyEngineShell country="us">
       <div className="pov-tool-bar">
         <div className="pov-tool-bar-inner">
-          <div className="pov-tool-title">US Poverty Explorer</div>
-          <nav className="pov-nav" aria-label="US Poverty Explorer">
+          <div className="pov-tool-title">Poverty Explorer</div>
+          <nav className="pov-nav" aria-label="Poverty Explorer">
             {[
               ["explore", "Explore"],
               ["decompose", "OPM → SPM"],
