@@ -328,6 +328,8 @@ export function Wizard({
   selectVariantPreset,
   updateToggle,
   setSpecBulk,
+  onReset,
+  canReset = false,
   onDone,
 }) {
   const peVer = versions?.policyengine_us || "1.822.5";
@@ -1129,6 +1131,17 @@ export function Wizard({
             }}
           />
         </div>
+        {onReset && canReset && (
+          <button
+            type="button"
+            className="text-btn"
+            style={{ fontSize: "0.78rem", flexShrink: 0 }}
+            onClick={onReset}
+            title="Reset wizard to default CPS ASEC SPM baseline"
+          >
+            Reset
+          </button>
+        )}
       </div>
 
       <div className="wiz-step-pills" role="tablist" aria-label="Wizard steps">
@@ -1183,6 +1196,7 @@ export function WizardSummary({
   versions,
   copyLinkStatus,
   onCopyLink,
+  onReset,
   onEditStep,
   onSwitchAllControls,
 }) {
@@ -1230,6 +1244,16 @@ export function WizardSummary({
           </h3>
         </div>
         <div className="wiz-summary-actions">
+          {onReset && (
+            <button
+              type="button"
+              className="wiz-btn-secondary sm"
+              onClick={onReset}
+              title="Reset wizard to default CPS ASEC SPM baseline"
+            >
+              Reset
+            </button>
+          )}
           <button
             type="button"
             className="wiz-btn-secondary sm"

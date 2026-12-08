@@ -556,6 +556,17 @@ export default function App() {
     setSpec(defaultSpecForPreset(preset));
   };
 
+  const resetWizard = () => {
+    setDataset("cps");
+    setYear(2025);
+    setDatasetNotice("");
+    setVariantSelect("");
+    setActivePreset("spm");
+    setSpec(defaultSpecForPreset("spm"));
+    setWizardStep(0);
+    setWizardComplete(false);
+  };
+
   const selectVariantPreset = (key) => {
     if (!key || !VARIANT_PRESETS[key]) return;
     setVariantSelect(key);
@@ -1016,6 +1027,7 @@ export default function App() {
                     versions={versions}
                     copyLinkStatus={copyLinkStatus}
                     onCopyLink={copyShareLink}
+                    onReset={resetWizard}
                     onEditStep={(s) => {
                       setWizardStep(s);
                       setWizardComplete(false);
@@ -1039,6 +1051,13 @@ export default function App() {
                     selectVariantPreset={selectVariantPreset}
                     updateToggle={updateToggle}
                     setSpecBulk={setSpecBulk}
+                    onReset={resetWizard}
+                    canReset={
+                      dataset !== "cps" ||
+                      activePreset !== "spm" ||
+                      Boolean(variantSelect) ||
+                      wizardStep > 0
+                    }
                     onDone={() => setWizardComplete(true)}
                   />
                 )
@@ -2551,11 +2570,27 @@ export default function App() {
                 </a>
               </div>
             </div>
-            <div className="paper-frame-wrap">
+            <div
+              className="paper-frame-wrap"
+              style={{
+                width: "100%",
+                border: "1px solid var(--border)",
+                borderRadius: 12,
+                overflow: "hidden",
+                background: "var(--background, #ffffff)",
+              }}
+            >
               <iframe
                 title="Composable US Poverty Measurement working paper"
                 src={paperWebHref}
                 className="paper-frame"
+                style={{
+                  width: "100%",
+                  height: "78vh",
+                  minHeight: 680,
+                  border: "none",
+                  display: "block",
+                }}
               />
             </div>
           </div>
