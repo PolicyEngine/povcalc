@@ -24,7 +24,7 @@ import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-07-v9";
+const DATA_VERSION = "2026-12-08-v10";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -678,7 +678,7 @@ export default function App() {
     policyengine_us:
       summary.versions?.policyengine_us ||
       summary.microcosm?.policyengine_us_version ||
-      "1.822.5",
+      "1.822.5 (unreleased dev build cae6fc2)",
     microcosm_release:
       summary.versions?.microcosm_release ||
       summary.microcosm?.release ||
@@ -1095,7 +1095,7 @@ export default function App() {
                         <InfoTip
                           title="BLS CE expenditure-band share"
                           concept="BLS sets SPM thresholds as a share of the 47th–53rd percentile FCSUti spending band (82% starting 2026; 83% previously)."
-                          method="Rebuilt to <$0.0005 from BLS spm_shares.xlsx & spm_thresholds.xlsx (2019R–2025)."
+                          method="Component means backed out of BLS's published spm_shares.xlsx & spm_thresholds.xlsx (2019R–2025), so they reproduce BLS thresholds by construction."
                         />
                       </label>
                       <PeSelect
@@ -1610,7 +1610,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance need"
                     concept="Adds a basic health insurance benchmark to the poverty threshold."
-                    method="51-state ACA SLCSP (exact 65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Matches Census internal HIPM within 0.00–0.14 pp (2022–2024)."
+                    method="51-state ACA SLCSP (exact 65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
                   />
                 </label>
               </Accordion>
@@ -2345,12 +2345,14 @@ export default function App() {
             </h2>
             <p className="chart-sub">
               Cross-check of <code>povcalc</code> CPS ASEC public-use outputs against published
-              Census Bureau <em>Poverty in the United States</em> reports (P60-266 through 2025
-              release) and Census HIPM working papers. Official OPM, SPM, and Table 5 marginal
-              effects match published reports to the reported decimal; HIPM uses statutory 51-state
-              ACA SLCSP + CMS Medicare Part B/D/MA schedules and exact <code>PHIP_VAL+PEMCPREM</code>{" "}
-              premiums (tracking Census internal HIPM within 0.00–0.14 pp across 2022–2024;
-              public-use files omit county rating areas).
+              Census Bureau reports (P60-266 through P60-290) and Census HIPM working papers.
+              Headline OPM and SPM rates fall within 0.07 pp of published reports (all but the 2018
+              SPM round to the published figure); Table 5 marginal effects fall within 0.08M (five
+              of seven round to the published figure). HIPM uses statutory 51-state ACA SLCSP + CMS
+              Medicare Part B/D/MA schedules and actual <code>PHIP_VAL+PEMCPREM</code>{" "}
+              premiums and comes within 0.20 pp of Census&apos;s HIPM working papers across
+              2022–2024; Census uses internal data with county rating areas, which public-use files
+              omit.
             </p>
             <div className="table-scroll">
               <table className="clean-table">
@@ -2392,17 +2394,17 @@ export default function App() {
                       ["2019 OPM (All persons)", "Census P60-270", 10.5, summary.presets["2019"].opm.all_pct, "pct"],
                       ["2019 SPM (All persons)", "Census P60-272", 11.7, summary.presets["2019"].spm.all_pct, "pct"],
                       ["2018 OPM (All persons)", "Census P60-266", 11.8, summary.presets["2018"].opm.all_pct, "pct"],
-                      ["2018 SPM (All persons)", "Census P60-268", 12.7, summary.presets["2018"].spm.all_pct, "pct"],
-                      ["2025 Table 5: Social Security", "Census P60 (2025)", -28.8, getMargM("2025", "Social Security"), "m"],
+                      ["2018 SPM (All persons)", "Census P60-268", 12.8, summary.presets["2018"].spm.all_pct, "pct"],
+                      ["2025 Table 5: Social Security", "Census P60-290", -28.8, getMargM("2025", "Social Security"), "m"],
                       ["2024 Table 5: Social Security", "Census P60-287", -28.7, getMargM("2024", "Social Security"), "m"],
                       ["2023 Table 5: Social Security", "Census P60-283", -27.6, getMargM("2023", "Social Security"), "m"],
                       ["2023 Table 5: Refundable Tax Credits (EITC+ACTC)", "Census P60-283", -6.4, (getMargM("2023", "EITC") || 0) + (getMargM("2023", "Refundable CTC") || 0), "m"],
                       ["2023 Table 5: Housing Subsidies", "Census P60-283", -2.8, getMargM("2023", "Housing subsidies"), "m"],
                       ["2023 Table 5: Medical OOP (MOOP)", "Census P60-283", 7.4, getMargM("2023", "Medical out-of-pocket"), "m"],
-                      ["2025 Table 5: SNAP", "Census P60 (2025)", -3.1, getMargM("2025", "SNAP"), "m"],
-                      ["2024 HIPM (All persons)*", "Census HIPM Paper", 14.8, summary.presets["2024"].hipm.all_pct, "pct"],
-                      ["2023 HIPM (All persons)*", "Census HIPM Paper", 14.7, summary.presets["2023"].hipm.all_pct, "pct"],
-                      ["2022 HIPM (All persons)*", "Census HIPM Paper", 14.2, summary.presets["2022"].hipm.all_pct, "pct"],
+                      ["2025 Table 5: SNAP", "Census P60-290", -3.1, getMargM("2025", "SNAP"), "m"],
+                      ["2024 HIPM (All persons)*", "Census SEHSD-WP2025-14", 14.8, summary.presets["2024"].hipm.all_pct, "pct"],
+                      ["2023 HIPM (All persons)*", "Census SEHSD-WP-2024-24", 14.8, summary.presets["2023"].hipm.all_pct, "pct"],
+                      ["2022 HIPM (All persons)*", "Census SEHSD-WP2024-05", 14.0, summary.presets["2022"].hipm.all_pct, "pct"],
                     ];
                     return benchRows.map(([label, src, pub, calc, kind]) => {
                       if (calc == null) return null;
@@ -2440,9 +2442,12 @@ export default function App() {
               65-age CMS curve (with NY/VT pure community rating and MA/DC state curves), statutory
               ACA 3-child (&lt;21) rating cap, statutory CMS Medicare Part B + Part D base premiums,
               actual <code>PHIP_VAL + PEMCPREM</code> premiums, statutory ACA and CMS Medicare
-              Advantage in-network OOP caps, and $0 Medicaid/dual-eligible OOP cap. BLS 0.82-share
-              CE component thresholds (2019 Revised–2025) match published BLS reference thresholds
-              to &lt;$0.0002.
+              Advantage in-network OOP caps, and $0 Medicaid/dual-eligible OOP cap. The 2018 SPM
+              benchmark is the 12.8% in Census&apos;s corrected P60-268; Census&apos;s 2023 HIPM paper
+              revised 2022 HIPM to 14.3%. Applying BLS&apos;s 0.82-share formula to CE component means
+              backed out of BLS&apos;s published tables reproduces its reference thresholds (2019
+              Revised–2025) to &lt;$0.0002; this checks the formula and does not replicate BLS from
+              CE microdata.
             </p>
           </div>
 
@@ -2453,8 +2458,9 @@ export default function App() {
                 </h2>
                 <p className="chart-sub">
                   Aggregate weighted program dollars comparing CPS ASEC reported receipt,
-                  PolicyEngine US 100% statutory eligibility on CPS ASEC (SNAP, SSI, TANF, WIC &amp;
-                  school meals; CPS housing/LIHEAP/broadband), and official FY2024 administrative
+                  PolicyEngine US computed on CPS ASEC inputs (SNAP, SSI, TANF, WIC &amp; school
+                  meals at full take-up; EITC &amp; ACTC computed; CPS housing and Social Security
+                  passed through), and official FY2024 administrative
                   outlays (USDA FNS, SSA, HHS ACF, IRS SOI).
                 </p>
                 <div className="table-scroll">
@@ -2463,7 +2469,7 @@ export default function App() {
                       <tr>
                         <th>Program</th>
                         <th className="num">CPS ASEC Reported</th>
-                        <th className="num">PE US 100% Take-up (CPS)</th>
+                        <th className="num">PE US Simulated (CPS)</th>
                         <th className="num">FY2024 Admin Benchmark</th>
                       </tr>
                     </thead>
@@ -2548,7 +2554,7 @@ export default function App() {
                   Working Paper: Composable US Poverty Measurement (2018–2025)
                 </h2>
                 <p className="chart-sub" style={{ margin: 0 }}>
-                  Formal specification, exact CPS ASEC verification proofs,
+                  Formal specification, row-level CPS ASEC checks,
                   published Census P60 &amp; HIPM benchmarks, and OPM–SPM Shapley decompositions.
                 </p>
               </div>

@@ -104,6 +104,20 @@ FIPS_TO_STATE = {
 
 REPO = Path(__file__).resolve().parent.parent
 RECEIPT_OUT = REPO / "povcalc" / "data" / "receipt_2021_2025.json"
+PE_BUILD_IN = REPO / "povcalc" / "data" / "policyengine_us_build.json"
+
+
+def policyengine_us_label(build: dict) -> str:
+    """Version label for the site: flag builds that are not PyPI releases."""
+    version = build["version"]
+    if build.get("released_on_pypi"):
+        return version
+    commit = build.get("commit") or "unknown commit"
+    if build.get("released_on_pypi") is False:
+        return f"{version} (unreleased dev build {commit})"
+    if build.get("editable"):
+        return f"{version} (dev build {commit})"
+    return version
 WEB_DATA_DIR = REPO / "web" / "public" / "data"
 
 
@@ -298,12 +312,14 @@ def main() -> None:
     trend_22_25 = compute_trend_divergence(shapleys["2022"], shapleys["2025"])
 
     total_persons = sum(audits[str(ry)]["n_persons"] for ry in REFERENCE_YEARS)
+    pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
     payload = {
         "generated_by": "scripts/build_all_artifacts.py",
         "generated_on": datetime.date.today().isoformat(),
         "versions": {
             "povcalc": "0.1.0",
-            "policyengine_us": "1.822.5",
+            "policyengine_us": policyengine_us_label(pe_build),
+            "policyengine_us_build": pe_build,
             "taxsim_repo": "PolicyEngine/taxsim",
             "taxsim_commit": "550e194",
             "taxsim_compile_date": "2026120313",

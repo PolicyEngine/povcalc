@@ -4,6 +4,9 @@ Runs in a single process using PolicyEngine US's vectorized ``Microsimulation``
 directly on CPS ASEC microdata (keeping the exact ``TAX_ID`` tax units,
 ``SPM_ID`` SPM units, and ``PH_SEQ`` households from CPS ASEC).
 
+Records the policyengine-us build it ran on in
+``povcalc/data/policyengine_us_build.json``.
+
 Outputs per year in ``~/.cache/povcalc/overlays/``:
 - ``policyengine_tax_<year>.csv.gz``: person-level ``(PH_SEQ, P_SEQ)`` with
   ``fedtax_bc``, ``eitc``, ``actc``, ``other_credits``, ``sttax``, ``fica``
@@ -19,7 +22,11 @@ Usage:
 
 from __future__ import annotations
 
+import datetime
+import importlib.metadata
+import json
 import os
+import subprocess
 import tempfile
 import time
 import zipfile
@@ -42,6 +49,45 @@ OVERLAY_CACHE_DIR = Path(
         str(Path.home() / ".cache" / "povcalc" / "overlays"),
     )
 )
+
+PE_BUILD_OUT = (
+    Path(__file__).resolve().parent.parent / "povcalc" / "data" / "policyengine_us_build.json"
+)
+
+
+def policyengine_us_provenance() -> dict:
+    """Describe the installed policyengine-us build (version, install, commit).
+
+    An editable install reports its pyproject version string, which may match
+    no PyPI release, so record the source checkout's commit as well.
+    """
+    dist = importlib.metadata.distribution("policyengine-us")
+    info = {
+        "version": dist.version,
+        "editable": False,
+        "source_url": None,
+        "commit": None,
+        "released_on_pypi": None,
+        "recorded_on": datetime.date.today().isoformat(),
+    }
+    direct_url = dist.read_text("direct_url.json")
+    if direct_url:
+        meta = json.loads(direct_url)
+        info["editable"] = bool(meta.get("dir_info", {}).get("editable"))
+        info["source_url"] = meta.get("url")
+        if info["source_url"] and info["source_url"].startswith("file://"):
+            src = info["source_url"][len("file://") :]
+            try:
+                info["commit"] = subprocess.run(
+                    ["git", "-C", src, "rev-parse", "--short", "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+            except (OSError, subprocess.CalledProcessError):
+                pass
+    return info
+
 
 PE_PERSON_COLS = (
     "PH_SEQ",
@@ -456,6 +502,9 @@ def main() -> None:
     import sys
 
     OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    PE_BUILD_OUT.write_text(
+        json.dumps(policyengine_us_provenance(), indent=1) + "\n", encoding="utf-8"
+    )
     years = (
         [int(a) for a in sys.argv[1:]]
         if len(sys.argv) > 1
