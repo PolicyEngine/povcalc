@@ -1,5 +1,5 @@
 ---
-title: "Composable US poverty measurement: exact microdata verification, OPM–SPM decomposition, and cross-model comparison (2018–2025)"
+title: "Unbundling poverty measurement"
 author:
   - name: "Max Ghenis"
     affiliation: "PolicyEngine"

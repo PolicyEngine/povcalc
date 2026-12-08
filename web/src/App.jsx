@@ -24,7 +24,7 @@ import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-08-v1";
+const DATA_VERSION = "2026-12-08-v2";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -2545,7 +2545,7 @@ export default function App() {
             <div className="action-bar" style={{ marginBottom: 16 }}>
               <div>
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                  Working Paper: Composable US Poverty Measurement (2018–2025)
+                  Working Paper: Unbundling Poverty Measurement
                 </h2>
                 <p className="chart-sub" style={{ margin: 0 }}>
                   Formal specification, exact CPS ASEC verification proofs,
