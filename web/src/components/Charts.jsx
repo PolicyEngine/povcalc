@@ -32,17 +32,30 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
   const allVals = series.flatMap((s) =>
     s.values.filter((v) => v !== null && v !== undefined && !Number.isNaN(v)),
   );
-  const safeVals = allVals.length ? allVals : [0, 20];
-  const minV = Math.max(0, Math.floor((Math.min(...safeVals) - 1.5) / 2) * 2);
-  const maxV = Math.ceil((Math.max(...safeVals) + 1.5) / 2) * 2;
-  const range = Math.max(maxV - minV, 4);
+  const safeVals = allVals.length ? allVals : [0, 15];
+  const rawMax = Math.max(4, Math.max(...safeVals) * 1.12);
+  const NICE_STEPS = [1, 2, 5, 10, 20];
+  let step = 20;
+  for (const s of NICE_STEPS) {
+    const top = Math.ceil(rawMax / s) * s;
+    const count = top / s;
+    if (count >= 3 && count <= 6) {
+      step = s;
+      break;
+    }
+  }
+  const minV = 0;
+  const maxV = Math.ceil(rawMax / step) * step;
+  const range = Math.max(maxV - minV, step);
 
   const xOf = (idx) =>
     pad.left + (years.length > 1 ? (idx / (years.length - 1)) * plotW : plotW / 2);
   const yOf = (val) => pad.top + plotH - ((val - minV) / range) * plotH;
 
-  const ticks = 4;
-  const yTicks = Array.from({ length: ticks + 1 }, (_, i) => minV + (range * i) / ticks);
+  const yTicks = Array.from(
+    { length: Math.round(maxV / step) + 1 },
+    (_, i) => i * step,
+  );
 
   // Compute collision-free right-edge end labels for dashed reference lines
   const endLabels = series
