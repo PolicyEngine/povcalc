@@ -2418,7 +2418,7 @@ window.Quarto = {
 <li><strong>Taxes and refundable credits.</strong> Pre-credit federal income tax, EITC, refundable Child Tax Credit (ACTC), other refundable credits (such as 2020–2021 Economic Impact Payments and expanded CDCC), state income tax, and FICA payroll tax are toggled independently.</li>
 <li><strong>Necessary expenses and health-inclusive accounting.</strong> Medical out-of-pocket expenses (MOOP, including Medicare Part B premiums <code>PEMCPREM</code>), capped or uncapped work and childcare expenses, and child support paid can be deducted independently. Optional health-inclusive accounting (HIPM) adds statutory health insurance need (<span class="math inline">\(\text{HIN}_u\)</span>: 51-state ACA SLCSP with exact 65-age curves and 3-child cap for non-elderly; CMS Part B + Part D base premiums for Medicare) to the threshold and net health insurance value (<span class="math inline">\(\text{HIB}_u - \text{Prem}_u - \text{NonPremMOOP}_u^{\text{cap}}\)</span>, where <span class="math inline">\(\text{Prem}_u = \text{PHIP\_VAL} + \text{PEMCPREM}\)</span>) to resources.</li>
 <li><strong>Modular thresholds, geography, scale, and anchoring.</strong> Three exact threshold structures are supported: (a) the 1963 Orshansky 48-cell food-multiplier matrix <span class="citation" data-cites="orshansky1965counting">(<a href="#ref-orshansky1965counting" role="doc-biblioref">Orshansky 1965</a>)</span>, (b) the modular BLS CE FCSUti component basket <span class="citation" data-cites="bls2026spmthresholds">(<a href="#ref-bls2026spmthresholds" role="doc-biblioref">U.S. Bureau of Labor Statistics 2026</a>)</span> with optional clothing/telephone/internet/in-kind CE components, a configurable CE reference band share (0.82 current BLS, 0.83 pre-2026 BLS, or 0.86 legacy), an explicit <code>harmonize_ce_methodology</code> flag to construct all years 2019R–2025 directly from the July 2026 BLS 0.82-share tables without ratio-scaling mismatched historical ASEC bases, and a configurable other-needs multiplier (default <span class="math inline">\(1.20\times\)</span>), and (c) HHS administrative linear guidelines. For custom CE baskets, <code>povcalc</code> inverts Census’s composite <code>SPM_GEOADJ</code> using each tenure’s exact BLS housing share <span class="math inline">\(s_{h,t}\)</span> to recover the tenure-invariant ACS Median Gross Rent Index <span class="math inline">\(\widehat{\text{MGI}}_u = 1 + (\text{SPM\_GEOADJ}_u - 1) / s_{h,t}\)</span> (reproducing <code>MGI = 2.087</code> to three decimals across all three tenures in California). Equivalence scales include the 48-cell Orshansky matrix, Betson 3-parameter <span class="citation" data-cites="betson1996equivalence">(<a href="#ref-betson1996equivalence" role="doc-biblioref">Betson 1996</a>)</span>, 1995 NAS <span class="math inline">\((A + 0.7K)^{0.7}\)</span> <span class="citation" data-cites="citro1995measuring">(<a href="#ref-citro1995measuring" role="doc-biblioref">Citro and Michael 1995</a>)</span>, and linear per-person.</li>
-<li><strong>Tax-benefit microsimulation overlays.</strong> On CPS ASEC (2018–2025), users can switch on the fly across three tax models (Census Tax Model, NBER TAXSIM 35 via <code>PolicyEngine/taxsim</code> commit <code>550e194</code>, federal and state law through 2025 <span class="citation" data-cites="feenberg1993taxsim">(<a href="#ref-feenberg1993taxsim" role="doc-biblioref">Feenberg and Coutts 1993</a>)</span>, and PolicyEngine US <code>policyengine-us</code> v1.822.5) and three transfer sources (CPS ASEC reported receipt, survey-reported dollars only using <code>HFDVAL</code>/<code>HENGVAL</code>, and PolicyEngine US 100% statutory eligible take-up; note that because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US transfer overlays pass $0 rent and $0 assets, omitting the SNAP excess shelter deduction and SSI asset test). <em>(Experimental support for PolicyEngine’s Microcosm US dataset is retained in the Python package <code>povcalc.microcosm</code> pending upstream housing-subsidy calibration.)</em></li>
+<li><strong>Tax-benefit microsimulation overlays.</strong> On CPS ASEC, users can switch on the fly across three tax models (Census Tax Model across 2018–2025, NBER TAXSIM 35 via <code>PolicyEngine/taxsim</code> commit <code>550e194</code>, federal and state law through 2025 <span class="citation" data-cites="feenberg1993taxsim">(<a href="#ref-feenberg1993taxsim" role="doc-biblioref">Feenberg and Coutts 1993</a>)</span>, and PolicyEngine US <code>policyengine-us</code> v1.822.5 across 2021–2025, where all 50 states have validated income tax rules) and three transfer sources (CPS ASEC reported receipt, survey-reported dollars only using <code>HFDVAL</code>/<code>HENGVAL</code>, and PolicyEngine US 100% statutory eligible take-up across 2024–2025; note that because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US transfer overlays pass $0 rent and $0 assets, omitting the SNAP excess shelter deduction and SSI asset test). <em>(Experimental support for PolicyEngine’s Microcosm US dataset is retained in the Python package <code>povcalc.microcosm</code> pending upstream housing-subsidy calibration.)</em></li>
 </ol>
 </section>
 <section id="exact-microdata-verification-and-external-benchmarks" class="level1">
@@ -2926,7 +2926,7 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <h2 class="anchored" data-anchor-id="tax-models-and-transfer-underreporting-audit">Tax models and transfer underreporting audit</h2>
 <p>Table 5 compares 2018–2025 SPM rates across tax models and transfer regimes on CPS ASEC, and Table 6 audits 2024 aggregate weighted program dollars ($B) against FY2024 administrative outlays <span class="citation" data-cites="meyer2019underreporting">(<a href="#ref-meyer2019underreporting" role="doc-biblioref">Meyer and Mittag 2019</a>)</span>.</p>
 <table class="caption-top table">
-<caption>Table 5: Cross-model SPM poverty rates on CPS ASEC (2018–2025).</caption>
+<caption>Table 5: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays are restricted to 2021–2025 (when all 50 states have income tax parameters validated against TAXSIM) and transfer overlays to 2024–2025 (excluding 2021–2023 pandemic school-meal waiver and pre-FY2024 WIC CVB gaps).</caption>
 <colgroup>
 <col style="width: 16%">
 <col style="width: 16%">
@@ -2941,8 +2941,8 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <th style="text-align: right;">CPS Reported Dollars Only</th>
 <th style="text-align: right;">CPS Reported Receipt (Official SPM)</th>
 <th style="text-align: right;">CPS + TAXSIM 35 Taxes</th>
-<th style="text-align: right;">CPS + PE US Taxes</th>
-<th style="text-align: right;">CPS + PE US Taxes &amp; 100% Take-up</th>
+<th style="text-align: right;">CPS + PE US Taxes (2021–2025)</th>
+<th style="text-align: right;">CPS + PE US Taxes &amp; 100% Take-up (2024–2025)</th>
 </tr>
 </thead>
 <tbody>
@@ -2951,24 +2951,24 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <td style="text-align: right;">14.18%</td>
 <td style="text-align: right;">12.73%</td>
 <td style="text-align: right;">12.78%</td>
-<td style="text-align: right;">12.64%</td>
-<td style="text-align: right;">11.92%</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">2019</td>
 <td style="text-align: right;">12.94%</td>
 <td style="text-align: right;">11.71%</td>
 <td style="text-align: right;">11.76%</td>
-<td style="text-align: right;">11.70%</td>
-<td style="text-align: right;">11.15%</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;">2020</td>
 <td style="text-align: right;">9.98%</td>
 <td style="text-align: right;">9.13%</td>
 <td style="text-align: right;">9.22%</td>
-<td style="text-align: right;">8.93%</td>
-<td style="text-align: right;">6.40%</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">2021</td>
@@ -2976,7 +2976,7 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <td style="text-align: right;">7.77%</td>
 <td style="text-align: right;">8.04%</td>
 <td style="text-align: right;">7.73%</td>
-<td style="text-align: right;">5.45%</td>
+<td style="text-align: right;">—</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;">2022</td>
@@ -2984,7 +2984,7 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <td style="text-align: right;">12.39%</td>
 <td style="text-align: right;">12.50%</td>
 <td style="text-align: right;">12.55%</td>
-<td style="text-align: right;">9.92%</td>
+<td style="text-align: right;">—</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">2023</td>
@@ -2992,7 +2992,7 @@ T_{\text{BLS}}(\text{tenure}) = 0.82 \times \left(\sum_{c \in \mathcal{C}} E_c +
 <td style="text-align: right;">12.93%</td>
 <td style="text-align: right;">12.99%</td>
 <td style="text-align: right;">12.99%</td>
-<td style="text-align: right;">11.53%</td>
+<td style="text-align: right;">—</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;">2024</td>

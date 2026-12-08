@@ -24,7 +24,7 @@ import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-07-v8";
+const DATA_VERSION = "2026-12-07-v9";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -187,14 +187,14 @@ const VARIANT_PRESETS = {
     }),
   },
   spm_pe_tax: {
-    label: "SPM with PolicyEngine US taxes",
+    label: "SPM with PolicyEngine US taxes (2021–2025)",
     apply: () => ({
       ...defaultSpecForPreset("spm"),
       tax_model: "policyengine",
     }),
   },
   spm_pe_all: {
-    label: "SPM with PolicyEngine US taxes & transfers",
+    label: "SPM with PolicyEngine US taxes & transfers (2024–2025)",
     apply: () => ({
       ...defaultSpecForPreset("spm"),
       tax_model: "policyengine",
@@ -521,6 +521,12 @@ export default function App() {
   const updateToggle = (key, value) => {
     setVariantSelect("");
     setActivePreset(null);
+    if (key === "tax_model" && value === "policyengine" && year < 2021) {
+      setYear(2025);
+    }
+    if (key === "transfer_source" && value === "policyengine" && year < 2024) {
+      setYear(2025);
+    }
     setSpec((prev) => {
       const next = { ...prev, [key]: value };
       if (requiresCohabitingUnit(next)) {
@@ -554,7 +560,13 @@ export default function App() {
     if (!key || !VARIANT_PRESETS[key]) return;
     setVariantSelect(key);
     setActivePreset(null);
-    setSpec(VARIANT_PRESETS[key].apply());
+    const nextSpec = VARIANT_PRESETS[key].apply();
+    if (nextSpec.transfer_source === "policyengine" && year < 2024) {
+      setYear(2025);
+    } else if (nextSpec.tax_model === "policyengine" && year < 2021) {
+      setYear(2025);
+    }
+    setSpec(nextSpec);
   };
 
   const setSpecBulk = (updater) => {
@@ -1307,7 +1319,7 @@ export default function App() {
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Simulates federal, state, and payroll taxes plus EITC and ACTC on CPS ASEC tax units."
-                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). NBER TAXSIM 35 (PolicyEngine/taxsim@${versions.taxsim_commit || "550e194"}, law through 2025) and PolicyEngine US v${versions.policyengine_us} cover 2018–2025 on identical TAX_ID units (PE US splits CPS interest 90/10, dividends 75/25, pensions 85/15).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). NBER TAXSIM 35 (PolicyEngine/taxsim@${versions.taxsim_commit || "550e194"}, law through 2025) covers 2018–2025. PolicyEngine US v${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (50-state tax rules validated against TAXSIM; PE US splits CPS interest 90/10, dividends 75/25, pensions 85/15).`}
                     />
                   </label>
                   <PeSelect
@@ -1319,7 +1331,7 @@ export default function App() {
                     options={[
                       { value: "census_tax_model", label: "Census Tax Model" },
                       { value: "taxsim", label: "NBER TAXSIM 35" },
-                      { value: "policyengine", label: "PolicyEngine US" },
+                      { value: "policyengine", label: "PolicyEngine US (2021–2025)" },
                     ]}
                   />
                 </div>
@@ -1329,7 +1341,7 @@ export default function App() {
                     <InfoTip
                       title="Transfer valuation & take-up source"
                       concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US statutory eligibility."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2018–2025) simulates 100% eligible take-up for SNAP, SSI, TANF, WIC & school meals while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent (no SNAP excess shelter deduction) and $0 assets (no SSI asset test).`}
+                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2024–2025) simulates 100% eligible take-up for SNAP, SSI, TANF, WIC & school meals while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent (no SNAP excess shelter deduction) and $0 assets (no SSI asset test).`}
                     />
                   </label>
                   <PeSelect
@@ -1341,7 +1353,7 @@ export default function App() {
                     options={[
                       { value: "reported_receipt", label: "Reported receipt (CPS ASEC)" },
                       { value: "reported_dollars_only", label: "Reported dollars only" },
-                      { value: "policyengine", label: "PolicyEngine US (100% take-up)" },
+                      { value: "policyengine", label: "PolicyEngine US (2024–2025, 100% take-up)" },
                     ]}
                   />
                 </div>
@@ -1354,14 +1366,14 @@ export default function App() {
                 {spec.tax_model === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     Federal, state &amp; FICA taxes calculated via{" "}
-                    <code>policyengine-us v{versions.policyengine_us}</code> (2018–2025).
+                    <code>policyengine-us v{versions.policyengine_us}</code> (2021–2025).
                   </p>
                 )}
                 {spec.transfer_source === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     Statutory SNAP, SSI, TANF, WIC &amp; school meals via{" "}
                     <code>policyengine-us v{versions.policyengine_us}</code>{" "}
-                    (100% take-up; CPS ASEC omits rent &amp; assets, so no SNAP shelter
+                    (2024–2025, 100% take-up; CPS ASEC omits rent &amp; assets, so no SNAP shelter
                     deduction or SSI asset test; keeps CPS housing, LIHEAP &amp; ACP).
                   </p>
                 )}
@@ -1710,6 +1722,30 @@ export default function App() {
                         <div className="v">{val.toFixed(2)}%</div>
                       </div>
                     ))}
+                  </div>
+                </div>
+              ) : (spec.transfer_source === "policyengine" && year < 2024) ||
+                (spec.tax_model === "policyengine" && year < 2021) ? (
+                <div className="hero-row">
+                  <div style={{ padding: "12px 0" }}>
+                    <div style={{ fontWeight: 600 }}>
+                      PolicyEngine US{" "}
+                      {spec.transfer_source === "policyengine"
+                        ? "transfer overlays cover 2024–2025"
+                        : "tax overlays cover 2021–2025"}
+                    </div>
+                    <div className="hero-caption" style={{ marginTop: 4 }}>
+                      {year} is outside the vetted PolicyEngine US window.{" "}
+                      <button
+                        type="button"
+                        className="text-btn"
+                        style={{ padding: 0, textDecoration: "underline" }}
+                        onClick={() => setYear(2025)}
+                      >
+                        Jump to 2025
+                      </button>{" "}
+                      or click a highlighted year on the chart.
+                    </div>
                   </div>
                 </div>
               ) : (

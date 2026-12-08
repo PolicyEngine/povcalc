@@ -150,18 +150,19 @@ measure-specific field names in the core schema:
    California). Equivalence scales include the 48-cell Orshansky matrix,
    Betson 3-parameter [@betson1996equivalence], 1995 NAS $(A + 0.7K)^{0.7}$
    [@citro1995measuring], and linear per-person.
-6. **Tax-benefit microsimulation overlays.** On CPS ASEC (2018–2025), users
-   can switch on the fly across three tax models (Census Tax Model, NBER
-   TAXSIM 35 via `PolicyEngine/taxsim` commit `550e194`, federal and state law
-   through 2025 [@feenberg1993taxsim], and PolicyEngine US `policyengine-us`
-   v1.822.5) and three transfer sources (CPS ASEC reported receipt,
-   survey-reported dollars only using `HFDVAL`/`HENGVAL`, and PolicyEngine US
-   100% statutory eligible take-up; note that because public-use CPS ASEC omits
-   rent paid and liquid assets, PolicyEngine US transfer overlays pass \$0 rent
-   and \$0 assets, omitting the SNAP excess shelter deduction and SSI asset
-   test). *(Experimental support for PolicyEngine's Microcosm US dataset is
-   retained in the Python package `povcalc.microcosm` pending upstream
-   housing-subsidy calibration.)*
+6. **Tax-benefit microsimulation overlays.** On CPS ASEC, users
+   can switch on the fly across three tax models (Census Tax Model across
+   2018–2025, NBER TAXSIM 35 via `PolicyEngine/taxsim` commit `550e194`,
+   federal and state law through 2025 [@feenberg1993taxsim], and PolicyEngine
+   US `policyengine-us` v1.822.5 across 2021–2025, where all 50 states have
+   validated income tax rules) and three transfer sources (CPS ASEC reported
+   receipt, survey-reported dollars only using `HFDVAL`/`HENGVAL`, and
+   PolicyEngine US 100% statutory eligible take-up across 2024–2025; note that
+   because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine
+   US transfer overlays pass \$0 rent and \$0 assets, omitting the SNAP excess
+   shelter deduction and SSI asset test). *(Experimental support for
+   PolicyEngine's Microcosm US dataset is retained in the Python package
+   `povcalc.microcosm` pending upstream housing-subsidy calibration.)*
 
 # Exact microdata verification and external benchmarks
 
@@ -365,18 +366,18 @@ Table 5 compares 2018–2025 SPM rates across tax models and transfer regimes on
 CPS ASEC, and Table 6 audits 2024 aggregate weighted program dollars (\$B)
 against FY2024 administrative outlays [@meyer2019underreporting].
 
-| Year | CPS Reported Dollars Only | CPS Reported Receipt (Official SPM) | CPS + TAXSIM 35 Taxes | CPS + PE US Taxes | CPS + PE US Taxes & 100% Take-up |
+| Year | CPS Reported Dollars Only | CPS Reported Receipt (Official SPM) | CPS + TAXSIM 35 Taxes | CPS + PE US Taxes (2021–2025) | CPS + PE US Taxes & 100% Take-up (2024–2025) |
 |---:|---:|---:|---:|---:|---:|
-| 2018 | 14.18% | 12.73% | 12.78% | 12.64% | 11.92% |
-| 2019 | 12.94% | 11.71% | 11.76% | 11.70% | 11.15% |
-| 2020 | 9.98% | 9.13% | 9.22% | 8.93% | 6.40% |
-| 2021 | 8.72% | 7.77% | 8.04% | 7.73% | 5.45% |
-| 2022 | 13.73% | 12.39% | 12.50% | 12.55% | 9.92% |
-| 2023 | 14.19% | 12.93% | 12.99% | 12.99% | 11.53% |
+| 2018 | 14.18% | 12.73% | 12.78% | — | — |
+| 2019 | 12.94% | 11.71% | 11.76% | — | — |
+| 2020 | 9.98% | 9.13% | 9.22% | — | — |
+| 2021 | 8.72% | 7.77% | 8.04% | 7.73% | — |
+| 2022 | 13.73% | 12.39% | 12.50% | 12.55% | — |
+| 2023 | 14.19% | 12.93% | 12.99% | 12.99% | — |
 | 2024 | 14.04% | 12.93% | 12.88% | 12.96% | 11.95% |
 | 2025 | 14.11% | 13.11% | 13.01% | 13.09% | 12.31% |
 
-: Table 5: Cross-model SPM poverty rates on CPS ASEC (2018–2025).
+: Table 5: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays are restricted to 2021–2025 (when all 50 states have income tax parameters validated against TAXSIM) and transfer overlays to 2024–2025 (excluding 2021–2023 pandemic school-meal waiver and pre-FY2024 WIC CVB gaps).
 
 | 2024 Program | CPS ASEC Reported | PE US 100% Take-up (CPS) | FY2024 Admin Benchmark |
 |---|---:|---:|---:|

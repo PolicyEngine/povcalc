@@ -34,7 +34,7 @@ from policyengine_us import Microsimulation
 
 from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata
 from povcalc.asec import ASEC_RELEASES, ensure_asec_zip, find_zip_member
-from povcalc.reference import REFERENCE_YEARS
+from povcalc.engine import PE_TAX_OVERLAY_YEARS, PE_TRANSFER_OVERLAY_YEARS
 
 OVERLAY_CACHE_DIR = Path(
     os.environ.get(
@@ -459,20 +459,22 @@ def main() -> None:
     years = (
         [int(a) for a in sys.argv[1:]]
         if len(sys.argv) > 1
-        else list(REFERENCE_YEARS)
+        else list(PE_TAX_OVERLAY_YEARS)
     )
     for ry in years:
         tax_ov, tr_ov = build_policyengine_year(ry)
-        tax_ov.to_csv(
-            OVERLAY_CACHE_DIR / f"policyengine_tax_{ry}.csv.gz",
-            index=False,
-            compression="gzip",
-        )
-        tr_ov.to_csv(
-            OVERLAY_CACHE_DIR / f"policyengine_transfer_{ry}.csv.gz",
-            index=False,
-            compression="gzip",
-        )
+        if ry in PE_TAX_OVERLAY_YEARS:
+            tax_ov.to_csv(
+                OVERLAY_CACHE_DIR / f"policyengine_tax_{ry}.csv.gz",
+                index=False,
+                compression="gzip",
+            )
+        if ry in PE_TRANSFER_OVERLAY_YEARS:
+            tr_ov.to_csv(
+                OVERLAY_CACHE_DIR / f"policyengine_transfer_{ry}.csv.gz",
+                index=False,
+                compression="gzip",
+            )
 
         # Audit against Census on same ASEC year
         df = load_asec_microdata(ry)

@@ -67,26 +67,39 @@ def default_overlay_cache_dir() -> Path:
     return Path.home() / ".cache" / "povcalc" / "overlays"
 
 
+PE_TAX_OVERLAY_YEARS: Tuple[int, ...] = (2021, 2022, 2023, 2024, 2025)
+PE_TRANSFER_OVERLAY_YEARS: Tuple[int, ...] = (2024, 2025)
+
+
 def load_cached_overlays(
     reference_year: int,
     cache_dir: Optional[Path] = None,
 ) -> Dict[str, pd.DataFrame]:
-    """Load any precomputed TAXSIM / PolicyEngine overlays cached for ``reference_year``."""
+    """Load vetted precomputed TAXSIM / PolicyEngine overlays for ``reference_year``.
+
+    TAXSIM 35 covers 2018-2025, PolicyEngine US tax overlays are gated to
+    2021-2025 (50-state tax coverage verified via policyengine-taxsim), and
+    PolicyEngine US transfer overlays are gated to 2024-2025.
+    """
     base = (
         default_overlay_cache_dir() if cache_dir is None else Path(cache_dir)
     )
     out: Dict[str, pd.DataFrame] = {}
-    candidates = (
-        ("taxsim", base / f"taxsim_{reference_year}.csv.gz"),
-        (
-            "policyengine_tax",
-            base / f"policyengine_tax_{reference_year}.csv.gz",
-        ),
-        (
-            "policyengine_transfer",
-            base / f"policyengine_transfer_{reference_year}.csv.gz",
-        ),
-    )
+    candidates = [("taxsim", base / f"taxsim_{reference_year}.csv.gz")]
+    if reference_year in PE_TAX_OVERLAY_YEARS:
+        candidates.append(
+            (
+                "policyengine_tax",
+                base / f"policyengine_tax_{reference_year}.csv.gz",
+            )
+        )
+    if reference_year in PE_TRANSFER_OVERLAY_YEARS:
+        candidates.append(
+            (
+                "policyengine_transfer",
+                base / f"policyengine_transfer_{reference_year}.csv.gz",
+            )
+        )
     for key, path in candidates:
         if path.exists():
             out[key] = pd.read_csv(path)

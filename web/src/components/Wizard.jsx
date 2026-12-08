@@ -573,7 +573,10 @@ export function Wizard({
                 description="Pools related family members together with cohabiting partners, foster children, and unrelated children under 15."
                 info={{
                   concept: "SPM resource-sharing unit recognizing unmarried cohabiting partners, foster children, and unrelated children under 15.",
-                  method: "Groups persons by CPS ASEC SPM_ID (or Microcosm spm_unit_id). Includes unrelated children <15 in the poverty universe.",
+                  method:
+                    dataset === "microcosm"
+                      ? "Groups persons by spm_unit_id and includes unrelated children <15 in the poverty universe."
+                      : "Groups persons by CPS ASEC SPM_ID and includes unrelated children <15 in the poverty universe.",
                 }}
                 onClick={() => applyUnitMode("extended")}
               />
@@ -739,7 +742,7 @@ export function Wizard({
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Because CPS ASEC does not ask respondents for their tax returns, taxes and refundable credits (EITC, ACTC) are simulated by a tax model."
-                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). NBER TAXSIM 35 (PolicyEngine/taxsim@550e194, federal & state law through 2025) covers 2018–2025 on TAX_ID units. PolicyEngine US (v${peVer}) covers 2018–2025 on TAX_ID units (splitting CPS interest 90/10 taxable/exempt, dividends 75/25 qualified, pensions 85/15 taxable).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). NBER TAXSIM 35 (PolicyEngine/taxsim@550e194, federal & state law through 2025) covers 2018–2025 on TAX_ID units. PolicyEngine US (v${peVer}) covers 2021–2025 on TAX_ID units (50-state tax rules validated against TAXSIM; splits CPS interest 90/10 taxable/exempt, dividends 75/25 qualified, pensions 85/15 taxable).`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -756,7 +759,7 @@ export function Wizard({
                   {spec.tax_model === "policyengine" && (
                     <p className="wiz-note">
                       Federal, state, and payroll taxes calculated on CPS ASEC
-                      units with <code>policyengine-us v{peVer}</code> (2018–2025).
+                      units with <code>policyengine-us v{peVer}</code> (2021–2025).
                     </p>
                   )}
                 </div>
@@ -767,7 +770,7 @@ export function Wizard({
                     <InfoTip
                       title="Transfer valuation & take-up source"
                       concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or full statutory eligibility."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2018–2025) simulates 100% eligible take-up for SNAP, SSI, TANF, WIC, and school meals while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent (no SNAP excess shelter deduction) and $0 assets (no SSI asset test).`}
+                      method={`Reported receipt uses exact CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2024–2025) simulates 100% eligible take-up for SNAP, SSI, TANF, WIC, and school meals while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent (no SNAP excess shelter deduction) and $0 assets (no SSI asset test).`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -791,9 +794,9 @@ export function Wizard({
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
                       Statutory SNAP, SSI, TANF, WIC &amp; school meals via{" "}
-                      <code>policyengine-us v{peVer}</code> (100% eligible
-                      take-up; CPS ASEC omits rent &amp; assets, so no SNAP
-                      shelter deduction or SSI asset test; keeps CPS ASEC
+                      <code>policyengine-us v{peVer}</code> (2024–2025, 100%
+                      eligible take-up; CPS ASEC omits rent &amp; assets, so no
+                      SNAP shelter deduction or SSI asset test; keeps CPS ASEC
                       housing, LIHEAP &amp; broadband).
                     </p>
                   )}
@@ -860,7 +863,10 @@ export function Wizard({
                   description="Subtracts commuting and capped childcare costs for working adults."
                   info={{
                     concept: "SPM subtracts commuting costs and paid childcare needed to work, capped at the lower-earning spouse's/parent's earnings.",
-                    method: "Uses exact CPS ASEC SPM_CAPWKCCXPNS (or uncapped SPM_WKXPNS + SPM_CHILDCAREXPNS) and PolicyEngine US spm_unit_capped_work_childcare_expenses (or uncapped spm_unit_work_expenses + spm_unit_pre_subsidy_childcare_expenses) on Microcosm.",
+                    method:
+                      dataset === "microcosm"
+                        ? "Uses PolicyEngine US spm_unit_capped_work_childcare_expenses (or uncapped spm_unit_work_expenses + spm_unit_pre_subsidy_childcare_expenses)."
+                        : "Uses exact CPS ASEC SPM_CAPWKCCXPNS (or uncapped SPM_WKXPNS + SPM_CHILDCAREXPNS).",
                   }}
                   onClick={() =>
                     updateToggle(
@@ -876,7 +882,10 @@ export function Wizard({
                   description="Subtracts court-ordered child support paid to another household."
                   info={{
                     concept: "Avoids double-counting child support transfers across paying and receiving households.",
-                    method: "Uses exact CPS ASEC SPM_CHILDSUPPD or PolicyEngine US child_support_expense on Microcosm.",
+                    method:
+                      dataset === "microcosm"
+                        ? "Uses PolicyEngine US child_support_expense."
+                        : "Uses exact CPS ASEC SPM_CHILDSUPPD.",
                   }}
                   onClick={() =>
                     updateToggle(
