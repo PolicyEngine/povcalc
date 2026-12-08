@@ -7,13 +7,13 @@
   "policyengine_us_build": {
    "version": "1.822.5",
    "editable": true,
-   "source_url": "file:///Users/maxghenis/PolicyEngine/policyengine-us",
+   "local_checkout": true,
    "commit": "cae6fc2",
    "branch": "fix-md-ccs-service-unit-enum-default",
    "commit_date": "2026-10-20",
    "released_on_pypi": false,
    "recorded_on": "2026-12-08",
-   "note": "Overlays built 2026-12-06/07 from an editable install of an unreleased policyengine-us feature branch; 1.822.5 is its pyproject version string, not a PyPI release. Recorded by hand; scripts/build_policyengine_overlays.py writes this file on its next run."
+   "note": "Recorded by hand on 2026-12-08: the overlay script's documented interpreter is the policyengine-us development checkout's own .venv, which holds an editable install of an unreleased feature branch at cae6fc2; 1.822.5 is that branch's pyproject version, not a PyPI release. scripts/build_policyengine_overlays.py writes this file on its next run."
   },
   "taxsim_repo": "PolicyEngine/taxsim",
   "taxsim_commit": "550e194",

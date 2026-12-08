@@ -164,10 +164,11 @@ measure-specific field names in the core schema:
    dollars only using `HFDVAL`/`HENGVAL`, and PolicyEngine US across
    2024–2025, which simulates SNAP, SSI, TANF, WIC, and school meals assuming
    every eligible unit enrolls and keeps CPS ASEC housing subsidies, LIHEAP,
-   and broadband). The PolicyEngine US overlays ran on an editable install of
-   an unreleased `policyengine-us` feature branch (commit `cae6fc2`, last
-   committed October 20, 2026); its package version string, 1.822.5, matches
-   no PyPI release. A rerun on a released version may change these results.
+   and broadband). The overlay script runs in the environment of a local
+   `policyengine-us` development checkout, which holds an editable install of
+   an unreleased feature branch (commit `cae6fc2`, last committed October 20,
+   2026); its package version string, 1.822.5, matches no PyPI release. A
+   rerun on a released version may change these results.
    Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine
    US transfer overlays pass \$0 rent and \$0 assets, omitting the SNAP excess
    shelter deduction and SSI asset test. *(Experimental support for
@@ -466,10 +467,11 @@ against FY2024 administrative outlays [@meyer2019underreporting].
   overlay simulates SNAP, SSI, TANF, WIC, and school meals assuming every
   eligible unit enrolls while retaining CPS ASEC housing subsidies, LIHEAP,
   and broadband.
-- **PolicyEngine US build:** The PolicyEngine US tax and transfer overlays ran
-  on an editable install of an unreleased `policyengine-us` feature branch
-  (commit `cae6fc2`, last committed October 20, 2026), not a PyPI release. Its
-  package version string, 1.822.5, matches no published release. Rerunning
+- **PolicyEngine US build:** The PolicyEngine US tax and transfer overlay
+  script runs in a local `policyengine-us` development environment, an
+  editable install of an unreleased feature branch (commit `cae6fc2`, last
+  committed October 20, 2026), not a PyPI release. Its package version
+  string, 1.822.5, matches no published release. Rerunning
   the overlays on a released version may change the PolicyEngine US columns
   in Tables 5 and 6.
 

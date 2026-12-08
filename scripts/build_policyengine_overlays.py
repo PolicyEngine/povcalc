@@ -68,7 +68,7 @@ def policyengine_us_provenance() -> dict:
     info = {
         "version": dist.version,
         "editable": False,
-        "source_url": None,
+        "local_checkout": False,
         "commit": None,
         "released_on_pypi": None,
         "recorded_on": datetime.date.today().isoformat(),
@@ -77,9 +77,10 @@ def policyengine_us_provenance() -> dict:
     if direct_url:
         meta = json.loads(direct_url)
         info["editable"] = bool(meta.get("dir_info", {}).get("editable"))
-        info["source_url"] = meta.get("url")
-        if info["source_url"] and info["source_url"].startswith("file://"):
-            src = info["source_url"][len("file://") :]
+        url = meta.get("url") or ""
+        if url.startswith("file://"):
+            info["local_checkout"] = True
+            src = url[len("file://") :]
             try:
                 info["commit"] = subprocess.run(
                     ["git", "-C", src, "rev-parse", "--short", "HEAD"],
