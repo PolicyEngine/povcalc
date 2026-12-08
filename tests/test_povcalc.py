@@ -1,4 +1,4 @@
-"""Comprehensive unit, measure-agnostic spec, decomposition, HIPM, PPM, and ASEC tests."""
+"""Comprehensive unit, measure-agnostic spec, decomposition, HIPM, and ASEC tests."""
 
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ from povcalc import (
     load_asec_microdata,
     load_ce_components,
     load_fpl_guidelines,
+    load_hipm_benchmarks,
     load_inflation_indices,
     load_opm_threshold_matrices,
-    load_ppm_benchmarks,
     load_spm_base_thresholds,
     lookup_fpl_guidelines,
     verify_microdata_identities,
@@ -256,7 +256,7 @@ def test_packaged_tables_and_five_year_receipt():
     assert set(load_opm_threshold_matrices()) == set(REFERENCE_YEARS)
     assert set(load_fpl_guidelines()) == set(REFERENCE_YEARS)
     assert set(load_spm_base_thresholds()) == set(REFERENCE_YEARS)
-    assert set(load_ppm_benchmarks()["years"]) == {str(y) for y in REFERENCE_YEARS}
+    assert set(load_hipm_benchmarks()["years"]) == {str(y) for y in REFERENCE_YEARS}
     assert set(load_ce_components()["years"]) == {str(y) for y in REFERENCE_YEARS}
 
     receipt = json.loads((DATA_DIR / "receipt_2021_2025.json").read_text())
@@ -272,18 +272,15 @@ def test_packaged_tables_and_five_year_receipt():
             sh["total_gap_pp"]["all"], abs=1e-2
         )
         # Race/ethnicity (5-group 100% partition) & depth breakdowns populated across all years
-        for m in ("opm", "spm", "hipm", "ppm_pilot"):
+        for m in ("opm", "spm", "hipm"):
             res = receipt["presets"][y][m]
             for rk in ("white_pct", "black_pct", "hispanic_pct", "asian_pct", "other_race_pct"):
                 assert 1.0 < res[rk] < 40.0
             assert 0.5 < res["deep_50_pct"] < res["all_pct"] < res["near_200_pct"]
             assert res["fgt1_pct"] > 0.5
-        # Both HIPM and Pilot PPM show sharply higher uninsured poverty
-        for m in ("hipm", "ppm_pilot"):
-            res = receipt["presets"][y][m]
-            assert res["uninsured_pct"] > res["insured_pct"] + 15.0
-        ppm = receipt["presets"][y]["ppm_pilot"]
-        assert ppm["renter_pct"] > ppm["owner_without_mortgage_pct"] + 10.0
+        # Statutory HIPM shows sharply higher uninsured poverty and tracks Census 2022-2024 closely
+        hipm_res = receipt["presets"][y]["hipm"]
+        assert hipm_res["uninsured_pct"] > hipm_res["insured_pct"] + 15.0
 
     for key in ("2019_to_2025", "2021_to_2025", "2022_to_2025"):
         td = receipt["trend_divergence"][key]
@@ -292,8 +289,8 @@ def test_packaged_tables_and_five_year_receipt():
         )
 
     # State-level ACA SLCSP: 51 jurisdictions, NY/VT pure community rating, & tenure-invariant MGI recovery
-    ppm_cfg = load_ppm_benchmarks()
-    assert len(ppm_cfg["state_aca_silver_40_monthly"]["2025"]) == 51
+    hipm_cfg = load_hipm_benchmarks()
+    assert len(hipm_cfg["state_aca_silver_40_monthly"]["2025"]) == 51
     ny_25_60 = lookup_state_aca_silver_annual(np.array([36, 36]), np.array([25, 60]), 2025)
     assert ny_25_60[0] == pytest.approx(ny_25_60[1], abs=1e-6)
     vt_10_60 = lookup_state_aca_silver_annual(np.array([50, 50]), np.array([10, 60]), 2025)
@@ -311,7 +308,7 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     audit = verify_microdata_identities(df)
     assert audit.all_core_zero is True
 
-    # Test every preset (including HIPM and Pilot PPM)
+    # Test every preset (including HIPM)
     for spec in PRESETS.values():
         res = evaluate_measure(df, spec)
         assert 0.0 <= res["all_pct"] <= 100.0
@@ -342,8 +339,6 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
         PovertyMeasure.from_preset("spm", ce_include_inkind=False),
         PovertyMeasure.from_preset("spm", ce_include_internet=False),
         PovertyMeasure.from_preset("spm", ce_reference_share=0.83, other_needs_multiplier=1.15),
-        PovertyMeasure.from_preset("spm", food_standard="usda_tfp"),
-        PovertyMeasure.from_preset("spm", housing_standard="hud_fmr", housing_tenure_split=False),
         PovertyMeasure.from_preset("spm", transfer_source="reported_dollars_only"),
     ):
         assert 0.0 <= evaluate_measure(df, custom)["all_pct"] <= 100.0
@@ -404,7 +399,7 @@ def test_exports_and_web_bundle():
     bundle = build_web_unit_bundle(df)
     assert bundle["n_cohabiting_units"] == 3
     assert bundle["n_related_units"] == 3
-    for preset_name in ("opm", "opm_plus", "spm", "spm_no_geoadj", "hipm", "fpl_200pct", "ppm_pilot"):
+    for preset_name in ("opm", "opm_plus", "spm", "spm_no_geoadj", "hipm", "fpl_200pct"):
         spec = PRESETS[preset_name]
         native = generate_stata_do(spec, 2025, mode="native")
         bridge = generate_stata_do(spec, 2025, mode="python_bridge")

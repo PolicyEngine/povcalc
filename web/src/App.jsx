@@ -19,11 +19,12 @@ import {
   buildScenarioQuery,
   parseScenarioQuery,
 } from "./components/Wizard.jsx";
+import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-07-v6";
+const DATA_VERSION = "2026-12-07-v7";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -36,7 +37,6 @@ const TOP_PRESETS = [
   ["spm", "SPM"],
   ["fpl", "HHS FPL"],
   ["hipm", "HIPM"],
-  ["ppm", "Pilot PPM"],
 ];
 
 const VARIANT_PRESETS = {
@@ -179,21 +179,6 @@ const VARIANT_PRESETS = {
       transfer_source: "reported_dollars_only",
     }),
   },
-  spm_usda_tfp_food: {
-    label: "Hybrid: USDA Thrifty Food Plan + CE housing",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
-      food_standard: "usda_tfp",
-    }),
-  },
-  spm_hud_fmr_housing: {
-    label: "Hybrid: CE food + HUD Fair Market Rent",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
-      housing_standard: "hud_fmr",
-      housing_tenure_split: false,
-    }),
-  },
   spm_taxsim: {
     label: "SPM with NBER TAXSIM 35 taxes",
     apply: () => ({
@@ -241,8 +226,6 @@ const VARIANT_TO_SUMMARY_KEY = {
   spm_ce_cash_only: ["presets", "spm_ce_cash_only"],
   spm_ce_no_internet: ["presets", "spm_ce_no_internet"],
   spm_reported_transfers: ["presets", "spm_reported_transfers"],
-  spm_usda_tfp_food: ["presets", "spm_usda_tfp_food"],
-  spm_hud_fmr_housing: ["presets", "spm_hud_fmr_housing"],
   spm_taxsim: ["model_comparisons", "spm_taxsim"],
   spm_pe_tax: ["model_comparisons", "spm_policyengine_tax"],
   spm_pe_all: ["model_comparisons", "spm_policyengine_all"],
@@ -253,7 +236,6 @@ const TOP_TO_SUMMARY_KEY = {
   spm: "spm",
   fpl: "fpl_100pct",
   hipm: "hipm",
-  ppm: "ppm_pilot",
 };
 
 function lookupSummaryResult(
@@ -728,7 +710,7 @@ export default function App() {
   ];
   const flowKeys = [
     "include_health_insurance_benefit",
-    "include_homeowner_net_flow",
+    "include_health_insurance_need",
   ];
   const cashKeys = [
     "include_social_security",
@@ -1063,21 +1045,7 @@ export default function App() {
                 )
               ) : (
                 <>
-              <div className="section-title">Dataset</div>
-              <div className="field">
-                <PeSelect
-                  ariaLabel="Microdata dataset"
-                  size="sm"
-                  className="w-full"
-                  value={dataset}
-                  onValueChange={switchDataset}
-                  options={[
-                    { value: "cps", label: "CPS ASEC public-use (2019–2025)" },
-                    { value: "microcosm", label: "Microcosm US (2024–2025, calc)" },
-                  ]}
-                />
-              </div>
-              <div className="section-title" style={{ marginTop: 18 }}>
+              <div className="section-title">
                 Threshold
               </div>
               <div className="field">
@@ -1090,52 +1058,11 @@ export default function App() {
                   onValueChange={(v) => updateToggle("threshold_structure", v)}
                   options={[
                     { value: "orshansky_food_multiplier", label: "Orshansky 1963 food (×3)" },
-                    { value: "component_basket", label: "Component basket" },
+                    { value: "component_basket", label: "BLS CE component basket" },
                     { value: "administrative_guideline", label: "HHS linear guideline" },
                   ]}
                 />
               </div>
-              {spec.threshold_structure === "component_basket" && (
-                <>
-                  <div className="field">
-                    <label>Food</label>
-                    <PeSelect
-                      ariaLabel="Food standard"
-                      size="sm"
-                      className="w-full"
-                      value={spec.food_standard}
-                      onValueChange={(v) => updateToggle("food_standard", v)}
-                      options={[
-                        { value: "ce_expenditures", label: "BLS CE expenditures" },
-                        { value: "usda_tfp", label: "USDA Thrifty Food Plan" },
-                      ]}
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Housing</label>
-                    <PeSelect
-                      ariaLabel="Housing standard"
-                      size="sm"
-                      className="w-full"
-                      value={spec.housing_standard}
-                      onValueChange={(val) => {
-                        setVariantSelect("");
-                        setActivePreset(null);
-                        setSpec((prev) => ({
-                          ...prev,
-                          housing_standard: val,
-                          housing_tenure_split:
-                            val === "hud_fmr" ? false : prev.housing_tenure_split,
-                        }));
-                      }}
-                      options={[
-                        { value: "ce_expenditures", label: "BLS CE shelter & utilities" },
-                        { value: "hud_fmr", label: "HUD Fair Market Rent" },
-                      ]}
-                    />
-                  </div>
-                </>
-              )}
 
               <Accordion
                 title="Basket & scale options"
@@ -1150,7 +1077,14 @@ export default function App() {
                 {spec.threshold_structure === "component_basket" && (
                   <>
                     <div className="field">
-                      <label>CE band share</label>
+                      <label className="pov-label-tip">
+                        CE band share
+                        <InfoTip
+                          title="BLS CE expenditure-band share"
+                          concept="BLS sets SPM thresholds as a share of the 47th–53rd percentile FCSUti spending band (82% starting 2026; 83% previously)."
+                          method="Rebuilt to <$0.0005 from BLS spm_shares.xlsx & spm_thresholds.xlsx (2019R–2025)."
+                        />
+                      </label>
                       <PeSelect
                         ariaLabel="CE band share"
                         size="sm"
@@ -1167,7 +1101,14 @@ export default function App() {
                       />
                     </div>
                     <div className="field">
-                      <label>Other-needs multiplier</label>
+                      <label className="pov-label-tip">
+                        Other-needs multiplier
+                        <InfoTip
+                          title="Other-needs multiplier"
+                          concept="Adds a 20% allowance (1.20×) for non-basket necessities like personal care and household supplies."
+                          method="Applies (multiplier − 1) × FCSUti_pooled directly to the exact BLS CE component means."
+                        />
+                      </label>
                       <PeSelect
                         ariaLabel="Other-needs multiplier"
                         size="sm"
@@ -1200,22 +1141,27 @@ export default function App() {
                         {lbl}
                       </label>
                     ))}
-                    {spec.housing_standard === "ce_expenditures" && (
-                      <label className="check-row">
-                        <input
-                          type="checkbox"
-                          checked={spec.housing_tenure_split}
-                          onChange={(e) =>
-                            updateToggle("housing_tenure_split", e.target.checked)
-                          }
-                        />
-                        Housing tenure split
-                      </label>
-                    )}
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={spec.housing_tenure_split}
+                        onChange={(e) =>
+                          updateToggle("housing_tenure_split", e.target.checked)
+                        }
+                      />
+                      Housing tenure split
+                    </label>
                   </>
                 )}
                 <div className="field">
-                  <label>Geography</label>
+                  <label className="pov-label-tip">
+                    Geography
+                    <InfoTip
+                      title="Geographic cost-of-living adjustment"
+                      concept="Adjusts the housing portion of thresholds for local rent differences."
+                      method="Uses exact CPS ASEC SPM_GEOADJ (and exact inverted MGI = 1 + (SPM_GEOADJ − 1)/s_h on custom CE baskets). Alaska & Hawaii uses exact HHS Federal Register FPL schedules."
+                    />
+                  </label>
                   <PeSelect
                     ariaLabel="Geography"
                     size="sm"
@@ -1355,7 +1301,14 @@ export default function App() {
                 ) : (
                   <>
                 <div className="field">
-                  <label>Tax model</label>
+                  <label className="pov-label-tip">
+                    Tax model
+                    <InfoTip
+                      title="Tax microsimulation model"
+                      concept="Simulates federal, state, and payroll taxes plus EITC and ACTC on CPS ASEC tax units."
+                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). NBER TAXSIM 35 covers 2021–2024. PolicyEngine US v${versions.policyengine_us} covers 2021–2025 (90/10 interest, 75/25 dividends, 85/15 pensions split on raw CPS).`}
+                    />
+                  </label>
                   <PeSelect
                     ariaLabel="Tax model"
                     size="sm"
@@ -1370,7 +1323,14 @@ export default function App() {
                   />
                 </div>
                 <div className="field">
-                  <label>Transfer source</label>
+                  <label className="pov-label-tip">
+                    Transfer source
+                    <InfoTip
+                      title="Transfer valuation & take-up source"
+                      concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US statutory eligibility."
+                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2021–2025) simulates 100% eligible take-up (zero assets) for SNAP, SSI, TANF, WIC & school meals while keeping CPS housing, LIHEAP & broadband.`}
+                    />
+                  </label>
                   <PeSelect
                     ariaLabel="Transfer source"
                     size="sm"
@@ -1551,7 +1511,7 @@ export default function App() {
               </Accordion>
 
               <Accordion
-                title="Health & homeowner flows"
+                title="Health-inclusive accounting (HIPM)"
                 meta={`${countOn(flowKeys)}/${flowKeys.length}`}
                 open={openGroups.has("flows")}
                 onToggle={() => toggleGroup("flows")}
@@ -1564,7 +1524,7 @@ export default function App() {
                       Standard HIPM turns off MOOP deduction to avoid double-counting medical costs.
                     </p>
                   )}
-                <label className="check-row">
+                <label className="check-row pov-label-tip">
                   <input
                     type="checkbox"
                     checked={spec.include_health_insurance_benefit}
@@ -1572,17 +1532,27 @@ export default function App() {
                       updateToggle("include_health_insurance_benefit", e.target.checked)
                     }
                   />
-                  Health insurance benefit
+                  Health insurance benefit (resources)
+                  <InfoTip
+                    title="HIPM health insurance benefit"
+                    concept="Adds the value of coverage for insured individuals minus actual premiums paid and capped non-premium MOOP."
+                    method="HIB = HIN for insured (COV==1), $0 for uninsured; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP capped at statutory ACA OOP max, CMS MA MOOP cap, or $0 for Medicaid."
+                  />
                 </label>
-                <label className="check-row">
+                <label className="check-row pov-label-tip">
                   <input
                     type="checkbox"
-                    checked={spec.include_homeowner_net_flow}
+                    checked={spec.include_health_insurance_need}
                     onChange={(e) =>
-                      updateToggle("include_homeowner_net_flow", e.target.checked)
+                      updateToggle("include_health_insurance_need", e.target.checked)
                     }
                   />
-                  Implicit homeowner flow
+                  Health insurance need (threshold)
+                  <InfoTip
+                    title="HIPM health insurance need"
+                    concept="Adds a basic health insurance benchmark to the poverty threshold."
+                    method="51-state ACA SLCSP (exact 65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Matches Census internal HIPM within 0.00–0.14 pp (2022–2024)."
+                  />
                 </label>
               </Accordion>
 
@@ -2238,10 +2208,10 @@ export default function App() {
 
           <div className="section-gap">
             <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-              {year} Official OPM vs. Official SPM vs. HIPM vs. Pilot PPM
+              {year} Official OPM vs. Official SPM vs. HIPM
             </h2>
             <p className="chart-sub">
-              All four measures constructed from the same atomic PovertyMeasure specification.
+              All three measures constructed from the same atomic PovertyMeasure specification.
             </p>
             <div className="table-scroll">
               <table className="clean-table">
@@ -2251,7 +2221,6 @@ export default function App() {
                     <th className="num">OPM</th>
                     <th className="num">SPM</th>
                     <th className="num">HIPM</th>
-                    <th className="num">Pilot PPM</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2279,8 +2248,7 @@ export default function App() {
                         <td>{lbl}</td>
                         <td className="num">{p.opm[k].toFixed(2)}%</td>
                         <td className="num">{p.spm[k].toFixed(2)}%</td>
-                        <td className="num">{p.hipm[k].toFixed(2)}%</td>
-                        <td className="num"><strong>{p.ppm_pilot[k].toFixed(2)}%</strong></td>
+                        <td className="num"><strong>{p.hipm[k].toFixed(2)}%</strong></td>
                       </tr>
                     );
                   })}
@@ -2297,9 +2265,10 @@ export default function App() {
               Cross-check of <code>povcalc</code> CPS ASEC public-use outputs against published
               Census Bureau <em>Poverty in the United States</em> reports (P60-270 through 2025
               release) and Census HIPM working papers. Official OPM, SPM, and Table 5 marginal
-              effects match published reports to the reported decimal; HIPM uses 51-state ACA
-              SLCSP benchmarks with NY/VT pure community rating (public-use files omit county
-              rating areas).
+              effects match published reports to the reported decimal; HIPM uses statutory 51-state
+              ACA SLCSP + CMS Medicare Part B/D/MA schedules and exact <code>PHIP_VAL+PEMCPREM</code>{" "}
+              premiums (tracking Census internal HIPM within 0.00–0.14 pp across 2022–2024;
+              public-use files omit county rating areas).
             </p>
             <div className="table-scroll">
               <table className="clean-table">
@@ -2348,8 +2317,8 @@ export default function App() {
                       ["2023 Table 5: Medical OOP (MOOP)", "Census P60-283", 7.4, getMargM("2023", "Medical out-of-pocket"), "m"],
                       ["2025 Table 5: SNAP", "Census P60 (2025)", -3.1, getMargM("2025", "SNAP"), "m"],
                       ["2024 HIPM (All persons)*", "Census HIPM Paper", 14.8, summary.presets["2024"].hipm.all_pct, "pct"],
-                      ["2023 HIPM (All persons)*", "Census HIPM Paper", 14.8, summary.presets["2023"].hipm.all_pct, "pct"],
-                      ["2022 HIPM (All persons)*", "Census HIPM Paper", 14.0, summary.presets["2022"].hipm.all_pct, "pct"],
+                      ["2023 HIPM (All persons)*", "Census HIPM Paper", 14.7, summary.presets["2023"].hipm.all_pct, "pct"],
+                      ["2022 HIPM (All persons)*", "Census HIPM Paper", 14.2, summary.presets["2022"].hipm.all_pct, "pct"],
                     ];
                     return benchRows.map(([label, src, pub, calc, kind]) => {
                       if (calc == null) return null;
@@ -2385,23 +2354,24 @@ export default function App() {
             <p className="pov-pumf-note">
               *HIPM uses 51-jurisdiction state-level ACA age-40 SLCSP benchmarks rated by the exact
               65-age CMS curve (with NY/VT pure community rating and MA/DC state curves), statutory
-              ACA 3-child (&lt;21) rating cap, indexed annual ACA OOP caps, $0 Medicaid non-premium
-              OOP cap, and floored net health benefits. BLS 0.82-share CE component thresholds
-              (2019 Revised–2025) match published BLS reference thresholds to &lt;$0.0002.
+              ACA 3-child (&lt;21) rating cap, statutory CMS Medicare Part B + Part D base premiums,
+              actual <code>PHIP_VAL + PEMCPREM</code> premiums, statutory ACA and CMS Medicare
+              Advantage in-network OOP caps, and $0 Medicaid/dual-eligible OOP cap. BLS 0.82-share
+              CE component thresholds (2019 Revised–2025) match published BLS reference thresholds
+              to &lt;$0.0002.
             </p>
           </div>
 
-          {summary.transfer_aggregates_billions?.["2024"] &&
-            summary.microcosm?.transfer_aggregates_billions?.["2024"] && (
+          {summary.transfer_aggregates_billions?.["2024"] && (
               <div className="section-gap">
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                  Transfer Underreporting &amp; Calibration Audit (2024, $ Billions)
+                  Transfer Underreporting Audit (CPS ASEC 2024, $ Billions)
                 </h2>
                 <p className="chart-sub">
-                  Aggregate weighted program dollars across CPS ASEC reported receipt, Microcosm US
-                  calibrated take-up (340.1M universe vs. CPS ASEC 337.7M), PolicyEngine US 100%
-                  statutory eligibility on CPS ASEC, and official FY2024 administrative outlays
-                  (USDA FNS, SSA, HHS ACF, IRS SOI).
+                  Aggregate weighted program dollars comparing CPS ASEC reported receipt,
+                  PolicyEngine US 100% statutory eligibility on CPS ASEC (SNAP, SSI, TANF, WIC &amp;
+                  school meals; CPS housing/LIHEAP/broadband), and official FY2024 administrative
+                  outlays (USDA FNS, SSA, HHS ACF, IRS SOI).
                 </p>
                 <div className="table-scroll">
                   <table className="clean-table">
@@ -2409,16 +2379,14 @@ export default function App() {
                       <tr>
                         <th>Program</th>
                         <th className="num">CPS ASEC Reported</th>
-                        <th className="num">Microcosm Calibrated</th>
-                        <th className="num">PE US 100% Take-up</th>
-                        <th className="num">Admin Benchmark</th>
+                        <th className="num">PE US 100% Take-up (CPS)</th>
+                        <th className="num">FY2024 Admin Benchmark</th>
                       </tr>
                     </thead>
                     <tbody>
                       {(() => {
                         const cps24 = summary.transfer_aggregates_billions["2024"].cps_reported;
                         const pe24 = summary.transfer_aggregates_billions["2024"].pe_statutory;
-                        const mc24 = summary.microcosm.transfer_aggregates_billions["2024"];
                         const rows = [
                           ["SNAP", "snap", 94.0],
                           ["SSI", "ssi", 60.5],
@@ -2434,7 +2402,6 @@ export default function App() {
                           <tr key={k}>
                             <td>{lbl}</td>
                             <td className="num">${(cps24[k] ?? 0).toFixed(1)}B</td>
-                            <td className="num"><strong>${(mc24[k] ?? 0).toFixed(1)}B</strong></td>
                             <td className="num">${(pe24[k] ?? 0).toFixed(1)}B</td>
                             <td className="num" style={{ color: "var(--muted-foreground)" }}>
                               ~${admin.toFixed(1)}B
@@ -2465,7 +2432,6 @@ export default function App() {
                       <th className="num">OPM</th>
                       <th className="num">SPM</th>
                       <th className="num">HIPM</th>
-                      <th className="num">Pilot PPM</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2474,56 +2440,9 @@ export default function App() {
                         <td><strong>{st.name}</strong> ({st.abbr})</td>
                         <td className="num">{st.opm_pct.toFixed(2)}%</td>
                         <td className="num">{st.spm_pct.toFixed(2)}%</td>
-                        <td className="num">{st.hipm_pct.toFixed(2)}%</td>
-                        <td className="num"><strong>{st.ppm_pilot_pct.toFixed(2)}%</strong></td>
+                        <td className="num"><strong>{st.hipm_pct.toFixed(2)}%</strong></td>
                       </tr>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {summary.microcosm?.audits && (
-            <div className="section-gap">
-              <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                Microcosm US Calculated Verification ({summary.microcosm.release} · 2024–2025)
-              </h2>
-              <p className="chart-sub">
-                Calculated via <code>policyengine-us v{versions.policyengine_us}</code> with
-                calibrated administrative take-up (<code>{versions.microcosm_release}</code> ·{" "}
-                <code>{versions.microcosm_build}</code>). Verified unit-for-unit against{" "}
-                <code>policyengine-us</code> <code>in_poverty</code>.
-              </p>
-              <div className="table-scroll">
-                <table className="clean-table">
-                  <thead>
-                    <tr>
-                      <th>Year</th>
-                      <th className="num">Nonzero SPM Units</th>
-                      <th className="num">Weighted Pop</th>
-                      <th className="num">PE SPM</th>
-                      <th className="num">povcalc SPM</th>
-                      <th className="num">Unit Diffs</th>
-                      <th className="num">Microcosm OPM</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {MICROCOSM_YEARS.map((yr) => {
-                      const a = summary.microcosm.audits[String(yr)];
-                      if (!a) return null;
-                      return (
-                        <tr key={yr}>
-                          <td><strong>{yr}</strong></td>
-                          <td className="num">{a.n_spm_units_nonzero.toLocaleString()}</td>
-                          <td className="num">{a.weighted_pop_millions.toFixed(1)}M</td>
-                          <td className="num">{a.pe_spm_pct.toFixed(2)}%</td>
-                          <td className="num">{a.reconstructed_spm_pct.toFixed(2)}%</td>
-                          <td className="num neg">{a.spm_unit_mismatches}</td>
-                          <td className="num">{a.opm_pct.toFixed(2)}%</td>
-                        </tr>
-                      );
-                    })}
                   </tbody>
                 </table>
               </div>
@@ -2545,8 +2464,8 @@ export default function App() {
                   Working Paper: Composable US Poverty Measurement (2019–2025)
                 </h2>
                 <p className="chart-sub" style={{ margin: 0 }}>
-                  Formal specification, exact CPS ASEC &amp; Microcosm verification proofs,
-                  published Census P60 benchmarks, and OPM–SPM Shapley decompositions.
+                  Formal specification, exact CPS ASEC verification proofs,
+                  published Census P60 &amp; HIPM benchmarks, and OPM–SPM Shapley decompositions.
                 </p>
               </div>
               <div className="inline-controls">

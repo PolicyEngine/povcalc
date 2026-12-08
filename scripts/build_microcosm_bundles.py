@@ -24,11 +24,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from povcalc.reference import (  # noqa: E402
-    load_ppm_benchmarks,
+    load_hipm_benchmarks,
     lookup_opm_thresholds,
     lookup_state_aca_silver_annual,
-    person_tfp_share_of_4p,
-    tfp_unit_size_adjustment,
 )
 
 RELEASE_NAME = "microcosm-us-2024-national"
@@ -112,9 +110,14 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     p_black = (~p_hisp) & (p_race == 2)
     p_asian = (~p_hisp) & (p_race == 4)
     p_other = (~p_hisp) & (~np.isin(p_race, [1, 2, 4])) & (p_race > 0)
-    p_is_male = ~(np.asarray(sim.calculate("is_female", yr).values, dtype=bool))
+    p_is_hh_head = (
+        np.asarray(sim.calculate("is_household_head", yr).values, dtype=bool)
+        if "is_household_head" in sim.tax_benefit_system.variables
+        else np.zeros_like(p_age, dtype=bool)
+    )
+    p_tax_id = np.asarray(sim.calculate("person_tax_unit_id", yr).values, dtype=np.int64)
 
-    # Insurance status & person health benchmarks (HIPM / Pilot PPM)
+    # Insurance status & person health benchmarks (HIPM statutory CMS Medicare + 51-state ACA SLCSP)
     p_medicare = np.asarray(sim.calculate("is_enrolled_in_medicare", yr).values, dtype=bool) if "is_enrolled_in_medicare" in sim.tax_benefit_system.variables else (p_age >= 65)
     p_medicaid = (
         np.asarray(sim.calculate("medicaid", yr).values, dtype=np.float64) > 0
@@ -125,41 +128,76 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         p_insured = np.asarray(sim.calculate("is_covered_by_health_insurance", yr).values, dtype=bool)
     else:
         p_prem_check = (
-            np.asarray(sim.calculate("health_insurance_premiums", yr).values, dtype=np.float64)
-            + np.asarray(sim.calculate("other_health_insurance_premiums", yr).values, dtype=np.float64)
+            _calc_sum_to_entity(sim, "other_health_insurance_premiums", yr, "person")
+            + _calc_sum_to_entity(sim, "medicare_part_b_premium", yr, "person")
         )
         p_insured = p_medicare | p_medicaid | (p_prem_check > 0)
 
-    ppm_cfg = load_ppm_benchmarks()
+    hipm_cfg = load_hipm_benchmarks()
     yr_str = str(yr)
-    ppm_yr = ppm_cfg["years"][yr_str]
-    mcare_annual = float(ppm_yr["medicare_benchmark_annual"])
-    moop_cap_noneld = float(ppm_yr.get("aca_oop_max_individual", ppm_cfg["default_moop_cap_insured"]["non_elderly"]))
-    moop_cap_mcare = float(ppm_yr.get("medicare_oop_cap_individual", ppm_cfg["default_moop_cap_insured"]["medicare"]))
+    hipm_yr = hipm_cfg["years"][yr_str]
+    mcare_annual = float(hipm_yr["medicare_benchmark_annual"])
+    moop_cap_noneld = float(hipm_yr["aca_oop_max_individual"])
+    moop_cap_mcare = float(hipm_yr["medicare_ma_moop_cap_individual"])
 
     p_aca_annual = lookup_state_aca_silver_annual(p_fips, p_age, yr)
     p_hin_raw = np.where(p_medicare, mcare_annual, p_aca_annual)
-    # Statutory ACA 3-child (<21) rating cap on SPM unit
-    is_aca_kid = (~p_medicare) & (p_age < 21)
-    p_hin = p_hin_raw.copy()
-    if is_aca_kid.any():
-        k_idx = np.flatnonzero(is_aca_kid)
-        order = np.lexsort((-p_hin_raw[k_idx], p_spm_id[k_idx]))
-        s_idx = k_idx[order]
-        s_u = p_spm_id[s_idx]
-        _, fp = np.unique(s_u, return_index=True)
-        g_starts = np.repeat(fp, np.diff(np.append(fp, len(s_u))))
-        p_hin[s_idx[(np.arange(len(s_u)) - g_starts) >= 3]] = 0.0
-    p_hib = np.where(p_insured, p_hin, 0.0)
-    p_prem = (
-        _calc_sum_to_entity(sim, "health_insurance_premiums", yr, "person")
-        + _calc_sum_to_entity(sim, "other_health_insurance_premiums", yr, "person")
+
+    def _cap_3child(raw_arr: np.ndarray, unit_ids: np.ndarray) -> np.ndarray:
+        is_aca_kid = (~p_medicare) & (p_age < 21)
+        out_arr = raw_arr.copy()
+        if is_aca_kid.any():
+            k_idx = np.flatnonzero(is_aca_kid)
+            order = np.lexsort((-raw_arr[k_idx], unit_ids[k_idx]))
+            s_idx = k_idx[order]
+            s_u = unit_ids[s_idx]
+            _, fp = np.unique(s_u, return_index=True)
+            g_starts = np.repeat(fp, np.diff(np.append(fp, len(s_u))))
+            out_arr[s_idx[(np.arange(len(s_u)) - g_starts) >= 3]] = 0.0
+        return out_arr
+
+    p_hin_spm = _cap_3child(p_hin_raw, p_spm_id)
+    p_hin_fam = _cap_3child(p_hin_raw, p_fam_id)
+    p_hib_spm = np.where(p_insured, p_hin_spm, 0.0)
+    p_hib_fam = np.where(p_insured, p_hin_fam, 0.0)
+
+    # Exact person-level non-premium MOOP matching PolicyEngine US spm_unit_non_premium_medical_out_of_pocket_expenses
+    p_nonprem_raw = (
+        _calc_sum_to_entity(sim, "other_medical_expenses", yr, "person")
+        + _calc_sum_to_entity(sim, "over_the_counter_health_expenses", yr, "person")
     )
-    p_moop_total = _calc_sum_to_entity(sim, "medical_out_of_pocket_expenses", yr, "person")
-    p_nonprem_raw = np.maximum(p_moop_total - p_prem, 0.0)
-    p_moop_cap = np.where(p_medicaid & (~p_medicare), 0.0, np.where(p_medicare, moop_cap_mcare, moop_cap_noneld))
+    p_moop_cap = np.where(p_medicaid, 0.0, np.where(p_medicare, moop_cap_mcare, moop_cap_noneld))
     p_nonprem = np.where(p_insured, np.minimum(p_nonprem_raw, p_moop_cap), p_nonprem_raw)
-    p_tfp = person_tfp_share_of_4p(p_age, p_is_male) * (float(ppm_yr["tfp_4p_monthly"]) * 12.0)
+
+    # Exact person-level health insurance premiums (including Medicare Part A/B, CHIP, Medicaid, IRMAA, Marketplace)
+    p_prem_direct = _calc_sum_list(
+        sim,
+        [
+            "other_health_insurance_premiums",
+            "chip_premium",
+            "medicaid_premium",
+            "medicare_part_a_premium",
+            "medicare_part_b_premium",
+            "income_adjusted_part_d_premium_surcharge",
+        ],
+        yr,
+        "person",
+    )
+    # Assign tax-unit variables (like marketplace_net_premium and federal/state taxes) to first person in each tax_unit
+    tu_id = np.asarray(sim.calculate("tax_unit_id", yr).values, dtype=np.int64)
+    p_tu_first = ~pd.Series(p_tax_id).duplicated(keep="first").to_numpy()
+    tu_pos_map = pd.Series(np.flatnonzero(p_tu_first), index=p_tax_id[p_tu_first])
+    tu_person_idx = tu_pos_map.reindex(tu_id).to_numpy(dtype=np.int64)
+
+    def _tu_to_person(var_name: str) -> np.ndarray:
+        out_p = np.zeros(len(p_age), dtype=np.float64)
+        if var_name in sim.tax_benefit_system.variables:
+            vals = np.asarray(sim.calculate(var_name, yr).values, dtype=np.float64)
+            valid = ~np.isnan(tu_person_idx)
+            out_p[tu_person_idx[valid]] = vals[valid]
+        return out_p
+
+    p_prem = p_prem_direct + _tu_to_person("marketplace_net_premium")
 
     # ---- SPM-unit (cohabiting) calculated totals ----
     u_id = np.asarray(sim.calculate("spm_unit_id", yr).values, dtype=np.int64)
@@ -214,13 +252,22 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     u_fedtax_bc = u_fed_net + u_eitc + u_actc + u_tax_resid
     u_oth_cred = np.zeros(n_u, dtype=np.float64)
 
-    # Atomic expenses on SPM unit
+    # Atomic expenses on SPM unit (exact capped AND uncapped work + childcare expenses)
     u_moop = _calc_sum_to_entity(sim, "spm_unit_medical_out_of_pocket_expenses", yr, "spm_unit")
+    u_prem_pe = _calc_sum_to_entity(sim, "spm_unit_health_insurance_premiums", yr, "spm_unit")
     u_wkcc_cap = _calc_sum_to_entity(sim, "spm_unit_capped_work_childcare_expenses", yr, "spm_unit")
+    u_wkcc_uncap = (
+        _calc_sum_to_entity(sim, "spm_unit_work_expenses", yr, "spm_unit")
+        + np.maximum(
+            _calc_sum_to_entity(sim, "spm_unit_pre_subsidy_childcare_expenses", yr, "spm_unit"),
+            0.0,
+        )
+    )
     u_csp_paid = _calc_sum_to_entity(sim, "child_support_expense", yr, "spm_unit")
-    # Absorb any tiny expense residual into wkcc_cap so sum matches spm_unit_spm_expenses exactly
+    # Absorb any tiny expense residual into wkcc so sum matches spm_unit_spm_expenses exactly
     u_exp_resid = u_expenses - (u_moop + u_wkcc_cap + u_csp_paid)
     u_wkcc_cap = u_wkcc_cap + u_exp_resid
+    u_wkcc_uncap = np.maximum(u_wkcc_uncap + u_exp_resid, u_wkcc_cap)
 
     # Verify exact SPM net income identity!
     rec_net = (
@@ -261,11 +308,15 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
             "w_hisp": np.where(p_hisp, p_weight, 0.0),
             "w_asian": np.where(p_asian, p_weight, 0.0),
             "w_other": np.where(p_other, p_weight, 0.0),
-            "hin": p_hin,
-            "hib": p_hib,
+            "hin_spm": p_hin_spm,
+            "hib_spm": p_hib_spm,
+            "hin_fam": p_hin_fam,
+            "hib_fam": p_hib_fam,
             "prem": p_prem,
             "nonprem": p_nonprem,
-            "tfp": p_tfp,
+            "nonprem_raw": p_nonprem_raw,
+            "head_age_cand": np.where(p_is_hh_head, p_age, -1),
+            "adult_age_cand": np.where(p_age >= 18, p_age, -1),
         }
     )
 
@@ -285,12 +336,21 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         kids=("is_kid", "sum"),
         adults=("is_adult", "sum"),
         hage=("age", "max"),
-        hin=("hin", "sum"),
-        hib=("hib", "sum"),
-        prem=("prem", "sum"),
+        head_age_cand=("head_age_cand", "max"),
+        adult_age_cand=("adult_age_cand", "max"),
+        hin=("hin_spm", "sum"),
+        hib=("hib_spm", "sum"),
         nonprem=("nonprem", "sum"),
-        tfp=("tfp", "sum"),
     ).loc[u_id]
+    u_hage = np.where(
+        u_agg["head_age_cand"].to_numpy() >= 0,
+        u_agg["head_age_cand"].to_numpy(),
+        np.where(
+            u_agg["adult_age_cand"].to_numpy() >= 0,
+            u_agg["adult_age_cand"].to_numpy(),
+            u_agg["hage"].to_numpy(),
+        ),
+    )
 
     # Betson 3-parameter equivalence scale for each SPM unit
     a = np.where((u_agg["adults"].to_numpy() == 0) & (u_agg["kids"].to_numpy() > 0), 1.0, u_agg["adults"].to_numpy(dtype=np.float64))
@@ -338,7 +398,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "nper": u_agg["nper"].to_numpy()[keep_u].astype(int).tolist(),
         "kids": u_agg["kids"].to_numpy()[keep_u].astype(int).tolist(),
         "adults": u_agg["adults"].to_numpy()[keep_u].astype(int).tolist(),
-        "hage": u_agg["hage"].to_numpy()[keep_u].astype(int).tolist(),
+        "hage": u_hage[keep_u].astype(int).tolist(),
         "ten": u_ten[keep_u].astype(int).tolist(),
         "eq10k": np.round(eq[keep_u] * 10000).astype(int).tolist(),
         "geo10k": np.round(u_pe_geoadj[keep_u] * 10000).astype(int).tolist(),
@@ -364,15 +424,14 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "sttax": _i(u_sttax, keep_u),
         "fica": _i(u_fica, keep_u),
         "wkcc_cap": _i(u_wkcc_cap, keep_u),
-        "wkcc_uncap": _i(u_wkcc_cap, keep_u),
+        "wkcc_uncap": _i(u_wkcc_uncap, keep_u),
         "moop": _i(u_moop, keep_u),
         "csp_paid": _i(u_csp_paid, keep_u),
         "ce_thresh": _i(u_pe_thr, keep_u),
         "hin": _i(u_agg["hin"].to_numpy(), keep_u),
         "hib": _i(u_agg["hib"].to_numpy(), keep_u),
-        "prem": _i(u_agg["prem"].to_numpy(), keep_u),
+        "prem": _i(u_prem_pe, keep_u),
         "nonprem": _i(u_agg["nonprem"].to_numpy(), keep_u),
-        "tfp": _i(u_agg["tfp"].to_numpy() * tfp_unit_size_adjustment(u_agg["nper"].to_numpy()), keep_u),
     }
 
     # ---- Related-family units (`family_id`, for OPM / HHS FPL / legal-family rules) ----
@@ -393,14 +452,15 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         kids=("is_kid", "sum"),
         adults=("is_adult", "sum"),
         hage=("age", "max"),
-        hin=("hin", "sum"),
-        hib=("hib", "sum"),
+        head_age_cand=("head_age_cand", "max"),
+        adult_age_cand=("adult_age_cand", "max"),
+        hin=("hin_fam", "sum"),
+        hib=("hib_fam", "sum"),
         prem=("prem", "sum"),
         nonprem=("nonprem", "sum"),
-        tfp=("tfp", "sum"),
+        nonprem_raw=("nonprem_raw", "sum"),
     ).loc[f_id]
 
-    # Map SPM-unit cash & taxes proportionally by family-to-SPM person share (exact when 1 family = 1 SPM unit, ~92% of units)
     p_spm_nper = p_df.groupby("spm_id")["age"].transform("count").to_numpy(dtype=np.float64)
     u_idx_map = pd.Series(np.arange(n_u), index=u_id)
     p_u_idx = u_idx_map.loc[p_spm_id].to_numpy()
@@ -418,19 +478,23 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     f_other_cash = _calc_sum_list(sim, ["survivor_benefits", "educational_assistance", "financial_assistance", "basic_income"], yr, "family")
     f_cash = f_market + f_ss + f_ssi + f_tanf + f_ui + f_wc + f_csp_rec + f_other_cash
 
-    # Family-level taxes & MOOP via SPM-unit person share (clean when evaluating after-tax OPM)
-    def _spm_to_fam(u_arr):
-        return pd.Series(u_arr[p_u_idx] * p_share).groupby(p_fam_id).sum().loc[f_id].to_numpy(dtype=np.float64)
+    # Exact family-level taxes & MOOP aggregated directly from tax_unit & person entities (no equal-share splitting)
+    def _p_to_fam(p_arr: np.ndarray) -> np.ndarray:
+        return pd.Series(p_arr).groupby(p_fam_id, sort=False).sum().loc[f_id].to_numpy(dtype=np.float64)
 
-    f_fedtax_bc = _spm_to_fam(u_fedtax_bc)
-    f_eitc = _spm_to_fam(u_eitc)
-    f_actc = _spm_to_fam(u_actc)
-    f_oth_cred = _spm_to_fam(u_oth_cred)
-    f_sttax = _spm_to_fam(u_sttax)
-    f_fica = _spm_to_fam(u_fica)
-    f_moop = _spm_to_fam(u_moop)
-    f_snap = _spm_to_fam(u_snap)
-    f_liheap = _spm_to_fam(u_liheap)
+    f_fed_net = _p_to_fam(_tu_to_person("income_tax"))
+    f_eitc = _p_to_fam(_tu_to_person("eitc"))
+    f_actc = _p_to_fam(_tu_to_person("refundable_ctc"))
+    f_fedtax_bc = f_fed_net + f_eitc + f_actc
+    f_oth_cred = np.zeros(len(f_id), dtype=np.float64)
+    f_sttax = _p_to_fam(_tu_to_person("state_income_tax"))
+    f_fica = _p_to_fam(
+        _calc_sum_to_entity(sim, "employee_payroll_tax", yr, "person")
+        + _calc_sum_to_entity(sim, "self_employment_tax", yr, "person")
+    )
+    f_moop = f_agg["prem"].to_numpy(dtype=np.float64) + f_agg["nonprem_raw"].to_numpy(dtype=np.float64)
+    f_snap = pd.Series(u_snap[p_u_idx] * p_share).groupby(p_fam_id).sum().loc[f_id].to_numpy(dtype=np.float64)
+    f_liheap = pd.Series(u_liheap[p_u_idx] * p_share).groupby(p_fam_id).sum().loc[f_id].to_numpy(dtype=np.float64)
 
     # Family-level geography & tenure from first member's SPM unit
     f_first_u = pd.Series(p_u_idx).groupby(p_fam_id, sort=False).first().loc[f_id].to_numpy()
@@ -442,7 +506,16 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     f_kids_raw = f_agg["kids"].to_numpy(dtype=np.int64)
     f_kids = np.minimum(np.minimum(f_kids_raw, np.maximum(f_nper - 1, 0)), 9)
     f_adults = np.maximum(f_nper - f_kids_raw, 1)
-    f_hage = f_agg["hage"].to_numpy(dtype=np.int64)
+    # Householder age when present in family, else oldest adult (fallback max age)
+    f_hage = np.where(
+        f_agg["head_age_cand"].to_numpy() >= 0,
+        f_agg["head_age_cand"].to_numpy(),
+        np.where(
+            f_agg["adult_age_cand"].to_numpy() >= 0,
+            f_agg["adult_age_cand"].to_numpy(),
+            f_agg["hage"].to_numpy(),
+        ),
+    ).astype(np.int64)
     f_orsh = lookup_opm_thresholds(f_nper, f_kids, f_hage, yr)
 
     # OPM poverty universe excludes unrelated individuals under 15 (single-person family with age < 15)
@@ -493,7 +566,6 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "hib": _i(f_agg["hib"].to_numpy(), keep_f),
         "prem": _i(f_agg["prem"].to_numpy(), keep_f),
         "nonprem": _i(f_agg["nonprem"].to_numpy(), keep_f),
-        "tfp": _i(f_agg["tfp"].to_numpy() * tfp_unit_size_adjustment(f_nper), keep_f),
         "orsh_thresh": _i(f_orsh, keep_f),
     }
 
@@ -559,7 +631,6 @@ def main() -> None:
         "spm_200pct",
         "fpl_100pct",
         "hipm",
-        "ppm_pilot",
         "opm_plus",
         "spm_anchored_2019_cpi_u",
         "spm_anchored_2019_pce",
@@ -572,8 +643,6 @@ def main() -> None:
         "spm_nas_scale",
         "spm_ce_cash_only",
         "spm_ce_no_internet",
-        "spm_usda_tfp_food",
-        "spm_hud_fmr_housing",
     ]
     transfer_billions = {}
     for yr in YEARS:
@@ -582,59 +651,6 @@ def main() -> None:
             print(f"\n=== Reusing cached Microcosm US ({yr}) bundle: {cached_path} ===", flush=True)
             with gzip.open(cached_path, "rt", encoding="utf-8") as fh:
                 bundle = json.load(fh)
-            if "--patch-fast" in sys.argv:
-                import h5py
-
-                with h5py.File(h5, "r") as hf:
-                    pt = hf["person"]["table"]
-                    p_age_h = np.asarray(pt["age"], dtype=np.int64)
-                    p_male_h = ~np.asarray(pt["is_female"], dtype=bool)
-                    p_spm_h = np.asarray(pt["person_spm_unit_id"], dtype=np.int64)
-                    p_fam_h = np.asarray(pt["person_family_id"], dtype=np.int64)
-                    u_ids_h = np.asarray(hf["spm_unit"]["table"]["spm_unit_id"], dtype=np.int64)
-                    f_ids_h = np.asarray(hf["family"]["table"]["family_id"], dtype=np.int64)
-                ppm_yr_f = load_ppm_benchmarks()["years"][str(yr)]
-                p_tfp_h = person_tfp_share_of_4p(p_age_h, p_male_h) * (
-                    float(ppm_yr_f["tfp_4p_monthly"]) * 12.0
-                )
-                for sec_key, pid_col, uid_arr in (
-                    ("cohabiting", p_spm_h, u_ids_h),
-                    ("related", p_fam_h, f_ids_h),
-                ):
-                    u_sec = bundle[sec_key]
-                    wa = np.asarray(u_sec["w_all"], dtype=np.int64)
-                    w_oth = np.maximum(
-                        wa
-                        - np.asarray(u_sec["w_white"], dtype=np.int64)
-                        - np.asarray(u_sec["w_black"], dtype=np.int64)
-                        - np.asarray(u_sec["w_hisp"], dtype=np.int64)
-                        - np.asarray(u_sec["w_asian"], dtype=np.int64),
-                        0,
-                    )
-                    u_sec["w_other"] = w_oth.tolist()
-                    # Map unit TFP from H5 demographics in exact bundle order
-                    nper_sec = np.asarray(u_sec["nper"], dtype=np.int64)
-                    tfp_sum_s = pd.Series(p_tfp_h).groupby(pid_col, sort=False).sum()
-                    if sec_key == "cohabiting" and len(u_sec["w_all"]) == len(uid_arr):
-                        u_tfp_v = tfp_sum_s.reindex(uid_arr, fill_value=0.0).to_numpy()
-                    else:
-                        # Filter families matching bundle's keep_f mask (nper==1 & hage<15 excluded)
-                        f_df_h = pd.DataFrame({"fid": pid_col, "age": p_age_h, "tfp": p_tfp_h})
-                        f_agg_h = f_df_h.groupby("fid", sort=False).agg(
-                            nper=("age", "count"), hage=("age", "max"), tfp=("tfp", "sum")
-                        ).reindex(uid_arr)
-                        keep_mask_h = ~((f_agg_h["nper"].to_numpy() == 1) & (f_agg_h["hage"].to_numpy() < 15))
-                        if int(keep_mask_h.sum()) == len(u_sec["w_all"]):
-                            u_tfp_v = f_agg_h["tfp"].to_numpy()[keep_mask_h]
-                        else:
-                            u_tfp_v = (float(ppm_yr_f["tfp_4p_monthly"]) * 12.0) * (nper_sec / 4.0)
-                    u_sec["tfp"] = np.round(u_tfp_v * tfp_unit_size_adjustment(nper_sec)).astype(int).tolist()
-                bundle["split_related"] = bundle["related"]
-                raw = json.dumps(bundle, separators=(",", ":")).encode("utf-8")
-                for dest in [cached_path, cache_dir / f"units_microcosm_{yr}.json.gz"]:
-                    with gzip.open(dest, "wb", compresslevel=9) as fh:
-                        fh.write(raw)
-                print(f"  Patched w_other & age-sex tfp into units_microcosm_{yr}.json.gz ({cached_path.stat().st_size/1e6:.2f} MB)", flush=True)
             spm_r = evaluate_microcosm_measure(yr, PovertyMeasure.from_preset("spm"), bundle=bundle)
             opm_r = evaluate_microcosm_measure(yr, PovertyMeasure.from_preset("opm"), bundle=bundle)
             audit = bundle.get("audit") or {

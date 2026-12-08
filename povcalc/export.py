@@ -19,7 +19,6 @@ from .reference import (
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
     lookup_opm_thresholds,
-    tfp_unit_size_adjustment,
 )
 from .spec import PovertyMeasure
 
@@ -76,12 +75,8 @@ def generate_stata_do(
     if spec.transfer_source == "policyengine":
         unsupported.append("transfer_source='policyengine' (native Stata uses CPS ASEC reported transfers)")
     if spec.include_health_insurance_benefit or spec.include_health_insurance_need:
-        unsupported.append("health-inclusive accounting (HIPM/PPM ACA SLCSP + Medicare benchmarks)")
-    if spec.include_homeowner_net_flow:
-        unsupported.append("implicit homeowner net flow (Pilot PPM)")
+        unsupported.append("health-inclusive accounting (HIPM statutory ACA SLCSP + CMS Medicare benchmarks)")
     if spec.threshold_structure == "component_basket":
-        if spec.food_standard != "ce_expenditures" or spec.housing_standard != "ce_expenditures":
-            unsupported.append(f"non-CE basket ({spec.food_standard} / {spec.housing_standard})")
         if (
             spec.harmonize_ce_methodology
             or not spec.ce_include_clothing
@@ -264,7 +259,7 @@ def generate_stata_do(
                     "gen double _u_oth_cred = (_u_fed_bc - _u_fed_ac) - _u_eitc - _u_actc",
                     f"bysort {unit_col}: egen double _u_sttax  = total(STATETAX_A)",
                     f"bysort {unit_col}: egen double _u_fica   = total(FICA)",
-                    f"bysort {unit_col}: egen double _u_moop   = total(PHIP_VAL + PMED_VAL + POTC_VAL)",
+                    f"bysort {unit_col}: egen double _u_moop   = total(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL)",
                 ]
             )
             for flag, expr in (
@@ -361,8 +356,6 @@ def generate_stata_do(
         )
     elif (
         spec.threshold_structure == "component_basket"
-        and spec.food_standard == "ce_expenditures"
-        and spec.housing_standard == "ce_expenditures"
         and not spec.include_health_insurance_need
     ):
         bases = load_spm_base_thresholds()
@@ -534,11 +527,10 @@ def build_web_unit_bundle(
         "moop": cohab_u["SPM_MEDXPNS"].astype(int).tolist(),
         "csp_paid": cohab_u["SPM_CHILDSUPPD"].astype(int).tolist(),
         "ce_thresh": cohab_u["SPM_POVTHRESHOLD"].astype(int).tolist(),
-        "hin": np.round(cohab_u["ppm_unit_hin"].to_numpy()).astype(int).tolist(),
-        "hib": np.round(cohab_u["ppm_unit_hib"].to_numpy()).astype(int).tolist(),
-        "prem": np.round(cohab_u["ppm_unit_prem"].to_numpy()).astype(int).tolist(),
-        "nonprem": np.round(cohab_u["ppm_unit_nonprem_moop"].to_numpy()).astype(int).tolist(),
-        "tfp": np.round(cohab_u["ppm_unit_tfp"].to_numpy()).astype(int).tolist(),
+        "hin": np.round(cohab_u["hipm_unit_hin"].to_numpy()).astype(int).tolist(),
+        "hib": np.round(cohab_u["hipm_unit_hib"].to_numpy()).astype(int).tolist(),
+        "prem": np.round(cohab_u["hipm_unit_prem"].to_numpy()).astype(int).tolist(),
+        "nonprem": np.round(cohab_u["hipm_unit_nonprem_moop"].to_numpy()).astype(int).tolist(),
     }
 
     # --- Related-family units (on POV_UNIV == 1, ~60k rows) ---
@@ -593,7 +585,6 @@ def build_web_unit_bundle(
         "hib": np.round(rel_u["opm_unit_hib"].to_numpy()).astype(int).tolist(),
         "prem": np.round(rel_u["opm_unit_prem"].to_numpy()).astype(int).tolist(),
         "nonprem": np.round(rel_u["opm_unit_nonprem_moop"].to_numpy()).astype(int).tolist(),
-        "tfp": np.round(rel_u["opm_unit_tfp"].to_numpy()).astype(int).tolist(),
         "orsh_thresh": rel_u["rec_opm_threshold"].astype(int).tolist(),
     }
 
@@ -675,14 +666,10 @@ def build_web_unit_bundle(
         "sttax": sgrp["STATETAX_A"].sum().loc[split_w.index].astype(int).tolist(),
         "fica": sgrp["FICA"].sum().loc[split_w.index].astype(int).tolist(),
         "moop": np.round(sgrp["person_moop_total"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
-        "hin": np.round(sgrp["ppm_person_hin"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
-        "hib": np.round(sgrp["ppm_person_hib"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
-        "prem": np.round(sgrp["ppm_person_prem"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
-        "nonprem": np.round(sgrp["ppm_person_nonprem_moop"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
-        "tfp": np.round(
-            sgrp["ppm_person_tfp"].sum().loc[split_w.index].to_numpy()
-            * tfp_unit_size_adjustment(split_nper)
-        ).astype(int).tolist(),
+        "hin": np.round(sgrp["hipm_person_hin"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "hib": np.round(sgrp["hipm_person_hib"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "prem": np.round(sgrp["hipm_person_prem"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
+        "nonprem": np.round(sgrp["hipm_person_nonprem_moop"].sum().loc[split_w.index].to_numpy()).astype(int).tolist(),
         "orsh_thresh": split_orsh.tolist(),
     }
 

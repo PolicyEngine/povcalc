@@ -20,11 +20,9 @@ import pandas as pd
 
 from .reference import (
     REFERENCE_YEARS,
-    load_ppm_benchmarks,
+    load_hipm_benchmarks,
     lookup_opm_thresholds,
     lookup_state_aca_silver_annual,
-    person_tfp_share_of_4p,
-    tfp_unit_size_adjustment,
 )
 
 ASEC_RELEASES: Dict[int, Dict[str, object]] = {
@@ -202,6 +200,7 @@ PERSON_CORE_COLUMNS: Tuple[str, ...] = (
 ) + PERSON_INCOME_COLUMNS
 
 OPTIONAL_PERSON_COLUMNS: Tuple[str, ...] = (
+    "PEMCPREM",
     "SPM_BBSUBVAL",
     "SPM_EIP",
     "CDC_CRD",
@@ -536,10 +535,11 @@ def assemble_asec_microdata(
     out["is_metro"] = (out["GTMETSTA"].to_numpy(dtype=np.int64) == 1).astype(np.int64)
     out["is_nonmetro"] = (out["GTMETSTA"].to_numpy(dtype=np.int64) == 2).astype(np.int64)
 
-    # Pilot Principal Poverty Measure (PPM) & HIPM health-insurance need & benefit
+    # Health-Inclusive Poverty Measure (HIPM) health-insurance need & benefit
     # using 51-state ACA SLCSP benchmarks + NY/VT/MA/DC statutory curves + ACA 3-child (<21) cap
-    ppm_cfg = load_ppm_benchmarks()
-    yr_cfg = ppm_cfg["years"][str(reference_year)]
+    # and statutory CMS Medicare Part B + Part D base premiums + CMS MA in-network MOOP caps
+    hipm_cfg = load_hipm_benchmarks()
+    yr_cfg = hipm_cfg["years"][str(reference_year)]
     mcare_annual = float(yr_cfg["medicare_benchmark_annual"])
     age_arr = out["A_AGE"].to_numpy(dtype=np.int64)
     fips_arr = out["GESTFIPS"].to_numpy(dtype=np.int64)
@@ -567,9 +567,7 @@ def assemble_asec_microdata(
         order = np.lexsort((-hin_raw[child_idx], unit_ids.to_numpy()[child_idx]))
         sorted_idx = child_idx[order]
         sorted_u = unit_ids.to_numpy()[sorted_idx]
-        # Compute 0-based rank within each unit_id
         _, first_pos = np.unique(sorted_u, return_index=True)
-        # np.unique sorts keys; sorted_u is already sorted by unit_id!
         group_starts = np.repeat(first_pos, np.diff(np.append(first_pos, len(sorted_u))))
         ranks = np.arange(len(sorted_u)) - group_starts
         drop_idx = sorted_idx[ranks >= 3]
@@ -581,64 +579,51 @@ def assemble_asec_microdata(
     person_hib_spm = np.where(is_insured, person_hin_spm, 0.0)
     person_hib_opm = np.where(is_insured, person_hin_opm, 0.0)
 
-    # Non-premium MOOP (PMED_VAL + POTC_VAL), capped per insured person at indexed annual
-    # statutory ACA OOP max ($7,900-$9,450), $0 for Medicaid (MCAID == 1), or indexed Medicare cap
-    moop_cap_noneld = float(
-        yr_cfg.get("aca_oop_max_individual", ppm_cfg["default_moop_cap_insured"]["non_elderly"])
-    )
-    moop_cap_mcare = float(
-        yr_cfg.get("medicare_oop_cap_individual", ppm_cfg["default_moop_cap_insured"]["medicare"])
-    )
+    # Non-premium MOOP (PMED_VAL + POTC_VAL), capped per insured person at statutory
+    # annual ACA OOP max ($7,900-$9,450), statutory CMS Medicare Advantage in-network
+    # MOOP cap ($6,700-$9,350), or $0 for Medicaid / dual-eligible enrollees (MCAID == 1)
+    moop_cap_noneld = float(yr_cfg["aca_oop_max_individual"])
+    moop_cap_mcare = float(yr_cfg["medicare_ma_moop_cap_individual"])
     person_nonprem_moop = (
         out["PMED_VAL"].to_numpy(dtype=np.float64)
         + out["POTC_VAL"].to_numpy(dtype=np.float64)
     )
     person_moop_cap = np.where(
-        is_medicaid & (~is_medicare),
+        is_medicaid,
         0.0,
         np.where(is_medicare, moop_cap_mcare, moop_cap_noneld),
     )
-    person_ppm_nonprem = np.where(
+    person_hipm_nonprem = np.where(
         is_insured,
         np.minimum(person_nonprem_moop, person_moop_cap),
         person_nonprem_moop,
     )
-    person_prem = out["PHIP_VAL"].to_numpy(dtype=np.float64)
-
-    # Age-and-sex-specific USDA Thrifty Food Plan (TFP) individual cost shares (NASEM 2023)
-    sex_arr = out["A_SEX"].to_numpy(dtype=np.int64)
-    is_male = np.where(sex_arr == 0, True, sex_arr == 1)
-    tfp_4p_annual = float(yr_cfg["tfp_4p_monthly"]) * 12.0
-    person_tfp_raw = person_tfp_share_of_4p(age_arr, is_male) * tfp_4p_annual
-    out["ppm_person_tfp"] = person_tfp_raw
-    out["ppm_unit_tfp"] = (
-        out.groupby("SPM_ID")["ppm_person_tfp"].transform("sum")
-        * tfp_unit_size_adjustment(out["SPM_NUMPER"].to_numpy())
-    )
-    out["opm_unit_tfp"] = (
-        out.groupby("opm_unit_id")["ppm_person_tfp"].transform("sum")
-        * tfp_unit_size_adjustment(out["rec_opm_nper"].to_numpy())
+    # Include both private/other premiums (PHIP_VAL) and Medicare Part B premiums (PEMCPREM),
+    # matching SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL) to $0 across 2019-2025.
+    person_prem = (
+        out["PHIP_VAL"].to_numpy(dtype=np.float64)
+        + out["PEMCPREM"].to_numpy(dtype=np.float64)
     )
 
-    # Insured net health benefit = max(HIB - premiums, 0) - capped non-premium MOOP
-    out["ppm_person_hin"] = person_hin_spm
-    out["ppm_person_hib"] = person_hib_spm
-    out["ppm_person_prem"] = person_prem
-    out["ppm_person_nonprem_moop"] = person_ppm_nonprem
-    out["ppm_unit_hin"] = (
-        out.groupby("SPM_ID")["ppm_person_hin"].transform("sum")
+    out["hipm_person_hin"] = person_hin_spm
+    out["hipm_person_hib"] = person_hib_spm
+    out["hipm_person_prem"] = person_prem
+    out["hipm_person_nonprem_moop"] = person_hipm_nonprem
+    out["hipm_unit_hin"] = (
+        out.groupby("SPM_ID")["hipm_person_hin"].transform("sum")
     )
-    out["ppm_unit_hib"] = (
-        out.groupby("SPM_ID")["ppm_person_hib"].transform("sum")
+    out["hipm_unit_hib"] = (
+        out.groupby("SPM_ID")["hipm_person_hib"].transform("sum")
     )
-    out["ppm_unit_prem"] = (
-        out.groupby("SPM_ID")["ppm_person_prem"].transform("sum")
+    out["hipm_unit_prem"] = (
+        out.groupby("SPM_ID")["hipm_person_prem"].transform("sum")
     )
-    out["ppm_unit_nonprem_moop"] = (
-        out.groupby("SPM_ID")["ppm_person_nonprem_moop"].transform("sum")
+    out["hipm_unit_nonprem_moop"] = (
+        out.groupby("SPM_ID")["hipm_person_nonprem_moop"].transform("sum")
     )
     out["person_moop_total"] = (
         out["PHIP_VAL"].to_numpy(dtype=np.float64)
+        + out["PEMCPREM"].to_numpy(dtype=np.float64)
         + out["PMED_VAL"].to_numpy(dtype=np.float64)
         + out["POTC_VAL"].to_numpy(dtype=np.float64)
     )
@@ -676,10 +661,10 @@ def assemble_asec_microdata(
         pd.Series(person_hib_opm, index=out.index).groupby(out["opm_unit_id"]).transform("sum")
     )
     out["opm_unit_prem"] = (
-        out.groupby("opm_unit_id")["ppm_person_prem"].transform("sum")
+        out.groupby("opm_unit_id")["hipm_person_prem"].transform("sum")
     )
     out["opm_unit_nonprem_moop"] = (
-        out.groupby("opm_unit_id")["ppm_person_nonprem_moop"].transform("sum")
+        out.groupby("opm_unit_id")["hipm_person_nonprem_moop"].transform("sum")
     )
     out["is_insured"] = is_insured.astype(np.int64)
 

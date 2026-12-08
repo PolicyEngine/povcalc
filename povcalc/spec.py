@@ -1,21 +1,22 @@
 """Measure-agnostic poverty specification grammar and named presets.
 
-Every US poverty measure (OPM, OPM+, SPM, Anchored SPM, Census NGA, No-MOOP,
-HHS FPL, HIPM, Pilot PPM, and arbitrary custom hybrids) is represented as a
-point in one orthogonal specification space with zero measure-named fields:
+Every replicated US poverty measure (OPM, OPM+, SPM, Consistent 2026-Methodology
+SPM, Anchored SPM, Census NGA, No-MOOP, HHS FPL, HIPM, and arbitrary custom
+hybrids) is represented as a point in one orthogonal specification space with
+zero measure-named fields:
 
 1. Atomic sharing-unit & universe rules (related subfamilies, cohabiting
    partners, foster children, unrelated children <15)
 2. Resources (cash programs, in-kind transfers, taxes, refundable credits,
-   nondiscretionary expenses, health-insurance benefits, homeowner net flows)
-   plus explicit tax model and transfer source provenance (Census Tax Model,
-   NBER TAXSIM, PolicyEngine US; CPS ASEC reported receipt, reported dollars
-   only, or PolicyEngine US)
-3. Modular thresholds (structure, food standard, housing standard, CE clothing/
-   telephone/internet/in-kind toggles, CE expenditure-band share, other-needs
-   multiplier, health-insurance need, geographic adjustment, housing tenure
-   split, equivalence scale, anchoring + 24 BLS/BEA inflation indices, and
-   threshold multiplier)
+   nondiscretionary expenses, health-insurance benefits) plus explicit tax
+   model and transfer source provenance (Census Tax Model, NBER TAXSIM,
+   PolicyEngine US; CPS ASEC reported receipt, reported dollars only, or
+   PolicyEngine US)
+3. Modular thresholds (Orshansky 48-cell matrix, BLS CE FCSUti component
+   basket with clothing/telephone/internet/in-kind toggles, CE expenditure-band
+   share, other-needs multiplier, or HHS linear guideline; health-insurance
+   need, geographic adjustment, housing tenure split, equivalence scale,
+   anchoring + 24 BLS/BEA inflation indices, and threshold multiplier)
 """
 
 from __future__ import annotations
@@ -62,11 +63,8 @@ class PovertyMeasure:
     cap_work_and_childcare: bool = True
     deduct_medical_oop: bool = False
     deduct_child_support_paid: bool = False
-    # Axis 2e: Health-insurance & homeowner resource flows
+    # Axis 2e: Health-insurance resource flow (HIPM)
     include_health_insurance_benefit: bool = False
-    include_homeowner_net_flow: bool = False
-    homeowner_mortgage_flow_share: float = 0.15
-    homeowner_free_and_clear_flow_share: float = 0.70
     # Axis 2f: Tax model & transfer data source
     tax_model: str = "census_tax_model"
     # "census_tax_model" | "taxsim" | "policyengine"
@@ -77,10 +75,6 @@ class PovertyMeasure:
     # Axis 3: Modular threshold construction
     threshold_structure: str = "orshansky_food_multiplier"
     # "orshansky_food_multiplier" | "component_basket" | "administrative_guideline"
-    food_standard: str = "ce_expenditures"
-    # "ce_expenditures" | "usda_tfp"
-    housing_standard: str = "ce_expenditures"
-    # "ce_expenditures" | "hud_fmr"
     ce_include_clothing: bool = True
     ce_include_telephone: bool = True
     ce_include_internet: bool = True
@@ -215,8 +209,6 @@ def _after_tax_inkind_kwargs(**overrides) -> Dict[str, object]:
         "tax_model": "census_tax_model",
         "transfer_source": "reported_receipt",
         "threshold_structure": "component_basket",
-        "food_standard": "ce_expenditures",
-        "housing_standard": "ce_expenditures",
         "ce_include_clothing": True,
         "ce_include_telephone": True,
         "ce_include_internet": True,
@@ -364,22 +356,9 @@ PRESETS: Dict[str, PovertyMeasure] = {
         label="SPM with Reported Dollar Transfers Only (No Census-Valued In-Kind)",
         **_after_tax_inkind_kwargs(transfer_source="reported_dollars_only"),
     ),
-    "spm_usda_tfp_food": PovertyMeasure(
-        name="spm_usda_tfp_food",
-        label="Hybrid: USDA Thrifty Food Plan + CE Housing",
-        **_after_tax_inkind_kwargs(food_standard="usda_tfp"),
-    ),
-    "spm_hud_fmr_housing": PovertyMeasure(
-        name="spm_hud_fmr_housing",
-        label="Hybrid: CE Food + HUD Fair Market Rent Housing",
-        **_after_tax_inkind_kwargs(
-            housing_standard="hud_fmr",
-            housing_tenure_split=False,
-        ),
-    ),
     "hipm": PovertyMeasure(
         name="hipm",
-        label="Health-Inclusive Poverty Measure (HIPM: CE Basket + ACA/Medicare Health)",
+        label="Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
         **_after_tax_inkind_kwargs(
             deduct_medical_oop=False,
             include_health_insurance_benefit=True,
@@ -418,25 +397,5 @@ PRESETS: Dict[str, PovertyMeasure] = {
         geographic_adjustment="alaska_hawaii",
         equivalence_scale="linear_per_person",
         threshold_multiplier=2.0,
-    ),
-    "ppm_pilot": PovertyMeasure(
-        name="ppm_pilot",
-        label="Pilot Principal Poverty Measure (TFP + FMR + ACA/Medicare + Homeowner Flow)",
-        **_after_tax_inkind_kwargs(
-            deduct_medical_oop=False,
-            include_health_insurance_benefit=True,
-            include_homeowner_net_flow=True,
-            threshold_structure="component_basket",
-            food_standard="usda_tfp",
-            housing_standard="hud_fmr",
-            ce_include_clothing=True,
-            ce_include_telephone=True,
-            ce_include_internet=True,
-            other_needs_multiplier=1.20,
-            include_health_insurance_need=True,
-            geographic_adjustment="acs_rent_index",
-            housing_tenure_split=False,
-            equivalence_scale="three_parameter",
-        ),
     ),
 }

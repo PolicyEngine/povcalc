@@ -4,9 +4,9 @@ Includes:
 - 24 official BLS/BEA inflation indices (2005-2025)
 - Official Census 48-cell OPM threshold matrices (2019-2025)
 - Official HHS ASPE Federal Poverty Guidelines (48+DC, Alaska, Hawaii)
-- BLS/Census SPM base thresholds matching CPS ASEC public-use releases
-- Pilot Principal Poverty Measure (PPM) policy benchmarks (USDA TFP,
-  HUD/NLIHC 2BR FMR, 51-state ACA SLCSP + Medicare benchmarks)
+- BLS/Census SPM base thresholds & CE component means (2019R-2025)
+- Statutory ACA SLCSP (51 jurisdictions + exact 65-age curves) & CMS Medicare
+  Part B/Part D/MA MOOP schedules for the Health-Inclusive Poverty Measure
 """
 
 from __future__ import annotations
@@ -85,9 +85,9 @@ def load_spm_base_thresholds() -> Dict[int, Dict[int, float]]:
 
 
 @lru_cache(maxsize=1)
-def load_ppm_benchmarks() -> Dict[str, object]:
-    """Return policy-based Pilot PPM benchmarks (2019-2025)."""
-    path = DATA_DIR / "ppm_benchmarks.json"
+def load_hipm_benchmarks() -> Dict[str, object]:
+    """Return statutory ACA SLCSP and CMS Medicare schedules for HIPM (2019-2025)."""
+    path = DATA_DIR / "hipm_benchmarks.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -159,7 +159,7 @@ def lookup_fpl_guidelines(
 
 def cms_aca_age_ratio_to_40(ages: np.ndarray) -> np.ndarray:
     """Exact 65-age statutory CMS 3:1 ACA age-rating curve normalized to age 40."""
-    cfg = load_ppm_benchmarks()
+    cfg = load_hipm_benchmarks()
     lut = np.asarray(cfg["aca_age_curves_to_40"]["default"], dtype=np.float64)
     a = np.clip(np.asarray(ages, dtype=np.int64), 0, len(lut) - 1)
     return lut[a]
@@ -178,7 +178,7 @@ def lookup_state_aca_silver_annual(
     (FIPS 36: 0.412 under 21, 1.000 ages 21+), and Vermont (FIPS 50: 1.000
     all ages).
     """
-    cfg = load_ppm_benchmarks()
+    cfg = load_hipm_benchmarks()
     yr_str = str(reference_year)
     fallback = float(cfg["years"][yr_str]["aca_silver_40_monthly"])
     st_table = cfg.get("state_aca_silver_40_monthly", {}).get(yr_str, {})
@@ -230,52 +230,3 @@ def recover_acs_rent_index(
     )
     mgi = 1.0 + (geo - 1.0) / np.where(s_h > 0.0, s_h, 0.43)
     return np.clip(mgi, 0.4, 3.0)
-
-
-def person_tfp_share_of_4p(ages: np.ndarray, is_male: np.ndarray) -> np.ndarray:
-    """Return each person's USDA Thrifty Food Plan cost as a share of the
-    statutory 4-person reference family (M 20-50, F 20-50, C 6-8, C 9-11).
-    """
-    sh = load_ppm_benchmarks()["tfp_individual_shares_of_4p"]
-    a = np.asarray(ages, dtype=np.int64)
-    m = np.asarray(is_male, dtype=bool)
-    out = np.empty(len(a), dtype=np.float64)
-    out[a <= 1] = float(sh["child_0_1"])
-    out[(a >= 2) & (a <= 3)] = float(sh["child_2_3"])
-    out[(a >= 4) & (a <= 5)] = float(sh["child_4_5"])
-    out[(a >= 6) & (a <= 8)] = float(sh["child_6_8"])
-    out[(a >= 9) & (a <= 11)] = float(sh["child_9_11"])
-    out[(a >= 12) & (a <= 13) & m] = float(sh["male_12_13"])
-    out[(a >= 12) & (a <= 13) & (~m)] = float(sh["female_12_13"])
-    out[(a >= 14) & (a <= 19) & m] = float(sh["male_14_19"])
-    out[(a >= 14) & (a <= 19) & (~m)] = float(sh["female_14_19"])
-    out[(a >= 20) & (a <= 50) & m] = float(sh["male_20_50"])
-    out[(a >= 20) & (a <= 50) & (~m)] = float(sh["female_20_50"])
-    out[(a >= 51) & (a <= 70) & m] = float(sh["male_51_70"])
-    out[(a >= 51) & (a <= 70) & (~m)] = float(sh["female_51_70"])
-    out[(a >= 71) & m] = float(sh["male_71_plus"])
-    out[(a >= 71) & (~m)] = float(sh["female_71_plus"])
-    return out
-
-
-def tfp_unit_size_adjustment(unit_size: np.ndarray) -> np.ndarray:
-    """USDA FNS Thrifty Food Plan household-size economy-of-scale factor."""
-    s = np.asarray(unit_size, dtype=np.int64)
-    out = np.full(len(s), 0.90, dtype=np.float64)
-    out[s <= 1] = 1.20
-    out[s == 2] = 1.10
-    out[s == 3] = 1.05
-    out[s == 4] = 1.00
-    out[(s == 5) | (s == 6)] = 0.95
-    return out
-
-
-def ppm_housing_size_scale(unit_size: np.ndarray) -> np.ndarray:
-    """Housing-specific bedroom/unit-size scale for HUD FMR thresholds."""
-    s = np.asarray(unit_size, dtype=np.int64)
-    out = np.full(len(s), 1.40, dtype=np.float64)
-    out[s <= 1] = 0.78
-    out[s == 2] = 0.90
-    out[(s == 3) | (s == 4)] = 1.00
-    out[(s == 5) | (s == 6)] = 1.22
-    return out

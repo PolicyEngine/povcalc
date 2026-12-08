@@ -2,8 +2,9 @@
 
 Evaluates any :class:`povcalc.spec.PovertyMeasure` across atomic sharing-unit
 rules, composable resources, tax/transfer model overlays, and modular threshold
-components (including OPM, OPM+, SPM, Anchored SPM, Census NGA, No-MOOP,
-HHS FPL, HIPM, Pilot PPM, and arbitrary custom combinations).
+components (including OPM, OPM+, SPM, Consistent 2026-Methodology SPM,
+Anchored SPM, Census NGA, No-MOOP, HHS FPL, HIPM, and arbitrary custom
+combinations).
 """
 
 from __future__ import annotations
@@ -19,14 +20,12 @@ from .reference import (
     inflation_factor,
     load_ce_components,
     load_fpl_guidelines,
+    load_hipm_benchmarks,
     load_inflation_indices,
-    load_ppm_benchmarks,
     load_spm_base_thresholds,
     lookup_fpl_guidelines,
     lookup_opm_thresholds,
-    ppm_housing_size_scale,
     recover_acs_rent_index,
-    tfp_unit_size_adjustment,
 )
 from .spec import PovertyMeasure
 
@@ -176,11 +175,10 @@ def _unit_context(
             "sttax": df["rec_spm_sttax"].to_numpy(dtype=np.float64),
             "fica": df["rec_spm_fica"].to_numpy(dtype=np.float64),
             "moop": df["SPM_MEDXPNS"].to_numpy(dtype=np.float64),
-            "hin": df["ppm_unit_hin"].to_numpy(dtype=np.float64),
-            "hib": df["ppm_unit_hib"].to_numpy(dtype=np.float64),
-            "prem": df["ppm_unit_prem"].to_numpy(dtype=np.float64),
-            "nonprem_moop": df["ppm_unit_nonprem_moop"].to_numpy(dtype=np.float64),
-            "tfp": df["ppm_unit_tfp"].to_numpy(dtype=np.float64),
+            "hin": df["hipm_unit_hin"].to_numpy(dtype=np.float64),
+            "hib": df["hipm_unit_hib"].to_numpy(dtype=np.float64),
+            "prem": df["hipm_unit_prem"].to_numpy(dtype=np.float64),
+            "nonprem_moop": df["hipm_unit_nonprem_moop"].to_numpy(dtype=np.float64),
             "three_param_eq": df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64),
         }
 
@@ -216,7 +214,6 @@ def _unit_context(
             "hib": df["opm_unit_hib"].to_numpy(dtype=np.float64),
             "prem": df["opm_unit_prem"].to_numpy(dtype=np.float64),
             "nonprem_moop": df["opm_unit_nonprem_moop"].to_numpy(dtype=np.float64),
-            "tfp": df["opm_unit_tfp"].to_numpy(dtype=np.float64),
             "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
         }
 
@@ -270,12 +267,10 @@ def _unit_context(
         "sttax": grp["STATETAX_A"].transform("sum").to_numpy(dtype=np.float64),
         "fica": grp["FICA"].transform("sum").to_numpy(dtype=np.float64),
         "moop": grp["person_moop_total"].transform("sum").to_numpy(dtype=np.float64),
-        "hin": grp["ppm_person_hin"].transform("sum").to_numpy(dtype=np.float64),
-        "hib": grp["ppm_person_hib"].transform("sum").to_numpy(dtype=np.float64),
-        "prem": grp["ppm_person_prem"].transform("sum").to_numpy(dtype=np.float64),
-        "nonprem_moop": grp["ppm_person_nonprem_moop"].transform("sum").to_numpy(dtype=np.float64),
-        "tfp": grp["ppm_person_tfp"].transform("sum").to_numpy(dtype=np.float64)
-        * tfp_unit_size_adjustment(nper),
+        "hin": grp["hipm_person_hin"].transform("sum").to_numpy(dtype=np.float64),
+        "hib": grp["hipm_person_hib"].transform("sum").to_numpy(dtype=np.float64),
+        "prem": grp["hipm_person_prem"].transform("sum").to_numpy(dtype=np.float64),
+        "nonprem_moop": grp["hipm_person_nonprem_moop"].transform("sum").to_numpy(dtype=np.float64),
         "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
     }
 
@@ -435,33 +430,6 @@ def _resolve_transfer_vectors(
     return cash_out, inkind_out
 
 
-def _fmr_housing_need(
-    df: pd.DataFrame,
-    nper: np.ndarray,
-    reference_year: int,
-    target_year: int,
-    geographic_adjustment: str,
-) -> np.ndarray:
-    """HUD 2BR FMR housing need scaled by bedroom factor and tenure-invariant ACS MGI."""
-    cfg = load_ppm_benchmarks()
-    fmr_2br_annual = (
-        float(cfg["years"][str(target_year)]["fmr_2br_monthly"]) * 12.0
-    )
-    h_scale = ppm_housing_size_scale(nper)
-    if geographic_adjustment == "acs_rent_index":
-        geoadj = recover_acs_rent_index(
-            df["SPM_GEOADJ"].to_numpy(dtype=np.float64),
-            df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64),
-            reference_year,
-        )
-    elif geographic_adjustment == "alaska_hawaii":
-        fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
-        geoadj = np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
-    else:
-        geoadj = np.ones(len(df), dtype=np.float64)
-    return fmr_2br_annual * h_scale * geoadj
-
-
 def compute_resources(
     df: pd.DataFrame,
     spec: PovertyMeasure,
@@ -469,7 +437,6 @@ def compute_resources(
     overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> np.ndarray:
     """Compute unit-level resources for every person under ``spec``."""
-    ref_year = int(df["reference_year"].iloc[0])
     if ctx is None:
         ctx = _unit_context(df, spec)
 
@@ -546,23 +513,9 @@ def compute_resources(
     if spec.deduct_child_support_paid:
         total -= df["SPM_CHILDSUPPD"].to_numpy(dtype=np.float64)
 
-    # Health-insurance benefit & homeowner net resource flow
+    # Health-insurance benefit (HIPM: statutory HIB minus actual premiums PHIP_VAL+PEMCPREM and capped non-premium MOOP)
     if spec.include_health_insurance_benefit:
-        # Insured net HIB floored at 0 when actual premiums exceed SLCSP benchmark
-        total += np.maximum(ctx["hib"] - ctx["prem"], 0.0) - ctx["nonprem_moop"]
-    if spec.include_homeowner_net_flow:
-        fmr_unit = _fmr_housing_need(
-            df, ctx["nper"], ref_year, ref_year, spec.geographic_adjustment
-        )
-        tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
-        flow = np.zeros(len(df), dtype=np.float64)
-        flow[tenure == 1] = fmr_unit[tenure == 1] * float(
-            spec.homeowner_mortgage_flow_share
-        )
-        flow[tenure == 2] = fmr_unit[tenure == 2] * float(
-            spec.homeowner_free_and_clear_flow_share
-        )
-        total += flow
+        total += (ctx["hib"] - ctx["prem"]) - ctx["nonprem_moop"]
 
     return total
 
@@ -602,26 +555,17 @@ def _equivalence_scale_for_unit(
 def _component_basket_2a2c(
     year: int, spec: PovertyMeasure
 ) -> Dict[str, object]:
-    """Assemble exact 2-adult, 2-child component-basket dollar pieces for ``year``."""
+    """Assemble exact 2-adult, 2-child BLS CE component-basket dollar pieces for ``year``."""
     ce_all = load_ce_components()
     ce_yr = ce_all["years"][str(year)]
     p = ce_yr["pooled"]
     bt = ce_yr["by_tenure"]
-    ppm_yr = load_ppm_benchmarks()["years"][str(year)]
 
     share = float(spec.ce_reference_share)
     mult = float(spec.other_needs_multiplier)
     inc_ik = bool(spec.ce_include_inkind)
 
-    if spec.food_standard == "ce_expenditures":
-        food_4p = share * (
-            p["food"] + ((p["nslp"] + p["wic"]) if inc_ik else 0.0)
-        )
-    elif spec.food_standard == "usda_tfp":
-        food_4p = float(ppm_yr["tfp_4p_monthly"]) * 12.0
-    else:
-        raise ValueError(f"Unknown food_standard {spec.food_standard!r}.")
-
+    food_4p = share * (p["food"] + ((p["nslp"] + p["wic"]) if inc_ik else 0.0))
     clothing_4p = share * p["clothing"] if spec.ce_include_clothing else 0.0
     telephone_4p = share * p["telephone"] if spec.ce_include_telephone else 0.0
     internet_4p = (
@@ -630,31 +574,25 @@ def _component_basket_2a2c(
         else 0.0
     )
 
-    if spec.housing_standard == "ce_expenditures":
-        housing_pooled_4p = share * (
-            p["shelter"]
-            + p["utilities"]
-            + ((p["liheap"] + p["rental_assistance"]) if inc_ik else 0.0)
-        )
-        housing_by_tenure = {}
-        for t_code, t_key in TENURE_CODE_TO_KEY.items():
-            if spec.housing_tenure_split:
-                housing_by_tenure[t_code] = share * (
-                    bt[t_key]["shelter"]
-                    + bt[t_key]["utilities"]
-                    + (
-                        (bt[t_key]["liheap"] + bt[t_key]["rental_assistance"])
-                        if inc_ik
-                        else 0.0
-                    )
+    housing_pooled_4p = share * (
+        p["shelter"]
+        + p["utilities"]
+        + ((p["liheap"] + p["rental_assistance"]) if inc_ik else 0.0)
+    )
+    housing_by_tenure = {}
+    for t_code, t_key in TENURE_CODE_TO_KEY.items():
+        if spec.housing_tenure_split:
+            housing_by_tenure[t_code] = share * (
+                bt[t_key]["shelter"]
+                + bt[t_key]["utilities"]
+                + (
+                    (bt[t_key]["liheap"] + bt[t_key]["rental_assistance"])
+                    if inc_ik
+                    else 0.0
                 )
-            else:
-                housing_by_tenure[t_code] = housing_pooled_4p
-    elif spec.housing_standard == "hud_fmr":
-        housing_pooled_4p = float(ppm_yr["fmr_2br_monthly"]) * 12.0
-        housing_by_tenure = {1: housing_pooled_4p, 2: housing_pooled_4p, 3: housing_pooled_4p}
-    else:
-        raise ValueError(f"Unknown housing_standard {spec.housing_standard!r}.")
+            )
+        else:
+            housing_by_tenure[t_code] = housing_pooled_4p
 
     core_pooled = (
         food_4p + clothing_4p + telephone_4p + internet_4p + housing_pooled_4p
@@ -701,9 +639,7 @@ def _component_basket_2a2c(
 
 def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
     return (
-        spec.food_standard == "ce_expenditures"
-        and spec.housing_standard == "ce_expenditures"
-        and spec.ce_include_clothing
+        spec.ce_include_clothing
         and spec.ce_include_telephone
         and spec.ce_include_internet
         and spec.ce_include_inkind
@@ -783,127 +719,75 @@ def compute_thresholds(
                 sh[tenure == tc] = float(housing_share_map[tc])
             return sh * mgi + (1.0 - sh)
 
-        if (
-            spec.food_standard == "ce_expenditures"
-            and spec.housing_standard == "ce_expenditures"
-        ):
-            use_harmonized = spec.harmonize_ce_methodology or (
-                not _is_default_bls_ce_basket(spec)
-            )
-            exact_census_ce = (
-                not use_harmonized
-                and spec.is_full_cohabiting_unit
-                and spec.geographic_adjustment == "acs_rent_index"
-                and spec.housing_tenure_split
-                and spec.equivalence_scale == "three_parameter"
-                and anc_yr is None
-            )
-            if exact_census_ce:
-                base = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
-            elif use_harmonized:
-                # Build directly from harmonized BLS CE component means (2019R-2025),
-                # avoiding any 0.83/0.82 double-counting or 2019 pre-ITWG distortion.
-                ref_base = np.empty(len(df), dtype=np.float64)
-                for t_code in (1, 2, 3):
-                    ref_base[tenure == t_code] = comp["total_by_tenure"][t_code]
-                eq = _equivalence_scale_for_unit(ctx, spec)
-                geo = _custom_basket_geo(comp["housing_share_by_tenure"])
-                base = np.round(ref_base * factor * eq * geo)
-            else:
-                bases = load_spm_base_thresholds()
-                mix = comp["tenure_mix"]
-                asec_pooled = sum(
-                    float(mix[t_key]) * bases[target_yr][t_code]
-                    for t_code, t_key in TENURE_CODE_TO_KEY.items()
-                )
-                ref_base = np.empty(len(df), dtype=np.float64)
-                for t_code in (1, 2, 3):
-                    val = (
-                        bases[target_yr][t_code]
-                        if spec.housing_tenure_split
-                        else asec_pooled
-                    )
-                    ref_base[tenure == t_code] = val
-                ref_base = ref_base * factor
-
-                if spec.is_full_cohabiting_unit and spec.geographic_adjustment in (
-                    "acs_rent_index",
-                    "none",
-                ):
-                    cur_base = np.empty(len(df), dtype=np.float64)
-                    for t_code in (1, 2, 3):
-                        cur_base[tenure == t_code] = bases[ref_year][t_code]
-                    t = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64) * (
-                        ref_base / cur_base
-                    )
-                    if spec.geographic_adjustment == "none":
-                        g = df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
-                        t = t / np.where(g > 0, g, 1.0)
-                    if spec.equivalence_scale != "three_parameter":
-                        alt_eq = _equivalence_scale_for_unit(ctx, spec)
-                        spm_eq = df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64)
-                        t = t * (alt_eq / np.where(spm_eq > 0, spm_eq, 1.0))
-                    base = np.round(t)
-                else:
-                    eq = _equivalence_scale_for_unit(ctx, spec)
-                    geo = _apply_geo_factor(df, spec.geographic_adjustment)
-                    base = np.round(ref_base * eq * geo)
-
-        elif spec.housing_standard == "ce_expenditures":
-            # Hybrid: USDA TFP (person age-sex) food + CE housing/other
-            eq = _equivalence_scale_for_unit(ctx, spec)
-            ppm_all = load_ppm_benchmarks()["years"]
-            tfp_scale = (
-                float(ppm_all[str(target_yr)]["tfp_4p_monthly"])
-                / float(ppm_all[str(ref_year)]["tfp_4p_monthly"])
-            ) * factor
-            food_unit = ctx["tfp"] * tfp_scale
-            non_food_unit = comp["non_food_non_housing_4p"] * factor * eq
-            h_4p = np.empty(len(df), dtype=np.float64)
+        use_harmonized = spec.harmonize_ce_methodology or (
+            not _is_default_bls_ce_basket(spec)
+        )
+        exact_census_ce = (
+            not use_harmonized
+            and spec.is_full_cohabiting_unit
+            and spec.geographic_adjustment == "acs_rent_index"
+            and spec.housing_tenure_split
+            and spec.equivalence_scale == "three_parameter"
+            and anc_yr is None
+        )
+        if exact_census_ce:
+            base = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
+        elif use_harmonized:
+            # Build directly from harmonized BLS CE component means (2019R-2025),
+            # avoiding any 0.83/0.82 double-counting or 2019 pre-ITWG distortion.
+            ref_base = np.empty(len(df), dtype=np.float64)
             for t_code in (1, 2, 3):
-                h_4p[tenure == t_code] = comp["housing_by_tenure"][t_code]
-            if spec.geographic_adjustment == "acs_rent_index":
-                mgi = recover_acs_rent_index(
-                    df["SPM_GEOADJ"].to_numpy(dtype=np.float64), tenure, ref_year
-                )
-            elif spec.geographic_adjustment == "alaska_hawaii":
-                fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
-                mgi = np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
-            else:
-                mgi = np.ones(len(df), dtype=np.float64)
-            housing_unit = h_4p * factor * eq * mgi
-            base = np.round(food_unit + non_food_unit + housing_unit)
-
-        else:
-            # HUD FMR housing (via tenure-invariant inverted MGI) + USDA TFP (age-sex) or CE food + CE clothing/phone/internet/other
+                ref_base[tenure == t_code] = comp["total_by_tenure"][t_code]
             eq = _equivalence_scale_for_unit(ctx, spec)
-            if spec.food_standard == "usda_tfp":
-                ppm_all = load_ppm_benchmarks()["years"]
-                tfp_scale = (
-                    float(ppm_all[str(target_yr)]["tfp_4p_monthly"])
-                    / float(ppm_all[str(ref_year)]["tfp_4p_monthly"])
-                ) * factor
-                non_housing = (
-                    ctx["tfp"] * tfp_scale
-                    + comp["non_food_non_housing_4p"] * factor * eq
-                )
-            else:
-                non_housing = comp["non_housing_4p"] * factor * eq
-            housing = (
-                _fmr_housing_need(
-                    df, ctx["nper"], ref_year, target_yr, spec.geographic_adjustment
-                )
-                * factor
+            geo = _custom_basket_geo(comp["housing_share_by_tenure"])
+            base = np.round(ref_base * factor * eq * geo)
+        else:
+            bases = load_spm_base_thresholds()
+            mix = comp["tenure_mix"]
+            asec_pooled = sum(
+                float(mix[t_key]) * bases[target_yr][t_code]
+                for t_code, t_key in TENURE_CODE_TO_KEY.items()
             )
-            base = np.round(non_housing + housing)
+            ref_base = np.empty(len(df), dtype=np.float64)
+            for t_code in (1, 2, 3):
+                val = (
+                    bases[target_yr][t_code]
+                    if spec.housing_tenure_split
+                    else asec_pooled
+                )
+                ref_base[tenure == t_code] = val
+            ref_base = ref_base * factor
+
+            if spec.is_full_cohabiting_unit and spec.geographic_adjustment in (
+                "acs_rent_index",
+                "none",
+            ):
+                cur_base = np.empty(len(df), dtype=np.float64)
+                for t_code in (1, 2, 3):
+                    cur_base[tenure == t_code] = bases[ref_year][t_code]
+                t = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64) * (
+                    ref_base / cur_base
+                )
+                if spec.geographic_adjustment == "none":
+                    g = df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
+                    t = t / np.where(g > 0, g, 1.0)
+                if spec.equivalence_scale != "three_parameter":
+                    alt_eq = _equivalence_scale_for_unit(ctx, spec)
+                    spm_eq = df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64)
+                    t = t * (alt_eq / np.where(spm_eq > 0, spm_eq, 1.0))
+                base = np.round(t)
+            else:
+                eq = _equivalence_scale_for_unit(ctx, spec)
+                geo = _apply_geo_factor(df, spec.geographic_adjustment)
+                base = np.round(ref_base * eq * geo)
     else:
         raise ValueError(
             f"Unknown threshold_structure {spec.threshold_structure!r}."
         )
 
-    # --- Optional orthogonal Health Insurance Need (HIPM & Pilot PPM) ---
+    # --- Optional orthogonal Health Insurance Need (HIPM) ---
     if spec.include_health_insurance_need:
-        cfg = load_ppm_benchmarks()
+        cfg = load_hipm_benchmarks()
         yr_cfg = cfg["years"][str(ref_year)]
         if anc_yr is None:
             h_scale = 1.0
@@ -1010,8 +894,6 @@ def evaluate_measure(
         "label": spec.label,
         "reference_year": int(df["reference_year"].iloc[0]),
         "threshold_structure": spec.threshold_structure,
-        "food_standard": spec.food_standard,
-        "housing_standard": spec.housing_standard,
         "tax_model": spec.tax_model,
         "transfer_source": spec.transfer_source,
         "threshold_multiplier": spec.threshold_multiplier,

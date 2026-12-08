@@ -4,8 +4,8 @@ Runs across CPS ASEC reference years 2021-2025 (survey years 2022-2026):
 - Verifies diff == 0 on every core OPM and SPM microdata identity
 - Computes 10-step OPM -> SPM bridges, 64-coalition Shapley decompositions,
   2021->2025 and 2022->2025 trend divergences, and Table 5 marginal effects
-- Evaluates all built-in presets (OPM, OPM+, SPM, Census experimental
-  variants, HHS FPL, Pilot PPM) and 24-index inflation sweeps
+- Evaluates all built-in presets (OPM, OPM+, SPM, Consistent 2026-Methodology
+  SPM, Census experimental variants, HHS FPL, HIPM) and 24-index inflation sweeps
 - Writes ``povcalc/data/receipt_2021_2025.json``
 - Writes ``web/public/data/summary.json``, ``web/public/data/reference.json``,
   and compact gzipped unit bundles ``web/public/data/units_YYYY.json.gz``
@@ -34,9 +34,9 @@ from povcalc import (
     load_asec_microdata,
     load_ce_components,
     load_fpl_guidelines,
+    load_hipm_benchmarks,
     load_inflation_indices,
     load_opm_threshold_matrices,
-    load_ppm_benchmarks,
     load_spm_base_thresholds,
     verify_microdata_identities,
     write_web_unit_bundle,
@@ -83,7 +83,7 @@ def main() -> None:
     bundle_sizes = {}
     # Accumulators for 3-year pooled state poverty (2023-2025) and 2024-2025 transfer calibration ($B)
     state_acc: dict[str, dict[int, list[float]]] = {
-        m: {f: [0.0, 0.0] for f in FIPS_TO_STATE} for m in ("opm", "spm", "hipm", "ppm_pilot")
+        m: {f: [0.0, 0.0] for f in FIPS_TO_STATE} for m in ("opm", "spm", "hipm")
     }
     cps_transfer_billions: dict[str, dict[str, dict[str, float]]] = {}
 
@@ -155,7 +155,7 @@ def main() -> None:
 
             w_arr = df["weight"].to_numpy(dtype=np.float64)
             fips_arr = df["GESTFIPS"].to_numpy(dtype=np.int64)
-            for m_key in ("opm", "spm", "hipm", "ppm_pilot"):
+            for m_key in ("opm", "spm", "hipm"):
                 sp = PRESETS[m_key]
                 msk = (
                     (df["POV_UNIV"] == 1).to_numpy()
@@ -222,14 +222,13 @@ def main() -> None:
         bundle_sizes[str(ry)] = b_bytes
 
         p = presets_by_year[str(ry)]
-        ppm = p["ppm_pilot"]
         hipm = p["hipm"]
         print(
             f"RY{ry} (n={audit.n_persons:,}, 0-diff=OK, bundle={b_bytes/1e6:.2f} MB): "
             f"OPM={p['opm']['all_pct']:.2f}%, SPM={p['spm']['all_pct']:.2f}%, "
-            f"HIPM={hipm['all_pct']:.2f}%, PPM={ppm['all_pct']:.2f}% "
+            f"HIPM={hipm['all_pct']:.2f}% "
             f"(unins: SPM={p['spm']['uninsured_pct']:.2f}%, "
-            f"HIPM={hipm['uninsured_pct']:.2f}%, PPM={ppm['uninsured_pct']:.2f}%)"
+            f"HIPM={hipm['uninsured_pct']:.2f}%)"
         )
 
     trend_19_25 = compute_trend_divergence(shapleys["2019"], shapleys["2025"])
@@ -284,7 +283,7 @@ def main() -> None:
                     )
                     if state_acc[m_key][f_code][1] > 0
                     else 0.0
-                    for m_key in ("opm", "spm", "hipm", "ppm_pilot")
+                    for m_key in ("opm", "spm", "hipm")
                 },
             }
             for f_code, (abbr, name) in sorted(FIPS_TO_STATE.items(), key=lambda x: x[1][1])
@@ -325,7 +324,7 @@ def main() -> None:
             str(yr): {str(k): v for k, v in d.items()}
             for yr, d in load_spm_base_thresholds().items()
         },
-        "ppm_benchmarks": load_ppm_benchmarks(),
+        "hipm_benchmarks": load_hipm_benchmarks(),
         "ce_components": load_ce_components(),
     }
     (WEB_DATA_DIR / "reference.json").write_text(

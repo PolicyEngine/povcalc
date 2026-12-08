@@ -1132,3 +1132,37 @@ select.clean-select {
   font-weight: 600;
   text-align: right;
 }
+
+/* InfoTip (?) help button inside Wizard cards, section labels, and sidebar controls */
+.pov-infotip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  border-radius: 999px;
+  border: 1px solid var(--border-medium, #cbd5e1);
+  background: var(--background, #ffffff);
+  color: var(--muted-foreground, #64748b);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  vertical-align: middle;
+  transition: border-color 0.12s, color 0.12s, background-color 0.12s;
+}
+
+.pov-infotip-btn:hover,
+.pov-infotip-btn[data-state="open"] {
+  border-color: var(--primary, #0f766e);
+  color: var(--primary, #0f766e);
+  background: #f0fdfa;
+}
+
+.pov-label-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

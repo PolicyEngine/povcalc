@@ -1,88 +1,67 @@
 {
- "source": "Policy-based benchmarks for the Pilot Principal Poverty Measure (PPM), following NASEM (2023) 'An Updated Measure of Poverty: (Re)Drawing the Line' and Hyson, Korenman, & Ellen (Review of Income and Wealth)",
+ "source": "Statutory ACA SLCSP and CMS Medicare schedules for the Health-Inclusive Poverty Measure (HIPM), following Korenman & Remler (2016) and Census Bureau SEHSD HIPM.",
  "notes": [
-  "Food: USDA FNS June Thrifty Food Plan (TFP) individual age-and-sex cost schedule scaled to the statutory June 4-person TFP benchmark with USDA household-size economies of scale (NASEM 2023).",
-  "Housing: HUD/NLIHC population-weighted national average 2-bedroom Fair Market Rent (FMR), annualized (x12), scaled by unit-size bedroom factors and the tenure-invariant ACS Median Gross Rent Index recovered by inverting SPM_GEOADJ.",
-  "Medical care (non-elderly): State-level ACA 2nd-lowest-cost Silver plan (SLCSP) benchmark monthly premium for a 40-year-old across all 50 states and DC (PolicyEngine US / KFF rating-area means, 2019-2025), annualized (x12) and rated by the exact 65-age CMS 3:1 curve (with pure community rating in NY/VT and state curves in MA/DC), enforcing the statutory ACA 3-child (<21) rating cap.",
-  "Medical care (Medicare / 65+): Annual CMS Medicare Part B standard premium + Part D national base beneficiary premium + standard Medigap/MA out-of-pocket protection benchmark.",
-  "Non-premium MOOP caps: Indexed statutory annual ACA individual OOP max ($7,900 in 2019 to $9,200 in 2025), $0 non-premium cap for Medicaid enrollees (MCAID == 1), and indexed Medicare OOP caps ($4,000-$4,600).",
-  "Homeowner implicit net resource flow (public-use ASEC approximation): share of avoided FMR not absorbed by ongoing homeowner outlays (default 0.70 for owners without mortgage, 0.15 for owners with mortgage; configurable in PovertyMeasure)."
+  "Non-elderly health insurance need (HIN): State-level ACA 2nd-lowest-cost Silver plan (SLCSP) age-40 monthly premium across all 50 states and DC (PolicyEngine US / KFF, 2019-2025), annualized (x12) and rated by exact 65-age statutory CMS 3:1 age curves (with state curves for MA 2:1, DC, NY, and VT), enforcing the statutory ACA 3-child (<21) rating cap (45 CFR 147.102).",
+  "Medicare (65+ or MCARE==1) health insurance need (HIN): Annualized statutory CMS Medicare Part B standard monthly premium + CMS Part D national base beneficiary premium.",
+  "Non-premium MOOP caps (insured): Statutory IRS/HHS annual ACA individual OOP maximum ($7,900 in 2019 to $9,200 in 2025) for non-elderly insured, statutory CMS Medicare Advantage mandatory in-network MOOP limit ($6,700 in 2019-2020 to $9,350 in 2025) for Medicare enrollees, and $0 for Medicaid / dual-eligible enrollees (MCAID==1).",
+  "Health insurance premiums subtracted from HIB include both private/other premiums (PHIP_VAL) and Medicare Part B premiums (PEMCPREM), matching SPM_MEDXPNS to $0 across all 1,041,486 CPS ASEC rows (2019-2025)."
  ],
- "housing_size_scale": {
-  "1": 0.78,
-  "2": 0.9,
-  "3": 1.0,
-  "4": 1.0,
-  "5": 1.22,
-  "6": 1.22,
-  "7_plus": 1.4
- },
- "other_needs_multiplier": 0.2,
- "default_homeowner_net_flow_share": {
-  "owner_with_mortgage": 0.15,
-  "owner_without_mortgage": 0.7,
-  "renter": 0.0
- },
- "default_moop_cap_insured": {
-  "non_elderly": 8500,
-  "medicare": 4500
- },
  "years": {
   "2019": {
-   "tfp_4p_monthly": 646.0,
-   "fmr_2br_monthly": 1194.0,
    "aca_silver_40_monthly": 526.73,
-   "medicare_benchmark_annual": 2620.0,
    "aca_oop_max_individual": 7900.0,
-   "medicare_oop_cap_individual": 4000.0
+   "medicare_part_b_monthly": 135.5,
+   "medicare_part_d_base_monthly": 33.19,
+   "medicare_benchmark_annual": 2024.28,
+   "medicare_ma_moop_cap_individual": 6700.0
   },
   "2020": {
-   "tfp_4p_monthly": 676.2,
-   "fmr_2br_monthly": 1246.0,
    "aca_silver_40_monthly": 506.59,
-   "medicare_benchmark_annual": 2750.0,
    "aca_oop_max_individual": 8150.0,
-   "medicare_oop_cap_individual": 4100.0
+   "medicare_part_b_monthly": 144.6,
+   "medicare_part_d_base_monthly": 32.74,
+   "medicare_benchmark_annual": 2128.08,
+   "medicare_ma_moop_cap_individual": 6700.0
   },
   "2021": {
-   "tfp_4p_monthly": 835.57,
-   "fmr_2br_monthly": 1295.0,
    "aca_silver_40_monthly": 490.08,
-   "medicare_benchmark_annual": 2850.0,
    "aca_oop_max_individual": 8550.0,
-   "medicare_oop_cap_individual": 4200.0
+   "medicare_part_b_monthly": 148.5,
+   "medicare_part_d_base_monthly": 33.06,
+   "medicare_benchmark_annual": 2178.72,
+   "medicare_ma_moop_cap_individual": 7550.0
   },
   "2022": {
-   "tfp_4p_monthly": 939.9,
-   "fmr_2br_monthly": 1343.0,
    "aca_silver_40_monthly": 481.57,
-   "medicare_benchmark_annual": 3100.0,
    "aca_oop_max_individual": 8700.0,
-   "medicare_oop_cap_individual": 4300.0
+   "medicare_part_b_monthly": 170.1,
+   "medicare_part_d_base_monthly": 33.37,
+   "medicare_benchmark_annual": 2441.64,
+   "medicare_ma_moop_cap_individual": 7550.0
   },
   "2023": {
-   "tfp_4p_monthly": 973.3,
-   "fmr_2br_monthly": 1486.0,
    "aca_silver_40_monthly": 498.96,
-   "medicare_benchmark_annual": 3050.0,
    "aca_oop_max_individual": 9100.0,
-   "medicare_oop_cap_individual": 4400.0
+   "medicare_part_b_monthly": 164.9,
+   "medicare_part_d_base_monthly": 32.74,
+   "medicare_benchmark_annual": 2371.68,
+   "medicare_ma_moop_cap_individual": 8300.0
   },
   "2024": {
-   "tfp_4p_monthly": 975.0,
-   "fmr_2br_monthly": 1670.0,
    "aca_silver_40_monthly": 521.91,
-   "medicare_benchmark_annual": 3250.0,
    "aca_oop_max_individual": 9450.0,
-   "medicare_oop_cap_individual": 4500.0
+   "medicare_part_b_monthly": 174.7,
+   "medicare_part_d_base_monthly": 34.7,
+   "medicare_benchmark_annual": 2512.8,
+   "medicare_ma_moop_cap_individual": 8850.0
   },
   "2025": {
-   "tfp_4p_monthly": 994.0,
-   "fmr_2br_monthly": 1749.0,
    "aca_silver_40_monthly": 548.75,
-   "medicare_benchmark_annual": 3450.0,
    "aca_oop_max_individual": 9200.0,
-   "medicare_oop_cap_individual": 4600.0
+   "medicare_part_b_monthly": 185.0,
+   "medicare_part_d_base_monthly": 36.78,
+   "medicare_benchmark_annual": 2661.36,
+   "medicare_ma_moop_cap_individual": 9350.0
   }
  },
  "community_rating_fips": [
@@ -664,31 +643,5 @@
    2.236987,
    2.236987
   ]
- },
- "tfp_individual_shares_of_4p": {
-  "child_0_1": 0.11531,
-  "child_2_3": 0.14472,
-  "child_4_5": 0.16147,
-  "child_6_8": 0.20856,
-  "child_9_11": 0.24247,
-  "male_12_13": 0.28322,
-  "male_14_19": 0.29834,
-  "male_20_50": 0.30497,
-  "male_51_70": 0.28118,
-  "male_71_plus": 0.2773,
-  "female_12_13": 0.25309,
-  "female_14_19": 0.25472,
-  "female_20_50": 0.244,
-  "female_51_70": 0.24257,
-  "female_71_plus": 0.23593
- },
- "tfp_size_adjustments": {
-  "1": 1.2,
-  "2": 1.1,
-  "3": 1.05,
-  "4": 1.0,
-  "5": 0.95,
-  "6": 0.95,
-  "7_plus": 0.9
  }
 }

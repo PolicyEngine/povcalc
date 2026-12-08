@@ -5,18 +5,11 @@
  * specification schema; named measures are pure presets over atomic rules.
  */
 
-const HOUSING_SIZE_SCALE = [0, 0.78, 0.9, 1.0, 1.0, 1.22, 1.22];
 const TENURE_CODE_TO_KEY = {
   1: "owner_with_mortgage",
   2: "owner_without_mortgage",
   3: "renter",
 };
-
-function housingSizeScale(nper) {
-  if (nper <= 1) return 0.78;
-  if (nper <= 6) return HOUSING_SIZE_SCALE[nper];
-  return 1.4;
-}
 
 function betsonThreeParam(adults, kids) {
   const a = adults === 0 && kids > 0 ? 1.0 : Math.max(adults, 0);
@@ -65,14 +58,9 @@ export function defaultSpecForPreset(preset) {
     deduct_medical_oop: true,
     deduct_child_support_paid: true,
     include_health_insurance_benefit: false,
-    include_homeowner_net_flow: false,
-    homeowner_mortgage_flow_share: 0.15,
-    homeowner_free_and_clear_flow_share: 0.7,
     tax_model: "census_tax_model",
     transfer_source: "reported_receipt",
     threshold_structure: "component_basket",
-    food_standard: "ce_expenditures",
-    housing_standard: "ce_expenditures",
     ce_include_clothing: true,
     ce_include_telephone: true,
     ce_include_internet: true,
@@ -139,23 +127,6 @@ export function defaultSpecForPreset(preset) {
       include_health_insurance_need: true,
     };
   }
-  if (preset === "ppm") {
-    return {
-      ...afterTaxDefaults,
-      deduct_medical_oop: false,
-      include_health_insurance_benefit: true,
-      include_homeowner_net_flow: true,
-      threshold_structure: "component_basket",
-      food_standard: "usda_tfp",
-      housing_standard: "hud_fmr",
-      ce_include_clothing: true,
-      ce_include_telephone: true,
-      ce_include_internet: true,
-      other_needs_multiplier: 1.2,
-      include_health_insurance_need: true,
-      housing_tenure_split: false,
-    };
-  }
   return { ...afterTaxDefaults };
 }
 
@@ -182,8 +153,6 @@ export function requiresCohabitingUnit(spec) {
 
 function isDefaultBlsCeBasket(spec) {
   return (
-    spec.food_standard === "ce_expenditures" &&
-    spec.housing_standard === "ce_expenditures" &&
     spec.ce_include_clothing &&
     spec.ce_include_telephone &&
     spec.ce_include_internet &&
@@ -197,47 +166,34 @@ function componentBasket2a2c(refData, yearStr, spec) {
   const ceYr = refData.ce_components.years[yearStr];
   const p = ceYr.pooled;
   const bt = ceYr.by_tenure;
-  const ppmYr = refData.ppm_benchmarks.years[yearStr];
 
   const share = Number(spec.ce_reference_share);
   const mult = Number(spec.other_needs_multiplier);
   const incIk = Boolean(spec.ce_include_inkind);
 
-  const food4p =
-    spec.food_standard === "usda_tfp"
-      ? ppmYr.tfp_4p_monthly * 12.0
-      : share * (p.food + (incIk ? p.nslp + p.wic : 0.0));
-
+  const food4p = share * (p.food + (incIk ? p.nslp + p.wic : 0.0));
   const clothing4p = spec.ce_include_clothing ? share * p.clothing : 0.0;
   const telephone4p = spec.ce_include_telephone ? share * p.telephone : 0.0;
   const internet4p = spec.ce_include_internet
     ? share * (p.internet + (incIk ? p.broadband : 0.0))
     : 0.0;
 
-  let housingPooled4p = 0.0;
+  const housingPooled4p =
+    share *
+    (p.shelter +
+      p.utilities +
+      (incIk ? p.liheap + p.rental_assistance : 0.0));
   const housingByTenure = { 1: 0, 2: 0, 3: 0 };
-  if (spec.housing_standard === "hud_fmr") {
-    housingPooled4p = ppmYr.fmr_2br_monthly * 12.0;
-    housingByTenure[1] = housingPooled4p;
-    housingByTenure[2] = housingPooled4p;
-    housingByTenure[3] = housingPooled4p;
-  } else {
-    housingPooled4p =
-      share *
-      (p.shelter +
-        p.utilities +
-        (incIk ? p.liheap + p.rental_assistance : 0.0));
-    for (const tCode of [1, 2, 3]) {
-      const tKey = TENURE_CODE_TO_KEY[tCode];
-      if (spec.housing_tenure_split) {
-        housingByTenure[tCode] =
-          share *
-          (bt[tKey].shelter +
-            bt[tKey].utilities +
-            (incIk ? bt[tKey].liheap + bt[tKey].rental_assistance : 0.0));
-      } else {
-        housingByTenure[tCode] = housingPooled4p;
-      }
+  for (const tCode of [1, 2, 3]) {
+    const tKey = TENURE_CODE_TO_KEY[tCode];
+    if (spec.housing_tenure_split) {
+      housingByTenure[tCode] =
+        share *
+        (bt[tKey].shelter +
+          bt[tKey].utilities +
+          (incIk ? bt[tKey].liheap + bt[tKey].rental_assistance : 0.0));
+    } else {
+      housingByTenure[tCode] = housingPooled4p;
     }
   }
 
@@ -329,7 +285,6 @@ export function evaluateBundle(bundle, refData, spec) {
   const wOther = u.w_other || null;
   const wMetro = u.w_metro || null;
   const wNonMetro = u.w_nonmetro || null;
-  const tfpArr = u.tfp || null;
   const tenArr = u.ten;
   const fipsArr = u.fips;
   const nperArr = u.nper;
@@ -363,12 +318,9 @@ export function evaluateBundle(bundle, refData, spec) {
       renter: 0.43,
     };
 
-  const polYr = refData.ppm_benchmarks.years[yrStr];
-  const polTarget = refData.ppm_benchmarks.years[targetYrStr];
-  const fmrCurAnnual = polYr.fmr_2br_monthly * 12.0;
-  const fmrTargetAnnual = polTarget.fmr_2br_monthly * 12.0 * infFactor;
-  const tfpScale =
-    (polTarget.tfp_4p_monthly / polYr.tfp_4p_monthly) * infFactor;
+  const hipmRef = refData.hipm_benchmarks || refData.ppm_benchmarks;
+  const polYr = hipmRef.years[yrStr];
+  const polTarget = hipmRef.years[targetYrStr];
   const healthNeedScale = ancYr
     ? (polTarget.aca_silver_40_monthly / polYr.aca_silver_40_monthly) * infFactor
     : 1.0;
@@ -380,17 +332,11 @@ export function evaluateBundle(bundle, refData, spec) {
 
   const useHarmonizedCe =
     spec.threshold_structure === "component_basket" &&
-    spec.food_standard === "ce_expenditures" &&
-    spec.housing_standard === "ce_expenditures" &&
     (Boolean(spec.harmonize_ce_methodology) || !isDefaultBlsCeBasket(spec));
 
   let asecPooledTarget = 0.0;
   const ceRefBaseByTen = { 1: 0, 2: 0, 3: 0 };
-  if (
-    comp &&
-    spec.food_standard === "ce_expenditures" &&
-    spec.housing_standard === "ce_expenditures"
-  ) {
+  if (comp) {
     asecPooledTarget =
       comp.mix.owner_with_mortgage * ceBaseTarget["1"] +
       comp.mix.owner_without_mortgage * ceBaseTarget["2"] +
@@ -594,16 +540,10 @@ export function evaluateBundle(bundle, refData, spec) {
     }
 
     if (spec.include_health_insurance_benefit) {
-      res += Math.max(u.hib[i] - u.prem[i], 0.0) - u.nonprem[i];
+      res += u.hib[i] - u.prem[i] - u.nonprem[i];
     }
 
     const ten = tenArr[i];
-    if (spec.include_homeowner_net_flow) {
-      const fmrUnit = fmrCurAnnual * housingSizeScale(nperArr[i]) * mgiMultAt(i);
-      if (ten === 1) res += fmrUnit * spec.homeowner_mortgage_flow_share;
-      else if (ten === 2)
-        res += fmrUnit * spec.homeowner_free_and_clear_flow_share;
-    }
 
     // 2. Threshold
     let baseThresh = 0;
@@ -642,60 +582,37 @@ export function evaluateBundle(bundle, refData, spec) {
       }
       if (ancYr && ancYr !== yr) baseThresh = Math.round(baseThresh * infFactor);
     } else if (spec.threshold_structure === "component_basket") {
-      if (
-        spec.food_standard === "ce_expenditures" &&
-        spec.housing_standard === "ce_expenditures"
-      ) {
-        if (isExactCensusCe) {
-          baseThresh = u.ce_thresh[i];
-        } else if (useHarmonizedCe) {
-          const targetB = ceRefBaseByTen[ten];
-          let gCustom = geoMultAt(i);
-          if (spec.geographic_adjustment === "acs_rent_index") {
-            const sh = comp.housingShareByTenure[ten];
-            gCustom = sh * mgiMultAt(i) + (1.0 - sh);
-          }
-          baseThresh = Math.round(targetB * eqScaleAt(i) * gCustom);
-        } else {
-          const targetB = ceRefBaseByTen[ten];
-          if (
-            useCohab &&
-            (spec.geographic_adjustment === "acs_rent_index" ||
-              spec.geographic_adjustment === "none")
-          ) {
-            const curB = ceBaseCur[String(ten)];
-            let t = u.ce_thresh[i] * (targetB / curB);
-            if (spec.geographic_adjustment === "none") {
-              const g = geo10k[i] / 10000.0;
-              if (g > 0) t /= g;
-            }
-            if (spec.equivalence_scale !== "three_parameter") {
-              const spmEq = u.eq10k[i] / 10000.0;
-              if (spmEq > 0) t *= eqScaleAt(i) / spmEq;
-            }
-            baseThresh = Math.round(t);
-          } else {
-            baseThresh = Math.round(targetB * eqScaleAt(i) * geoMultAt(i));
-          }
+      if (isExactCensusCe) {
+        baseThresh = u.ce_thresh[i];
+      } else if (useHarmonizedCe) {
+        const targetB = ceRefBaseByTen[ten];
+        let gCustom = geoMultAt(i);
+        if (spec.geographic_adjustment === "acs_rent_index") {
+          const sh = comp.housingShareByTenure[ten];
+          gCustom = sh * mgiMultAt(i) + (1.0 - sh);
         }
-      } else if (spec.housing_standard === "ce_expenditures") {
-        const eq = eqScaleAt(i);
-        const foodUnit = tfpArr
-          ? tfpArr[i] * tfpScale
-          : comp.food4p * infFactor * eq;
-        const nonFoodUnit = comp.nonFoodNonHousing4p * infFactor * eq;
-        const housingUnit =
-          comp.housingByTenure[ten] * infFactor * eq * mgiMultAt(i);
-        baseThresh = Math.round(foodUnit + nonFoodUnit + housingUnit);
+        baseThresh = Math.round(targetB * eqScaleAt(i) * gCustom);
       } else {
-        const eq = eqScaleAt(i);
-        const nonHousing =
-          spec.food_standard === "usda_tfp" && tfpArr
-            ? tfpArr[i] * tfpScale + comp.nonFoodNonHousing4p * infFactor * eq
-            : comp.nonHousing4p * infFactor * eq;
-        const housing =
-          fmrTargetAnnual * housingSizeScale(nperArr[i]) * mgiMultAt(i);
-        baseThresh = Math.round(nonHousing + housing);
+        const targetB = ceRefBaseByTen[ten];
+        if (
+          useCohab &&
+          (spec.geographic_adjustment === "acs_rent_index" ||
+            spec.geographic_adjustment === "none")
+        ) {
+          const curB = ceBaseCur[String(ten)];
+          let t = u.ce_thresh[i] * (targetB / curB);
+          if (spec.geographic_adjustment === "none") {
+            const g = geo10k[i] / 10000.0;
+            if (g > 0) t /= g;
+          }
+          if (spec.equivalence_scale !== "three_parameter") {
+            const spmEq = u.eq10k[i] / 10000.0;
+            if (spmEq > 0) t *= eqScaleAt(i) / spmEq;
+          }
+          baseThresh = Math.round(t);
+        } else {
+          baseThresh = Math.round(targetB * eqScaleAt(i) * geoMultAt(i));
+        }
       }
     }
 
@@ -884,12 +801,7 @@ export function generatePythonSnippetFromSpec(
       overrides.push(`    ${k}=${val},`);
     }
   }
-  const presetKey =
-    baseName === "fpl"
-      ? "fpl_100pct"
-      : baseName === "ppm"
-        ? "ppm_pilot"
-        : baseName;
+  const presetKey = baseName === "fpl" ? "fpl_100pct" : baseName;
   const body =
     overrides.length > 0
       ? `PovertyMeasure.from_preset(\n    "${presetKey}",\n${overrides.join("\n")}\n)`
@@ -941,17 +853,12 @@ end`;
   if (spec.transfer_source === "policyengine")
     unsupported.push('transfer_source="policyengine"');
   if (spec.include_health_insurance_benefit || spec.include_health_insurance_need)
-    unsupported.push("HIPM/PPM ACA SLCSP & Medicare health-inclusive accounting");
-  if (spec.include_homeowner_net_flow)
-    unsupported.push("Pilot PPM implicit homeowner net flow");
+    unsupported.push("HIPM statutory ACA SLCSP & CMS Medicare health-inclusive accounting");
   if (
     spec.threshold_structure === "component_basket" &&
-    (spec.food_standard !== "ce_expenditures" ||
-      spec.housing_standard !== "ce_expenditures" ||
-      spec.harmonize_ce_methodology ||
-      !isDefaultBlsCeBasket(spec))
+    (spec.harmonize_ce_methodology || !isDefaultBlsCeBasket(spec))
   ) {
-    unsupported.push("custom CE component basket / USDA TFP / HUD FMR");
+    unsupported.push("custom BLS CE component basket / shares");
   }
   const warnBlock =
     unsupported.length > 0
@@ -982,5 +889,5 @@ gen byte poor = (PERLIS == 1) if POV_UNIV == 1
 summarize poor [aw=pwgt] if POV_UNIV == 1`
 }
 * For the complete standalone .do file with every atomic toggle:
-*   python -c 'from povcalc import PovertyMeasure, generate_stata_do; print(generate_stata_do(${activePreset ? `PovertyMeasure.from_preset("${activePreset === "fpl" ? "fpl_100pct" : activePreset === "ppm" ? "ppm_pilot" : activePreset}")` : "spec"}, ${year}, mode="native"))'`;
+*   python -c 'from povcalc import PovertyMeasure, generate_stata_do; print(generate_stata_do(${activePreset ? `PovertyMeasure.from_preset("${activePreset === "fpl" ? "fpl_100pct" : activePreset}")` : "spec"}, ${year}, mode="native"))'`;
 }

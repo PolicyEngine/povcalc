@@ -19,7 +19,7 @@ from .reference import (
     inflation_factor,
     load_ce_components,
     load_fpl_guidelines,
-    load_ppm_benchmarks,
+    load_hipm_benchmarks,
     load_spm_base_thresholds,
     lookup_opm_thresholds,
     recover_acs_rent_index,
@@ -87,16 +87,9 @@ def _betson_three_param(adults: np.ndarray, kids: np.ndarray) -> np.ndarray:
     )
 
 
-def _housing_size_scale(nper: np.ndarray) -> np.ndarray:
-    lut = np.array([0.78, 0.78, 0.90, 1.00, 1.00, 1.22, 1.22], dtype=np.float64)
-    return np.where(nper <= 6, lut[np.clip(nper, 0, 6)], 1.40)
-
-
 def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
     return (
-        spec.food_standard == "ce_expenditures"
-        and spec.housing_standard == "ce_expenditures"
-        and spec.ce_include_clothing
+        spec.ce_include_clothing
         and spec.ce_include_telephone
         and spec.ce_include_internet
         and spec.ce_include_inkind
@@ -220,7 +213,7 @@ def evaluate_microcosm_measure(
         hib = np.asarray(u["hib"], dtype=np.float64)
         prem = np.asarray(u["prem"], dtype=np.float64)
         nonprem = np.asarray(u["nonprem"], dtype=np.float64)
-        res += np.maximum(hib - prem, 0.0) - nonprem
+        res += (hib - prem) - nonprem
     if spec.deduct_medical_oop:
         res -= np.asarray(u["moop"], dtype=np.float64)
 
@@ -235,37 +228,19 @@ def evaluate_microcosm_measure(
     )
     mult = float(spec.threshold_multiplier)
 
-    ppm_cfg = load_ppm_benchmarks()
-    ppm_cur = ppm_cfg["years"][yr_str]
-    ppm_target = ppm_cfg["years"][target_yr_str]
+    hipm_cfg = load_hipm_benchmarks()
+    hipm_cur = hipm_cfg["years"][yr_str]
+    hipm_target = hipm_cfg["years"][target_yr_str]
     ce_comp = load_ce_components()
     ce_bases = load_spm_base_thresholds()
-    fmr_cur = float(ppm_cur["fmr_2br_monthly"]) * 12.0
-    fmr_target = float(ppm_target["fmr_2br_monthly"]) * 12.0 * inf_fac
 
     mgi = recover_acs_rent_index(geo, ten, yr)
     if spec.geographic_adjustment == "none":
         geo_mult = np.ones_like(geo)
-        fmr_geo = np.ones_like(geo)
     elif spec.geographic_adjustment == "acs_rent_index":
         geo_mult = geo
-        fmr_geo = mgi
     else:
         geo_mult = np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
-        fmr_geo = geo_mult
-
-    if spec.include_homeowner_net_flow:
-        fmr_unit = fmr_cur * _housing_size_scale(nper) * fmr_geo
-        net_flow = np.where(
-            ten == 1,
-            float(spec.homeowner_mortgage_flow_share) * fmr_unit,
-            np.where(
-                ten == 2,
-                float(spec.homeowner_free_and_clear_flow_share) * fmr_unit,
-                0.0,
-            ),
-        )
-        res += net_flow
 
     if spec.equivalence_scale == "three_parameter":
         eq = (
@@ -327,11 +302,7 @@ def evaluate_microcosm_measure(
         omult = float(spec.other_needs_multiplier)
         inc_ik = bool(spec.ce_include_inkind)
 
-        food4p = (
-            float(ppm_target["tfp_4p_monthly"]) * 12.0
-            if spec.food_standard == "usda_tfp"
-            else share * (p["food"] + (p["nslp"] + p["wic"] if inc_ik else 0.0))
-        )
+        food4p = share * (p["food"] + (p["nslp"] + p["wic"] if inc_ik else 0.0))
         cloth4p = share * p["clothing"] if spec.ce_include_clothing else 0.0
         tel4p = share * p["telephone"] if spec.ce_include_telephone else 0.0
         net4p = (
@@ -340,25 +311,21 @@ def evaluate_microcosm_measure(
             else 0.0
         )
 
-        if spec.housing_standard == "hud_fmr":
-            h_pool = float(ppm_target["fmr_2br_monthly"]) * 12.0
-            h_by_ten = {1: h_pool, 2: h_pool, 3: h_pool}
-        else:
-            h_pool = share * (
-                p["shelter"]
-                + p["utilities"]
-                + (p["liheap"] + p["rental_assistance"] if inc_ik else 0.0)
-            )
-            h_by_ten = {}
-            for tc, tk in _TENURE_CODE_TO_KEY.items():
-                if spec.housing_tenure_split:
-                    h_by_ten[tc] = share * (
-                        bt[tk]["shelter"]
-                        + bt[tk]["utilities"]
-                        + (bt[tk]["liheap"] + bt[tk]["rental_assistance"] if inc_ik else 0.0)
-                    )
-                else:
-                    h_by_ten[tc] = h_pool
+        h_pool = share * (
+            p["shelter"]
+            + p["utilities"]
+            + (p["liheap"] + p["rental_assistance"] if inc_ik else 0.0)
+        )
+        h_by_ten = {}
+        for tc, tk in _TENURE_CODE_TO_KEY.items():
+            if spec.housing_tenure_split:
+                h_by_ten[tc] = share * (
+                    bt[tk]["shelter"]
+                    + bt[tk]["utilities"]
+                    + (bt[tk]["liheap"] + bt[tk]["rental_assistance"] if inc_ik else 0.0)
+                )
+            else:
+                h_by_ten[tc] = h_pool
 
         core_pool = food4p + cloth4p + tel4p + net4p + h_pool
         other4p = (omult - 1.0) * core_pool
@@ -370,63 +337,43 @@ def evaluate_microcosm_measure(
             for tc in (1, 2, 3)
         }
 
-        if spec.food_standard == "ce_expenditures" and spec.housing_standard == "ce_expenditures":
-            if use_harmonized:
-                ref_base = np.empty(len(ten), dtype=np.float64)
-                sh_arr = np.empty(len(ten), dtype=np.float64)
-                for tc in (1, 2, 3):
-                    ref_base[ten == tc] = total_by_ten[tc] * inf_fac
-                    sh_arr[ten == tc] = h_share_by_ten[tc]
-                geo_h = (
-                    sh_arr * mgi + (1.0 - sh_arr)
-                    if spec.geographic_adjustment == "acs_rent_index"
-                    else geo_mult
-                )
-                thresh = np.round(ref_base * eq * geo_h)
-            else:
-                mix = ce_yr["tenure_mix"]
-                base_c = ce_bases[yr]
-                base_t = ce_bases[target_yr]
-                asec_pool = sum(mix[_TENURE_CODE_TO_KEY[tc]] * base_t[tc] for tc in (1, 2, 3))
-                ref_base = np.empty(len(ten), dtype=np.float64)
-                cur_base = np.empty(len(ten), dtype=np.float64)
-                for tc in (1, 2, 3):
-                    val = (base_t[tc] if spec.housing_tenure_split else asec_pool) * inf_fac
-                    ref_base[ten == tc] = val
-                    cur_base[ten == tc] = base_c[tc]
-                if use_cohab and spec.geographic_adjustment in ("acs_rent_index", "none"):
-                    t_arr = np.asarray(u["ce_thresh"], dtype=np.float64) * (ref_base / cur_base)
-                    if spec.geographic_adjustment == "none":
-                        t_arr = np.where(geo > 0, t_arr / geo, t_arr)
-                    if spec.equivalence_scale != "three_parameter":
-                        spm_eq = np.asarray(u["eq10k"], dtype=np.float64) / 10000.0
-                        t_arr = np.where(spm_eq > 0, t_arr * (eq / spm_eq), t_arr)
-                    thresh = np.round(t_arr)
-                else:
-                    thresh = np.round(ref_base * eq * geo_mult)
-        elif spec.housing_standard == "hud_fmr":
-            if spec.food_standard == "usda_tfp" and "tfp" in u:
-                tfp_scale = (float(ppm_target["tfp_4p_monthly"]) / float(ppm_cur["tfp_4p_monthly"])) * inf_fac
-                non_h_unit = np.asarray(u["tfp"], dtype=np.float64) * tfp_scale + non_food_non_h4p * inf_fac * eq
-            else:
-                non_h_unit = non_housing4p * inf_fac * eq
-            h_unit = fmr_target * _housing_size_scale(nper) * fmr_geo
-            thresh = np.round(non_h_unit + h_unit)
-        else:
-            tfp_scale = (float(ppm_target["tfp_4p_monthly"]) / float(ppm_cur["tfp_4p_monthly"])) * inf_fac
-            food_unit = (
-                np.asarray(u["tfp"], dtype=np.float64) * tfp_scale
-                if "tfp" in u
-                else food4p * inf_fac * eq
-            )
-            h_4p = np.empty(len(ten), dtype=np.float64)
+        if use_harmonized:
+            ref_base = np.empty(len(ten), dtype=np.float64)
+            sh_arr = np.empty(len(ten), dtype=np.float64)
             for tc in (1, 2, 3):
-                h_4p[ten == tc] = h_by_ten[tc]
-            thresh = np.round(food_unit + non_food_non_h4p * inf_fac * eq + h_4p * inf_fac * eq * fmr_geo)
+                ref_base[ten == tc] = total_by_ten[tc] * inf_fac
+                sh_arr[ten == tc] = h_share_by_ten[tc]
+            geo_h = (
+                sh_arr * mgi + (1.0 - sh_arr)
+                if spec.geographic_adjustment == "acs_rent_index"
+                else geo_mult
+            )
+            thresh = np.round(ref_base * eq * geo_h)
+        else:
+            mix = ce_yr["tenure_mix"]
+            base_c = ce_bases[yr]
+            base_t = ce_bases[target_yr]
+            asec_pool = sum(mix[_TENURE_CODE_TO_KEY[tc]] * base_t[tc] for tc in (1, 2, 3))
+            ref_base = np.empty(len(ten), dtype=np.float64)
+            cur_base = np.empty(len(ten), dtype=np.float64)
+            for tc in (1, 2, 3):
+                val = (base_t[tc] if spec.housing_tenure_split else asec_pool) * inf_fac
+                ref_base[ten == tc] = val
+                cur_base[ten == tc] = base_c[tc]
+            if use_cohab and spec.geographic_adjustment in ("acs_rent_index", "none"):
+                t_arr = np.asarray(u["ce_thresh"], dtype=np.float64) * (ref_base / cur_base)
+                if spec.geographic_adjustment == "none":
+                    t_arr = np.where(geo > 0, t_arr / geo, t_arr)
+                if spec.equivalence_scale != "three_parameter":
+                    spm_eq = np.asarray(u["eq10k"], dtype=np.float64) / 10000.0
+                    t_arr = np.where(spm_eq > 0, t_arr * (eq / spm_eq), t_arr)
+                thresh = np.round(t_arr)
+            else:
+                thresh = np.round(ref_base * eq * geo_mult)
 
     if spec.include_health_insurance_need:
         health_scale = (
-            (float(ppm_target["aca_silver_40_monthly"]) / float(ppm_cur["aca_silver_40_monthly"]))
+            (float(hipm_target["aca_silver_40_monthly"]) / float(hipm_cur["aca_silver_40_monthly"]))
             * inf_fac
             if anc_yr is not None
             else 1.0
