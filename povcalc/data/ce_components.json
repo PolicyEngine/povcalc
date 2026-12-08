@@ -1,5 +1,5 @@
 {
- "source": "Official BLS Consumer Expenditure Survey (CE) 47th-53rd percentile band component means for 2-adult, 2-child reference units (2019 Revised-2025), reconstructed to <$0.0005 from BLS spm_shares.xlsx and spm_thresholds.xlsx.",
+ "source": "BLS Consumer Expenditure Survey (CE) 47th-53rd percentile band component means for 2-adult, 2-child reference units (2019 Revised-2025), backed out of BLS's published spm_shares.xlsx and spm_thresholds.xlsx to within $0.0005. Because they come from BLS's own tables, they reproduce BLS's published thresholds by construction; they are not estimated from CE microdata.",
  "default_reference_share": 0.82,
  "pre_2026_reference_share": 0.83,
  "legacy_p33_equivalent_share": 0.86,

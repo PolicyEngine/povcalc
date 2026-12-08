@@ -53,7 +53,7 @@ const STARTING_CARDS = [
       "Adds statutory ACA SLCSP / CMS Medicare health insurance need to the threshold and net health insurance value to resources instead of subtracting MOOP.",
     info: {
       concept: "Korenman–Remler / Census SEHSD framework treating health insurance as both a basic need in the threshold and a resource for the insured.",
-      method: "51-state ACA SLCSP (exact 65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap), CMS Medicare Part B+D base premiums, actual PHIP_VAL+PEMCPREM premiums, statutory ACA/CMS MA OOP caps, and $0 Medicaid cap. Tracks Census internal HIPM within 0.00–0.14 pp (2022–2024).",
+      method: "51-state ACA SLCSP (exact 65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap), CMS Medicare Part B+D base premiums, actual PHIP_VAL+PEMCPREM premiums, statutory ACA/CMS MA OOP caps, and $0 Medicaid cap. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024).",
     },
   },
   {
@@ -352,7 +352,7 @@ export function Wizard({
   canReset = false,
   onDone,
 }) {
-  const peVer = versions?.policyengine_us || "1.822.5";
+  const peVer = versions?.policyengine_us || "1.822.5 (unreleased dev build cae6fc2)";
   const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
   const mcBuild = versions?.microcosm_build || "populace-us-2024-spm-20260915";
   const [showCashDetails, setShowCashDetails] = useState(false);
@@ -915,7 +915,7 @@ export function Wizard({
                   description="Adds statutory ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction)."
                   info={{
                     concept: "Korenman–Remler / Census SEHSD Health-Inclusive Poverty Measure: values health insurance coverage in resources and adds basic coverage need to the threshold.",
-                    method: "51-state ACA SLCSP age-40 premiums rated by exact 65-age CMS + MA/DC/NY/VT curves (3-child <21 cap); CMS Medicare Part B+D base premiums for 65+/Medicare; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP capped at statutory ACA OOP max, CMS MA MOOP cap, or $0 for Medicaid. Matches Census internal HIPM within 0.00–0.14 pp (2022–2024); uses state-average SLCSP because county is suppressed for ~40% of CPS PUMF.",
+                    method: "51-state ACA SLCSP age-40 premiums rated by exact 65-age CMS + MA/DC/NY/VT curves (3-child <21 cap); CMS Medicare Part B+D base premiums for 65+/Medicare; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP capped at statutory ACA OOP max, CMS MA MOOP cap, or $0 for Medicaid. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for ~40% of CPS PUMF.",
                   }}
                   onClick={() => {
                     const nextOn = !(
@@ -954,7 +954,7 @@ export function Wizard({
                 <InfoTip
                   title="Threshold structure"
                   concept="How the baseline poverty line is constructed before equivalence scaling and geographic adjustment."
-                  method="Component basket uses exact BLS CE FCSUti means reconstructed to <$0.0005 from spm_shares.xlsx & spm_thresholds.xlsx. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
+                  method="Component basket uses BLS CE FCSUti means backed out of BLS's published spm_shares.xlsx & spm_thresholds.xlsx. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1278,7 +1278,7 @@ export function WizardSummary({
   onEditStep,
   onSwitchAllControls,
 }) {
-  const peVer = versions?.policyengine_us || "1.822.5";
+  const peVer = versions?.policyengine_us || "1.822.5 (unreleased dev build cae6fc2)";
   const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
   const presetLabel = variantSelect
     ? variantPresets[variantSelect]?.label || variantSelect
