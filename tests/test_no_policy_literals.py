@@ -22,6 +22,7 @@ FIRST_PERSON = "gov.hhs.fpg.first_person."
 ADDITIONAL_PERSON = "gov.hhs.fpg.additional_person."
 PE_GENERATOR = "scripts/build_pe_parameters.py"
 DATA_DIRECTORY = "povcalc/data"
+WEB_DIRECTORY = "web/src"
 PE_PARAMETERS = "povcalc/data/pe_parameters.json"
 HIPM_BENCHMARKS = "povcalc/data/hipm_benchmarks.json"
 METHODS = "povcalc/data/methods.json"
@@ -39,6 +40,23 @@ DATA_SKIPS = {
         "Model output that scripts/build_all_artifacts.py writes; over 1 MB."
     ),
 }
+# The file types the guard reads in each tree that can hold policy data:
+# the value scan reads JSON and the code scans read Python and browser code.
+# CSS holds styles only. Any other file there, such as YAML, TOML or CSV,
+# fails until it moves to JSON or REVIEWED_DATA_FILES lists it.
+READ_SUFFIXES = {
+    DATA_DIRECTORY: {".json", ".py"},
+    WEB_DIRECTORY: {
+        ".json",
+        ".css",
+        *(f".{extension}" for extension in WEB_CODE_EXTENSIONS),
+    },
+}
+# Files in those trees that no scan reads, each reviewed to hold no policy
+# values, with the reason.
+REVIEWED_DATA_FILES: dict[str, str] = {}
+# Operating-system metadata, never data.
+SYSTEM_FILES = {".DS_Store"}
 PAPER = "paper/us-poverty-measurement.qmd"
 APP = "web/src/App.jsx"
 WIZARD = "web/src/components/Wizard.jsx"
@@ -351,20 +369,53 @@ HIPM_PYTHON_EXPRESSIONS = {
     ),
 }
 
-# A number ends at a percent sign or word, an "x" multiplier suffix, or a
-# character that cannot continue it.
-NUMBER = re.compile(
-    r"(?<![\w.])(?P<number>"
-    r"(?:\d{1,3}(?:,\d{3})+|\d[\d_]*)(?:\.[\d_]+)?|\.[\d_]+"
-    r")(?P<exponent>[eE][+-]?[\d_]+)?"
+PROSE_DIGITS = r"\d{1,3}(?:,\d{3})+|\d[\d_]*"
+CODE_DIGITS = r"\d[\d_]*"
+
+
+def _unsigned_number(digits: str) -> str:
+    """Return a regex for a number whose integer part matches ``digits``."""
+    return (
+        rf"(?P<number>(?:{digits})(?:\.[\d_]+)?|\.[\d_]+)"
+        r"(?P<exponent>[eE][+-]?[\d_]+)?"
+    )
+
+
+# A number in text ends at a percent sign or word, an "x" multiplier
+# suffix, or a character that cannot continue it.
+NUMBER_END = (
     r"(?:(?P<percent>\\?%|(?i:\s*per\s*cent)\b)|[xX](?!\w)|(?!\w|\.\d))"
 )
+# Prose groups thousands with commas, as in "$31,200".
+NUMBER = re.compile(rf"(?<![\w.]){_unsigned_number(PROSE_DIGITS)}{NUMBER_END}")
+# Neither JavaScript nor Python allows a comma in a numeric literal, so code
+# reads "[130,185]" as two numbers.
+CODE_NUMBER = re.compile(
+    rf"(?<![\w.]){_unsigned_number(CODE_DIGITS)}{NUMBER_END}"
+)
+# A JSON string that holds nothing but a number, such as "130" or "1,300".
+PURE_NUMBER = re.compile(rf"\s*[+-]?{_unsigned_number(PROSE_DIGITS)}\s*")
 # A wrapped line can leave "percent" at the start of the next line.
 LINE_STARTS_WITH_PERCENT = re.compile(r"\s*(?i:per\s*cent)\b")
 JS_FUNCTION = re.compile(
     r"^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+(\w+)\s*\("
 )
 MD_HEADING = re.compile(r"^#{1,6}\s+(.+)")
+FAILURE_HELP = """\
+How to fix these:
+- A "file:line (scope): value in source" line is a number that equals a
+  PolicyEngine US policy value. A policy value must come from
+  povcalc/data/pe_parameters.json, which scripts/build_pe_parameters.py
+  generates: read it with povcalc.reference.pe_parameter in Python or
+  refData.pe_parameters in the browser instead of typing it.
+- If the number only coincides with a policy value, such as a count, a
+  chart size or an index level, allowlist that one site: add an
+  ExceptionSite to ALLOWLIST in tests/test_no_policy_literals.py with its
+  file, scope, value, a source fragment from the line, and a reason that
+  says why the match is a coincidence.
+- An "expected N occurrence(s)" line means an ExceptionSite no longer
+  matches the code: correct its count, or delete it once the value is gone.
+"""
 
 
 @dataclass(frozen=True)
@@ -373,8 +424,8 @@ class DenyRule:
 
     With ``percent_points`` set, the rule also denies the multipliers and
     ratios written as percentage points, such as 130 for 1.3 or 125 for an
-    AK ratio. Code scans set it; prose and data scans read percentages only
-    where a percent sign or word marks them.
+    AK ratio. Code scans and JSON numbers set it; the paper and other JSON
+    strings read percentages only where a percent sign or word marks them.
     """
 
     values: frozenset[int | float]
@@ -457,11 +508,22 @@ def _deny_rule() -> DenyRule:
     )
 
 
-def _numbers_in_text(source: str):
-    for match in NUMBER.finditer(source):
-        number = match["number"].replace(",", "")
-        value = float(number + (match["exponent"] or ""))
+def _number_value(match: re.Match[str]) -> float:
+    number = match["number"].replace(",", "")
+    return float(number + (match["exponent"] or ""))
+
+
+def _numbers_in_text(source: str, pattern: re.Pattern[str]):
+    """Yield the numbers ``pattern`` finds, reading percentages as fractions."""
+    for match in pattern.finditer(source):
+        value = _number_value(match)
         yield value / 100 if match["percent"] else value
+
+
+def _pure_number(text: str) -> float | None:
+    """Return the number a string holds when it holds nothing else."""
+    match = PURE_NUMBER.fullmatch(text)
+    return None if match is None else _number_value(match)
 
 
 class PythonLiterals(ast.NodeVisitor):
@@ -518,7 +580,7 @@ class PythonLiterals(ast.NodeVisitor):
                     Literal(self.file, scope, node.value, line, node.lineno)
                 )
         elif isinstance(node.value, str):
-            for value in _numbers_in_text(node.value):
+            for value in _numbers_in_text(node.value, NUMBER):
                 if value in self.deny:
                     source = "\n".join(
                         self.lines[node.lineno - 1 : node.end_lineno]
@@ -528,8 +590,8 @@ class PythonLiterals(ast.NodeVisitor):
                     )
 
 
-def _code_deny(deny: DenyRule) -> DenyRule:
-    """Return the rule for Python and JavaScript sources."""
+def _literal_deny(deny: DenyRule) -> DenyRule:
+    """Return the rule for numbers written as literals in code or JSON."""
     return deny.in_percent_points()
 
 
@@ -539,8 +601,13 @@ def _paper_deny(deny: DenyRule) -> DenyRule:
 
 
 def _text_literals(
-    file: str, source: str, deny: DenyRule, heading: re.Pattern[str]
+    file: str,
+    source: str,
+    deny: DenyRule,
+    heading: re.Pattern[str],
+    numbers: re.Pattern[str],
 ):
+    """Yield denied numbers in text, read line by line with ``numbers``."""
     scope = MODULE
     lines = source.splitlines()
     for line_number, line in enumerate(lines, 1):
@@ -551,42 +618,71 @@ def _text_literals(
         scanned = line
         if LINE_STARTS_WITH_PERCENT.match(following):
             scanned += " percent"
-        for value in _numbers_in_text(scanned):
+        for value in _numbers_in_text(scanned, numbers):
             if value in deny:
                 yield Literal(file, scope, value, line.strip(), line_number)
         if heading == JS_FUNCTION and line.rstrip() == "}":
             scope = MODULE
 
 
-def _json_literals(file: str, data, deny: DenyRule, path: tuple = ()):
-    """Yield denied numbers in a JSON value, scoped by their key path."""
+def _browser_code_literals(file: str, source: str, deny: DenyRule):
+    """Yield denied numbers in browser code, which the scan reads as text.
+
+    Code has no thousands separators, so a comma always ends a number.
+    """
+    return _text_literals(
+        file, source, _literal_deny(deny), JS_FUNCTION, CODE_NUMBER
+    )
+
+
+def _json_leaves(data, path: tuple = ()):
+    """Yield each scalar in a JSON value with its key path."""
     if isinstance(data, dict):
         for key, value in data.items():
-            yield from _json_literals(file, value, deny, (*path, str(key)))
-        return
-    if isinstance(data, list):
+            yield from _json_leaves(value, (*path, str(key)))
+    elif isinstance(data, list):
         for value in data:
-            yield from _json_literals(file, value, deny, path)
-        return
-    scope = ".".join(path) or MODULE
-    if type(data) in (int, float):
-        found = [data] if data in deny else []
-    elif isinstance(data, str):
-        found = [value for value in _numbers_in_text(data) if value in deny]
+            yield from _json_leaves(value, path)
     else:
-        found = []
-    for value in found:
-        yield Literal(file, scope, value, json.dumps(data), 0)
+        yield path, data
+
+
+def _json_literals(file: str, data, deny: DenyRule):
+    """Yield denied numbers in a JSON value, scoped by their key path.
+
+    A JSON number, or a string that holds only a number, reads like a code
+    literal, so 130 also counts as 1.3 in percentage points. Other strings
+    read as prose: a percentage needs a percent sign or word.
+    """
+    literal_deny = _literal_deny(deny)
+    for path, leaf in _json_leaves(data):
+        if type(leaf) in (int, float):
+            found = [leaf] if leaf in literal_deny else []
+        elif isinstance(leaf, str):
+            number = _pure_number(leaf)
+            if number is None:
+                found = [
+                    value
+                    for value in _numbers_in_text(leaf, NUMBER)
+                    if value in deny
+                ]
+            else:
+                found = [number] if number in literal_deny else []
+        else:
+            found = []
+        for value in found:
+            scope = ".".join(path) or MODULE
+            yield Literal(file, scope, value, json.dumps(leaf), 0)
 
 
 def _data_files(root: Path = ROOT) -> list[str]:
-    """List the povcalc/data JSON files the value scan reads.
+    """List the JSON files at any depth under povcalc/data the scan reads.
 
     The scan skips PE output, which is the source of the denied values, and
     the files in DATA_SKIPS.
     """
     files = []
-    for path in sorted((root / DATA_DIRECTORY).glob("*.json")):
+    for path in sorted((root / DATA_DIRECTORY).rglob("*.json")):
         file = path.relative_to(root).as_posix()
         if file in DATA_SKIPS:
             continue
@@ -597,8 +693,43 @@ def _data_files(root: Path = ROOT) -> list[str]:
     return files
 
 
+def _unread_file_problems(
+    root: Path = ROOT, reviewed: dict[str, str] = REVIEWED_DATA_FILES
+) -> list[str]:
+    """Report files under povcalc/data or web/src that no scan reads.
+
+    The value scan reads JSON only, so policy data in YAML, TOML, CSV or
+    any other format would escape it. Each such file fails unless
+    ``reviewed`` lists it; a listed file that has gone fails too.
+    """
+    unread = set()
+    for directory, suffixes in READ_SUFFIXES.items():
+        for path in sorted((root / directory).rglob("*")):
+            relative = path.relative_to(root)
+            if (
+                path.is_file()
+                and path.suffix not in suffixes
+                and path.name not in SYSTEM_FILES
+                and "__pycache__" not in relative.parts
+            ):
+                unread.add(relative.as_posix())
+    return [
+        *(
+            f"{file}: no scan reads this file. Policy data must be JSON, "
+            "which the value scan reads; if the file holds no policy "
+            "values, add it to REVIEWED_DATA_FILES with a reason."
+            for file in sorted(unread - reviewed.keys())
+        ),
+        *(
+            f"{file}: REVIEWED_DATA_FILES lists it, but no such unread "
+            "file exists; delete the entry."
+            for file in sorted(reviewed.keys() - unread)
+        ),
+    ]
+
+
 def _python_literals(file: str, source: str, deny: DenyRule) -> list[Literal]:
-    visitor = PythonLiterals(file, source, deny)
+    visitor = PythonLiterals(file, source, _literal_deny(deny))
     visitor.visit(ast.parse(source, filename=file))
     return visitor.literals
 
@@ -618,28 +749,22 @@ def _python_files(root: Path) -> list[str]:
 
 
 def _python_tree_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
-    code_deny = _code_deny(deny)
     return [
         literal
         for file in _python_files(root)
-        for literal in _python_literals(
-            file, _read_source(file, root), code_deny
-        )
+        for literal in _python_literals(file, _read_source(file, root), deny)
     ]
 
 
 def _web_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
     """Scan browser code as text and any JSON under web/src by value."""
-    web = root / "web" / "src"
-    code_deny = _code_deny(deny)
+    web = root / WEB_DIRECTORY
     literals = []
     for extension in WEB_CODE_EXTENSIONS:
         for path in sorted(web.rglob(f"*.{extension}")):
             file = path.relative_to(root).as_posix()
             literals.extend(
-                _text_literals(
-                    file, _read_source(file, root), code_deny, JS_FUNCTION
-                )
+                _browser_code_literals(file, _read_source(file, root), deny)
             )
     for path in sorted(web.rglob("*.json")):
         file = path.relative_to(root).as_posix()
@@ -661,7 +786,11 @@ def _data_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
 def _paper_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
     return list(
         _text_literals(
-            PAPER, _read_source(PAPER, root), _paper_deny(deny), MD_HEADING
+            PAPER,
+            _read_source(PAPER, root),
+            _paper_deny(deny),
+            MD_HEADING,
+            NUMBER,
         )
     )
 
@@ -713,8 +842,23 @@ def _problems(
     return problems
 
 
+def _failure_message(
+    literals: list[Literal], sites: list[ExceptionSite]
+) -> str:
+    """Return the guard's failure report, or an empty string if it passes."""
+    problems = _problems(literals, sites)
+    return "\n".join([*problems, "", FAILURE_HELP]) if problems else ""
+
+
 def test_no_hand_typed_policy_values():
-    problems = _problems(_repository_literals(), ALLOWLIST + KNOWN_FAILURES)
+    message = _failure_message(
+        _repository_literals(), ALLOWLIST + KNOWN_FAILURES
+    )
+    assert not message, message
+
+
+def test_data_trees_hold_only_files_a_scan_reads():
+    problems = _unread_file_problems()
     assert not problems, "\n".join(problems)
 
 
@@ -727,7 +871,7 @@ def _write(root: Path, file: str, text: str) -> None:
 
 def _tree(root: Path, files: dict[str, str]) -> Path:
     """Lay out synthetic sources in the folders the scanners read."""
-    for directory in (*PYTHON_DIRECTORIES, DATA_DIRECTORY, "web/src"):
+    for directory in (*PYTHON_DIRECTORIES, DATA_DIRECTORY, WEB_DIRECTORY):
         (root / directory).mkdir(parents=True, exist_ok=True)
     for file, text in files.items():
         _write(root, file, text)
@@ -780,10 +924,10 @@ def test_scanners_flag_copies_of_ak_hi_ratios(tmp_path, copy):
     "near_miss", ["1.249", "1.2508", "1.149", "1.26", "124", "131", "184"]
 )
 def test_scanners_ignore_values_outside_the_ratio_tolerance(near_miss):
-    deny = _code_deny(_deny_rule())
+    deny = _deny_rule()
     source = f"FACTOR = {near_miss}\n"
     assert _python_literals("povcalc/engine.py", source, deny) == []
-    assert list(_text_literals(APP, source, deny, JS_FUNCTION)) == []
+    assert list(_browser_code_literals(APP, source, deny)) == []
 
 
 def test_scanners_flag_hhs_guideline_amounts_by_unit_size(tmp_path):
@@ -904,6 +1048,139 @@ def test_data_scan_reads_hand_made_json_and_skips_pe_output(tmp_path):
     ]
 
 
+def test_data_scan_reads_json_at_any_depth(tmp_path):
+    rules = "povcalc/data/rules/snap.json"
+    root = _tree(
+        tmp_path,
+        {
+            rules: json.dumps({"gross_limit": 1.3}),
+            "povcalc/data/pe/extra.json": json.dumps(
+                {"generated_by": PE_GENERATOR, "gross_limit": 1.3}
+            ),
+        },
+    )
+    assert _data_files(root) == [rules]
+    assert _data_literals(_deny_rule(), root) == [
+        Literal(rules, "gross_limit", 1.3, "1.3", 0)
+    ]
+
+
+def test_data_trees_reject_files_no_scan_reads(tmp_path):
+    unread = [
+        "povcalc/data/rules/snap.yaml",
+        "povcalc/data/snap.yml",
+        "povcalc/data/snap.toml",
+        "web/src/data/limits.csv",
+        # Any other format fails too, not only the four above.
+        "web/src/data/limits.tsv",
+    ]
+    reviewed = {
+        "web/src/assets/logo.svg": "Artwork with no policy values.",
+        "web/src/data/removed.csv": "Deleted since its review.",
+    }
+    read = [
+        "povcalc/data/rules/methods.json",
+        "povcalc/data/loader.py",
+        "povcalc/data/.DS_Store",
+        "povcalc/data/__pycache__/loader.cpython-312.pyc",
+        "web/src/App.jsx",
+        "web/src/engine/rules.ts",
+        "web/src/engine/limits.json",
+        "web/src/styles.css",
+    ]
+    files = [*unread, "web/src/assets/logo.svg", *read]
+    root = _tree(tmp_path, dict.fromkeys(files, "gross_limit: 1.3\n"))
+    problems = _unread_file_problems(root, reviewed)
+    assert [problem.split(":")[0] for problem in problems] == [
+        *sorted(unread),
+        "web/src/data/removed.csv",
+    ]
+    assert "Policy data must be JSON" in problems[0]
+    assert "delete the entry" in problems[-1]
+
+
+def test_json_scans_read_percentage_points(tmp_path):
+    rules = json.dumps(
+        {
+            "gross_limit_pct": 130,
+            "reduced_price_pct": "185",
+            "note": "SNAP uses 130% of the guideline.",
+            # Prose needs a percent sign or word, so this count passes.
+            "sample": "130 households",
+        }
+    )
+    root = _tree(
+        tmp_path,
+        {"povcalc/data/snap.json": rules, "web/src/engine/snap.json": rules},
+    )
+    deny = _deny_rule()
+    expected = [
+        ("gross_limit_pct", 130),
+        ("reduced_price_pct", 185),
+        ("note", 1.3),
+    ]
+    for literals in (_data_literals(deny, root), _web_literals(deny, root)):
+        found = [(literal.scope, literal.value) for literal in literals]
+        assert found == expected
+
+
+def test_json_coincidence_site_matches_exactly_its_count(tmp_path):
+    survey = "povcalc/data/survey.json"
+    site = ExceptionSite(
+        survey,
+        "sample.households",
+        130,
+        "130",
+        "Survey sample size equal to a percentage-point limit by chance.",
+    )
+    deny = _deny_rule()
+
+    def problems(sample: dict) -> list[str]:
+        root = _tree(tmp_path, {survey: json.dumps({"sample": sample})})
+        return _problems(_data_literals(deny, root), [site])
+
+    assert problems({"households": 130}) == []
+    assert problems({"households": [130, 130]}) == [
+        f"{survey} (sample.households) '130': expected 1 occurrence(s) of "
+        f"130, found 2. {site.reason}"
+    ]
+    # The site covers one key path, not every 130 in the file.
+    assert problems({"households": 130, "families": 130}) == [
+        f"{survey}:0 (sample.families): 130 in 130"
+    ]
+
+
+@pytest.mark.parametrize(
+    "code, values",
+    [
+        ("[130,185]", [130, 185]),
+        ("[2,130]", [130]),
+        ("[1.3,2]", [1.3]),
+        ("f(1.3,185)", [1.3, 185]),
+    ],
+)
+def test_browser_code_scan_ends_numbers_at_commas(tmp_path, code, values):
+    root = _tree(
+        tmp_path,
+        {
+            "web/src/components/Limits.jsx": (
+                f"export function Limits() {{\n  return {code};\n}}\n"
+            )
+        },
+    )
+    literals = _web_literals(_deny_rule(), root)
+    assert [(literal.scope, literal.value) for literal in literals] == [
+        ("Limits", value) for value in values
+    ]
+
+
+def test_paper_scan_keeps_thousands_separators(tmp_path):
+    # $31,200 is the 2024 HHS guideline for a family of four.
+    root = _tree(tmp_path, {PAPER: "Four people need $31,200 in 2024.\n"})
+    paper = _paper_literals(_deny_rule(), root)
+    assert [literal.value for literal in paper] == [31200]
+
+
 def test_methods_json_holds_only_reviewed_method_choices():
     methods = json.loads(_read_source(METHODS))
     assert set(methods) == METHOD_KEYS, (
@@ -922,12 +1199,12 @@ def test_exception_site_matches_exactly_its_count():
         if (site.file, site.value, site.source_fragment)
         == (APP, 1.25, "(NAS high)")
     )
-    deny = _code_deny(_deny_rule())
+    deny = _deny_rule()
 
     def problems(*labels: str) -> list[str]:
         body = "".join(f'  label: "{label}",\n' for label in labels)
         source = f"function App() {{\n{body}}}\n"
-        literals = list(_text_literals(APP, source, deny, JS_FUNCTION))
+        literals = list(_browser_code_literals(APP, source, deny))
         return _problems(literals, [site])
 
     nas_high = "1.25 (NAS high)"
@@ -941,3 +1218,29 @@ def test_exception_site_matches_exactly_its_count():
     assert problems(nas_high, nas_high, "1.2502 (NAS high)") == [
         f'{APP}:4 (App): 1.2502 in label: "1.2502 (NAS high)",'
     ]
+
+
+def test_failure_message_explains_how_to_fix_a_hit(tmp_path):
+    # A bare 185 in code stays denied: it is the school meals limit in
+    # percentage points, even where it means a chart width.
+    root = _tree(
+        tmp_path,
+        {
+            "web/src/components/Chart.jsx": (
+                "export function Chart() {\n  const chartWidth = 185;\n}\n"
+            )
+        },
+    )
+    message = _failure_message(_web_literals(_deny_rule(), root), [])
+    assert message.startswith(
+        "web/src/components/Chart.jsx:2 (Chart): 185.0 in "
+        "const chartWidth = 185;\n"
+    )
+    text = " ".join(message.split())
+    assert "must come from povcalc/data/pe_parameters.json" in text
+    assert (
+        "add an ExceptionSite to ALLOWLIST in "
+        "tests/test_no_policy_literals.py with its file, scope, value, a "
+        "source fragment from the line, and a reason"
+    ) in text
+    assert _failure_message([], []) == ""
