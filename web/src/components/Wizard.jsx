@@ -1097,7 +1097,7 @@ export function Wizard({
                   <InfoTip
                     title="Equivalence scale"
                     concept="Adjusts the 2-adult, 2-child reference threshold for sharing-unit size and adult/child composition."
-                    method="Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 48-cell family matrix uses official Census OPM matrices. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person uses HHS FPL increments."
+                    method="Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 48-cell family matrix uses official Census OPM matrices. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds a fixed 0.35 per extra person, near the HHS FPL increment-to-base ratio (0.347 to 0.358 in 2018 to 2025)."
                   />
                 </label>
                 <PeSelect

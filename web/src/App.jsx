@@ -24,7 +24,7 @@ import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-08-v4";
+const DATA_VERSION = "2026-12-09-v1";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -288,6 +288,7 @@ export default function App() {
   const [dataset, setDataset] = useState("cps");
   const [year, setYear] = useState(2025);
   const [summary, setSummary] = useState(null);
+  const [adminBench, setAdminBench] = useState(null);
   const [refData, setRefData] = useState(null);
   const [bundles, setBundles] = useState({});
   const [mcBundles, setMcBundles] = useState({});
@@ -347,6 +348,13 @@ export default function App() {
       .catch((err) => {
         if (!cancelled) setError(String(err));
       });
+    // Table 7 benchmarks: built from pinned sources by scripts/build_admin_benchmarks.py.
+    fetch(`${base}data/admin_benchmarks_2024.json?v=${DATA_VERSION}`)
+      .then((r) => r.json())
+      .then((b) => {
+        if (!cancelled) setAdminBench(b);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -2475,9 +2483,14 @@ export default function App() {
                   Aggregate weighted program dollars comparing CPS ASEC reported receipt,
                   PolicyEngine US computed on CPS ASEC inputs (SNAP, SSI, TANF, WIC &amp; school
                   meals at full take-up among units PolicyEngine US models as eligible; EITC &amp;
-                  ACTC computed; CPS housing and Social Security passed through), and
-                  FY2024 administrative outlays (USDA FNS, SSA, HHS ACF; EITC and ACTC: refundable
-                  outlays, IRS (FY2024 AFR)). The CPS ASEC EITC and ACTC are Census Tax Model
+                  ACTC computed; CPS housing and Social Security passed through), and 2024
+                  administrative totals: USDA FNS (SNAP benefits; WIC food costs net of formula
+                  rebates; school lunch and breakfast cash payments), SSA (SSI payments; OASDI
+                  benefits to residents of the 50 states and DC), HHS ACF (TANF and state MOE basic
+                  assistance) and IRS (EITC and ACTC refundable outlays, FY2024 AFR). SNAP, SSI and
+                  TANF come from PolicyEngine Chronicle. No administrative total matches the
+                  Census-capped housing subsidy. The CPS ASEC values school lunch only, and counts
+                  general assistance with TANF. The CPS ASEC EITC and ACTC are Census Tax Model
                   estimates of total credits, not survey reports; total EITC for tax year 2024 was
                   $70.6B (IRS EITC statistics).
                 </p>
@@ -2488,34 +2501,46 @@ export default function App() {
                         <th>Program</th>
                         <th className="num">CPS ASEC Estimates</th>
                         <th className="num">PE US Simulated (CPS)</th>
-                        <th className="num">FY2024 Admin Benchmark</th>
+                        <th className="num">Administrative Benchmark</th>
+                        <th>Period</th>
                       </tr>
                     </thead>
                     <tbody>
                       {(() => {
                         const cps24 = summary.transfer_aggregates_billions["2024"].cps_reported;
                         const pe24 = summary.transfer_aggregates_billions["2024"].pe_statutory;
+                        const bench = adminBench?.rows ?? {};
                         const rows = [
-                          ["SNAP", "snap", 94.0],
-                          ["SSI", "ssi", 60.5],
-                          ["TANF / Cash PA", "tanf", 8.0],
-                          ["WIC", "wic", 5.2],
-                          ["School Meals", "school_lunch", 17.5],
-                          ["Housing Subsidies (capped)", "housing", 55.0],
-                          ["EITC", "eitc", 60.0],
-                          ["Refundable CTC (ACTC)", "actc", 26.2],
-                          ["Social Security", "social_security", 1450.0],
+                          ["SNAP", "snap"],
+                          ["SSI", "ssi"],
+                          ["TANF / Cash PA", "tanf"],
+                          ["WIC", "wic"],
+                          ["School meals", "school_lunch"],
+                          ["Housing subsidies (capped)", "housing"],
+                          ["EITC", "eitc"],
+                          ["Refundable CTC (ACTC)", "actc"],
+                          ["Social Security", "social_security"],
                         ];
-                        return rows.map(([lbl, k, admin]) => (
-                          <tr key={k}>
-                            <td>{lbl}</td>
-                            <td className="num">${(cps24[k] ?? 0).toFixed(1)}B</td>
-                            <td className="num">${(pe24[k] ?? 0).toFixed(1)}B</td>
-                            <td className="num" style={{ color: "var(--muted-foreground)" }}>
-                              {k === "eitc" || k === "actc" ? "" : "~"}${admin.toFixed(1)}B
-                            </td>
-                          </tr>
-                        ));
+                        return rows.map(([lbl, k]) => {
+                          const admin = bench[k];
+                          return (
+                            <tr key={k}>
+                              <td>{lbl}</td>
+                              <td className="num">${(cps24[k] ?? 0).toFixed(1)}B</td>
+                              <td className="num">${(pe24[k] ?? 0).toFixed(1)}B</td>
+                              <td
+                                className="num"
+                                style={{ color: "var(--muted-foreground)" }}
+                                title={admin ? `${admin.concept}. ${admin.publisher}, ${admin.table}.` : undefined}
+                              >
+                                {admin ? `$${admin.value_billions.toFixed(1)}B` : adminBench ? "n/a" : "…"}
+                              </td>
+                              <td style={{ color: "var(--muted-foreground)" }}>
+                                {admin ? admin.period : "—"}
+                              </td>
+                            </tr>
+                          );
+                        });
                       })()}
                     </tbody>
                   </table>
