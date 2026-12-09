@@ -3,21 +3,38 @@
   "generated_on": "2026-12-07",
   "versions": {
     "povcalc": "0.1.0",
-    "policyengine_us": "1.822.5 (unreleased dev build cae6fc2)",
+    "policyengine_us": "1.822.5 + 2 MD CCS commits (a03e82e)",
     "taxsim_repo": "PolicyEngine/taxsim",
     "taxsim_commit": "550e194",
     "taxsim_compile_date": "2026120313",
     "taxsim_law_through": 2025,
     "policyengine_us_build": {
       "version": "1.822.5",
+      "base_release": "1.822.5",
+      "published_to_pypi_on": "2026-09-04",
+      "publish_run": 33897669736,
+      "upstream_commit": "a03e82e",
+      "extra_commits": {
+        "count": 2,
+        "short_label": "MD CCS",
+        "commits": [
+          "2c175e4",
+          "a03e82e"
+        ],
+        "description": "Two Maryland child-care-subsidy commits on upstream main after the 1.822.5 release. Their only package-code change is policyengine_us/variables/gov/states/md/msde/ccs/payment/md_ccs_service_unit.py; the rest are tests and a changelog entry."
+      },
       "editable": true,
       "local_checkout": true,
       "commit": "cae6fc2",
       "branch": "fix-md-ccs-service-unit-enum-default",
       "commit_date": "2026-10-20",
-      "released_on_pypi": false,
+      "local_fixups_outside_package": true,
+      "on_pypi_as_of": {
+        "date": "2026-12-08",
+        "listed": false
+      },
       "recorded_on": "2026-12-08",
-      "note": "Recorded by hand on 2026-12-08: the overlay script's documented interpreter is the policyengine-us development checkout's own .venv, which holds an editable install of an unreleased feature branch at cae6fc2; 1.822.5 is that branch's pyproject version, not a PyPI release. scripts/build_policyengine_overlays.py writes this file on its next run."
+      "note": "We identified this build after the fact (2026-12-08) from the overlay script's documented interpreter, the policyengine-us checkout's own .venv, whose editable install points at a local checkout at cae6fc2. That checkout holds policyengine-us 1.822.5 (published to PyPI on 2026-09-04; not on PyPI as of 2026-12-08) plus two later Maryland child-care-subsidy commits from upstream main (through a03e82e) and three local fixup commits that touch no file under policyengine_us/. scripts/build_policyengine_overlays.py rewrites the version, install and commit fields on its next run and keeps these hand-recorded fields only while the version and commit stay the same."
     }
   },
   "reference_years": [
@@ -7446,7 +7463,7 @@
       },
       "hipm": {
         "name": "hipm",
-        "label": "Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
+        "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
         "reference_year": 2018,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -8282,7 +8299,7 @@
       },
       "hipm": {
         "name": "hipm",
-        "label": "Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
+        "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
         "reference_year": 2019,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -9118,7 +9135,7 @@
       },
       "hipm": {
         "name": "hipm",
-        "label": "Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
+        "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
         "reference_year": 2020,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -9954,7 +9971,7 @@
       },
       "hipm": {
         "name": "hipm",
-        "label": "Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
+        "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
         "reference_year": 2021,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -10790,7 +10807,7 @@
       },
       "hipm": {
         "name": "hipm",
-        "label": "Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
+        "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
         "reference_year": 2022,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -11626,7 +11643,7 @@
       },
       "hipm": {
         "name": "hipm",
-        "label": "Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
+        "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
         "reference_year": 2023,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -12462,7 +12479,7 @@
       },
       "hipm": {
         "name": "hipm",
-        "label": "Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
+        "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
         "reference_year": 2024,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -13298,7 +13315,7 @@
       },
       "hipm": {
         "name": "hipm",
-        "label": "Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
+        "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
         "reference_year": 2025,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -14786,7 +14803,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2019",
-          "label": "OPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2018,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -14816,7 +14833,7 @@
           "deep_50_pct": 5.3257,
           "near_200_pct": 28.8146,
           "fgt1_pct": 5.9424,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -15628,7 +15645,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2019",
-          "label": "OPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2019,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -15658,7 +15675,7 @@
           "deep_50_pct": 4.716,
           "near_200_pct": 26.316,
           "fgt1_pct": 5.2109,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -16470,7 +16487,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2019",
-          "label": "OPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2020,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -16500,7 +16517,7 @@
           "deep_50_pct": 5.5065,
           "near_200_pct": 27.841,
           "fgt1_pct": 6.0058,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -17312,7 +17329,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2019",
-          "label": "OPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2021,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -17342,7 +17359,7 @@
           "deep_50_pct": 5.5383,
           "near_200_pct": 27.5114,
           "fgt1_pct": 6.0944,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -18154,7 +18171,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2019",
-          "label": "OPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2022,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -18184,7 +18201,7 @@
           "deep_50_pct": 5.471,
           "near_200_pct": 27.3893,
           "fgt1_pct": 6.0886,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -18996,7 +19013,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2019",
-          "label": "OPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2023,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -19026,7 +19043,7 @@
           "deep_50_pct": 5.2379,
           "near_200_pct": 27.2713,
           "fgt1_pct": 5.8129,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -19838,7 +19855,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2019",
-          "label": "OPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2024,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -19868,7 +19885,7 @@
           "deep_50_pct": 5.0148,
           "near_200_pct": 26.5767,
           "fgt1_pct": 5.5679,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -20680,7 +20697,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2019",
-          "label": "OPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2025,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -20710,7 +20727,7 @@
           "deep_50_pct": 4.9827,
           "near_200_pct": 25.6174,
           "fgt1_pct": 5.4193,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ]
@@ -21524,7 +21541,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2019",
-          "label": "SPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2018,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -21554,7 +21571,7 @@
           "deep_50_pct": 4.1867,
           "near_200_pct": 41.8297,
           "fgt1_pct": 5.1806,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -22366,7 +22383,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2019",
-          "label": "SPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2019,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -22396,7 +22413,7 @@
           "deep_50_pct": 3.9272,
           "near_200_pct": 38.6825,
           "fgt1_pct": 4.7375,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -23208,7 +23225,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2019",
-          "label": "SPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2020,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -23238,7 +23255,7 @@
           "deep_50_pct": 3.2595,
           "near_200_pct": 35.273,
           "fgt1_pct": 3.7707,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -24050,7 +24067,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2019",
-          "label": "SPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2021,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -24080,7 +24097,7 @@
           "deep_50_pct": 2.8675,
           "near_200_pct": 33.2077,
           "fgt1_pct": 3.2529,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -24892,7 +24909,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2019",
-          "label": "SPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2022,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -24922,7 +24939,7 @@
           "deep_50_pct": 4.2231,
           "near_200_pct": 39.4682,
           "fgt1_pct": 5.0382,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -25734,7 +25751,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2019",
-          "label": "SPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2023,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -25764,7 +25781,7 @@
           "deep_50_pct": 4.1295,
           "near_200_pct": 38.7841,
           "fgt1_pct": 4.8662,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -26576,7 +26593,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2019",
-          "label": "SPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2024,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -26606,7 +26623,7 @@
           "deep_50_pct": 3.8225,
           "near_200_pct": 37.8992,
           "fgt1_pct": 4.6529,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -27418,7 +27435,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2019",
-          "label": "SPM (2019 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2019 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2025,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -27448,7 +27465,7 @@
           "deep_50_pct": 3.8711,
           "near_200_pct": 36.5524,
           "fgt1_pct": 4.6021,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ]
@@ -28264,7 +28281,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2021",
-          "label": "OPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2018,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -28294,7 +28311,7 @@
           "deep_50_pct": 5.3341,
           "near_200_pct": 28.913,
           "fgt1_pct": 5.9585,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -29106,7 +29123,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2021",
-          "label": "OPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2019,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -29136,7 +29153,7 @@
           "deep_50_pct": 4.7239,
           "near_200_pct": 26.386,
           "fgt1_pct": 5.2255,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -29948,7 +29965,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2021",
-          "label": "OPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2020,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -29978,7 +29995,7 @@
           "deep_50_pct": 5.5156,
           "near_200_pct": 27.9747,
           "fgt1_pct": 6.0211,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -30790,7 +30807,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2021",
-          "label": "OPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2021,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -30820,7 +30837,7 @@
           "deep_50_pct": 5.541,
           "near_200_pct": 27.5913,
           "fgt1_pct": 6.1095,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -31632,7 +31649,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2021",
-          "label": "OPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2022,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -31662,7 +31679,7 @@
           "deep_50_pct": 5.4864,
           "near_200_pct": 27.4968,
           "fgt1_pct": 6.1035,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -32474,7 +32491,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2021",
-          "label": "OPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2023,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -32504,7 +32521,7 @@
           "deep_50_pct": 5.2379,
           "near_200_pct": 27.3433,
           "fgt1_pct": 5.828,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -33316,7 +33333,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2021",
-          "label": "OPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2024,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -33346,7 +33363,7 @@
           "deep_50_pct": 5.0255,
           "near_200_pct": 26.6795,
           "fgt1_pct": 5.5826,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -34158,7 +34175,7 @@
         },
         {
           "name": "opm_fcsuti_cpi_from_2021",
-          "label": "OPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "OPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2025,
           "threshold_structure": "orshansky_food_multiplier",
           "tax_model": "census_tax_model",
@@ -34188,7 +34205,7 @@
           "deep_50_pct": 4.9984,
           "near_200_pct": 25.6724,
           "fgt1_pct": 5.4334,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ]
@@ -35002,7 +35019,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2021",
-          "label": "SPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2018,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -35032,7 +35049,7 @@
           "deep_50_pct": 4.2951,
           "near_200_pct": 42.3878,
           "fgt1_pct": 5.3261,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -35844,7 +35861,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2021",
-          "label": "SPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2019,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -35874,7 +35891,7 @@
           "deep_50_pct": 4.0116,
           "near_200_pct": 39.2516,
           "fgt1_pct": 4.8629,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -36686,7 +36703,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2021",
-          "label": "SPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2020,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -36716,7 +36733,7 @@
           "deep_50_pct": 3.3057,
           "near_200_pct": 35.9109,
           "fgt1_pct": 3.8669,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -37528,7 +37545,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2021",
-          "label": "SPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2021,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -37558,7 +37575,7 @@
           "deep_50_pct": 2.8938,
           "near_200_pct": 33.9491,
           "fgt1_pct": 3.3256,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -38370,7 +38387,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2021",
-          "label": "SPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2022,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -38400,7 +38417,7 @@
           "deep_50_pct": 4.3058,
           "near_200_pct": 40.0035,
           "fgt1_pct": 5.1523,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -39212,7 +39229,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2021",
-          "label": "SPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2023,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -39242,7 +39259,7 @@
           "deep_50_pct": 4.1947,
           "near_200_pct": 39.3152,
           "fgt1_pct": 4.9845,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -40054,7 +40071,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2021",
-          "label": "SPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2024,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -40084,7 +40101,7 @@
           "deep_50_pct": 3.8702,
           "near_200_pct": 38.5437,
           "fgt1_pct": 4.7675,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ],
@@ -40896,7 +40913,7 @@
         },
         {
           "name": "spm_fcsuti_cpi_from_2021",
-          "label": "SPM (2021 base) uprated by FCSUti Composite CPI (SPM Threshold Index)",
+          "label": "SPM (2021 base) uprated by FCSUti composite CPI (approximation; spm-calculator fixed weights)",
           "reference_year": 2025,
           "threshold_structure": "component_basket",
           "tax_model": "census_tax_model",
@@ -40926,7 +40943,7 @@
           "deep_50_pct": 3.9318,
           "near_200_pct": 37.0849,
           "fgt1_pct": 4.7108,
-          "official_id": "BLS:FCSUti-CPI",
+          "official_id": null,
           "category": "aggregate"
         }
       ]

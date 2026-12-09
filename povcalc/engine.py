@@ -75,7 +75,7 @@ def load_cached_overlays(
     reference_year: int,
     cache_dir: Optional[Path] = None,
 ) -> Dict[str, pd.DataFrame]:
-    """Load vetted precomputed TAXSIM / PolicyEngine overlays for ``reference_year``.
+    """Load supported precomputed TAXSIM / PolicyEngine overlays for ``reference_year``.
 
     TAXSIM 35 covers 2018-2025, PolicyEngine US tax overlays are gated to
     2021-2025 (50-state tax coverage verified via policyengine-taxsim), and
@@ -578,7 +578,7 @@ def compute_resources(
     if spec.deduct_child_support_paid:
         total -= df["SPM_CHILDSUPPD"].to_numpy(dtype=np.float64)
 
-    # Health-insurance benefit (HIPM: statutory HIB minus actual premiums PHIP_VAL+PEMCPREM and capped non-premium MOOP)
+    # Health-insurance benefit (HIPM approximation: benchmark HIB minus actual premiums PHIP_VAL+PEMCPREM and capped non-premium MOOP)
     if spec.include_health_insurance_benefit:
         total += (ctx["hib"] - ctx["prem"]) - ctx["nonprem_moop"]
 

@@ -1,12 +1,12 @@
 {
- "generated_by": "scripts/build_inflation_indices.py",
+ "generated_by": "not in this repository: the file named scripts/build_inflation_indices.py when it was added in 32a1281, but that script was never committed",
  "retrieved": "2026-12-06",
  "years": [
   2005,
   2025
  ],
  "count": 24,
- "note": "Annual averages for 24 US inflation indices (23 BLS/BEA series from FRED plus the BLS FCSUti composite). 2025 CPI annual averages reflect 11 published months (October 2025 was not published during the federal shutdown), matching BLS M13 values.",
+ "note": "Annual averages for 24 US inflation indices: 23 BLS and BEA series from FRED plus an approximate FCSUti composite (spm-calculator fixed weights; see indices.fcsuti_cpi.note). 2025 CPI annual averages reflect 11 published months (October 2025 was not published during the federal shutdown), matching BLS M13 values.",
  "indices": {
   "cpi_u": {
    "official_id": "CUUR0000SA0",
@@ -699,11 +699,12 @@
    }
   },
   "fcsuti_cpi": {
-   "official_id": "BLS:FCSUti-CPI",
+   "official_id": null,
    "fred_id": null,
-   "label": "FCSUti Composite CPI (SPM Threshold Index)",
+   "label": "FCSUti composite CPI (approximation; spm-calculator fixed weights)",
    "category": "aggregate",
    "source": "spm_calculator.fcsuti_cpi.get_fcsuti_cpi(base_year=2021)",
+   "note": "Approximation, not a BLS series: spm-calculator 1.1.0 (spm_calculator.fcsuti_cpi) combines five CPI-U series (food and beverages, apparel, shelter, fuels and utilities, telephone services; no home internet) with fixed weights (0.30, 0.05, 0.45, 0.12 and 0.04, normalized over their 0.96 total), rebased to 2021 = 100.",
    "values": {
     "2005": 70.9435,
     "2006": 73.3232,

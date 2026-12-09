@@ -16,7 +16,8 @@ zero measure-named fields:
    basket with clothing/telephone/internet/in-kind toggles, CE expenditure-band
    share, other-needs multiplier, or HHS linear guideline; health-insurance
    need, geographic adjustment, housing tenure split, equivalence scale,
-   anchoring + 24 BLS/BEA inflation indices, and threshold multiplier)
+   anchoring + 23 BLS/BEA inflation indices plus an approximate FCSUti
+   composite, and threshold multiplier)
 """
 
 from __future__ import annotations
@@ -80,7 +81,7 @@ class PovertyMeasure:
     ce_include_internet: bool = True
     ce_include_inkind: bool = True
     ce_reference_share: float = 0.82
-    # Share of BLS CE 47th-53rd pct band (0.82 current BLS; 0.83 pre-2026; ~0.86 legacy p33)
+    # Share of BLS CE 47th-53rd pct band (0.82 current BLS; 0.83 pre-2026)
     harmonize_ce_methodology: bool = False
     # If True, use harmonized July 2026 BLS 0.82-share FCSUti CE thresholds directly across all years (2019R-2025)
     other_needs_multiplier: float = 1.20
@@ -360,7 +361,7 @@ PRESETS: Dict[str, PovertyMeasure] = {
     ),
     "hipm": PovertyMeasure(
         name="hipm",
-        label="Health-Inclusive Poverty Measure (HIPM: CE Basket + Statutory ACA/Medicare Health)",
+        label="Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
         **_after_tax_inkind_kwargs(
             deduct_medical_oop=False,
             include_health_insurance_benefit=True,

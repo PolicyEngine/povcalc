@@ -24,7 +24,7 @@ import { PeSelect } from "./components/PeSelect.jsx";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-08-v3";
+const DATA_VERSION = "2026-12-08-v4";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -678,7 +678,7 @@ export default function App() {
     policyengine_us:
       summary.versions?.policyengine_us ||
       summary.microcosm?.policyengine_us_version ||
-      "1.822.5 (unreleased dev build cae6fc2)",
+      "1.822.5 + 2 MD CCS commits (a03e82e)",
     microcosm_release:
       summary.versions?.microcosm_release ||
       summary.microcosm?.release ||
@@ -1109,7 +1109,6 @@ export default function App() {
                         options={[
                           { value: "0.82", label: "82% (BLS current)" },
                           { value: "0.83", label: "83% (Pre-2026 BLS)" },
-                          { value: "0.86", label: "86% (Legacy 33rd pct equiv.)" },
                         ]}
                       />
                     </div>
@@ -1119,7 +1118,7 @@ export default function App() {
                         <InfoTip
                           title="Other-needs multiplier"
                           concept="Adds a 20% allowance (1.20×) for non-basket necessities like personal care and household supplies."
-                          method="Applies (multiplier − 1) × FCSUti_pooled directly to the exact BLS CE component means."
+                          method="Applies (multiplier − 1) × FCSUti_pooled to the CE component means backed out of BLS's published shares and thresholds."
                         />
                       </label>
                       <PeSelect
@@ -1307,8 +1306,7 @@ export default function App() {
                     <strong>Microcosm US (2024–2025)</strong> (
                     <code>{versions.microcosm_release}</code> ·{" "}
                     <code>{versions.microcosm_build}</code>) fuses CPS ASEC, IRS PUF,
-                    ACS, SIPP &amp; SCF. Taxes and transfers are calculated via{" "}
-                    <code>policyengine-us v{versions.policyengine_us}</code> using
+                    ACS, SIPP &amp; SCF. Taxes and transfers are calculated via PolicyEngine US using
                     Microcosm&apos;s calibrated administrative take-up draws.
                   </p>
                 ) : (
@@ -1340,8 +1338,8 @@ export default function App() {
                     Transfer source
                     <InfoTip
                       title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US statutory eligibility."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2024–2025) simulates 100% eligible take-up for SNAP, SSI, TANF, WIC & school meals while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent (no SNAP excess shelter deduction) and $0 assets (no SSI asset test).`}
+                      concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US modeled eligibility with full take-up."
+                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC & school meals among units PolicyEngine US models as eligible while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
                     />
                   </label>
                   <PeSelect
@@ -1353,7 +1351,7 @@ export default function App() {
                     options={[
                       { value: "reported_receipt", label: "Reported receipt (CPS ASEC)" },
                       { value: "reported_dollars_only", label: "Reported dollars only" },
-                      { value: "policyengine", label: "PolicyEngine US (2024–2025, 100% take-up)" },
+                      { value: "policyengine", label: "PolicyEngine US (2024–2025, full take-up)" },
                     ]}
                   />
                 </div>
@@ -1371,10 +1369,12 @@ export default function App() {
                 )}
                 {spec.transfer_source === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
-                    Statutory SNAP, SSI, TANF, WIC &amp; school meals via{" "}
+                    Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
                     <code>policyengine-us v{versions.policyengine_us}</code>{" "}
-                    (2024–2025, 100% take-up; CPS ASEC omits rent &amp; assets, so no SNAP shelter
-                    deduction or SSI asset test; keeps CPS housing, LIHEAP &amp; ACP).
+                    (2024–2025, full take-up among units PolicyEngine US models as eligible; CPS
+                    ASEC omits rent &amp; assets, so the SNAP shelter deduction counts only the
+                    utility allowance in always-SUA states, and every unit passes the SSI resource
+                    test; keeps CPS housing, LIHEAP &amp; ACP).
                   </p>
                 )}
                   </>
@@ -1595,7 +1595,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance benefit"
                     concept="Adds the value of coverage for insured individuals minus actual premiums paid and capped non-premium MOOP."
-                    method="HIB = HIN for insured (COV==1), $0 for uninsured; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP capped at statutory ACA OOP max, CMS MA MOOP cap, or $0 for Medicaid."
+                    method="povcalc's public-use HIPM approximation: HIB = HIN for insured (COV==1), $0 for uninsured; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP capped at statutory ACA OOP max, CMS MA MOOP cap, or $0 for Medicaid. Census instead assigns zero value to unsubsidized coverage."
                   />
                 </label>
                 <label className="check-row pov-label-tip">
@@ -1610,7 +1610,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance need"
                     concept="Adds a basic health insurance benchmark to the poverty threshold."
-                    method="51-state ACA SLCSP (exact 65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
+                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
                   />
                 </label>
               </Accordion>
@@ -1735,7 +1735,7 @@ export default function App() {
                         : "tax overlays cover 2021–2025"}
                     </div>
                     <div className="hero-caption" style={{ marginTop: 4 }}>
-                      {year} is outside the vetted PolicyEngine US window.{" "}
+                      {year} is outside the supported PolicyEngine US window.{" "}
                       <button
                         type="button"
                         className="text-btn"
@@ -1960,8 +1960,7 @@ export default function App() {
                   <>
                     Computed with <code>povcalc v{versions.povcalc}</code> on{" "}
                     <strong>Microcosm US</strong> (<code>{versions.microcosm_release}</code> ·{" "}
-                    <code>{versions.microcosm_build}</code>) via{" "}
-                    <code>policyengine-us v{versions.policyengine_us}</code> (calculated taxes
+                    <code>{versions.microcosm_build}</code>) via PolicyEngine US (calculated taxes
                     and transfers with calibrated administrative take-up). Survey-reported values
                     are not tracked on PUF replicates.
                   </>
@@ -1983,9 +1982,9 @@ export default function App() {
                         <code>policyengine-us v{versions.policyengine_us}</code>.
                       </>
                     )}{" "}
-                    Rates may differ slightly (~0.0–0.1 pp) from published Census reports due to
-                    public-use disclosure protections (top-coding, geographic masking, and
-                    rounding).
+                    Rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census
+                    P60 report (2018 SPM: revised P60-268) due to public-use disclosure protections
+                    (top-coding, geographic masking, and rounding).
                   </>
                 )}
               </p>
@@ -2005,7 +2004,7 @@ export default function App() {
                 ["trend_19", "2019→2025 Trend"],
                 ["trend_21", "2021→2025 Trend"],
                 ["trend_22", "2022→2025 Trend"],
-                ["marginal", "Table 5 Elements"],
+                ["marginal", "Marginal Elements"],
               ].map(([id, lbl]) => (
                 <button
                   key={id}
@@ -2127,7 +2126,8 @@ export default function App() {
                   {year} Marginal Element Effects on Official SPM
                 </h2>
                 <p className="chart-sub">
-                  Census Table 5 style: impact of removing each element alone.
+                  Census P60 style (rates: P60-290 Table 5; Table B-6 in P60-283 and P60-287):
+                  impact of removing each element alone.
                 </p>
                 <DivergingBarChart
                   items={sorted.map((r) => ({ label: r.label, value: r[field] }))}
@@ -2221,8 +2221,8 @@ export default function App() {
               {effYear} {infBase === "opm" ? "OPM" : "Anchored SPM"} Uprated from {infAnchor}
             </h2>
             <p className="chart-sub">
-              Teal = official CPI-U benchmark; blue = aggregate BLS/BEA indices; gray = CPI-U
-              sub-indices.
+              Teal = official CPI-U benchmark; blue = aggregate BLS/BEA indices (plus an
+              approximate FCSUti composite); gray = CPI-U sub-indices.
             </p>
             <HorizontalBarChart
               highlightKey="cpi_u"
@@ -2251,8 +2251,9 @@ export default function App() {
             law through {versions.taxsim_law_through || 2025}). Reconstructed from
             public-use CPS ASEC microdata (person-level income columns, FTYPE 3→1 pooling,
             official 48-cell OPM tables, and SPM resource identities across 2018–2025). Aggregate
-            rates may differ slightly (~0.0–0.1 pp) from published Census P60 tables due to
-            public-use top-coding, geographic masking, and rounding.
+            rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census P60
+            report (2018 SPM: revised P60-268) due to public-use top-coding, geographic masking,
+            and rounding.
           </p>
           <div className="table-scroll">
             <table className="clean-table">
@@ -2346,13 +2347,19 @@ export default function App() {
             <p className="chart-sub">
               Cross-check of <code>povcalc</code> CPS ASEC public-use outputs against published
               Census Bureau reports (P60-266 through P60-290) and Census HIPM working papers.
-              Headline OPM and SPM rates fall within 0.07 pp of published reports (all but the 2018
-              SPM round to the published figure); Table 5 marginal effects fall within 0.08M (five
-              of seven round to the published figure). HIPM uses statutory 51-state ACA SLCSP + CMS
-              Medicare Part B/D/MA schedules and actual <code>PHIP_VAL+PEMCPREM</code>{" "}
-              premiums and comes within 0.20 pp of Census&apos;s HIPM working papers across
-              2022–2024 (0.08–0.14 pp against the revised 2022–2024 series); Census uses internal
-              data with county rating areas, which public-use files omit.
+              Headline OPM and SPM rates fall within 0.07 pp of the rates published in each P60
+              report (2018 SPM: revised P60-268); all but the 2018 SPM round to the published
+              figure. Six marginal program-effect counts (P60-290 Table 6; Table B-7 in P60-283
+              and P60-287) fall within 0.08M, and five of the six round to the published figure.
+              The 2023 refundable-credit row sums separate EITC and ACTC effects, while Census
+              removes both credits together, so the count leaves it out.{" "}
+              <code>povcalc</code>&apos;s public-use HIPM approximation uses 51-state ACA SLCSP
+              benchmarks, CMS Medicare Part B/D/MA schedules and actual{" "}
+              <code>PHIP_VAL+PEMCPREM</code> premiums and comes within 0.20 pp of Census&apos;s
+              HIPM working papers across 2022–2024 (0.08–0.14 pp against the revised 2022–2024
+              series). Census links each of the 502 rating areas&apos; benchmark plans at the
+              lowest public-use geography (county where identified, else metro, else state);{" "}
+              <code>povcalc</code> uses state-level SLCSP.
             </p>
             <div className="table-scroll">
               <table className="clean-table">
@@ -2394,14 +2401,14 @@ export default function App() {
                       ["2019 OPM (All persons)", "Census P60-270", 10.5, summary.presets["2019"].opm.all_pct, "pct"],
                       ["2019 SPM (All persons)", "Census P60-272", 11.7, summary.presets["2019"].spm.all_pct, "pct"],
                       ["2018 OPM (All persons)", "Census P60-266", 11.8, summary.presets["2018"].opm.all_pct, "pct"],
-                      ["2018 SPM (All persons)", "Census P60-268", 12.8, summary.presets["2018"].spm.all_pct, "pct"],
-                      ["2025 Table 5: Social Security", "Census P60-290", -28.8, getMargM("2025", "Social Security"), "m"],
-                      ["2024 Table 5: Social Security", "Census P60-287", -28.7, getMargM("2024", "Social Security"), "m"],
-                      ["2023 Table 5: Social Security", "Census P60-283", -27.6, getMargM("2023", "Social Security"), "m"],
-                      ["2023 Table 5: Refundable Tax Credits (EITC+ACTC)", "Census P60-283", -6.4, (getMargM("2023", "EITC") || 0) + (getMargM("2023", "Refundable CTC") || 0), "m"],
-                      ["2023 Table 5: Housing Subsidies", "Census P60-283", -2.8, getMargM("2023", "Housing subsidies"), "m"],
-                      ["2023 Table 5: Medical OOP (MOOP)", "Census P60-283", 7.4, getMargM("2023", "Medical out-of-pocket"), "m"],
-                      ["2025 Table 5: SNAP", "Census P60-290", -3.1, getMargM("2025", "SNAP"), "m"],
+                      ["2018 SPM (All persons)", "Census P60-268 (RV)", 12.8, summary.presets["2018"].spm.all_pct, "pct"],
+                      ["2025 Table 6: Social Security", "Census P60-290", -28.8, getMargM("2025", "Social Security"), "m"],
+                      ["2024 Table B-7: Social Security", "Census P60-287", -28.7, getMargM("2024", "Social Security"), "m"],
+                      ["2023 Table B-7: Social Security", "Census P60-283", -27.6, getMargM("2023", "Social Security"), "m"],
+                      ["2023 Table B-7: Refundable Tax Credits (sum of separate EITC and ACTC effects; not counted)", "Census P60-283", -6.4, (getMargM("2023", "EITC") || 0) + (getMargM("2023", "Refundable CTC") || 0), "m"],
+                      ["2023 Table B-7: Housing Subsidies", "Census P60-283", -2.8, getMargM("2023", "Housing subsidies"), "m"],
+                      ["2023 Table B-7: Medical OOP (MOOP)", "Census P60-283", 7.4, getMargM("2023", "Medical out-of-pocket"), "m"],
+                      ["2025 Table 6: SNAP", "Census P60-290", -3.1, getMargM("2025", "SNAP"), "m"],
                       ["2024 HIPM (All persons)*", "Census SEHSD-WP2025-14", 14.8, summary.presets["2024"].hipm.all_pct, "pct"],
                       ["2023 HIPM (All persons)*", "Census SEHSD-WP-2024-24", 14.8, summary.presets["2023"].hipm.all_pct, "pct"],
                       ["2022 HIPM (All persons)*", "Census SEHSD-WP2024-05", 14.0, summary.presets["2022"].hipm.all_pct, "pct"],
@@ -2438,37 +2445,48 @@ export default function App() {
               </table>
             </div>
             <p className="pov-pumf-note">
-              *HIPM uses 51-jurisdiction state-level ACA age-40 SLCSP benchmarks rated by the exact
-              65-age CMS curve (with NY/VT pure community rating and MA/DC state curves), statutory
-              ACA 3-child (&lt;21) rating cap, statutory CMS Medicare Part B + Part D base premiums,
-              actual <code>PHIP_VAL + PEMCPREM</code> premiums, statutory ACA and CMS Medicare
-              Advantage in-network OOP caps, and $0 Medicaid/dual-eligible OOP cap. The 2018 SPM
-              benchmark is the 12.8% in Census&apos;s corrected P60-268; Census&apos;s 2023 HIPM paper
-              revised 2022 HIPM to 14.3%. Applying BLS&apos;s 0.82-share formula to CE component means
-              backed out of BLS&apos;s published tables reproduces its reference thresholds (2019
-              Revised–2025) to &lt;$0.0002; this checks the formula and does not replicate BLS from
-              CE microdata.
+              *<code>povcalc</code>&apos;s public-use HIPM approximation uses 51-jurisdiction
+              state-level ACA age-40 SLCSP benchmarks rated by the 65-age CMS curve (with NY/VT pure
+              community rating and MA/DC state curves), the statutory ACA 3-child (&lt;21) rating
+              cap, statutory CMS Medicare Part B + Part D base premiums, actual{" "}
+              <code>PHIP_VAL + PEMCPREM</code> premiums, the statutory ACA OOP maximum and the CMS
+              Medicare Advantage in-network OOP cap, and a $0 Medicaid/dual-eligible OOP cap. It
+              departs from Census&apos;s HIPM in three ways: state rather than rating-area SLCSP
+              geography; a Medicare need equal to the Part B standard premium plus the Part D base
+              premium, where Census uses the average government contribution to Medicare plus a
+              drug plan; and a benefit equal to need for every insured person, where Census assigns
+              zero value to unsubsidized coverage. Agreement within 0.20 pp therefore compares
+              different methods. The 2018 SPM benchmark is the 12.8% in Census&apos;s corrected
+              P60-268; Census&apos;s 2023 HIPM paper revised 2022 HIPM to 14.3%. Applying
+              BLS&apos;s 0.82-share formula to CE component means backed out of BLS&apos;s published
+              tables reproduces its reference thresholds (2019 Revised–2025) to &lt;$0.0002; this
+              checks the formula and does not replicate BLS from CE microdata. BLS published 2018
+              under the earlier 30th–36th percentile method, so the 2018 components are
+              reconstructed and fall outside this check.
             </p>
           </div>
 
           {summary.transfer_aggregates_billions?.["2024"] && (
               <div className="section-gap">
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                  Transfer Underreporting Audit (CPS ASEC 2024, $ Billions)
+                  Administrative Benchmark Comparison (CPS ASEC 2024, $ Billions)
                 </h2>
                 <p className="chart-sub">
                   Aggregate weighted program dollars comparing CPS ASEC reported receipt,
                   PolicyEngine US computed on CPS ASEC inputs (SNAP, SSI, TANF, WIC &amp; school
-                  meals at full take-up; EITC &amp; ACTC computed; CPS housing and Social Security
-                  passed through), and official FY2024 administrative
-                  outlays (USDA FNS, SSA, HHS ACF, IRS SOI).
+                  meals at full take-up among units PolicyEngine US models as eligible; EITC &amp;
+                  ACTC computed; CPS housing and Social Security passed through), and
+                  FY2024 administrative outlays (USDA FNS, SSA, HHS ACF; EITC and ACTC: refundable
+                  outlays, IRS (FY2024 AFR)). The CPS ASEC EITC and ACTC are Census Tax Model
+                  estimates of total credits, not survey reports; total EITC for tax year 2024 was
+                  $70.6B (IRS EITC statistics).
                 </p>
                 <div className="table-scroll">
                   <table className="clean-table">
                     <thead>
                       <tr>
                         <th>Program</th>
-                        <th className="num">CPS ASEC Reported</th>
+                        <th className="num">CPS ASEC Estimates</th>
                         <th className="num">PE US Simulated (CPS)</th>
                         <th className="num">FY2024 Admin Benchmark</th>
                       </tr>
@@ -2484,8 +2502,8 @@ export default function App() {
                           ["WIC", "wic", 5.2],
                           ["School Meals", "school_lunch", 17.5],
                           ["Housing Subsidies (capped)", "housing", 55.0],
-                          ["EITC", "eitc", 64.0],
-                          ["Refundable CTC (ACTC)", "actc", 33.0],
+                          ["EITC", "eitc", 60.0],
+                          ["Refundable CTC (ACTC)", "actc", 26.2],
                           ["Social Security", "social_security", 1450.0],
                         ];
                         return rows.map(([lbl, k, admin]) => (
@@ -2494,7 +2512,7 @@ export default function App() {
                             <td className="num">${(cps24[k] ?? 0).toFixed(1)}B</td>
                             <td className="num">${(pe24[k] ?? 0).toFixed(1)}B</td>
                             <td className="num" style={{ color: "var(--muted-foreground)" }}>
-                              ~${admin.toFixed(1)}B
+                              {k === "eitc" || k === "actc" ? "" : "~"}${admin.toFixed(1)}B
                             </td>
                           </tr>
                         ));

@@ -108,15 +108,24 @@ PE_BUILD_IN = REPO / "povcalc" / "data" / "policyengine_us_build.json"
 
 
 def policyengine_us_label(build: dict) -> str:
-    """Version label for the site: flag builds that are not PyPI releases."""
-    version = build["version"]
-    if build.get("released_on_pypi"):
-        return version
-    commit = build.get("commit") or "unknown commit"
-    if build.get("released_on_pypi") is False:
-        return f"{version} (unreleased dev build {commit})"
-    if build.get("editable"):
-        return f"{version} (dev build {commit})"
+    """Short policyengine-us label for the site and summary.json.
+
+    A release plus later upstream commits reads
+    ``"<base_release> + <n> <short_label> commits (<upstream_commit>)"``, e.g.
+    ``"1.822.5 + 2 MD CCS commits (a03e82e)"``; any other editable or local
+    checkout reads ``"<version> (editable checkout <commit>)"``.
+    """
+    version = build.get("base_release") or build["version"]
+    extra = build.get("extra_commits") or {}
+    upstream = build.get("upstream_commit")
+    if upstream and extra.get("count"):
+        n = int(extra["count"])
+        short = extra.get("short_label") or "upstream"
+        noun = "commit" if n == 1 else "commits"
+        return f"{version} + {n} {short} {noun} ({upstream})"
+    if build.get("editable") or build.get("local_checkout"):
+        commit = build.get("commit") or "commit not recorded"
+        return f"{version} (editable checkout {commit})"
     return version
 
 

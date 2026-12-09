@@ -1,5 +1,5 @@
 {
- "source": "Statutory ACA SLCSP and CMS Medicare schedules for the Health-Inclusive Poverty Measure (HIPM), following Korenman & Remler (2016) and Census Bureau SEHSD HIPM.",
+ "source": "ACA SLCSP premiums and statutory CMS Medicare premium schedules for povcalc's public-use approximation of the Health-Inclusive Poverty Measure (HIPM), following Korenman & Remler (2016) and Census Bureau SEHSD HIPM.",
  "notes": [
   "Non-elderly health insurance need (HIN): State-level ACA 2nd-lowest-cost Silver plan (SLCSP) age-40 monthly premium across all 50 states and DC (PolicyEngine US / KFF, 2018-2025), annualized (x12) and rated by exact 65-age statutory CMS 3:1 age curves (with state curves for MA 2:1, DC, NY, and VT), enforcing the statutory ACA 3-child (<21) rating cap (45 CFR 147.102).",
   "Medicare (65+ or MCARE==1) health insurance need (HIN): Annualized statutory CMS Medicare Part B standard monthly premium + CMS Part D national base beneficiary premium.",

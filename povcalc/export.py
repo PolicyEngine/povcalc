@@ -85,7 +85,7 @@ def generate_stata_do(
         or spec.include_health_insurance_need
     ):
         unsupported.append(
-            "health-inclusive accounting (HIPM statutory ACA SLCSP + CMS Medicare benchmarks)"
+            "health-inclusive accounting (povcalc's public-use HIPM approximation: ACA SLCSP + CMS Medicare benchmarks)"
         )
     if spec.threshold_structure == "component_basket":
         if (
