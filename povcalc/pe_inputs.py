@@ -85,6 +85,7 @@ PERSON_COLS: Tuple[str, ...] = (
     "FILESTAT",
     "DEP_STAT",
     "SPM_ID",
+    "SPM_HEAD",
     "SPM_TENMORTSTATUS",
     "SPM_CAPHOUSESUB",
     "SPM_SNAPSUB",
@@ -498,6 +499,16 @@ def tanf_reporters(pp: pd.DataFrame) -> np.ndarray:
     """Persons reporting TANF: PAW_VAL > 0 with PAW_TYP 1 or 3."""
     amount, kind = _public_assistance(pp)
     return (amount > 0) & np.isin(kind, PAW_TYP_TANF)
+
+
+def cps_tanf_assistance(pp: pd.DataFrame) -> np.ndarray:
+    """Each person's PAW_VAL when it counts as TANF (PAW_TYP 1 or 3).
+
+    The CPS amount PolicyEngine US's TANF replaces in the transfer
+    overlay; a PAW_TYP 3 amount counts wholly as TANF.
+    """
+    amount, kind = _public_assistance(pp)
+    return np.where(np.isin(kind, PAW_TYP_TANF), amount, 0.0)
 
 
 def cps_other_assistance(pp: pd.DataFrame) -> np.ndarray:

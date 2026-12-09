@@ -22,6 +22,16 @@ describes them, and summary.json labels them exactly as legacy.
 ``POVCALC_ALLOW_MISSING_OVERLAYS=1`` lets a local run go ahead without
 some overlays and labels its outputs unpublished.
 
+The program-dollar audit (``transfer_aggregates_billions``) joins each
+overlay to CPS persons by (PH_SEQ, P_SEQ). SPM unit and tax unit payments
+are summed over each SPM unit and weighted once per unit with the unit
+head's MARSUPWT / 100; person payments use each person's MARSUPWT / 100
+(``povcalc.pe_diagnostics``). When the published manifest lists the full
+take-up transfer overlay, ``sensitivities`` gives the SPM's overall and
+child rates with it, labelled as a sensitivity; no preset, model
+comparison or web view reads it. ``policyengine_diagnostics`` copies the
+manifest's participation diagnostics and disclosures.
+
 Usage:
     python scripts/build_all_artifacts.py
 """
@@ -34,7 +44,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Mapping
+from typing import Dict, List, Mapping, Optional
 
 import numpy as np
 import pandas as pd
@@ -73,6 +83,16 @@ from povcalc.engine import (
     legacy_overlay_label,
     load_cached_overlays,
     pe_overlay_names,
+)
+from povcalc.pe_diagnostics import (
+    JOIN_RULE,
+    PERSON_WEIGHT_RULE,
+    SPM_UNIT_WEIGHT_RULE,
+    cps_unit_values,
+    overlay_billions,
+    person_weights,
+    spm_unit_rows,
+    unit_weights,
 )
 
 FIPS_TO_STATE = {
@@ -175,10 +195,46 @@ PE_TRANSFER_REQUIRED = (
     "wic",
     "broadband",
 )
+FULL_TAKEUP_KEY = "policyengine_transfer_full_takeup"
 PE_REQUIRED_COLUMNS: Dict[str, tuple] = {
     "policyengine_tax": OVERLAY_KEY + TAX_OVERLAY_COLUMNS,
     "policyengine_transfer": OVERLAY_KEY + PE_TRANSFER_REQUIRED,
-    "policyengine_transfer_full_takeup": OVERLAY_KEY + PE_TRANSFER_REQUIRED,
+    FULL_TAKEUP_KEY: OVERLAY_KEY + PE_TRANSFER_REQUIRED,
+}
+# The full take-up sensitivity: in summary.json's ``sensitivities`` only.
+FULL_TAKEUP_SENSITIVITY = "spm_policyengine_transfers_full_takeup"
+FULL_TAKEUP_LABEL = (
+    "Sensitivity, not a headline estimate: the SPM with PolicyEngine US "
+    "transfers at full take-up (every unit PolicyEngine US finds eligible "
+    "takes up). No preset, model comparison or web view reads it."
+)
+# Program-dollar audit: CPS SPM unit columns (read once per unit) and
+# person columns, in summary.json's order.
+AUDIT_PROGRAMS = (
+    "snap",
+    "housing",
+    "school_lunch",
+    "liheap",
+    "wic",
+    "ssi",
+    "tanf",
+    "eitc",
+    "actc",
+    "social_security",
+)
+CPS_UNIT_AUDIT = {
+    "snap": "SPM_SNAPSUB",
+    "housing": "SPM_CAPHOUSESUB",
+    "school_lunch": "SPM_SCHLUNCH",
+    "liheap": "SPM_ENGVAL",
+    "wic": "SPM_WICVAL",
+    "eitc": "SPM_EITC",
+    "actc": "SPM_ACTC",
+}
+CPS_PERSON_AUDIT = {
+    "ssi": "SSI_VAL",
+    "tanf": "PAW_VAL",
+    "social_security": "SS_VAL",
 }
 
 
@@ -198,7 +254,7 @@ def needed_overlays(ry: int, status: str | None) -> List[str]:
     if ry in PE_TRANSFER_OVERLAY_YEARS:
         need.append("policyengine_transfer")
         if status == "published":
-            need.append("policyengine_transfer_full_takeup")
+            need.append(FULL_TAKEUP_KEY)
     return need
 
 
@@ -394,6 +450,148 @@ def overlay_publication(
     return record
 
 
+def model_comparisons_for(df: pd.DataFrame, ov: Mapping) -> dict:
+    """The SPM with TAXSIM or PolicyEngine US taxes and transfers.
+
+    Reads the reported-receipt transfer overlay only, never the full
+    take-up one (``full_takeup_sensitivity``).
+    """
+    spm = PovertyMeasure.from_preset
+    mc: dict[str, object] = {}
+    if "taxsim" in ov:
+        mc["spm_taxsim"] = evaluate_measure(
+            df,
+            spm("spm", tax_model="taxsim"),
+            overlays={"tax": ov["taxsim"]},
+        )
+    if "policyengine_tax" in ov:
+        mc["spm_policyengine_tax"] = evaluate_measure(
+            df,
+            spm("spm", tax_model="policyengine"),
+            overlays={"tax": ov["policyengine_tax"]},
+        )
+    if "policyengine_transfer" in ov:
+        mc["spm_policyengine_transfers"] = evaluate_measure(
+            df,
+            spm("spm", transfer_source="policyengine"),
+            overlays={"transfer": ov["policyengine_transfer"]},
+        )
+    if "policyengine_tax" in ov and "policyengine_transfer" in ov:
+        mc["spm_policyengine_all"] = evaluate_measure(
+            df,
+            spm(
+                "spm", tax_model="policyengine", transfer_source="policyengine"
+            ),
+            overlays={
+                "tax": ov["policyengine_tax"],
+                "transfer": ov["policyengine_transfer"],
+            },
+        )
+    return mc
+
+
+def full_takeup_sensitivity(
+    df: pd.DataFrame, ov: Mapping, ry: int
+) -> Optional[dict]:
+    """The SPM's overall and child rates with full take-up transfers.
+
+    Only when the overlays come from a published set whose manifest lists
+    the year's full take-up overlay; otherwise None. The result is
+    labelled a sensitivity and goes only into summary.json's
+    ``sensitivities``.
+    """
+    pe = getattr(ov, "policyengine", None) or {}
+    if FULL_TAKEUP_KEY not in ov or pe.get("status") != "published":
+        return None
+    name = pe_overlay_names(ry).get(FULL_TAKEUP_KEY)
+    entry = ((pe.get("manifest") or {}).get("files") or {}).get(name)
+    if not entry:
+        return None
+    result = evaluate_measure(
+        df,
+        PovertyMeasure.from_preset("spm", transfer_source="policyengine"),
+        overlays={"transfer": ov[FULL_TAKEUP_KEY]},
+    )
+    return {
+        "label": FULL_TAKEUP_LABEL,
+        "overlay": name,
+        "sha256": entry.get("sha256"),
+        "transfer_takeup": entry.get("takeup"),
+        "all_pct": result["all_pct"],
+        "child_pct": result["child_pct"],
+    }
+
+
+def program_dollar_audit(df: pd.DataFrame, ov: Mapping) -> dict:
+    """Weighted CPS and PolicyEngine US program dollars ($ billions).
+
+    Overlays are joined to ``df`` by (PH_SEQ, P_SEQ). SPM unit columns
+    (CPS) and SPM or tax unit payments (PolicyEngine US) count once per
+    SPM unit with the unit weight; person amounts use MARSUPWT / 100. The
+    overlay's ``tanf`` is PolicyEngine US's TANF (a unit payment) plus CPS
+    other assistance (a person amount), against all CPS PAW_VAL.
+    """
+    rows, _ = spm_unit_rows(df)
+    uw, pw = unit_weights(df, rows), person_weights(df)
+    rep: Dict[str, float] = {}
+    for key, col in CPS_UNIT_AUDIT.items():
+        values, _ = cps_unit_values(df, col, rows)
+        rep[key] = float(np.dot(values, uw) / 1e9)
+    for key, col in CPS_PERSON_AUDIT.items():
+        rep[key] = float(np.dot(df[col].to_numpy(np.float64), pw) / 1e9)
+    pe: Dict[str, float] = {}
+    if "policyengine_transfer" in ov and "policyengine_tax" in ov:
+        tr = ov["policyengine_transfer"]
+        split = {"pe_tanf_only", "cps_other_assistance"} <= set(tr.columns)
+        unit_cols = ["snap", "housing", "school_lunch", "liheap"]
+        person_cols = ["wic", "ssi"]
+        if split:
+            unit_cols.append("pe_tanf_only")
+            person_cols.append("cps_other_assistance")
+        else:
+            # Legacy overlays: tanf is PolicyEngine US's TANF alone.
+            unit_cols.append("tanf")
+        pe = overlay_billions(df, tr, unit_cols, person_cols)
+        pe["tanf"] = (
+            pe.pop("pe_tanf_only") + pe.pop("cps_other_assistance")
+            if split
+            else pe["tanf"]
+        )
+        pe.update(
+            overlay_billions(df, ov["policyengine_tax"], ["eitc", "actc"])
+        )
+        pe["social_security"] = rep["social_security"]
+    return {
+        "cps_reported": {k: round(rep[k], 2) for k in AUDIT_PROGRAMS},
+        "pe_statutory": {k: round(pe[k], 2) for k in AUDIT_PROGRAMS if pe},
+        "join": JOIN_RULE,
+        "weights": {
+            "person": PERSON_WEIGHT_RULE,
+            "spm_unit": SPM_UNIT_WEIGHT_RULE,
+        },
+    }
+
+
+def policyengine_diagnostics(
+    overlays: Mapping[int, Mapping],
+) -> Optional[dict]:
+    """The published manifest's participation diagnostics and disclosures.
+
+    None unless the overlays come from a published set
+    (``overlay_publication`` checks that every year reads the same one).
+    """
+    for ov in overlays.values():
+        pe = getattr(ov, "policyengine", None) or {}
+        if pe.get("status") == "published":
+            man = pe.get("manifest") or {}
+            return {
+                "set_id": pe.get("set_id"),
+                "participation": man.get("participation"),
+                "disclosures": man.get("disclosures"),
+            }
+    return None
+
+
 def main() -> None:
     """Load and check every year's overlays, then build all artifacts.
 
@@ -426,6 +624,7 @@ def build_artifacts(
     marginals = {}
     presets_by_year = {}
     model_comparisons = {}
+    sensitivities: dict[str, dict] = {}
     opm_sweeps_19 = {}
     spm_sweeps_19 = {}
     opm_sweeps = {}
@@ -454,41 +653,10 @@ def build_artifacts(
         }
         ov = overlays[ry]
         check_overlay_persons(df, ov, ry)
-        mc: dict[str, object] = {}
-        if "taxsim" in ov:
-            mc["spm_taxsim"] = evaluate_measure(
-                df,
-                PovertyMeasure.from_preset("spm", tax_model="taxsim"),
-                overlays={"tax": ov["taxsim"]},
-            )
-        if "policyengine_tax" in ov:
-            mc["spm_policyengine_tax"] = evaluate_measure(
-                df,
-                PovertyMeasure.from_preset("spm", tax_model="policyengine"),
-                overlays={"tax": ov["policyengine_tax"]},
-            )
-        if "policyengine_transfer" in ov:
-            mc["spm_policyengine_transfers"] = evaluate_measure(
-                df,
-                PovertyMeasure.from_preset(
-                    "spm", transfer_source="policyengine"
-                ),
-                overlays={"transfer": ov["policyengine_transfer"]},
-            )
-        if "policyengine_tax" in ov and "policyengine_transfer" in ov:
-            mc["spm_policyengine_all"] = evaluate_measure(
-                df,
-                PovertyMeasure.from_preset(
-                    "spm",
-                    tax_model="policyengine",
-                    transfer_source="policyengine",
-                ),
-                overlays={
-                    "tax": ov["policyengine_tax"],
-                    "transfer": ov["policyengine_transfer"],
-                },
-            )
-        model_comparisons[str(ry)] = mc
+        model_comparisons[str(ry)] = model_comparisons_for(df, ov)
+        sensitivity = full_takeup_sensitivity(df, ov, ry)
+        if sensitivity is not None:
+            sensitivities[str(ry)] = {FULL_TAKEUP_SENSITIVITY: sensitivity}
         opm_sweeps_19[str(ry)] = evaluate_inflation_index_sweep(
             df, preset="opm", anchor_year=2019
         )
@@ -525,66 +693,10 @@ def build_artifacts(
                         )
                         state_acc[m_key][f_code][1] += float(w_arr[fm].sum())
 
-        # Aggregate weighted transfer dollars ($B) for 2024-2025 calibration audit
+        # Weighted program dollars ($B) for the 2024-2025 calibration audit,
+        # joined by key with unit weights for unit payments.
         if ry in (2024, 2025):
-            u_first = ~df["SPM_ID"].duplicated(keep="first")
-            u_df = df.loc[u_first]
-            # Census uses SPM unit head weight (MARSUPWT/100 of SPM_HEAD==1, fallback first person)
-            head_mask = df["SPM_HEAD"] == 1
-            if head_mask.sum() == len(u_df):
-                u_head = df.loc[head_mask]
-            else:
-                u_head = u_df
-            uw = u_head["weight"].to_numpy(dtype=np.float64)
-            pw = df["weight"].to_numpy(dtype=np.float64)
-            rep_b = {
-                "snap": round(
-                    float(np.dot(u_head["SPM_SNAPSUB"], uw)) / 1e9, 2
-                ),
-                "housing": round(
-                    float(np.dot(u_head["SPM_CAPHOUSESUB"], uw)) / 1e9, 2
-                ),
-                "school_lunch": round(
-                    float(np.dot(u_head["SPM_SCHLUNCH"], uw)) / 1e9, 2
-                ),
-                "liheap": round(
-                    float(np.dot(u_head["SPM_ENGVAL"], uw)) / 1e9, 2
-                ),
-                "wic": round(float(np.dot(u_head["SPM_WICVAL"], uw)) / 1e9, 2),
-                "ssi": round(float(np.dot(df["SSI_VAL"], pw)) / 1e9, 2),
-                "tanf": round(float(np.dot(df["PAW_VAL"], pw)) / 1e9, 2),
-                "eitc": round(float(np.dot(u_head["SPM_EITC"], uw)) / 1e9, 2),
-                "actc": round(float(np.dot(u_head["SPM_ACTC"], uw)) / 1e9, 2),
-                "social_security": round(
-                    float(np.dot(df["SS_VAL"], pw)) / 1e9, 2
-                ),
-            }
-            pe_b: dict[str, float] = {}
-            if "policyengine_transfer" in ov and "policyengine_tax" in ov:
-                tr_ov = ov["policyengine_transfer"]
-                tx_ov = ov["policyengine_tax"]
-                pe_b = {
-                    "snap": round(float(np.dot(tr_ov["snap"], pw)) / 1e9, 2),
-                    "housing": round(
-                        float(np.dot(tr_ov["housing"], pw)) / 1e9, 2
-                    ),
-                    "school_lunch": round(
-                        float(np.dot(tr_ov["school_lunch"], pw)) / 1e9, 2
-                    ),
-                    "liheap": round(
-                        float(np.dot(tr_ov["liheap"], pw)) / 1e9, 2
-                    ),
-                    "wic": round(float(np.dot(tr_ov["wic"], pw)) / 1e9, 2),
-                    "ssi": round(float(np.dot(tr_ov["ssi"], pw)) / 1e9, 2),
-                    "tanf": round(float(np.dot(tr_ov["tanf"], pw)) / 1e9, 2),
-                    "eitc": round(float(np.dot(tx_ov["eitc"], pw)) / 1e9, 2),
-                    "actc": round(float(np.dot(tx_ov["actc"], pw)) / 1e9, 2),
-                    "social_security": rep_b["social_security"],
-                }
-            cps_transfer_billions[str(ry)] = {
-                "cps_reported": rep_b,
-                "pe_statutory": pe_b,
-            }
+            cps_transfer_billions[str(ry)] = program_dollar_audit(df, ov)
 
         # Compact gzipped browser unit bundle, moved into place once every
         # year is done. Pass the checked overlays, keeping only frames with
@@ -645,6 +757,7 @@ def build_artifacts(
         "marginal_element_effects": marginals,
         "presets": presets_by_year,
         "model_comparisons": model_comparisons,
+        "sensitivities": sensitivities,
         "inflation_sweeps_from_2019": {
             "opm": opm_sweeps_19,
             "spm_anchored": spm_sweeps_19,
@@ -677,6 +790,7 @@ def build_artifacts(
             )
         ],
         "transfer_aggregates_billions": cps_transfer_billions,
+        "policyengine_diagnostics": policyengine_diagnostics(overlays),
     }
 
     WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)

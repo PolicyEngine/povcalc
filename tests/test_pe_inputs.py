@@ -667,6 +667,20 @@ def test_transfer_overlay_tanf_keeps_cps_other_assistance():
         2_900 * w
     )
     assert "PAW_TYP 3" in checks["tanf_column"]
+    # D6: TANF participation compares PAW_TYP 1 or 3 with pe_tanf_only by
+    # SPM unit (units 101 and 301 both report and get TANF).
+    tanf = checks["participation"]["programs"]["tanf"]
+    assert tanf["unweighted"] == {
+        "cps_positive": 2,
+        "pe_positive": 2,
+        "both": 2,
+        "cps_only": 0,
+        "pe_only": 0,
+        "neither": 2,
+    }
+    assert tanf["dollars_billions"]["cps"] == pytest.approx(2_900 * w)
+    assert tanf["dollars_billions"]["pe"] == pytest.approx(7_000 * w)
+    assert set(checks["disclosures"]) >= {"tanf_paw_typ_3", "wic_children"}
 
 
 # --- D2: school lunch only (breakfast rates set to 0 by reform) -------------
@@ -1306,7 +1320,11 @@ def test_overlay_inputs_contain_no_hand_typed_fractions():
     The tolerance holds no policy: the overlay rounds dollars to
     cents, so a whole and a chunked run may differ by at most one cent."""
     allowed = {0.0, 100.0, 1e9, 0.01}
-    for path in (REPO / "povcalc" / "pe_inputs.py", SCRIPT):
+    for path in (
+        REPO / "povcalc" / "pe_inputs.py",
+        REPO / "povcalc" / "pe_diagnostics.py",
+        SCRIPT,
+    ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         floats = {
             node.value

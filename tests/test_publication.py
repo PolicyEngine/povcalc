@@ -27,6 +27,7 @@ from povcalc.engine import (
     legacy_overlay_label,
     load_cached_overlays,
 )
+from povcalc.pe_diagnostics import DISCLOSURES
 from povcalc.pe_inputs import household_chunk
 
 REPO = Path(__file__).resolve().parent.parent
@@ -102,14 +103,28 @@ def pe_build(mod) -> dict:
     }
 
 
-def stage(mod, out, bind, frame, chunks=2, persons_in_year=None):
+def chunk_diagnostics(part: pd.DataFrame, i: int) -> dict:
+    """Stand-in run diagnostics: participation counts that add up."""
+    return {
+        "chunk": i,
+        "participation": {
+            "join": "by key",
+            "persons": len(part),
+            "programs": {"snap": {"weighted": {"both": 1.5 * len(part)}}},
+        },
+        "disclosures": dict(DISCLOSURES),
+    }
+
+
+def stage(mod, out, bind, frame, chunks=2, persons_in_year=None, diag=None):
     """Write ``frame`` as ``chunks`` household chunks of one staged run."""
     n = len(frame) if persons_in_year is None else persons_in_year
     ph = frame["PH_SEQ"].to_numpy()
+    diag = diag or chunk_diagnostics
     for i in range(chunks):
         part = frame[household_chunk(ph, i, chunks)].reset_index(drop=True)
         mod.write_chunk(
-            out, bind, part, (i, chunks), n, {"chunk": i}, pe_build(mod)
+            out, bind, part, (i, chunks), n, diag(part, i), pe_build(mod)
         )
     return mod.stage_dir(out, mod.run_id(bind))
 
@@ -563,6 +578,85 @@ def test_legacy_fallback_is_labelled_legacy(mod, art, cache):
     )
     assert record["status"] == "unpublished"
     assert record["overlays_read"]["status"] == "legacy"
+
+
+def test_merge_adds_participation_and_publish_carries_it(mod, cache):
+    keys = cps_keys(households=5)
+    cache["keys"] = keys
+    stage_2024(mod, cache["out"], keys)
+    tr = binding(mod, 2024, "transfer", "reported")
+    folder = mod.stage_dir(cache["out"], mod.run_id(tr))
+    merged = json.loads((folder / f"{stem(mod, tr)}.json").read_text())
+    # Two household chunks of 10 persons: the counts add up to the year's.
+    assert merged["participation"] == {
+        "join": "by key",
+        "persons": 10,
+        "programs": {"snap": {"weighted": {"both": 15.0}}},
+    }
+    assert merged["disclosures"] == DISCLOSURES
+    tax = binding(mod, 2024, "tax", "reported")
+    tax_folder = mod.stage_dir(cache["out"], mod.run_id(tax))
+    tax_merged = json.loads(
+        (tax_folder / f"{stem(mod, tax)}.json").read_text()
+    )
+    assert "participation" not in tax_merged
+    final = publish(mod, cache)
+    manifest = json.loads((final / mod.MANIFEST_NAME).read_text())
+    assert sorted(manifest["participation"]) == [
+        "policyengine_transfer_2024.csv.gz",
+        "policyengine_transfer_full_takeup_2024.csv.gz",
+    ]
+    assert (
+        manifest["participation"]["policyengine_transfer_2024.csv.gz"]
+        == (merged["participation"])
+    )
+    assert manifest["disclosures"] == DISCLOSURES
+
+
+def test_merge_and_publish_need_participation_on_transfer_runs(mod, cache):
+    keys = cache["keys"]
+    tr = binding(mod, 2024, "transfer", "reported")
+
+    def partial(part, i):
+        return chunk_diagnostics(part, i) if i == 0 else {"chunk": i}
+
+    folder = stage(
+        mod, cache["out"], tr, overlay(mod, "transfer", keys), 2, diag=partial
+    )
+    with pytest.raises(ValueError, match="1 of 2 chunks have no"):
+        mod.merge_chunks(folder, stem(mod, tr), 2, keys)
+    shutil.rmtree(folder)
+
+    def disagree(part, i):
+        d = chunk_diagnostics(part, i)
+        d["participation"]["join"] = f"join {i}"
+        return d
+
+    folder = stage(
+        mod, cache["out"], tr, overlay(mod, "transfer", keys), 2, diag=disagree
+    )
+    with pytest.raises(ValueError, match="disagree"):
+        mod.merge_chunks(folder, stem(mod, tr), 2, keys)
+    shutil.rmtree(folder)
+
+    # A transfer run with no diagnostics merges but cannot be published.
+    stage_2024(mod, cache["out"], keys)
+    folder = mod.stage_dir(cache["out"], mod.run_id(tr))
+    shutil.rmtree(folder)
+    folder = stage(
+        mod,
+        cache["out"],
+        tr,
+        overlay(mod, "transfer", keys),
+        2,
+        diag=lambda part, i: {"chunk": i},
+    )
+    merged, sidecar = mod.merge_chunks(folder, stem(mod, tr), 2, keys)
+    assert sidecar["participation"] is None
+    mod.write_merged(folder, merged, sidecar)
+    with pytest.raises(ValueError, match="no participation diagnostics"):
+        publish(mod, cache)
+    assert not (cache["root"] / "CURRENT").exists()
 
 
 # --- build_all_artifacts -----------------------------------------------------

@@ -42,6 +42,36 @@ at the federal reimbursement rate for its tier less the paid-meal rate.
 The tax overlay does not read school meals, so it comes from a simulation
 without the reform.
 
+Participation diagnostics. Each transfer run records, for SNAP, TANF, WIC
+and school lunch (by SPM unit) and SSI (by person), the weighted and
+unweighted count with CPS-reported receipt > 0, with a PolicyEngine US
+amount > 0, the 2x2 cross-tab and weighted dollars both ways
+(``povcalc.pe_diagnostics``). The overlay is joined to CPS persons by
+(PH_SEQ, P_SEQ), never by position. Person amounts use MARSUPWT / 100. An
+SPM unit counts once, with its head's MARSUPWT / 100: engine.py has no
+unit weight of its own, so this follows povcalc's program-dollar audit.
+TANF compares CPS PAW_VAL with PAW_TYP 1 or 3 against ``pe_tanf_only``.
+``merge`` adds the chunks' diagnostics into the year's, and ``publish``
+copies them into the manifest's ``participation``.
+
+Disclosures (``povcalc.pe_diagnostics.DISCLOSURES``, recorded in every
+transfer run's diagnostics and in the manifest's ``disclosures``):
+
+- SSI is federal only: PolicyEngine US's ``ssi`` leaves out state
+  supplementary payments until it adds an aggregate of SSI with state
+  supplements.
+- CPS ASEC has no rent amount and the overlay maps no housing cost, so
+  PolicyEngine US's SNAP excess shelter deduction counts only the utility
+  allowance.
+- School meals are lunch only (breakfast rates set to 0 by reform); Census
+  also adds USDA Foods and imputes Summer EBT.
+- A PAW_TYP 3 amount (TANF and other assistance) counts wholly as TANF,
+  and PolicyEngine US's TANF replaces it.
+- CPS reports WIC receipt only for adult women; a child under the WIC
+  child age limit in an SPM unit with SPM_WICVAL > 0 is assumed enrolled.
+- CPS does not identify designated Roth 401(k) or 403(b) accounts, so
+  their distributions count as taxable.
+
 Each run simulates one year (optionally one household chunk) in its own
 process, so peak memory stays bounded; run it under
 ``~/reviews/uk-hub/tools/run_capped.py --rss-gb <cap>``. ``check``,
@@ -80,7 +110,8 @@ Publication is bound to a complete, verified run:
   2021-2025, transfer 2024-2025 in both take-up modes), all from the same
   PolicyEngine US, Core and povcalc commit. It copies them into a fresh
   ``<cache>/sets/<set id>/`` with ``policyengine_overlay_manifest.json``
-  (each file's SHA-256, rows, binding and take-up mode, plus the runs'
+  (each file's SHA-256, rows, binding and take-up mode, each transfer
+  overlay's participation diagnostics, the disclosures and the runs'
   diagnostics), then replaces ``<cache>/CURRENT``, which names the set,
   in one atomic step, and writes ``povcalc/data/policyengine_us_build.json``
   last. ``povcalc.engine.load_cached_overlays`` reads PolicyEngine US
@@ -141,18 +172,29 @@ from povcalc.engine import (  # noqa: E402
     PE_TRANSFER_OVERLAY_YEARS,
     pe_overlay_filename,
 )
+from povcalc.pe_diagnostics import (  # noqa: E402
+    DISCLOSURES,
+    PERSON_WEIGHT_RULE,
+    SPM_UNIT_WEIGHT_RULE,
+    TRANSFER_PERSON_COLUMNS,
+    TRANSFER_UNIT_COLUMNS,
+    overlay_billions,
+    participation_diagnostics,
+    person_weights,
+    sum_chunks,
+)
 from povcalc.pe_inputs import (  # noqa: E402
     HOUSEHOLD_COLS,
     INPUT_NOTES,
     MONTHLY_INPUTS,
     OPTIONAL_PERSON_COLS,
-    PAW_TYP_TANF,
     PERSON_COLS,
     SOI_YAML_DIR,
     TAKEUP_MODES,
     build_input_arrays,
     check_source_structure,
     cps_other_assistance,
+    cps_tanf_assistance,
     household_chunk,
     input_diagnostics,
     person_takeup_flags,
@@ -864,8 +906,20 @@ def tax_checks(sim, pp: pd.DataFrame, year: int) -> dict:
 
 
 def transfer_checks(pp: pd.DataFrame, tr_df: pd.DataFrame) -> dict:
-    """Weighted program totals and recipient counts for the audit."""
-    w = pp["MARSUPWT"].to_numpy(dtype=np.float64) / 100.0
+    """Program totals, participation diagnostics and disclosures.
+
+    The overlay is joined to ``pp`` by (PH_SEQ, P_SEQ). SPM unit amounts
+    count once per unit with the unit weight and person amounts with
+    MARSUPWT / 100 (``povcalc.pe_diagnostics``); ``tanf`` adds the two
+    parts. ``participation`` holds the per-program cross-tabs, which
+    ``merge`` adds over chunks.
+    """
+    billions = overlay_billions(
+        pp, tr_df, TRANSFER_UNIT_COLUMNS, TRANSFER_PERSON_COLUMNS
+    )
+    billions["tanf"] = (
+        billions["pe_tanf_only"] + billions["cps_other_assistance"]
+    )
     out: dict = {}
     for col in (
         "ssi",
@@ -878,16 +932,20 @@ def transfer_checks(pp: pd.DataFrame, tr_df: pd.DataFrame) -> dict:
     ):
         v = tr_df[col].to_numpy(dtype=np.float64)
         out[f"{col}_positive_rows"] = int((v > 0).sum())
-        out[f"{col}_weighted_billions"] = float((v * w).sum() / 1e9)
-    replaced = np.isin(pp["PAW_TYP"].to_numpy(dtype=np.int64), PAW_TYP_TANF)
-    paw = pp["PAW_VAL"].to_numpy(dtype=np.float64)
+        out[f"{col}_weighted_billions"] = billions[col]
     out["cps_tanf_replaced_weighted_billions"] = float(
-        np.dot(np.where(replaced, paw, 0), w) / 1e9
+        np.dot(cps_tanf_assistance(pp), person_weights(pp)) / 1e9
     )
     out["tanf_column"] = (
         "PolicyEngine US TANF plus CPS PAW_VAL of persons with PAW_TYP 2 "
         "(other assistance only). " + INPUT_NOTES["tanf_receipt"]
     )
+    out["weights"] = {
+        "person": PERSON_WEIGHT_RULE,
+        "spm_unit": SPM_UNIT_WEIGHT_RULE,
+    }
+    out["participation"] = participation_diagnostics(pp, tr_df)
+    out["disclosures"] = dict(DISCLOSURES)
     return out
 
 
@@ -1148,6 +1206,14 @@ def merge_chunks(
             for i, s in enumerate(sidecars)
         },
     }
+    if binding["kind"] == "transfer":
+        # Whole SPM units sit in one chunk, so the year's participation
+        # counts and dollars are the chunks' sums.
+        for field in ("participation", "disclosures"):
+            merged_sidecar[field] = sum_chunks(
+                [(s.get("diagnostics") or {}).get(field) for s in sidecars],
+                f"{stem} {field}",
+            )
     return merged, merged_sidecar
 
 
@@ -1284,6 +1350,31 @@ def _build_without_date(build: Optional[Mapping]) -> dict:
     return {k: v for k, v in (build or {}).items() if k != "recorded_on"}
 
 
+def transfer_diagnostics(
+    merged: Mapping[str, Tuple[Path, dict]],
+) -> Tuple[Dict[str, dict], dict]:
+    """Each transfer overlay's participation, and the runs' disclosures.
+
+    Every merged transfer run must carry both, and the runs' disclosures
+    must agree, so a published set always states them.
+    """
+    participation: Dict[str, dict] = {}
+    disclosures = set()
+    for name, (_, s) in sorted(merged.items()):
+        if s["binding"]["kind"] != "transfer":
+            continue
+        if not s.get("participation") or not s.get("disclosures"):
+            raise ValueError(
+                f"{name}: the run has no participation diagnostics or "
+                "disclosures"
+            )
+        participation[name] = s["participation"]
+        disclosures.add(canonical_json(s["disclosures"]))
+    if len(disclosures) > 1:
+        raise ValueError("The transfer runs state different disclosures")
+    return participation, json.loads(disclosures.pop()) if disclosures else {}
+
+
 def write_pointer(cache: Path, set_id: str) -> None:
     """Point ``<cache>/CURRENT`` at ``set_id`` in one atomic replace."""
     pointer = Path(cache) / PE_OVERLAY_POINTER
@@ -1356,6 +1447,7 @@ def publish_set(
         shares = s["binding"]["soi_shares"]
         if shares_by_year.setdefault(year, shares) != shares:
             raise ValueError(f"RY{year} runs read different SOI shares")
+    participation, disclosures = transfer_diagnostics(merged)
     files = {
         name: {
             "sha256": s["csv_sha256"],
@@ -1404,6 +1496,8 @@ def publish_set(
             "school_meals_scope": scopes[0] if scopes else None,
             "soi_shares_by_year": shares_by_year,
             "files": files,
+            "participation": participation,
+            "disclosures": disclosures,
             "diagnostics": {
                 name: s.get("diagnostics")
                 for name, (_, s) in sorted(merged.items())
