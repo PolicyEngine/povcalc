@@ -28,16 +28,38 @@ cannot be split, so it counts wholly as TANF and PolicyEngine US's TANF
 replaces it. The diagnostic columns ``pe_tanf_only`` and
 ``cps_other_assistance`` hold the two parts; no measure reads them.
 
+School lunch. Census's SPM_SCHLUNCH values school lunch only, while
+PolicyEngine US's free and reduced-price school meals add breakfast (the
+School Breakfast Program) to lunch (the National School Lunch Program).
+So the transfer simulation runs under a reform that sets every leaf under
+``gov.usda.school_meals.amount.sbp`` to 0 for all time, enumerated from
+the loaded parameter tree, and checks after building the simulation that
+every breakfast rate reads 0 and every lunch rate is unchanged. The
+``school_lunch`` column is then PolicyEngine US's lunch-only value. Census
+still differs: it adds the value of USDA Foods (commodities) and imputes
+Summer EBT, while PolicyEngine US values each free or reduced-price lunch
+at the federal reimbursement rate for its tier less the paid-meal rate.
+The tax overlay does not read school meals, so it comes from a simulation
+without the reform.
+
 Each run simulates one year (optionally one household chunk) in its own
 process, so peak memory stays bounded; run it under
-``~/reviews/uk-hub/tools/run_capped.py --rss-gb <cap>``. Outputs are
-written atomically. ``manifest`` runs last: it fails unless every expected
-overlay exists, then records checksums, the PolicyEngine US build and the
-SOI splits in ``policyengine_overlay_manifest.json`` and
+``~/reviews/uk-hub/tools/run_capped.py --rss-gb <cap>``. ``check``,
+``run`` and ``preflight`` first check the source structure
+(``check_source_structure``): household chunks are independent only if
+every unit stays within one household. ``preflight`` runs one reference
+year's household chunk 0 of 64 whole and as chunks 0 and 1 of 128, in
+both take-up modes, and writes a JSON verdict that fails unless the
+outputs match person by person. Outputs are written atomically.
+``manifest`` runs last: it fails unless every expected overlay exists,
+then records checksums, the PolicyEngine US build and the SOI splits in
+``policyengine_overlay_manifest.json`` and
 ``povcalc/data/policyengine_us_build.json``.
 
 Usage (in a virtual environment holding the pinned policyengine-us):
     python scripts/build_policyengine_overlays.py check --year 2024
+    python scripts/build_policyengine_overlays.py preflight --year 2024 \\
+        --out FILE.json
     python scripts/build_policyengine_overlays.py run --year 2024 \\
         --part all --out-dir DIR [--chunk 0/16]
     python scripts/build_policyengine_overlays.py run --year 2024 \\
@@ -90,9 +112,11 @@ from povcalc.pe_inputs import (  # noqa: E402
     SOI_YAML_DIR,
     TAKEUP_MODES,
     build_input_arrays,
+    check_source_structure,
     cps_other_assistance,
     household_chunk,
     input_diagnostics,
+    person_takeup_flags,
     read_soi_series,
     soi_shares,
 )
@@ -122,6 +146,32 @@ TRANSFER_COLUMNS = (
     "cps_other_assistance",
 )
 WIC_CHILD_AGE_PARAMETER = "gov.usda.wic.age_limit.child"
+# School meal reimbursement rates: breakfast (School Breakfast Program) and
+# lunch (National School Lunch Program). The transfer reform zeroes every
+# breakfast leaf (module docstring).
+SCHOOL_BREAKFAST_PARAMETER = "gov.usda.school_meals.amount.sbp"
+SCHOOL_LUNCH_PARAMETER = "gov.usda.school_meals.amount.nslp"
+SCHOOL_MEALS_REFORM_NAME = "povcalc school lunch only"
+SCHOOL_MEALS_SCOPE = "NSLP lunch only (SBP rates set to 0 by reform)"
+SCHOOL_MEALS_NOTES: Dict[str, str] = {
+    "scope": (
+        "school_lunch is PolicyEngine US's free plus reduced-price school "
+        "meals with every School Breakfast Program rate "
+        f"({SCHOOL_BREAKFAST_PARAMETER}) set to 0 by reform, so it values "
+        "lunch only, the scope of Census's SPM_SCHLUNCH."
+    ),
+    "census_differences": (
+        "Census also adds the value of USDA Foods (commodities) and imputes "
+        "Summer EBT; PolicyEngine US values each free or reduced-price "
+        "lunch at the federal reimbursement rate for its tier less the "
+        "paid-meal rate."
+    ),
+}
+# Preflight: chunk 0 of PREFLIGHT_CHUNKS whole, then as chunks 0 and 1 of
+# twice as many. Dollar outputs are rounded to cents, so whole and chunked
+# runs may differ by at most one cent.
+PREFLIGHT_CHUNKS = 64
+PREFLIGHT_DOLLAR_TOLERANCE = 0.01
 FILESTAT_TO_PE = {
     1: "JOINT",
     2: "JOINT",
@@ -270,6 +320,117 @@ def wic_child_age_limit(parameters, year: int) -> float:
     return value
 
 
+def parameter_leaves(parameters, path: str) -> List[str]:
+    """Dotted paths of every leaf parameter under ``path``.
+
+    Reads the loaded tree (``ParameterNode.children`` down to parameters,
+    which hold ``values_list``), so leaves added or renamed upstream are
+    never missed. A node that is neither, such as a scale, fails.
+    """
+    leaves: List[str] = []
+
+    def walk(node, where: str) -> None:
+        children = getattr(node, "children", None)
+        if children is not None:
+            for name in sorted(children):
+                walk(children[name], f"{where}.{name}")
+        elif hasattr(node, "values_list"):
+            leaves.append(where)
+        else:
+            raise TypeError(f"{where} is neither a node nor a parameter")
+
+    walk(parameters.get_child(path), path)
+    return leaves
+
+
+def school_breakfast_reform_values(parameters) -> Dict[str, Dict[str, float]]:
+    """Reform values that set every breakfast rate to 0 for all time.
+
+    The zero is a float: ``school_meal_daily_rate`` divides into a copy of
+    the rate array, which must stay a float array.
+    """
+    leaves = parameter_leaves(parameters, SCHOOL_BREAKFAST_PARAMETER)
+    if not leaves:
+        raise ValueError(f"{SCHOOL_BREAKFAST_PARAMETER} has no leaves")
+    return {leaf: {"ETERNITY": 0.0} for leaf in leaves}
+
+
+def school_breakfast_reform(parameters):
+    """A PolicyEngine Core reform that zeroes every breakfast rate.
+
+    ``Reform.from_dict`` (policyengine-core 3.43.0) maps "ETERNITY" to
+    ``Parameter.update(value=...)``, which replaces every dated value.
+    """
+    from policyengine_core.reforms import Reform
+
+    return Reform.from_dict(
+        school_breakfast_reform_values(parameters),
+        country_id="us",
+        name=SCHOOL_MEALS_REFORM_NAME,
+    )
+
+
+def reformed_system(system, reform):
+    """The system a Microsimulation built with ``reform`` uses.
+
+    PolicyEngine US 2.184.2 derives it from the default system when it can
+    (``derive_reform_system``), as ``Microsimulation`` does, and otherwise
+    builds ``CountryTaxBenefitSystem(reform=...)``. Nothing is simulated.
+    """
+    can_derive = getattr(system, "can_derive_reform_systems", None)
+    if can_derive is not None and can_derive():
+        return system.derive_reform_system(reform)
+    return type(system)(reform=reform)
+
+
+def _dated_values(parameter) -> List[Tuple[str, object]]:
+    return [(v.instant_str, v.value) for v in parameter.values_list]
+
+
+def check_school_breakfast_reform(
+    system, baseline_parameters, year: int
+) -> dict:
+    """Fail unless ``system`` runs with breakfast at 0 and lunch unchanged.
+
+    Every breakfast leaf (the same set as the baseline tree's) must hold
+    only zeros and read 0 at January 1 of ``year`` through
+    ``get_parameters_at_instant``, the call formulas use; every lunch leaf
+    must hold the baseline's dated values.
+    """
+    tree = system.parameters
+    leaves = parameter_leaves(tree, SCHOOL_BREAKFAST_PARAMETER)
+    baseline_leaves = parameter_leaves(
+        baseline_parameters, SCHOOL_BREAKFAST_PARAMETER
+    )
+    if leaves != baseline_leaves:
+        raise AssertionError(
+            f"{SCHOOL_BREAKFAST_PARAMETER} leaves differ from the baseline"
+        )
+    instant = f"{year}-01-01"
+    at_instant = system.get_parameters_at_instant(instant)
+    for path in leaves:
+        stored = [value for _, value in _dated_values(tree.get_child(path))]
+        node = at_instant
+        for part in path.split("."):
+            node = node[part]
+        if any(value != 0 for value in stored) or node != 0:
+            raise AssertionError(f"The reform did not zero {path}")
+    lunch = parameter_leaves(baseline_parameters, SCHOOL_LUNCH_PARAMETER)
+    if parameter_leaves(tree, SCHOOL_LUNCH_PARAMETER) != lunch:
+        raise AssertionError(f"{SCHOOL_LUNCH_PARAMETER} leaves changed")
+    for path in lunch:
+        if _dated_values(tree.get_child(path)) != _dated_values(
+            baseline_parameters.get_child(path)
+        ):
+            raise AssertionError(f"The reform changed {path}")
+    return {
+        "school_meals_scope": SCHOOL_MEALS_SCOPE,
+        "breakfast_leaves_zeroed": len(leaves),
+        "lunch_leaves_unchanged": len(lunch),
+        "checked_at": instant,
+    }
+
+
 def check_input_names(variables: Mapping, names: Iterable[str]) -> None:
     """Fail unless PolicyEngine US defines every input the overlay writes.
 
@@ -335,9 +496,16 @@ def simulate(
     kinds: List[str],
     wic_child_age: Optional[float] = None,
 ) -> Tuple[Optional[pd.DataFrame], Optional[pd.DataFrame], dict]:
-    """Run PolicyEngine US on these persons; return overlays and checks."""
+    """Run PolicyEngine US on these persons; return overlays and checks.
+
+    The tax overlay comes from a simulation of current law. The transfer
+    overlay comes from a simulation under ``school_breakfast_reform``,
+    checked by ``check_school_breakfast_reform`` before any output is read.
+    The two run one after the other, and each is freed before the next.
+    """
     from policyengine_core.data import Dataset
     from policyengine_us import Microsimulation
+    from policyengine_us.system import system
 
     class _H5(Dataset):
         data_format = Dataset.TIME_PERIOD_ARRAYS
@@ -365,27 +533,40 @@ def simulate(
         "retirement_inputs_conserved": True,
         **input_diagnostics(pp),
     }
-    with tempfile.TemporaryDirectory() as tmp:
-        h5 = Path(tmp) / f"cps_{year}.h5"
-        write_h5(arrays, year, h5)
-        sim = Microsimulation(dataset=_H5(h5))
+    n = len(pp)
+    key = {
+        "PH_SEQ": pp["PH_SEQ"].to_numpy(dtype=np.int64),
+        "P_SEQ": pp["P_SEQ"].to_numpy(dtype=np.int64),
+    }
+
+    def build_sim(h5: Path, reform=None):
+        sim = Microsimulation(dataset=_H5(h5), reform=reform)
         check_input_names(sim.tax_benefit_system.variables, arrays)
         person_ids = np.asarray(sim.calculate("person_id", year).values)
         if not np.array_equal(person_ids, arrays["person_id"]):
             raise AssertionError("PolicyEngine US reordered persons")
-        n = len(pp)
-        key = {
-            "PH_SEQ": pp["PH_SEQ"].to_numpy(dtype=np.int64),
-            "P_SEQ": pp["P_SEQ"].to_numpy(dtype=np.int64),
-        }
+        return sim
+
+    with tempfile.TemporaryDirectory() as tmp:
+        h5 = Path(tmp) / f"cps_{year}.h5"
+        write_h5(arrays, year, h5)
         if "tax" in kinds:
+            sim = build_sim(h5)
             tax_df = tax_overlay(sim, pp, year, key, n)
             checks.update(tax_checks(sim, pp, year))
+            del sim
+            gc.collect()
         if "transfer" in kinds:
+            sim = build_sim(h5, school_breakfast_reform(system.parameters))
+            checks["school_meals_reform"] = check_school_breakfast_reform(
+                sim.tax_benefit_system, system.parameters, year
+            )
+            checks["school_meals_scope"] = SCHOOL_MEALS_SCOPE
+            checks["school_meals_notes"] = dict(SCHOOL_MEALS_NOTES)
             tr_df = transfer_overlay(sim, pp, year, key, n)
             checks.update(transfer_checks(pp, tr_df))
-        del sim
-        gc.collect()
+            del sim
+            gc.collect()
     return tax_df, tr_df, checks
 
 
@@ -446,6 +627,8 @@ def transfer_overlay(sim, pp, year: int, key: dict, n: int) -> pd.DataFrame:
         )
     first = first_member_rows(pp["SPM_ID"].to_numpy(dtype=np.int64))
     rows, ids = first.to_numpy(), first.index.to_numpy()
+    # Lunch only: the transfer simulation zeroes breakfast rates (module
+    # docstring).
     lunch = spm["free_school_meals"] + spm["reduced_price_school_meals"]
     for col, series in (
         ("snap", spm["snap"]),
@@ -583,12 +766,23 @@ def run_stem(year: int, part: str, takeup: str, suffix: str = "") -> str:
 
 
 def cmd_check(args) -> None:
-    """Check input names on a 1/64 household chunk and print SOI splits."""
+    """Check the source, input names and school meal reform; no simulation.
+
+    Checks the year's source structure, checks input names on household
+    chunk 0 of 64, builds the reformed parameter tree to confirm breakfast
+    rates read 0 and lunch rates are unchanged, and prints the SOI splits.
+    """
     from policyengine_us.system import system
 
     shares = soi_shares(soi_series(), args.year, source=soi_source())
     wic_age = wic_child_age_limit(system.parameters, args.year)
+    school_meals = check_school_breakfast_reform(
+        reformed_system(system, school_breakfast_reform(system.parameters)),
+        system.parameters,
+        args.year,
+    )
     pp, hh = load_asec_tables(args.year)
+    structure = check_source_structure(pp, hh)
     mask = household_chunk(pp["PH_SEQ"].to_numpy(), 0, 64)
     arrays = build_input_arrays(
         pp[mask],
@@ -604,6 +798,8 @@ def cmd_check(args) -> None:
                 "year": args.year,
                 "soi_shares": shares,
                 "wic_child_age_limit": wic_age,
+                "school_meals_reform": school_meals,
+                "source_structure": structure,
                 "chunk_inputs": input_diagnostics(pp[mask]),
             },
             indent=1,
@@ -627,6 +823,7 @@ def cmd_run(args) -> None:
     )
     t0 = time.time()
     pp, hh = load_asec_tables(year)
+    structure = check_source_structure(pp, hh)
     persons_in_year = len(pp)
     chunk = parse_chunk(args.chunk)
     if chunk:
@@ -650,6 +847,7 @@ def cmd_run(args) -> None:
             "kinds": kinds,
             "chunk": list(chunk) if chunk else None,
             "persons_in_year": persons_in_year,
+            "source_structure": structure,
             "soi_shares": shares,
             "seconds": round(time.time() - t0, 1),
         },
@@ -738,11 +936,202 @@ def cmd_manifest(args) -> None:
     print(f"wrote {out / MANIFEST_NAME} and {PE_BUILD_OUT}")
 
 
+# --- preflight ----------------------------------------------------------------
+
+
+OVERLAY_KEY = ("PH_SEQ", "P_SEQ")
+
+
+def compare_by_key(
+    whole: pd.DataFrame,
+    chunked: pd.DataFrame,
+    tolerance: float = PREFLIGHT_DOLLAR_TOLERANCE,
+) -> dict:
+    """Compare two person-keyed outputs row by row on (PH_SEQ, P_SEQ).
+
+    Float columns are dollars: each absolute difference, rounded to cents,
+    must be at most ``tolerance``. Every other column is a flag (or code)
+    and must match exactly. Both frames must have the same columns and the
+    same keys, each once. A missing value never matches.
+    """
+    key = list(OVERLAY_KEY)
+    out: dict = {
+        "rows_whole": int(len(whole)),
+        "rows_chunked": int(len(chunked)),
+        "columns_match": list(whole.columns) == list(chunked.columns),
+        "duplicate_keys": int(
+            whole.duplicated(key).sum() + chunked.duplicated(key).sum()
+        ),
+    }
+    a = whole.drop_duplicates(key).set_index(key)
+    b = chunked.drop_duplicates(key).set_index(key)
+    out["missing_keys"] = int((~a.index.isin(b.index)).sum())
+    out["extra_keys"] = int((~b.index.isin(a.index)).sum())
+    common = a.index[a.index.isin(b.index)]
+    a, b = a.loc[common], b.loc[common]
+    flags, dollars, over = {}, {}, {}
+    for col in [c for c in a.columns if c in b.columns]:
+        x, y = a[col].to_numpy(), b[col].to_numpy()
+        if pd.api.types.is_float_dtype(a[col]) and pd.api.types.is_float_dtype(
+            b[col]
+        ):
+            diff = np.abs(x - y)
+            finite = np.isfinite(diff)
+            cents = np.round(np.where(finite, diff, 0), 2)
+            dollars[col] = float(cents.max()) if len(cents) else 0.0
+            over[col] = int((~finite | (cents > tolerance)).sum())
+        else:
+            flags[col] = int((x != y).sum())
+    out["flag_mismatches"] = flags
+    out["dollar_max_abs_diff"] = dollars
+    out["dollars_over_tolerance"] = over
+    out["identical"] = bool(
+        out["columns_match"]
+        and not out["duplicate_keys"]
+        and not out["missing_keys"]
+        and not out["extra_keys"]
+        and not any(flags.values())
+        and not any(over.values())
+    )
+    return out
+
+
+def run_preflight(
+    pp: pd.DataFrame,
+    hh: pd.DataFrame,
+    year: int,
+    shares: Mapping,
+    wic_child_age: float,
+    simulate_fn=None,
+    chunks: int = PREFLIGHT_CHUNKS,
+) -> dict:
+    """Simulate one household chunk whole and in two halves; compare.
+
+    Runs household chunk 0 of ``chunks`` whole, then chunks 0 and 1 of
+    ``2 * chunks`` (which together hold the same households), in each
+    take-up mode with the overlay kinds ``run`` produces for it. Compares
+    each overlay, and in reported mode each person's take-up and receipt
+    inputs, by (PH_SEQ, P_SEQ) with ``compare_by_key``.
+    """
+    simulate_fn = simulate_fn or simulate
+    ph = pp["PH_SEQ"].to_numpy()
+    whole = household_chunk(ph, 0, chunks)
+    halves = [household_chunk(ph, i, 2 * chunks) for i in (0, 1)]
+    if (halves[0] & halves[1]).any() or not np.array_equal(
+        halves[0] | halves[1], whole
+    ):
+        raise AssertionError("Chunks 0 and 1 of 2K do not split chunk 0 of K")
+    runs = {"whole": whole, "half_0": halves[0], "half_1": halves[1]}
+    comparisons, school_meals = [], []
+    for takeup in TAKEUP_MODES:
+        kinds = kinds_for("all", year, takeup)
+        age = wic_child_age if takeup == "reported" else None
+        frames: Dict[str, Dict[str, pd.DataFrame]] = {}
+        for label, mask in runs.items():
+            sub = pp[mask].reset_index(drop=True)
+            tax_df, tr_df, checks = simulate_fn(
+                sub, hh, year, shares, takeup, kinds, wic_child_age=age
+            )
+            frames[label] = {"tax": tax_df, "transfer": tr_df}
+            if takeup == "reported":
+                arrays = build_input_arrays(
+                    sub, hh, shares, takeup=takeup, wic_child_age_limit=age
+                )
+                frames[label]["takeup_flags"] = person_takeup_flags(
+                    sub, arrays
+                )
+            if "school_meals_reform" in checks:
+                school_meals.append(
+                    {
+                        "takeup": takeup,
+                        "run": label,
+                        **checks["school_meals_reform"],
+                    }
+                )
+        compared = list(kinds)
+        if takeup == "reported":
+            compared.append("takeup_flags")
+        for kind in compared:
+            if any(frames[label][kind] is None for label in runs):
+                raise AssertionError(f"{takeup} {kind}: a run gave no output")
+            chunked = pd.concat(
+                [frames["half_0"][kind], frames["half_1"][kind]],
+                ignore_index=True,
+            )
+            comparisons.append(
+                {
+                    "takeup": takeup,
+                    "kind": kind,
+                    **compare_by_key(frames["whole"][kind], chunked),
+                }
+            )
+    passed = bool(comparisons) and all(c["identical"] for c in comparisons)
+    return {
+        "verdict": "pass" if passed else "fail",
+        "chunks": {
+            "whole": f"0/{chunks}",
+            "halves": [f"0/{2 * chunks}", f"1/{2 * chunks}"],
+        },
+        "persons": {label: int(mask.sum()) for label, mask in runs.items()},
+        "households": {
+            label: int(len(np.unique(ph[mask])))
+            for label, mask in runs.items()
+        },
+        "dollar_tolerance": PREFLIGHT_DOLLAR_TOLERANCE,
+        "comparisons": comparisons,
+        "school_meals_reform": school_meals,
+    }
+
+
+def cmd_preflight(args) -> None:
+    """Gate a full rerun on chunked runs matching a whole run.
+
+    Needs PolicyEngine US. Runs nine small simulations one after the other
+    in this one process, freeing each before the next, so run_capped can
+    cap its memory. Full take-up has no tax overlay (``kinds_for``), so
+    that mode compares the transfer overlay only. Writes the JSON verdict
+    to ``--out`` and exits 1 unless every comparison passes.
+    """
+    year = args.year
+    if "tax" not in kinds_for("all", year, "reported") or (
+        "transfer" not in kinds_for("all", year, "full")
+    ):
+        raise SystemExit(
+            f"Preflight needs a year with tax and transfer overlays, not {year}"
+        )
+    from policyengine_us.system import system
+
+    t0 = time.time()
+    shares = soi_shares(soi_series(), year, source=soi_source())
+    wic_age = wic_child_age_limit(system.parameters, year)
+    pp, hh = load_asec_tables(year)
+    structure = check_source_structure(pp, hh)
+    report = run_preflight(pp, hh, year, shares, wic_age)
+    verdict = {
+        "year": year,
+        **report,
+        "source_structure": structure,
+        "policyengine_us": importlib.metadata.version("policyengine-us"),
+        "policyengine_core": importlib.metadata.version("policyengine-core"),
+        "seconds": round(time.time() - t0, 1),
+        "recorded_at": datetime.datetime.now(datetime.timezone.utc).isoformat(
+            timespec="seconds"
+        ),
+    }
+    atomic_json(verdict, Path(args.out))
+    print(f"RY{year} preflight: {report['verdict']} ({args.out})", flush=True)
+    if report["verdict"] != "pass":
+        raise SystemExit(1)
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
     c.add_argument("--year", type=int, required=True)
+    pf = sub.add_parser("preflight")
+    pf.add_argument("--year", type=int, required=True)
+    pf.add_argument("--out", required=True, help="JSON verdict path")
     for name in ("run", "merge"):
         r = sub.add_parser(name)
         r.add_argument("--year", type=int, required=True)
@@ -759,6 +1148,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = ap.parse_args(argv)
     {
         "check": cmd_check,
+        "preflight": cmd_preflight,
         "run": cmd_run,
         "merge": cmd_merge,
         "manifest": cmd_manifest,

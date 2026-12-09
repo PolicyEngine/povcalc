@@ -25,10 +25,14 @@ from povcalc.pe_inputs import (
     SOI_YAML_DIR,
     build_input_arrays,
     check_retirement_conservation,
+    check_source_structure,
     county_fips_codes,
     cps_other_assistance,
+    entity_ids,
     household_chunk,
     input_diagnostics,
+    marital_unit_ids,
+    person_takeup_flags,
     retirement_components,
     social_security_components,
     soi_shares,
@@ -665,6 +669,620 @@ def test_transfer_overlay_tanf_keeps_cps_other_assistance():
     assert "PAW_TYP 3" in checks["tanf_column"]
 
 
+# --- D2: school lunch only (breakfast rates set to 0 by reform) -------------
+
+
+class FakeParameter:
+    """A leaf with Core's ``values_list`` (newest first) and lookup."""
+
+    def __init__(self, dated):
+        self.values_list = [
+            SimpleNamespace(instant_str=k, value=v)
+            for k, v in sorted(dated.items(), reverse=True)
+        ]
+
+    def __call__(self, instant):
+        for v in self.values_list:
+            if v.instant_str <= instant:
+                return v.value
+        return None
+
+    def update(self, value):
+        # Core 3.43.0's Parameter.update(value=...) with no period ("ETERNITY"
+        # in Reform.from_dict) keeps one value from 0000-01-01.
+        self.values_list = [
+            SimpleNamespace(instant_str="0000-01-01", value=value)
+        ]
+
+
+class FakeNode:
+    def __init__(self, children):
+        self.children = children
+
+    def get_child(self, path):
+        node = self
+        for part in path.split("."):
+            node = node.children[part]
+        return node
+
+
+class FakeAtInstant:
+    def __init__(self, node, instant):
+        self.node, self.instant = node, instant
+
+    def __getitem__(self, key):
+        child = self.node.children[key]
+        if hasattr(child, "children"):
+            return FakeAtInstant(child, self.instant)
+        return child(self.instant)
+
+
+class FakeSystem:
+    def __init__(self, parameters):
+        self.parameters = parameters
+
+    def get_parameters_at_instant(self, instant):
+        return FakeAtInstant(self.parameters, instant)
+
+
+SCHOOL_GROUPS = ("CONTIGUOUS_US", "AK", "HI")
+SCHOOL_TIERS = ("PAID", "REDUCED", "FREE")
+
+
+def school_meal_tree():
+    """A parameter tree shaped like gov.usda.school_meals.amount at the
+    pin: sbp and nslp, each by state group and tier, dated July 1."""
+
+    def program(base):
+        return FakeNode(
+            {
+                g: FakeNode(
+                    {
+                        t: FakeParameter(
+                            {
+                                "2023-07-01": base + i + j / 10,
+                                "2024-07-01": base + i + j / 10 + 0.1,
+                            }
+                        )
+                        for j, t in enumerate(SCHOOL_TIERS)
+                    }
+                )
+                for i, g in enumerate(SCHOOL_GROUPS)
+            }
+        )
+
+    amount = FakeNode({"sbp": program(1), "nslp": program(3)})
+    other = FakeParameter({"2020-01-01": 5})
+    return FakeNode(
+        {
+            "gov": FakeNode(
+                {
+                    "usda": FakeNode(
+                        {
+                            "school_meals": FakeNode({"amount": amount}),
+                            "wic": FakeNode({"child": other}),
+                        }
+                    )
+                }
+            )
+        }
+    )
+
+
+def apply_reform_values(tree, values):
+    """Apply ``school_breakfast_reform_values`` the way Core's
+    Reform.from_dict applies an "ETERNITY" key."""
+    for path, periods in values.items():
+        assert list(periods) == ["ETERNITY"]
+        tree.get_child(path).update(value=periods["ETERNITY"])
+    return tree
+
+
+def sbp_paths():
+    return [
+        f"gov.usda.school_meals.amount.sbp.{g}.{t}"
+        for g in sorted(SCHOOL_GROUPS)
+        for t in sorted(SCHOOL_TIERS)
+    ]
+
+
+def test_parameter_leaves_enumerate_the_loaded_tree():
+    mod = load_script()
+    tree = school_meal_tree()
+    assert mod.parameter_leaves(tree, mod.SCHOOL_BREAKFAST_PARAMETER) == (
+        sbp_paths()
+    )
+    # The walk finds a leaf added upstream without a script change.
+    tree.get_child("gov.usda.school_meals.amount.sbp").children["PR"] = (
+        FakeNode({"FREE": FakeParameter({"2024-07-01": 2})})
+    )
+    assert "gov.usda.school_meals.amount.sbp.PR.FREE" in mod.parameter_leaves(
+        tree, mod.SCHOOL_BREAKFAST_PARAMETER
+    )
+    # A node that is neither a branch nor a parameter (a scale) fails.
+    tree.get_child("gov.usda.school_meals.amount.sbp").children["X"] = (
+        SimpleNamespace(brackets=[])
+    )
+    with pytest.raises(TypeError, match="neither"):
+        mod.parameter_leaves(tree, mod.SCHOOL_BREAKFAST_PARAMETER)
+
+
+def test_school_breakfast_reform_zeroes_every_breakfast_leaf_forever():
+    mod = load_script()
+    values = mod.school_breakfast_reform_values(school_meal_tree())
+    assert list(values) == sbp_paths()
+    for periods in values.values():
+        assert periods == {"ETERNITY": 0.0}
+        assert isinstance(periods["ETERNITY"], float)
+    assert not [p for p in values if ".nslp." in p]
+    empty = FakeNode(
+        {
+            "gov": FakeNode(
+                {
+                    "usda": FakeNode(
+                        {
+                            "school_meals": FakeNode(
+                                {"amount": FakeNode({"sbp": FakeNode({})})}
+                            )
+                        }
+                    )
+                }
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="no leaves"):
+        mod.school_breakfast_reform_values(empty)
+
+
+def test_check_school_breakfast_reform_proves_lunch_only():
+    import copy
+
+    mod = load_script()
+    base = school_meal_tree()
+    values = mod.school_breakfast_reform_values(base)
+    reformed = apply_reform_values(copy.deepcopy(base), values)
+    got = mod.check_school_breakfast_reform(FakeSystem(reformed), base, 2024)
+    assert got == {
+        "school_meals_scope": "NSLP lunch only (SBP rates set to 0 by reform)",
+        "breakfast_leaves_zeroed": 9,
+        "lunch_leaves_unchanged": 9,
+        "checked_at": "2024-01-01",
+    }
+    # The baseline tree keeps its breakfast rates.
+    assert base.get_child(sbp_paths()[0])("2024-01-01") > 0
+
+    # One breakfast leaf missed.
+    partial = apply_reform_values(
+        copy.deepcopy(base), dict(list(values.items())[1:])
+    )
+    with pytest.raises(AssertionError, match="did not zero"):
+        mod.check_school_breakfast_reform(FakeSystem(partial), base, 2024)
+
+    # A lunch rate changed.
+    lunch_hit = copy.deepcopy(reformed)
+    lunch_hit.get_child("gov.usda.school_meals.amount.nslp.AK.FREE").update(
+        value=0.0
+    )
+    with pytest.raises(AssertionError, match="changed"):
+        mod.check_school_breakfast_reform(FakeSystem(lunch_hit), base, 2024)
+
+    # The stored values hold zeros but formulas would still read the old
+    # rates (a stale at-instant cache).
+    class Stale(FakeSystem):
+        def get_parameters_at_instant(self, instant):
+            return FakeAtInstant(base, instant)
+
+    with pytest.raises(AssertionError, match="did not zero"):
+        mod.check_school_breakfast_reform(Stale(reformed), base, 2024)
+
+    # A breakfast leaf set that differs from the baseline's.
+    extra = copy.deepcopy(reformed)
+    extra.get_child("gov.usda.school_meals.amount.sbp").children["PR"] = (
+        FakeNode({"FREE": FakeParameter({"2024-07-01": 0.0})})
+    )
+    with pytest.raises(AssertionError, match="differ"):
+        mod.check_school_breakfast_reform(FakeSystem(extra), base, 2024)
+
+
+ANY_VARIABLES = type(
+    "AnyVariables",
+    (dict,),
+    {
+        "__contains__": lambda self, name: True,
+        "__getitem__": lambda self, name: SimpleNamespace(
+            definition_period="month" if name in MONTHLY_INPUTS else "year"
+        ),
+    },
+)
+
+
+def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
+    """simulate with stub PolicyEngine modules (no PolicyEngine import):
+    the tax overlay comes from a current-law simulation, the transfer
+    overlay from one built with the breakfast reform, checked first."""
+    import copy
+    import types
+
+    mod = load_script()
+    pp, hh = synthetic_year()
+    arrays = build(pp, hh)
+    base = school_meal_tree()
+    built = []
+
+    class Microsimulation:
+        def __init__(self, dataset, reform=None):
+            tree = copy.deepcopy(base)
+            if reform is not None:
+                apply_reform_values(tree, reform.parameter_values)
+            self.reform = reform
+            self.tax_benefit_system = FakeSystem(tree)
+            self.tax_benefit_system.variables = ANY_VARIABLES()
+            built.append(self)
+
+        def calculate(self, var, year):
+            n_tax = len(arrays["tax_unit_id"])
+            n_spm = len(arrays["spm_unit_id"])
+            values = {
+                "person_id": arrays["person_id"],
+                "tax_unit_id": arrays["tax_unit_id"],
+                "spm_unit_id": arrays["spm_unit_id"],
+                "filing_status": np.array(["SINGLE"] * n_tax),
+                "county_fips": arrays["county_fips"],
+            }
+            if var == "free_school_meals":
+                at = self.tax_benefit_system.get_parameters_at_instant(
+                    f"{year}-01-01"
+                )
+                meals = at["gov"]["usda"]["school_meals"]["amount"]
+                # Breakfast plus lunch, as school_meal_daily_rate sums them.
+                free = (
+                    meals["sbp"]["CONTIGUOUS_US"]["FREE"]
+                    + (meals["nslp"]["CONTIGUOUS_US"]["FREE"])
+                )
+                out = np.full(n_spm, free * 100)
+            elif var in values:
+                out = values[var]
+            elif var in ("snap", "tanf", "reduced_price_school_meals"):
+                out = np.zeros(n_spm)
+            elif var in ("ssi", "wic", "social_security"):
+                out = np.zeros(len(pp))
+            elif var == "self_employment_tax":
+                out = np.zeros(len(pp))
+            else:
+                out = np.zeros(n_tax)
+            return SimpleNamespace(values=np.asarray(out))
+
+    class Dataset:
+        TIME_PERIOD_ARRAYS = "time_period_arrays"
+
+    class Reform:
+        @staticmethod
+        def from_dict(parameter_values, country_id=None, name=None):
+            return SimpleNamespace(
+                parameter_values=parameter_values,
+                country_id=country_id,
+                name=name,
+            )
+
+    def module(name, **attrs):
+        m = types.ModuleType(name)
+        m.__dict__.update(attrs)
+        return m
+
+    stubs = {
+        "policyengine_core": module("policyengine_core"),
+        "policyengine_core.data": module(
+            "policyengine_core.data", Dataset=Dataset
+        ),
+        "policyengine_core.reforms": module(
+            "policyengine_core.reforms", Reform=Reform
+        ),
+        "policyengine_us": module(
+            "policyengine_us", Microsimulation=Microsimulation
+        ),
+        "policyengine_us.system": module(
+            "policyengine_us.system", system=FakeSystem(base)
+        ),
+    }
+    for name, stub in stubs.items():
+        monkeypatch.setitem(sys.modules, name, stub)
+    monkeypatch.setattr(mod, "write_h5", lambda arrays, year, path: None)
+
+    tax_df, tr_df, checks = mod.simulate(
+        pp,
+        hh,
+        2024,
+        shares_2024(),
+        "reported",
+        ["tax", "transfer"],
+        wic_child_age=WIC_CHILD_AGE,
+    )
+    assert [sim.reform is None for sim in built] == [True, False]
+    reform = built[1].reform
+    assert reform.country_id == "us"
+    assert list(reform.parameter_values) == sbp_paths()
+    assert checks["school_meals_scope"] == mod.SCHOOL_MEALS_SCOPE
+    assert checks["school_meals_reform"]["breakfast_leaves_zeroed"] == 9
+    assert "USDA Foods" in checks["school_meals_notes"]["census_differences"]
+    # Lunch only: the FREE lunch rate in force on 2024-01-01, times 100, on
+    # each SPM unit's first member.
+    lunch = base.get_child(
+        "gov.usda.school_meals.amount.nslp.CONTIGUOUS_US.FREE"
+    )("2024-01-01")
+    first = [0, 2, 5]
+    np.testing.assert_allclose(
+        tr_df["school_lunch"].to_numpy()[first], round(lunch * 100, 2)
+    )
+    assert tr_df["school_lunch"].sum() == pytest.approx(3 * lunch * 100)
+    assert tax_df is not None
+
+    # A tax-only run builds no reform simulation.
+    built.clear()
+    mod.simulate(pp, hh, 2023, shares_2024(), "reported", ["tax"], 5)
+    assert [sim.reform for sim in built] == [None]
+
+
+# --- D5: source structure, entity ids and the preflight ---------------------
+
+
+def test_marital_unit_ids_are_dense_and_int32_safe():
+    pp, hh = custom_year(
+        [
+            # The largest RY2024 PH_SEQ; the old PH_SEQ * 1e6 + line
+            # encoding reached 8.9e10 and overflowed Core's int32 ids.
+            (88_932, 1, 1, 2, 40, 8_893_201, 88_932_001),
+            (88_932, 2, 2, 1, 38, 8_893_201, 88_932_001),
+            (88_932, 3, 3, 0, 9, 8_893_201, 88_932_001),
+            (5, 1, 1, 0, 70, 501, 5_001),
+        ]
+    )
+    assert 88_932 * 1_000_000 + 2 >= 2**31
+    ids = marital_unit_ids(pp)
+    assert ids.tolist() == [2, 2, 3, 1]
+    a = build(pp, hh)
+    np.testing.assert_array_equal(a["person_marital_unit_id"], ids)
+    assert a["marital_unit_id"].tolist() == [1, 2, 3]
+    for name, values in entity_ids(pp).items():
+        assert values.min() >= 0 and values.max() < 2**31, name
+    assert marital_unit_ids(pp.iloc[:0]).tolist() == []
+
+
+def test_source_structure_passes_and_counts():
+    pp, hh = synthetic_year()
+    got = check_source_structure(pp, hh)
+    assert got["persons"] == 6
+    assert got["households"] == 3
+    assert got["tax_units"] == 3
+    assert got["spm_units"] == 3
+    assert got["families"] == 3
+    # Two couples and two persons alone (a child and the SSI recipient).
+    assert got["marital_units"] == 4
+    assert got["couples"] == 2
+    assert got["one_way_spouse_pointers"] == 0
+    assert got["max_ids"]["spm_unit"] == 301
+    pp.loc[1, "A_SPOUSE"] = 0  # the spouse does not point back
+    assert check_source_structure(pp, hh)["one_way_spouse_pointers"] == 1
+
+
+def _dup_key(pp, hh):
+    pp.loc[1, "P_SEQ"] = 1
+
+
+def _tax_unit_across_households(pp, hh):
+    pp.loc[5, "TAX_ID"] = 11
+
+
+def _spm_unit_across_households(pp, hh):
+    pp.loc[5, "SPM_ID"] = 101
+
+
+def _spm_id_overflow(pp, hh):
+    pp["SPM_ID"] = pp["SPM_ID"] + 2**31
+
+
+def _negative_tax_id(pp, hh):
+    pp.loc[0, "TAX_ID"] = -1
+    pp.loc[1, "TAX_ID"] = -1
+
+
+def _three_person_marital_unit(pp, hh):
+    pp.loc[2:4, "A_SPOUSE"] = [3, 3, 1]
+
+
+def _dangling_spouse(pp, hh):
+    pp.loc[5, "A_SPOUSE"] = 4
+
+
+def _duplicate_line(pp, hh):
+    pp.loc[1, "A_LINENO"] = 1
+
+
+def _person_id_collision(pp, hh):
+    pp.loc[1, "P_SEQ"] = 101  # 1 * 100 + 101 == 2 * 100 + 1
+
+
+@pytest.mark.parametrize(
+    "breaks, message",
+    [
+        (_dup_key, "duplicate \\(PH_SEQ, P_SEQ\\)"),
+        (_tax_unit_across_households, "tax_unit ids span households"),
+        (_spm_unit_across_households, "spm_unit ids span households"),
+        (_spm_id_overflow, "spm_unit ids run from"),
+        (_negative_tax_id, "tax_unit ids run from -1"),
+        (_three_person_marital_unit, "hold more than 2 persons"),
+        (_dangling_spouse, "absent from their household"),
+        (_duplicate_line, "duplicate \\(PH_SEQ, A_LINENO\\)"),
+        (_person_id_collision, "duplicate person ids"),
+    ],
+)
+def test_source_structure_failures(breaks, message):
+    pp, hh = synthetic_year()
+    breaks(pp, hh)
+    with pytest.raises(ValueError, match=message):
+        check_source_structure(pp, hh)
+
+
+def test_source_structure_checks_the_household_file():
+    pp, hh = synthetic_year()
+    with pytest.raises(ValueError, match="no household record"):
+        check_source_structure(pp, hh[hh["H_SEQ"] != 3])
+    with pytest.raises(ValueError, match="duplicate H_SEQ"):
+        check_source_structure(pp, pd.concat([hh, hh.iloc[:1]]))
+
+
+def keyed(**cols):
+    return pd.DataFrame({"PH_SEQ": [1, 1, 2], "P_SEQ": [1, 2, 1], **cols})
+
+
+def test_compare_by_key_rules():
+    mod = load_script()
+    whole = keyed(flag=[True, False, True], snap=[10.0, 0.0, 99.99])
+    assert mod.compare_by_key(whole, whole.copy())["identical"]
+    # Row order does not matter: rows join by (PH_SEQ, P_SEQ).
+    shuffled = whole.iloc[[2, 0, 1]].reset_index(drop=True)
+    assert mod.compare_by_key(whole, shuffled)["identical"]
+    # One cent apart passes; two cents fail.
+    cent = whole.assign(snap=[10.01, 0.0, 100.0])
+    got = mod.compare_by_key(whole, cent)
+    assert got["identical"] and got["dollar_max_abs_diff"]["snap"] == 0.01
+    got = mod.compare_by_key(whole, whole.assign(snap=[10.02, 0.0, 99.99]))
+    assert not got["identical"]
+    assert got["dollars_over_tolerance"] == {"snap": 1}
+    # Flags must match exactly.
+    got = mod.compare_by_key(whole, whole.assign(flag=[True, True, True]))
+    assert not got["identical"] and got["flag_mismatches"] == {"flag": 1}
+    # Missing, extra and duplicate keys, missing values, column changes.
+    got = mod.compare_by_key(whole, whole.iloc[:2])
+    assert got["missing_keys"] == 1 and not got["identical"]
+    got = mod.compare_by_key(whole.iloc[:2], whole)
+    assert got["extra_keys"] == 1 and not got["identical"]
+    got = mod.compare_by_key(whole, pd.concat([whole, whole.iloc[:1]]))
+    assert got["duplicate_keys"] == 1 and not got["identical"]
+    got = mod.compare_by_key(whole, whole.assign(snap=[10.0, np.nan, 99.99]))
+    assert got["dollars_over_tolerance"] == {"snap": 1}
+    assert not got["identical"]
+    got = mod.compare_by_key(whole, whole[["PH_SEQ", "P_SEQ", "snap", "flag"]])
+    assert not got["columns_match"] and not got["identical"]
+
+
+def test_person_takeup_flags_do_not_depend_on_household_chunks():
+    mod = load_script()
+    pp, hh = synthetic_year()
+    whole = person_takeup_flags(pp, build(pp, hh))
+    # SPM-unit flags reach every member; person flags stay personal.
+    assert whole["receives_snap"].tolist() == [False] * 2 + [True] * 3 + [
+        False
+    ]
+    assert whole["receives_ssi"].tolist() == [False] * 5 + [True]
+    assert all(whole[c].dtype == bool for c in whole.columns[2:])
+    parts = []
+    for i in range(3):
+        sub = pp[household_chunk(pp["PH_SEQ"].to_numpy(), i, 3)]
+        sub = sub.reset_index(drop=True)
+        parts.append(person_takeup_flags(sub, build(sub, hh)))
+    got = mod.compare_by_key(whole, pd.concat(parts, ignore_index=True))
+    assert got["identical"], got
+    assert set(got["flag_mismatches"]) == {
+        c for c in whole.columns if c.startswith(("takes_up_", "receives_"))
+    }
+    with pytest.raises(ValueError, match="per SPM unit"):
+        person_takeup_flags(
+            pp, {**build(pp, hh), "receives_snap": np.array([True])}
+        )
+
+
+def preflight_year():
+    """Eight households, so chunk 0 of 2 holds four and chunks 0 and 1 of
+    4 hold two each."""
+    rows = []
+    for h in range(1, 9):
+        rows.append((h, 1, 1, 2, 30 + h, h * 10 + 1, h * 100 + 1))
+        rows.append((h, 2, 2, 1, 28 + h, h * 10 + 1, h * 100 + 1))
+        rows.append((h, 3, 3, 0, h, h * 10 + 1, h * 100 + 1))
+    pp, hh = custom_year(rows)
+    pp["SPM_SNAPSUB"] = np.where(pp["PH_SEQ"] % 2 == 0, 2_000, 0)
+    pp["WSAL_VAL"] = pp["A_AGE"] * 1_000
+    return pp, hh
+
+
+def fake_simulate(chunk_bias=0.0):
+    """A simulate stand-in whose outputs depend only on each person (plus
+    ``chunk_bias`` times the run's size, to model a chunking bug)."""
+    calls = []
+
+    def simulate(pp, hh, year, shares, takeup, kinds, wic_child_age=None):
+        calls.append((takeup, tuple(kinds), len(pp)))
+        key = pp[["PH_SEQ", "P_SEQ"]].reset_index(drop=True)
+        wages = pp["WSAL_VAL"].to_numpy(dtype=np.float64)
+        tax = tr = None
+        if "tax" in kinds:
+            tax = key.assign(fedtax_bc=np.round(wages * 0.1, 2))
+        if "transfer" in kinds:
+            snap = pp["SPM_SNAPSUB"].to_numpy(dtype=np.float64)
+            tr = key.assign(snap=snap + chunk_bias * len(pp))
+        checks = {}
+        if "transfer" in kinds:
+            checks["school_meals_reform"] = {"breakfast_leaves_zeroed": 9}
+        return tax, tr, checks
+
+    return simulate, calls
+
+
+def test_preflight_passes_when_chunks_match_the_whole_run():
+    mod = load_script()
+    pp, hh = preflight_year()
+    simulate, calls = fake_simulate()
+    report = mod.run_preflight(
+        pp, hh, 2024, shares_2024(), WIC_CHILD_AGE, simulate, chunks=2
+    )
+    assert report["verdict"] == "pass"
+    assert report["chunks"] == {"whole": "0/2", "halves": ["0/4", "1/4"]}
+    assert report["households"] == {"whole": 4, "half_0": 2, "half_1": 2}
+    assert report["persons"] == {"whole": 12, "half_0": 6, "half_1": 6}
+    assert [(c["takeup"], c["kind"]) for c in report["comparisons"]] == [
+        ("reported", "tax"),
+        ("reported", "transfer"),
+        ("reported", "takeup_flags"),
+        ("full", "transfer"),
+    ]
+    assert calls == [
+        ("reported", ("tax", "transfer"), 12),
+        ("reported", ("tax", "transfer"), 6),
+        ("reported", ("tax", "transfer"), 6),
+        ("full", ("transfer",), 12),
+        ("full", ("transfer",), 6),
+        ("full", ("transfer",), 6),
+    ]
+    assert len(report["school_meals_reform"]) == 6
+    assert report["dollar_tolerance"] == 0.01
+    json.dumps(report)
+
+
+def test_preflight_fails_when_chunking_changes_outputs():
+    mod = load_script()
+    pp, hh = preflight_year()
+    simulate, _ = fake_simulate(chunk_bias=0.5)
+    report = mod.run_preflight(
+        pp, hh, 2024, shares_2024(), WIC_CHILD_AGE, simulate, chunks=2
+    )
+    assert report["verdict"] == "fail"
+    bad = {
+        (c["takeup"], c["kind"])
+        for c in report["comparisons"]
+        if not c["identical"]
+    }
+    assert bad == {("reported", "transfer"), ("full", "transfer")}
+
+
+def test_preflight_command_rejects_a_year_without_both_kinds(tmp_path):
+    mod = load_script()
+    with pytest.raises(SystemExit, match="tax and transfer"):
+        mod.main(
+            ["preflight", "--year", "2022", "--out", str(tmp_path / "v.json")]
+        )
+    assert not (tmp_path / "v.json").exists()
+
+
 # --- build script helpers ----------------------------------------------------
 
 
@@ -683,9 +1301,11 @@ def test_household_chunks_partition_and_nest():
 def test_overlay_inputs_contain_no_hand_typed_fractions():
     """Max's 2026-12-09 rule: policy parameters and income splits come from
     PolicyEngine US, so the mapping and build code may not type fractions.
-    Only CPS's two implied decimals (weights / 100) and the 1e9 used to
-    report billions are allowed."""
-    allowed = {0.0, 100.0, 1e9}
+    Only CPS's two implied decimals (weights / 100), the 1e9 used to
+    report billions and the preflight's one-cent tolerance may appear.
+    The tolerance holds no policy: the overlay rounds dollars to
+    cents, so a whole and a chunked run may differ by at most one cent."""
+    allowed = {0.0, 100.0, 1e9, 0.01}
     for path in (REPO / "povcalc" / "pe_inputs.py", SCRIPT):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         floats = {

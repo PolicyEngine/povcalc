@@ -51,6 +51,18 @@ and other means-tested coverage. CPS reports WIC receipt (WICYN) only for
 adult women, so a child under PolicyEngine US's WIC child age limit
 (``gov.usda.wic.age_limit.child``) in an SPM unit with SPM_WICVAL > 0 is
 assumed enrolled.
+
+Entities and source structure. PolicyEngine Core holds entity ids as
+32-bit integers, so every id must be non-negative and below 2**31. Persons
+are PH_SEQ * 100 + P_SEQ, families PH_SEQ * 100 + PF_SEQ, tax units TAX_ID,
+SPM units SPM_ID and households PH_SEQ. Marital units are dense ids from 1,
+ranked by (PH_SEQ, the larger of A_LINENO and A_SPOUSE), so a couple shares
+one unit and everyone else is alone. A dense id depends on which persons a
+run holds, so outputs are mapped by person, never by marital unit id.
+``check_source_structure`` checks that person keys are unique, that tax,
+SPM, family and marital units stay within one household, that marital
+units hold at most two persons and every spouse line exists in the
+household, and that every id fits Core's integers.
 """
 
 from __future__ import annotations
@@ -243,6 +255,25 @@ INPUT_NOTES: Dict[str, str] = {
         "SPM_WICVAL > 0 is assumed enrolled."
     ),
 }
+
+# Take-up and receipt inputs PolicyEngine US defines on the SPM unit; the
+# rest are Person inputs.
+SPM_UNIT_TAKEUP_INPUTS = frozenset(
+    {
+        "takes_up_snap_if_eligible",
+        "receives_snap",
+        "takes_up_tanf_if_eligible",
+        "receives_tanf",
+        "takes_up_school_meals_if_eligible",
+    }
+)
+
+# PolicyEngine Core stores integer variables, entity ids among them, as
+# 32-bit integers (policyengine-core 3.43.0 variables/config.py; the holder
+# casts inputs with astype).
+INT32_LIMIT = 2**31
+# A marital unit is one person or a couple.
+MAX_MARITAL_UNIT_SIZE = 2
 
 RESNSS_RETIRED = (1,)
 RESNSS_DISABLED = (2,)
@@ -519,6 +550,167 @@ def input_diagnostics(pp: pd.DataFrame) -> dict:
     }
 
 
+def marital_unit_ids(pp: pd.DataFrame) -> np.ndarray:
+    """Dense marital unit ids from 1 for these persons.
+
+    Each person's unit is (PH_SEQ, the larger of A_LINENO and A_SPOUSE):
+    spouses share the larger of their two line numbers, and a person with
+    no spouse keeps their own. Units are numbered in ascending order of
+    that pair, so no id exceeds the number of persons.
+    """
+    ph = pp["PH_SEQ"].to_numpy(dtype=np.int64)
+    line = np.maximum(
+        pp["A_LINENO"].to_numpy(dtype=np.int64),
+        pp["A_SPOUSE"].to_numpy(dtype=np.int64),
+    )
+    if not len(ph):
+        return np.zeros(0, dtype=np.int64)
+    _, inverse = np.unique(
+        np.stack([ph, line], axis=1), axis=0, return_inverse=True
+    )
+    return inverse.reshape(-1).astype(np.int64) + 1
+
+
+def entity_ids(pp: pd.DataFrame) -> Dict[str, np.ndarray]:
+    """Each person's PolicyEngine US entity ids, by entity."""
+    ph = pp["PH_SEQ"].to_numpy(dtype=np.int64)
+    return {
+        "person": ph * 100 + pp["P_SEQ"].to_numpy(dtype=np.int64),
+        "family": ph * 100 + pp["PF_SEQ"].to_numpy(dtype=np.int64),
+        "tax_unit": pp["TAX_ID"].to_numpy(dtype=np.int64),
+        "spm_unit": pp["SPM_ID"].to_numpy(dtype=np.int64),
+        "household": ph,
+        "marital_unit": marital_unit_ids(pp),
+    }
+
+
+def check_source_structure(pp: pd.DataFrame, hh: pd.DataFrame) -> dict:
+    """Check that CPS ASEC persons nest in households as PolicyEngine needs.
+
+    Fails, listing every problem found, unless (PH_SEQ, P_SEQ) and
+    (PH_SEQ, A_LINENO) are unique; person ids are unique; every family, tax
+    unit, SPM unit and marital unit lies within one household; no marital
+    unit holds more than two persons; every A_SPOUSE line is a person in
+    the same household; H_SEQ is unique in ``hh`` and holds every PH_SEQ;
+    and every entity id is non-negative and below 2**31. Household chunks
+    are only independent of each other when units never cross households.
+    Returns counts for the run's diagnostics.
+    """
+    problems = []
+    ph = pp["PH_SEQ"].to_numpy(dtype=np.int64)
+    line = pp["A_LINENO"].to_numpy(dtype=np.int64)
+    spouse = pp["A_SPOUSE"].to_numpy(dtype=np.int64)
+    for cols in (("PH_SEQ", "P_SEQ"), ("PH_SEQ", "A_LINENO")):
+        dup = int(pp.duplicated(list(cols)).sum())
+        if dup:
+            problems.append(f"{dup} duplicate ({', '.join(cols)}) rows")
+    ids = entity_ids(pp)
+    for name, values in ids.items():
+        if len(values) and (values.min() < 0 or values.max() >= INT32_LIMIT):
+            problems.append(
+                f"{name} ids run from {int(values.min())} to "
+                f"{int(values.max())}, outside 0 to 2**31 - 1"
+            )
+    dup_person = int(pd.Series(ids["person"]).duplicated().sum())
+    if dup_person:
+        problems.append(f"{dup_person} duplicate person ids")
+    households = pd.Series(ph)
+    for name in ("family", "tax_unit", "spm_unit", "marital_unit"):
+        spans = households.groupby(ids[name]).nunique()
+        crossing = spans.index[spans > 1]
+        if len(crossing):
+            problems.append(
+                f"{len(crossing)} {name} ids span households (first: "
+                f"{int(crossing[0])})"
+            )
+    sizes = pd.Series(ids["marital_unit"]).value_counts()
+    too_big = int((sizes > MAX_MARITAL_UNIT_SIZE).sum())
+    if too_big:
+        problems.append(
+            f"{too_big} marital units hold more than "
+            f"{MAX_MARITAL_UNIT_SIZE} persons"
+        )
+    persons = pd.MultiIndex.from_arrays([ph, line])
+    has_spouse = spouse > 0
+    spouse_keys = pd.MultiIndex.from_arrays(
+        [ph[has_spouse], spouse[has_spouse]]
+    )
+    dangling = int((~spouse_keys.isin(persons)).sum())
+    if dangling:
+        problems.append(
+            f"{dangling} persons name an A_SPOUSE line absent from their "
+            "household"
+        )
+    # Spouse pointers that the named spouse does not return.
+    spouse_of = pd.Series(spouse, index=persons)
+    spouse_of = spouse_of[~spouse_of.index.duplicated()]
+    back = spouse_of.reindex(spouse_keys).to_numpy()
+    one_way = int((back != line[has_spouse]).sum())
+    h_seq = hh["H_SEQ"].to_numpy(dtype=np.int64)
+    dup_h = int(pd.Series(h_seq).duplicated().sum())
+    if dup_h:
+        problems.append(f"{dup_h} duplicate H_SEQ rows in the household file")
+    no_hh = np.setdiff1d(np.unique(ph), h_seq)
+    if no_hh.size:
+        problems.append(
+            f"{no_hh.size} PH_SEQ values have no household record (first: "
+            f"{int(no_hh[0])})"
+        )
+    if problems:
+        raise ValueError(
+            "CPS ASEC source structure fails: " + "; ".join(problems)
+        )
+    return {
+        "persons": int(len(pp)),
+        "households": int(len(np.unique(ph))),
+        "household_records": int(len(h_seq)),
+        **{
+            label: int(len(np.unique(ids[name])))
+            for name, label in (
+                ("family", "families"),
+                ("tax_unit", "tax_units"),
+                ("spm_unit", "spm_units"),
+                ("marital_unit", "marital_units"),
+            )
+        },
+        "couples": int((sizes == MAX_MARITAL_UNIT_SIZE).sum()),
+        "one_way_spouse_pointers": one_way,
+        "max_ids": {
+            name: int(values.max()) if len(values) else None
+            for name, values in ids.items()
+        },
+    }
+
+
+def person_takeup_flags(
+    pp: pd.DataFrame, arrays: Mapping[str, np.ndarray]
+) -> pd.DataFrame:
+    """Each person's take-up and receipt inputs, keyed by (PH_SEQ, P_SEQ).
+
+    SPM-unit inputs (``SPM_UNIT_TAKEUP_INPUTS``) are given to every member
+    of the unit, so runs over different household chunks can be compared
+    person by person.
+    """
+    units = np.asarray(arrays["spm_unit_id"])
+    pos = np.searchsorted(units, np.asarray(arrays["person_spm_unit_id"]))
+    out = {
+        "PH_SEQ": pp["PH_SEQ"].to_numpy(dtype=np.int64),
+        "P_SEQ": pp["P_SEQ"].to_numpy(dtype=np.int64),
+    }
+    for name in sorted(arrays):
+        if not name.startswith(("takes_up_", "receives_")):
+            continue
+        values = np.asarray(arrays[name], dtype=bool)
+        if name in SPM_UNIT_TAKEUP_INPUTS:
+            if len(values) != len(units):
+                raise ValueError(f"{name} is not one value per SPM unit")
+            values = values[pos]
+        elif len(values) != len(pp):
+            raise ValueError(f"{name} is not one value per person")
+        out[name] = values
+    return pd.DataFrame(out)
+
+
 def _unit_first_rows(ids: np.ndarray) -> np.ndarray:
     """Row positions of the first person in each unit, in id order."""
     return (
@@ -558,9 +750,10 @@ def build_input_arrays(
 
     Entity arrays (tax units, SPM units, households, families, marital
     units) come in ascending id order, which is the order PolicyEngine US
-    assigns when it reads the ids. The function fails unless every
-    person's pension and distribution inputs sum to PNSN_VAL + ANN_VAL +
-    DBTN_VAL (``check_retirement_conservation``).
+    assigns when it reads the ids (``entity_ids``; marital unit ids are
+    dense, so they fit Core's 32-bit integers). The function fails unless
+    every person's pension and distribution inputs sum to PNSN_VAL +
+    ANN_VAL + DBTN_VAL (``check_retirement_conservation``).
     """
     if takeup not in TAKEUP_MODES:
         raise ValueError(f"takeup must be one of {TAKEUP_MODES}")
@@ -580,17 +773,10 @@ def build_input_arrays(
     }
     age = col["A_AGE"].astype(np.float32)
 
-    person_id = col["PH_SEQ"].astype(np.int64) * 100 + col["P_SEQ"].astype(
-        np.int64
-    )
-    family_id = col["PH_SEQ"].astype(np.int64) * 100 + col["PF_SEQ"].astype(
-        np.int64
-    )
-    tax_id = col["TAX_ID"].astype(np.int64)
-    spm_id = col["SPM_ID"].astype(np.int64)
-    raw_mu = col["PH_SEQ"].astype(np.int64) * 1_000_000 + np.maximum(
-        col["A_LINENO"].astype(np.int64), col["A_SPOUSE"].astype(np.int64)
-    )
+    ids = entity_ids(pp)
+    person_id, family_id = ids["person"], ids["family"]
+    tax_id, spm_id = ids["tax_unit"], ids["spm_unit"]
+    marital_id = ids["marital_unit"]
     hh_used = (
         hh[hh["H_SEQ"].isin(np.unique(col["PH_SEQ"]))]
         .drop_duplicates("H_SEQ")
@@ -639,12 +825,12 @@ def build_input_arrays(
         "person_family_id": family_id,
         "person_tax_unit_id": tax_id,
         "person_spm_unit_id": spm_id,
-        "person_marital_unit_id": raw_mu,
+        "person_marital_unit_id": marital_id,
         "household_id": hh_used["H_SEQ"].to_numpy(dtype=np.int64),
         "family_id": np.unique(family_id),
         "tax_unit_id": np.unique(tax_id),
         "spm_unit_id": np.unique(spm_id),
-        "marital_unit_id": np.unique(raw_mu),
+        "marital_unit_id": np.unique(marital_id),
         "household_weight": hh_used["HSUP_WGT"].to_numpy(dtype=np.float32)
         / 100.0,
         "state_fips": hh_used["GESTFIPS"].to_numpy(dtype=np.int32),
