@@ -105,7 +105,7 @@ const TAX_MODEL_LABELS = {
 const TRANSFER_SOURCE_LABELS = {
   reported_receipt: "Reported receipt (CPS ASEC)",
   reported_dollars_only: "Reported dollars only",
-  policyengine: "PolicyEngine US (100% take-up)",
+  policyengine: "PolicyEngine US (full take-up)",
 };
 
 const STRUCTURE_LABELS = {
@@ -300,6 +300,8 @@ export function parseScenarioQuery(
     } else if (typeof defVal === "number") {
       const n = Number(raw);
       if (Number.isFinite(n)) {
+        // Old links may carry the removed 0.86 share; keep the default then.
+        if (k === "ce_reference_share" && ![0.82, 0.83].includes(n)) continue;
         next[k] = n;
         changed = true;
       }
@@ -547,10 +549,10 @@ export function Wizard({
                 selected={dataset === "microcosm"}
                 title="Microcosm US (2024–2025)"
                 badge="Calibrated"
-                description={`PolicyEngine's fused multi-survey population (${mcRelease}, build ${mcBuild}) calibrated to administrative totals. Uses policyengine-us v${peVer} calculated taxes & transfers with calibrated take-up.`}
+                description={`PolicyEngine's fused multi-survey population (${mcRelease}, build ${mcBuild}) calibrated to administrative totals. Uses PolicyEngine US to calculate taxes & transfers with calibrated take-up.`}
                 info={{
                   concept: "Fused CPS + IRS PUF + ACS + SIPP + SCF population reweighted and calibrated to administrative tax and benefit totals.",
-                  method: `All taxes, transfers, and SPM thresholds computed directly by policyengine-us v${peVer} (0/59,900 unit mismatches vs in_poverty).`,
+                  method: `All taxes, transfers, and SPM thresholds computed directly by PolicyEngine US (0/59,900 unit mismatches vs in_poverty).`,
                 }}
                 onClick={() => onSwitchDataset?.("microcosm")}
               />
@@ -1402,7 +1404,7 @@ export function WizardSummary({
             <span>Tax model</span>
             <strong>
               {dataset === "microcosm"
-                ? `policyengine-us v${peVer}`
+                ? "PolicyEngine US"
                 : spec.tax_model === "policyengine"
                   ? `policyengine-us v${peVer}`
                   : TAX_MODEL_LABELS[spec.tax_model] || spec.tax_model}
@@ -1412,7 +1414,7 @@ export function WizardSummary({
             <span>Transfer source</span>
             <strong>
               {dataset === "microcosm"
-                ? `policyengine-us v${peVer} (calibrated)`
+                ? "PolicyEngine US (calibrated)"
                 : spec.transfer_source === "policyengine"
                   ? `policyengine-us v${peVer} (modeled, full take-up)`
                   : TRANSFER_SOURCE_LABELS[spec.transfer_source] ||

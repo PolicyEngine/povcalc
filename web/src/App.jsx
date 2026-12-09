@@ -1352,7 +1352,7 @@ export default function App() {
                     options={[
                       { value: "reported_receipt", label: "Reported receipt (CPS ASEC)" },
                       { value: "reported_dollars_only", label: "Reported dollars only" },
-                      { value: "policyengine", label: "PolicyEngine US (2024–2025, 100% take-up)" },
+                      { value: "policyengine", label: "PolicyEngine US (2024–2025, full take-up)" },
                     ]}
                   />
                 </div>
@@ -1961,8 +1961,7 @@ export default function App() {
                   <>
                     Computed with <code>povcalc v{versions.povcalc}</code> on{" "}
                     <strong>Microcosm US</strong> (<code>{versions.microcosm_release}</code> ·{" "}
-                    <code>{versions.microcosm_build}</code>) via{" "}
-                    <code>policyengine-us v{versions.policyengine_us}</code> (calculated taxes
+                    <code>{versions.microcosm_build}</code>) via PolicyEngine US (calculated taxes
                     and transfers with calibrated administrative take-up). Survey-reported values
                     are not tracked on PUF replicates.
                   </>
@@ -2477,7 +2476,7 @@ export default function App() {
                   Aggregate weighted program dollars comparing CPS ASEC reported receipt,
                   PolicyEngine US computed on CPS ASEC inputs (SNAP, SSI, TANF, WIC &amp; school
                   meals at full take-up among units PolicyEngine US models as eligible; EITC &amp;
-                  ACTC computed; CPS housing and Social Security passed through), and official
+                  ACTC computed; CPS housing and Social Security passed through), and
                   FY2024 administrative outlays (USDA FNS, SSA, HHS ACF; EITC and ACTC: refundable
                   outlays, IRS (FY2024 AFR)). The CPS ASEC EITC and ACTC are Census Tax Model
                   estimates of total credits, not survey reports; total EITC for tax year 2024 was
@@ -2514,7 +2513,7 @@ export default function App() {
                             <td className="num">${(cps24[k] ?? 0).toFixed(1)}B</td>
                             <td className="num">${(pe24[k] ?? 0).toFixed(1)}B</td>
                             <td className="num" style={{ color: "var(--muted-foreground)" }}>
-                              ~${admin.toFixed(1)}B
+                              {k === "eitc" || k === "actc" ? "" : "~"}${admin.toFixed(1)}B
                             </td>
                           </tr>
                         ));

@@ -283,10 +283,10 @@ FCSUti spending for other basic needs, and the 0.82 share reflects BLS's July
 2026 rebasing to 82 percent of median (47th to 53rd percentile) spending
 [@creamer2026spmcorrected]. Separate thresholds by
 tenure reflect the different out-of-pocket shelter costs of owners with
-mortgages, owners without mortgages, and renters: the Measuring American
-Poverty Act of 2009 called for computing thresholds separately for owners
-without mortgages for that reason, and @garnerbetson2010 compare ways to treat
-that group's low shelter outlays.
+mortgages, owners without mortgages, and renters: the ITWG called for
+separate thresholds for these three groups [@itwg2010spm], and
+@garnerbetson2010 compare ways to treat the low shelter outlays of owners
+without mortgages.
 
 For the seven BLS 0.82-share years (2019 Revised–2025) and all three housing
 tenure groups, applying BLS's 0.82-share formula to the component means backed
@@ -593,8 +593,8 @@ outlays [@irs2024afr]).
    ~\$94B) and 85% of Social Security (\$1,226.3B vs. ~\$1,450B), in line with
    linked survey and administrative records showing that surveys underreport
    transfer receipt [@meyer2019underreporting]. The Census Tax Model's EITC
-   (\$42.8B) comes to about 61% of tax-year 2024 total EITC (\$70.6B), a gap
-   from simulated filing and income inputs. Simulating SNAP, SSI, TANF, WIC,
+   (\$42.8B) comes to about 61% of tax-year 2024 total EITC (\$70.6B).
+   Simulating SNAP, SSI, TANF, WIC,
    and school meals at full take-up among units PolicyEngine US models as
    eligible gives an eligibility scenario, not a strict upper bound: it imputes
    neither missing earnings nor housing subsidies, and simulated SSI (\$56.0B)
