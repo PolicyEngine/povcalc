@@ -245,20 +245,22 @@ def evaluate_microcosm_measure(
     elif spec.geographic_adjustment == "acs_rent_index":
         geo_mult = geo
     else:
-        geo_mult = alaska_hawaii_factors(fips, yr)
+        # The AK/HI ratio comes from the year the threshold base uses.
+        geo_mult = alaska_hawaii_factors(fips, target_yr)
 
-    if spec.equivalence_scale == "three_parameter":
+    scale = spec.effective_equivalence_scale
+    if scale == "three_parameter":
         eq = (
             np.asarray(u["eq10k"], dtype=np.float64) / 10000.0
             if use_cohab
             else _betson_three_param(adults, kids)
         )
-    elif spec.equivalence_scale == "nas_two_parameter":
+    elif scale == "nas_two_parameter":
         ad = np.where((adults == 0) & (kids > 0), 1.0, np.maximum(adults, 0.0))
         nas_p = float(spec.nas_child_weight)
         nas_f = float(spec.nas_economy_scale)
         eq = ((ad + nas_p * kids) ** nas_f) / ((2.0 + 2.0 * nas_p) ** nas_f)
-    elif spec.equivalence_scale == "linear_per_person":
+    elif scale == "linear_per_person":
         eq = linear_per_person_scale(nper)
     else:
         eq = (
@@ -276,7 +278,7 @@ def evaluate_microcosm_measure(
         and use_cohab
         and spec.geographic_adjustment == "acs_rent_index"
         and spec.housing_tenure_split
-        and spec.equivalence_scale == "three_parameter"
+        and scale == "three_parameter"
         and anc_yr is None
     )
 
@@ -402,7 +404,7 @@ def evaluate_microcosm_measure(
                 )
                 if spec.geographic_adjustment == "none":
                     t_arr = np.where(geo > 0, t_arr / geo, t_arr)
-                if spec.equivalence_scale != "three_parameter":
+                if scale != "three_parameter":
                     spm_eq = np.asarray(u["eq10k"], dtype=np.float64) / 10000.0
                     t_arr = np.where(spm_eq > 0, t_arr * (eq / spm_eq), t_arr)
                 thresh = np.round(t_arr)

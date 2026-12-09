@@ -129,11 +129,20 @@ LINEAR_PER_PERSON_INCREMENT = load_methods()["linear_per_person_increment"][
 ]
 
 
-def alaska_hawaii_factors(fips: np.ndarray, reference_year: int) -> np.ndarray:
-    """Apply the HHS (originally OEO) AK/HI convention to non-HHS thresholds."""
-    ratios = load_pe_parameters()["derived"]["ak_hi_ratio_4p"][
-        str(reference_year)
-    ]
+def alaska_hawaii_factors(fips: np.ndarray, year: int) -> np.ndarray:
+    """Apply the HHS (originally OEO) AK/HI convention to non-HHS thresholds.
+
+    ``year`` is the year whose threshold base the caller uses: the anchor
+    year when the measure is anchored, otherwise the reference year. A year
+    outside the generated table raises ``ValueError``.
+    """
+    table = load_pe_parameters()["derived"]["ak_hi_ratio_4p"]
+    if str(year) not in table:
+        raise ValueError(
+            f"pe_parameters.json has no AK/HI guideline ratio for {year}; "
+            f"it covers {', '.join(sorted(table))}."
+        )
+    ratios = table[str(year)]
     return np.where(
         fips == 2, ratios["AK"], np.where(fips == 15, ratios["HI"], 1.0)
     )

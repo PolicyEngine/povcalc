@@ -128,9 +128,11 @@ class PovertyMeasure:
             )
         spec = PRESETS[preset]
         kw = dict(overrides)
+        # Like the browser, a non-HHS structure gets the linear scale.
         if (
             spec.equivalence_scale == "hhs_guideline"
-            and kw.get("threshold_structure") == "component_basket"
+            and kw.get("threshold_structure", spec.threshold_structure)
+            != "administrative_guideline"
         ):
             kw.setdefault("equivalence_scale", "linear_per_person")
         if name is not None:
@@ -142,6 +144,23 @@ class PovertyMeasure:
         elif overrides:
             kw["label"] = f"Custom ({spec.label})"
         return replace(spec, **kw)
+
+    @property
+    def effective_equivalence_scale(self) -> str:
+        """Return the equivalence scale every engine applies.
+
+        The HHS guideline scale only has meaning inside the HHS guideline
+        structure. Under any other threshold structure the engines apply
+        the linear per-person scale, so a spec built with
+        ``dataclasses.replace`` or from browser URL state gives the same
+        thresholds as one built with :meth:`from_preset`.
+        """
+        if (
+            self.equivalence_scale == "hhs_guideline"
+            and self.threshold_structure != "administrative_guideline"
+        ):
+            return "linear_per_person"
+        return self.equivalence_scale
 
     @property
     def is_related_family_unit(self) -> bool:

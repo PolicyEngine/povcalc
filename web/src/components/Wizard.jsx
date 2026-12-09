@@ -384,7 +384,13 @@ export function Wizard({
   const ceReferenceShare = refData.methods.ce_reference_share.value;
   const ceOtherNeedsMultiplier = refData.methods.ce_other_needs_multiplier.value;
   const linearIncrement = refData.methods.linear_per_person_increment.value;
-  const akHiRatios = refData.pe_parameters.derived.ak_hi_ratio_4p[year];
+  const akHiTable = refData.pe_parameters.derived.ak_hi_ratio_4p;
+  // The engine reads the AK/HI ratio from the threshold's base year.
+  const akHiYear =
+    spec.anchor_year != null && akHiTable[spec.anchor_year]
+      ? spec.anchor_year
+      : year;
+  const akHiRatios = akHiTable[akHiYear];
   const fplOptions = fplIncomeLimitOptions(refData, year);
 
   const unitMode = spec.pool_cohabiting_partners
@@ -1092,7 +1098,7 @@ export function Wizard({
                 <InfoTip
                   title="Geographic cost-of-living adjustment"
                   concept="Adjusts the housing share of the threshold for local rent differences across metropolitan areas and states."
-                  method={`ACS metro/non-metro rent index uses exact CPS ASEC SPM_GEOADJ (and recovers tenure-invariant MGI = 1 + (SPM_GEOADJ − 1)/s_h for custom CE baskets). The Alaska and Hawaii option uses the exact HHS schedules for FPL. For other thresholds it uses the ${year} ratios of each state's four-person HHS guideline to the contiguous guideline (${akHiRatios.AK.toFixed(4)}× for Alaska and ${akHiRatios.HI.toFixed(4)}× for Hawaii).`}
+                  method={`ACS metro/non-metro rent index uses exact CPS ASEC SPM_GEOADJ (and recovers tenure-invariant MGI = 1 + (SPM_GEOADJ − 1)/s_h for custom CE baskets). The Alaska and Hawaii option uses the exact HHS schedules for FPL. For other thresholds it uses the ratios of each state's four-person HHS guideline to the contiguous guideline in the threshold's base year, ${akHiYear} here (${akHiRatios.AK.toFixed(4)}× for Alaska and ${akHiRatios.HI.toFixed(4)}× for Hawaii).`}
                 />
               </span>
               <div className="wiz-chip-group">

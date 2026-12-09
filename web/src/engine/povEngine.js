@@ -165,6 +165,19 @@ export function requiresCohabitingUnit(spec) {
   );
 }
 
+// The HHS guideline scale only has meaning inside the HHS guideline structure.
+// Under any other structure the engine applies the linear per-person scale,
+// as povcalc's PovertyMeasure.effective_equivalence_scale does in Python.
+export function effectiveEquivalenceScale(spec) {
+  if (
+    spec.equivalence_scale === "hhs_guideline" &&
+    spec.threshold_structure !== "administrative_guideline"
+  ) {
+    return "linear_per_person";
+  }
+  return spec.equivalence_scale;
+}
+
 function isDefaultBlsCeBasket(spec, methods) {
   return (
     spec.ce_include_clothing &&
@@ -375,6 +388,7 @@ export function evaluateBundle(bundle, refData, spec) {
   const nasP = Number(spec.nas_child_weight) || 0.7;
   const nasF = Number(spec.nas_economy_scale) || 0.7;
   const nasRefNorm = Math.pow(2.0 + 2.0 * nasP, nasF);
+  const eqScale = effectiveEquivalenceScale(spec);
 
   const isExactCensusCe =
     spec.threshold_structure === "component_basket" &&
@@ -383,7 +397,7 @@ export function evaluateBundle(bundle, refData, spec) {
     useCohab &&
     spec.geographic_adjustment === "acs_rent_index" &&
     spec.housing_tenure_split &&
-    spec.equivalence_scale === "three_parameter" &&
+    eqScale === "three_parameter" &&
     !ancYr;
 
   const isReportedDollarsOnly =
@@ -430,8 +444,9 @@ export function evaluateBundle(bundle, refData, spec) {
     spec.transfer_source !== "policyengine" ||
     isPeTransfers;
 
-  const akHiRatios = refData.pe_parameters.derived.ak_hi_ratio_4p[yrStr];
-  // Apply HHS's AK/HI convention to non-HHS thresholds using four-person ratios.
+  // Apply HHS's AK/HI convention to non-HHS thresholds using four-person
+  // ratios from the year the threshold base uses (the anchor year if any).
+  const akHiRatios = refData.pe_parameters.derived.ak_hi_ratio_4p[targetYrStr];
   const akHiMultAt = (i) => {
     const fp = fipsArr[i];
     return fp === 2 ? akHiRatios.AK : fp === 15 ? akHiRatios.HI : 1.0;
@@ -454,17 +469,17 @@ export function evaluateBundle(bundle, refData, spec) {
   };
 
   const eqScaleAt = (i) => {
-    if (spec.equivalence_scale === "three_parameter") {
+    if (eqScale === "three_parameter") {
       return useCohab
         ? u.eq10k[i] / 10000.0
         : betsonThreeParam(adultsArr[i], kidsArr[i]);
     }
-    if (spec.equivalence_scale === "nas_two_parameter") {
+    if (eqScale === "nas_two_parameter") {
       const ad =
         adultsArr[i] === 0 && kidsArr[i] > 0 ? 1 : Math.max(adultsArr[i], 0);
       return Math.pow(ad + nasP * kidsArr[i], nasF) / nasRefNorm;
     }
-    if (spec.equivalence_scale === "linear_per_person") {
+    if (eqScale === "linear_per_person") {
       return (
         (1.0 + linearIncrement * (nperArr[i] - 1.0)) /
         (1.0 + linearIncrement * 3.0)
@@ -633,7 +648,7 @@ export function evaluateBundle(bundle, refData, spec) {
             const g = geo10k[i] / 10000.0;
             if (g > 0) t /= g;
           }
-          if (spec.equivalence_scale !== "three_parameter") {
+          if (eqScale !== "three_parameter") {
             const spmEq = u.eq10k[i] / 10000.0;
             if (spmEq > 0) t *= eqScaleAt(i) / spmEq;
           }
