@@ -10,7 +10,11 @@ and Census's P60-287 through fixed Internet Archive copies (ssa.gov refuses
 scripted requests). USDA replaces its workbooks in place each month and IRS
 edits its pages, so for those the script reads copies committed under
 data/admin_benchmark_sources/ (for an IRS page, the passage it parses), checked
-against the same pins; --live reads the publishers' current files instead.
+against the same pins. With --check, --live downloads the publishers' current
+files instead (never from --cache): the check fails if a source cannot be read
+or parsed, or if any value in the rebuilt benchmark files changes, printed in
+Table 7 or not; it only warns when a publisher replaced a file but the rebuilt
+files are identical.
 
 Writes:
 - povcalc/data/admin_benchmarks_2024.json (canonical)
@@ -215,9 +219,14 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _get(url: str, cache: Path) -> bytes:
+def _get(url: str, cache: Path, fresh: bool = False) -> bytes:
+    """Download ``url``, reusing the copy in ``cache`` unless ``fresh`` is set.
+
+    ``fresh`` is for files a publisher replaces in place: the live check must
+    see what the publisher serves now, not an earlier run's download.
+    """
     dest = cache / hashlib.sha256(url.encode()).hexdigest()[:24]
-    if dest.exists():
+    if dest.exists() and not fresh:
         return dest.read_bytes()
     req = urllib.request.Request(
         url, headers={"User-Agent": "povcalc-benchmarks/1.0"}
@@ -266,7 +275,12 @@ def _manifest_entry(manifest: str, filename: str) -> dict:
 
     def is_url(u) -> bool:
         return (
-            isinstance(u, str) and re.fullmatch(r"https?://\S+", u) is not None
+            isinstance(u, str)
+            and re.fullmatch(
+                r"https?://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d+)?(?:[/?#]\S*)?",
+                u,
+            )
+            is not None
         )
 
     doc = yaml.load(manifest, Loader=UniqueKeys)
@@ -285,16 +299,22 @@ def _manifest_entry(manifest: str, filename: str) -> dict:
         raise SystemExit(
             f"Chronicle manifest: bad or conflicting sha256 for {filename}"
         )
+    for e in matches:
+        for field in ("download_url", "source_url"):
+            if field in e and not is_url(e[field]):
+                raise SystemExit(
+                    f"Chronicle manifest: {field} for {filename} is not a URL"
+                )
     urls = {
-        u
+        e["download_url"] if "download_url" in e else e["source_url"]
         for e in matches
-        if (u := e.get("download_url") or e.get("source_url")) is not None
+        if "download_url" in e or "source_url" in e
     }
     if len(urls) != 1 or not is_url(next(iter(urls))):
         raise SystemExit(
-            f"Chronicle manifest: missing, malformed or conflicting publisher URL for {filename}"
+            f"Chronicle manifest: missing or conflicting publisher URL for {filename}"
         )
-    lists = [e.get("source_urls") or [] for e in matches]
+    lists = [e.get("source_urls", []) for e in matches]
     if not all(isinstance(x, list) and all(map(is_url, x)) for x in lists):
         raise SystemExit(
             f"Chronicle manifest: source_urls for {filename} is not a list of URLs"
@@ -387,10 +407,11 @@ def _fetch(
     if "snapshot" in spec and not live:
         data = (SNAPSHOTS / spec["snapshot"]).read_bytes()
         if "passage" in spec:
-            # Passage snapshots end with one newline that the passage lacks.
-            data = data.removesuffix(b"\n")
+            # Passage snapshots end with one newline that the passage lacks
+            # (CRLF if a checkout converted it; .gitattributes pins LF).
+            data = data.removesuffix(b"\n").removesuffix(b"\r")
     else:
-        data = _get(spec["url"], cache)
+        data = _get(spec["url"], cache, fresh=live and "snapshot" in spec)
         if "passage" in spec:
             data = PASSAGES[spec["passage"]](data).encode()
     got = _sha256(data)
@@ -405,8 +426,8 @@ def _fetch(
     if "original_url" in spec:
         prov["original_url"] = spec["original_url"]
     if "snapshot" in spec:
-        prov["snapshot"] = str(
-            (SNAPSHOTS / spec["snapshot"]).relative_to(REPO)
+        prov["snapshot"] = (
+            (SNAPSHOTS / spec["snapshot"]).relative_to(REPO).as_posix()
         )
     prov[key] = want
     return data, prov
@@ -1104,11 +1125,16 @@ def main() -> None:
             )
         if drift:
             print(
-                f"::warning::Publishers replaced {', '.join(drift)}, but every "
-                "figure is unchanged; refresh the snapshots and pins."
+                f"::warning::Publishers replaced {', '.join(drift)}, but the "
+                "rebuilt benchmark files are identical; refresh the snapshots "
+                "and pins."
             )
             return
-        print("Benchmark files match a rebuild from the pinned sources.")
+        print(
+            "Benchmark files match a rebuild from the "
+            + ("publishers' current" if args.live else "pinned")
+            + " sources."
+        )
         return
     if args.table_only:
         bench = json.loads(OUT_JSON.read_text())

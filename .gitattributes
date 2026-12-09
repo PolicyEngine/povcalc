@@ -1,0 +1,3 @@
+# Snapshot pins cover exact bytes: keep the passage LF and the workbooks binary.
+data/admin_benchmark_sources/*.txt text eol=lf
+data/admin_benchmark_sources/*.xlsx binary

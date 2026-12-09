@@ -292,6 +292,23 @@ files:
     )
     with pytest.raises(SystemExit):
         builder._manifest_entry(not_a_url, "a.csv")
+    # Every supplied URL field is checked, a URL needs a host, and source_urls
+    # must be a list even when it is falsy.
+    for bad in (
+        manifest.replace("https://example.org/a.csv", "https:///a.csv"),
+        manifest + f"  third:\n    filename: a.csv\n    sha256: {a}\n"
+        "    source_urls: false\n",
+        manifest + f"  third:\n    filename: a.csv\n    sha256: {a}\n"
+        "    source_urls: null\n",
+        manifest + f"  third:\n    filename: a.csv\n    sha256: {a}\n"
+        "    download_url: ''\n    source_url: https://example.org/a.csv\n",
+        manifest.replace(
+            "download_url: https://example.org/a.csv",
+            "download_url: https://example.org/a.csv\n    source_url: false",
+        ),
+    ):
+        with pytest.raises(SystemExit):
+            builder._manifest_entry(bad, "a.csv")
 
 
 def test_explorer_table_holds_no_benchmark_numbers():
@@ -614,12 +631,19 @@ def test_live_check_tells_a_changed_file_from_a_changed_figure(
     builder = _builder()
     spec = builder.SOURCES["fns_wic"]
     snapshot = (builder.SNAPSHOTS / spec["snapshot"]).read_bytes()
-    monkeypatch.setattr(builder, "_get", lambda url, cache: snapshot + b"x")
+    calls = []
+
+    def replaced(url, cache, fresh=False):
+        calls.append(fresh)
+        return snapshot + b"x"
+
+    monkeypatch.setattr(builder, "_get", replaced)
     # A replaced publisher file is parsed and reported in live mode only, and
     # its provenance keeps the pinned checksum.
     drift = []
     data, prov = builder._fetch("fns_wic", tmp_path, live=True, drift=drift)
     assert drift == ["fns_wic"] and data == snapshot + b"x"
+    assert calls == [True]
     assert prov["sha256"] == spec["sha256"]
     data, _ = builder._fetch("fns_wic", tmp_path)
     assert data == snapshot
@@ -651,3 +675,19 @@ def test_live_check_tells_a_changed_file_from_a_changed_figure(
     monkeypatch.setattr(sys, "argv", ["build", "--live"])
     with pytest.raises(SystemExit):
         builder.main()
+
+
+def test_live_reads_skip_the_download_cache(monkeypatch, tmp_path):
+    import hashlib
+    import io
+    import urllib.request
+
+    builder = _builder()
+    url = "https://example.org/replaced-in-place.xlsx"
+    cached = tmp_path / hashlib.sha256(url.encode()).hexdigest()[:24]
+    cached.write_bytes(b"earlier download")
+    monkeypatch.setattr(
+        urllib.request, "urlopen", lambda req, timeout: io.BytesIO(b"current")
+    )
+    assert builder._get(url, tmp_path) == b"earlier download"
+    assert builder._get(url, tmp_path, fresh=True) == b"current"

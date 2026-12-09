@@ -4,8 +4,10 @@ name: Benchmarks
 # or paper table differ from the rebuild. The rebuild reads FNS and IRS sources
 # from the committed snapshots in data/admin_benchmark_sources/ and the rest
 # from checksum-pinned downloads, and runs when the benchmark files change.
-# The weekly upstream job reads FNS and IRS sources from the publishers
-# instead: it fails if a figure changed and warns if only a file changed.
+# The weekly upstream job reads USDA and IRS sources from the publishers
+# instead: it fails if a source cannot be read or parsed or if any value in the
+# rebuilt files changes (printed in Table 7 or not), and only warns when a
+# publisher replaced a file but the rebuilt files are identical.
 
 on:
   pull_request:

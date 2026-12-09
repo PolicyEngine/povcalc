@@ -2,7 +2,7 @@
 // component's JSX for the render tests).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
+import * as nodeModule from "node:module";
 import { test } from "node:test";
 import { transformSync } from "esbuild";
 import { createElement } from "react";
@@ -22,14 +22,31 @@ const SUMMARY = readJson("../../public/data/summary.json");
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const TABLE7 = readFileSync(new URL("../../../paper/_generated/table7.md", import.meta.url), "utf8");
 
-registerHooks({
-  load(url, context, nextLoad) {
-    if (!url.endsWith(".jsx")) return nextLoad(url, context);
-    const { source } = nextLoad(url, { ...context, format: "module" });
-    const { code } = transformSync(String(source), { loader: "jsx", format: "esm", jsx: "automatic" });
-    return { format: "module", source: code, shortCircuit: true };
-  },
-});
+// Compile .jsx on import. Node 22.15+ has synchronous module.registerHooks;
+// Node 20.6+ has only module.register, whose hooks run in a separate module.
+const compileJsx = (source) =>
+  transformSync(String(source), { loader: "jsx", format: "esm", jsx: "automatic" }).code;
+if (typeof nodeModule.registerHooks === "function") {
+  nodeModule.registerHooks({
+    load(url, context, nextLoad) {
+      if (!url.endsWith(".jsx")) return nextLoad(url, context);
+      const { source } = nextLoad(url, { ...context, format: "module" });
+      return { format: "module", source: compileJsx(source), shortCircuit: true };
+    },
+  });
+} else {
+  const hooks = `let transformSync;
+export async function initialize({ esbuild }) { ({ transformSync } = await import(esbuild)); }
+export async function load(url, context, nextLoad) {
+  if (!url.endsWith(".jsx")) return nextLoad(url, context);
+  const { source } = await nextLoad(url, { ...context, format: "module" });
+  const { code } = transformSync(String(source), { loader: "jsx", format: "esm", jsx: "automatic" });
+  return { format: "module", source: code, shortCircuit: true };
+}`;
+  nodeModule.register(`data:text/javascript,${encodeURIComponent(hooks)}`, {
+    data: { esbuild: import.meta.resolve("esbuild") },
+  });
+}
 const { AdminBenchmarkTable } = await import("../components/AdminBenchmarkTable.jsx");
 
 // The body cells of the rendered table, row by row.
@@ -182,4 +199,17 @@ test("loadBenchmarks resolves to ok only for a valid file", async () => {
     throw new TypeError("Failed to fetch");
   };
   assert.deepEqual(await loadBenchmarks("x", networkError), { status: "error" });
+});
+
+test("the audit heading and PERLIS note come from summary.json", async () => {
+  const { auditTotals, perlisSentence } = await import("./microdataAudit.js");
+  const years = Object.keys(SUMMARY.microdata_audits).map(Number);
+  const { arithmetic, perlis } = auditTotals(SUMMARY.microdata_audits, years);
+  assert.equal(arithmetic, 0);
+  assert.deepEqual(perlis, [{ year: 2020, persons: 3, of: 163543 }]);
+  assert.match(perlisSentence(perlis), /PERLIS flag differ from the recomputed OPM status for 3 of 163,543 persons in 2020\.$/);
+  assert.equal(perlisSentence([]), "");
+  const bad = clone(SUMMARY.microdata_audits);
+  bad["2024"].spm_poor_mismatches = 2;
+  assert.equal(auditTotals(bad, years).arithmetic, 2);
 });

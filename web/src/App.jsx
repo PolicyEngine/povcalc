@@ -22,6 +22,7 @@ import {
 import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
+import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
@@ -1664,7 +1665,7 @@ export default function App() {
                   <span>
                     {activeLoadProgress.stage === "parsing"
                       ? `Preparing ${dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata for ${activeLoadProgress.activeYear}…`
-                      : `Loading ${dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata for ${activeLoadProgress.activeYear} custom toggles${
+                      : `Loading ${dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata for ${activeLoadProgress.activeYear}${
                           activeLoadProgress.pct != null ? ` (${activeLoadProgress.pct}%)` : "…"
                         }`}
                   </span>
@@ -2248,8 +2249,8 @@ export default function App() {
       {tab === "audit" && (
         <div>
           <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-            Row-by-Row CPS ASEC Audit ({summary.total_person_rows_verified.toLocaleString()} rows ·
-            0 mismatches)
+            Row-by-Row CPS ASEC Audit ({summary.total_person_rows_verified.toLocaleString()} rows ·{" "}
+            {auditTotals(summary.microdata_audits, YEARS).arithmetic.toLocaleString()} arithmetic mismatches)
           </h2>
           <p className="chart-sub">
             Built with <code>povcalc v{versions.povcalc}</code> (PolicyEngine US overlays:{" "}
@@ -2257,7 +2258,8 @@ export default function App() {
             <code>{versions.taxsim_repo || "PolicyEngine/taxsim"}@{versions.taxsim_commit || "550e194"}</code>,
             law through {versions.taxsim_law_through || 2025}). Reconstructed from
             public-use CPS ASEC microdata (person-level income columns, FTYPE 3→1 pooling,
-            official 48-cell OPM tables, and SPM resource identities across 2018–2025). Aggregate
+            official 48-cell OPM tables, and SPM resource identities across 2018–2025).
+            {perlisSentence(auditTotals(summary.microdata_audits, YEARS).perlis)} Aggregate
             rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census P60
             report (2018 SPM: revised P60-268) due to public-use top-coding, geographic masking,
             and rounding.

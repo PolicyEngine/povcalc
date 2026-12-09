@@ -545,7 +545,7 @@ export function Wizard({
                 selected={dataset === "cps"}
                 title="CPS ASEC public-use microdata (2018–2025)"
                 badge="Default"
-                description="Census Bureau Annual Social and Economic Supplement (135k–180k persons a year, 0 row-level PUMF mismatches). Supports survey-reported benefits, Census Tax Model, NBER TAXSIM 35, and PolicyEngine US overlays."
+                description="Census Bureau Annual Social and Economic Supplement (135k–180k persons a year, 0 arithmetic mismatches). Supports survey-reported benefits, Census Tax Model, NBER TAXSIM 35, and PolicyEngine US overlays."
                 info={{
                   concept: "Official Census Bureau annual income and poverty survey (March CPS ASEC, survey years 2019–2026).",
                   method: "SHA-256 verified public-use CSV files (1,221,587 rows); OPM and SPM poverty status recomputed from the public-use person, family, household, and SPM unit columns with 0 arithmetic mismatches.",
