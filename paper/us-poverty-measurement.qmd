@@ -384,7 +384,8 @@ statistical breaks:
 1. **Original-method thresholds (2018–2019 Published) vs. 2019 Revised–2025:**
    The CPS ASEC PUMFs for reference years 2018 and 2019 (survey years 2019
    and 2020) embed thresholds from BLS's original
-   method (30th–36th percentile FCSU without internet or in-kind benefits) and
+   method (30th–36th percentile FCSU, without internet and with SNAP as the only
+   in-kind benefit) and
    the earlier work-expense estimates, whereas 2020–2024 reflect the revisions
    the SPM ITWG approved in September 2020 and BLS first applied to the 2020
    thresholds (0.83 share) [@bls2026spmthresholds], and 2025 reflects the July
