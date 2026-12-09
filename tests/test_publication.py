@@ -135,6 +135,12 @@ def input_stand_in(n: int) -> dict:
         "retirement_distributions_weighted_billions_by_dst_sc": {
             "1": 0.25 * n
         },
+        "dbtn_val_mismatch": {
+            "persons": n,
+            "absolute_dollars": 2 * n,
+            "net_dollars": -n,
+            "weighted_absolute_billions": 0.5 * n,
+        },
         "public_assistance_persons_by_paw_typ": {"2": 1},
         "public_assistance_weighted_billions_by_paw_typ": {"2": 0.125},
         "input_notes": dict(INPUT_NOTES),
@@ -1591,7 +1597,65 @@ def test_merge_adds_participation_and_publish_carries_it(mod, art, cache):
         manifest["participation"]["policyengine_transfer_2024.csv.gz"]
         == (merged["participation"])
     )
+    # D17: the year's DBTN_VAL comparison, summed over chunks, joins the
+    # runs' disclosures.
+    by_year = manifest["disclosures"].pop("retirement_source_totals_by_year")
     assert manifest["disclosures"] == DISCLOSURES
+    assert "RY2024 different for 10 persons, by $20" in by_year
+    assert "-$10 net" in by_year and "$5 billion" in by_year
+    assert copied["disclosures"]["retirement_source_totals_by_year"] == (
+        by_year
+    )
+
+
+def test_retirement_source_totals_state_each_year(mod):
+    """D17: publish discloses each year's DBTN_VAL comparison from the
+    runs' input diagnostics; a difference is stated, not fatal, and the
+    runs of one year must agree on it."""
+
+    def run(year, persons, absolute=0, net=0, weighted=0.0):
+        return (
+            Path("."),
+            {
+                "binding": {"reference_year": year},
+                "input_diagnostics": {
+                    "dbtn_val_mismatch": {
+                        "persons": persons,
+                        "absolute_dollars": absolute,
+                        "net_dollars": net,
+                        "weighted_absolute_billions": weighted,
+                    }
+                },
+            },
+        )
+
+    merged = {
+        "policyengine_tax_2023.csv.gz": run(2023, 0),
+        "policyengine_tax_2024.csv.gz": run(2024, 2, 3_500, 1_200, 0.25),
+        "policyengine_transfer_2024.csv.gz": run(2024, 2, 3_500, 1_200, 0.25),
+    }
+    by_year, text = mod.retirement_source_totals(merged)
+    assert by_year["2023"]["persons"] == 0
+    assert by_year["2024"]["absolute_dollars"] == 3_500
+    assert "RY2023 equal for every person" in text
+    assert (
+        "RY2024 different for 2 persons, by $3,500 in absolute value and "
+        "$1,200 net"
+    ) in text
+    assert "$0.25 billion" in text
+
+    # Runs of one year that disagree, or a run without the comparison.
+    merged["policyengine_transfer_full_takeup_2024.csv.gz"] = run(
+        2024, 2, 3_501, 1_200, 0.25
+    )
+    with pytest.raises(ValueError, match="RY2024 runs disagree"):
+        mod.retirement_source_totals(merged)
+    merged["policyengine_transfer_full_takeup_2024.csv.gz"] = (
+        Path("."),
+        {"binding": {"reference_year": 2024}, "input_diagnostics": {"x": 1}},
+    )
+    with pytest.raises(ValueError, match="no dbtn_val_mismatch"):
+        mod.retirement_source_totals(merged)
 
 
 def test_merge_and_publish_need_input_diagnostics(mod, cache):

@@ -42,6 +42,28 @@ at the federal reimbursement rate for its tier less the paid-meal rate.
 The tax overlay does not read school meals, so it comes from a simulation
 without the reform.
 
+Other assistance in SNAP. CPS other assistance only (PAW_VAL with PAW_TYP
+2) enters PolicyEngine US as reported ``general_assistance``, which
+PolicyEngine US documents as amounts separate from the state and county
+cash grants it computes itself. PolicyEngine US counts those grants in full
+as SNAP unearned income through
+``gov.usda.snap.income.sources.unearned_spm_unit``. So each transfer run,
+in both take-up modes, reads that list from the loaded system for every
+month of the year (``snap_unit_sources``), leaves out ``tanf`` (reported
+TANF receipt sets it) and ``snap_reported_unit_cash_assistance`` (a
+pass-through of unit-level CAPI and AABD inputs, which the overlay never
+gives), and sets every remaining program that PolicyEngine US computes (a
+formula, or ``adds`` or ``subtracts``) to 0 as an input for all twelve
+months, or for the year if the program is annual (``snap_unit_grants``).
+Programs it takes only as inputs, such as ``ny_safety_net_assistance``,
+need nothing. Each zeroed program passes the same input name and period
+check as every other input, and after the simulation
+``check_snap_unit_grants_zero`` stops the run unless each reads 0 in
+every period. No offline test can show that an input overrides a formula
+in policyengine-core 3.43.0, so that runtime check is the gate: preflight
+must reach it and pass before a full rerun. The overlay's resources keep
+the CPS amount, and the tax runs get no such inputs.
+
 Participation diagnostics. Each transfer run records, for SNAP, TANF, WIC
 and school lunch (by SPM unit) and SSI (by person), the weighted and
 unweighted count with CPS-reported receipt > 0, with a PolicyEngine US
@@ -60,10 +82,15 @@ and ``publish`` copies them into the manifest's ``participation``.
 Input diagnostics. Every run records the input mapping's counts and
 dollars (``povcalc.pe_inputs.input_diagnostics``): the early withdrawals
 (DST_VAL1_YNG, DST_VAL2_YNG) left out, retirement distributions by DST_SC
-code and public assistance by PAW_TYP. ``merge`` adds them over the
+code, Census's DBTN_VAL against DST_VAL1 + DST_VAL2 on the source integers
+(``dbtn_val_mismatch``: persons and dollars that differ, which do not stop
+the run) and public assistance by PAW_TYP. ``merge`` adds them over the
 chunks into the year's ``input_diagnostics``, ``publish`` needs them on
-every run and copies them into the manifest's ``input_diagnostics``, and
-``check`` reports them for the whole year.
+every run, copies them into the manifest's ``input_diagnostics`` and adds
+each year's DBTN_VAL result to the manifest's disclosures
+(``retirement_source_totals_by_year``), and ``check`` and ``preflight``
+report them for the whole year. The mapping of DST_VAL1 and DST_VAL2 to
+inputs must conserve their sum exactly, and a run stops otherwise.
 
 Disclosures (``povcalc.pe_diagnostics.DISCLOSURES``, recorded in every
 transfer run's diagnostics and in the manifest's ``disclosures``):
@@ -81,17 +108,19 @@ transfer run's diagnostics and in the manifest's ``disclosures``):
 - A PAW_TYP 3 amount (TANF and other assistance) counts wholly as TANF,
   and PolicyEngine US's TANF replaces it.
 - Other assistance only (PAW_TYP 2) stays in SPM resources and enters
-  PolicyEngine US as ``general_assistance``. PolicyEngine US also
-  computes some state and county cash grants itself (the formula grants
-  in ``gov.usda.snap.income.sources.unearned_spm_unit``) for every unit
-  it finds eligible, whatever the unit reported, and counts them in SNAP,
-  but the overlay never adds them to SPM resources. So such a grant can
-  lower SNAP for a unit that reported no other assistance, and SNAP can
-  count a reporter's grant twice.
+  PolicyEngine US as ``general_assistance``. The transfer runs set the
+  state and county cash grants that PolicyEngine US computes and counts
+  in SNAP (``gov.usda.snap.income.sources.unearned_spm_unit``, less
+  ``tanf`` and ``snap_reported_unit_cash_assistance``) to 0 as inputs
+  and check that each reads 0, so SNAP counts reported other assistance
+  once.
 - CPS reports WIC receipt only for adult women; a child under the WIC
   child age limit in an SPM unit with SPM_WICVAL > 0 is assumed enrolled.
 - CPS does not identify designated Roth 401(k) or 403(b) accounts, so
   their distributions count as taxable.
+- Census's DBTN_VAL should equal DST_VAL1 + DST_VAL2; the runs compare
+  them on the source integers and record any difference, and ``publish``
+  adds each year's result to the manifest's disclosures.
 
 Each run simulates one year (optionally one household chunk) in its own
 process, so peak memory stays bounded; run it under
@@ -192,6 +221,7 @@ import hashlib
 import importlib.metadata
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -255,6 +285,9 @@ from povcalc.pe_diagnostics import (  # noqa: E402
     sum_chunks,
 )
 from povcalc.pe_inputs import (  # noqa: E402
+    DBTN_VAL_DIAGNOSTIC,
+    DBTN_VAL_WEIGHTED_FIELD,
+    DBTN_VAL_WHOLE_DOLLAR_FIELDS,
     HOUSEHOLD_COLS,
     INPUT_DIAGNOSTIC_KEYS,
     INPUT_NOTES,
@@ -350,6 +383,24 @@ SCHOOL_MEALS_NOTES: Dict[str, str] = {
         "paid-meal rate."
     ),
 }
+# SPM unit income that SNAP counts in full as unearned income
+# (snap_unearned_income). Transfer runs set every program on this list that
+# PolicyEngine US computes to 0 as an input, except the ones kept here
+# (module docstring).
+SNAP_UNIT_SOURCES_PARAMETER = "gov.usda.snap.income.sources.unearned_spm_unit"
+SNAP_UNIT_SOURCES_KEPT: Dict[str, str] = {
+    "tanf": "reported TANF receipt sets PolicyEngine US's TANF",
+    "snap_reported_unit_cash_assistance": (
+        "passes through unit-level CAPI and AABD inputs, which the overlay "
+        "never gives"
+    ),
+}
+# Entity and definition periods a zeroed program may have: one value per
+# SPM unit, written for each month or for the year.
+SNAP_UNIT_GRANT_ENTITY = "spm_unit"
+SNAP_UNIT_GRANT_PERIODS = ("month", "year")
+# The manifest's disclosure of each year's DBTN_VAL comparison.
+RETIREMENT_SOURCE_DISCLOSURE = "retirement_source_totals_by_year"
 # Preflight: chunk 0 of PREFLIGHT_CHUNKS whole, then as chunks 0 and 1 of
 # twice as many. Dollar outputs are rounded to cents, so whole and chunked
 # runs may differ by at most one cent.
@@ -892,42 +943,238 @@ def check_school_breakfast_reform(
     }
 
 
-def check_input_names(variables: Mapping, names: Iterable[str]) -> None:
+def snap_unit_sources(parameters, year: int) -> List[str]:
+    """The programs SNAP counts as SPM unit unearned income in ``year``.
+
+    Reads ``SNAP_UNIT_SOURCES_PARAMETER`` from the loaded parameter tree
+    at the start of every month of ``year``, the instants at which
+    ``snap_unearned_income`` reads it, and returns each name once, in list
+    order. Fails unless every value is a list of names and the year has
+    at least one.
+    """
+    node = parameters.get_child(SNAP_UNIT_SOURCES_PARAMETER)
+    names: List[str] = []
+    for month in range(1, 13):
+        value = node(f"{year}-{month:02d}-01")
+        if not isinstance(value, (list, tuple)) or not all(
+            isinstance(name, str) for name in value
+        ):
+            raise TypeError(
+                f"{SNAP_UNIT_SOURCES_PARAMETER} is not a list of names in "
+                f"{year}-{month:02d}: {value!r}"
+            )
+        for name in value:
+            if name not in names:
+                names.append(name)
+    if not names:
+        raise ValueError(f"{SNAP_UNIT_SOURCES_PARAMETER} is empty in {year}")
+    return names
+
+
+def computed_by(variable) -> Optional[str]:
+    """How PolicyEngine Core computes ``variable``, or None for an input.
+
+    "formula" when the variable has a formula, "adds/subtracts" when it
+    declares ``adds`` or ``subtracts``; None otherwise, the variables
+    policyengine-core 3.43.0's ``Variable.is_input_variable`` calls input
+    variables.
+    """
+    if getattr(variable, "formulas", None):
+        return "formula"
+    if (
+        getattr(variable, "adds", None) is not None
+        or getattr(variable, "subtracts", None) is not None
+    ):
+        return "adds/subtracts"
+    return None
+
+
+def snap_unit_grants(sources: Iterable[str], variables: Mapping) -> List[dict]:
+    """What the transfer runs do with each SNAP unit income source.
+
+    ``sources`` comes from ``snap_unit_sources`` and ``variables`` from the
+    loaded system. Each record holds the name, how PolicyEngine US
+    computes it (``computed_by``), its entity and definition period, and
+    the action: "kept" for ``SNAP_UNIT_SOURCES_KEPT`` (with the reason),
+    "input only" for a variable with no formula (it gets no input), and
+    "zeroed" for every other program, which the run sets to 0. Fails on a
+    name PolicyEngine US does not define, and on a zeroed program that is
+    not one value per SPM unit defined by month or year.
+    """
+    records = []
+    for name in sources:
+        if name not in variables:
+            raise KeyError(
+                f"{SNAP_UNIT_SOURCES_PARAMETER} names {name}, which "
+                "PolicyEngine US does not define"
+            )
+        variable = variables[name]
+        entity = getattr(getattr(variable, "entity", None), "key", None)
+        record = {
+            "name": name,
+            "computed_by": computed_by(variable),
+            "entity": entity,
+            "definition_period": str(variable.definition_period),
+        }
+        if name in SNAP_UNIT_SOURCES_KEPT:
+            record["action"] = "kept"
+            record["reason"] = SNAP_UNIT_SOURCES_KEPT[name]
+        elif record["computed_by"] is None:
+            record["action"] = "input only"
+        else:
+            record["action"] = "zeroed"
+            if (
+                entity != SNAP_UNIT_GRANT_ENTITY
+                or record["definition_period"] not in SNAP_UNIT_GRANT_PERIODS
+            ):
+                raise ValueError(
+                    f"{name} is a {entity} variable defined by "
+                    f"{record['definition_period']}; a zeroed program must "
+                    f"be a {SNAP_UNIT_GRANT_ENTITY} variable defined by "
+                    f"{' or '.join(SNAP_UNIT_GRANT_PERIODS)}"
+                )
+        records.append(record)
+    return records
+
+
+def zeroed_snap_unit_grants(records: Iterable[Mapping]) -> List[str]:
+    """Names of the programs ``snap_unit_grants`` sets to 0."""
+    return [r["name"] for r in records if r["action"] == "zeroed"]
+
+
+def snap_unit_grant_inputs(
+    records: Iterable[Mapping], spm_units: int
+) -> Tuple[Dict[str, np.ndarray], frozenset]:
+    """The 0 inputs for each zeroed program, and which are monthly.
+
+    Each zeroed program gets one 0 per SPM unit. ``write_h5`` writes the
+    monthly ones for all twelve months, so none relies on a ``set_input``
+    to spread a yearly value.
+    """
+    records = [r for r in records if r["action"] == "zeroed"]
+    inputs = {
+        r["name"]: np.zeros(spm_units, dtype=np.float32) for r in records
+    }
+    monthly = frozenset(
+        r["name"] for r in records if r["definition_period"] == "month"
+    )
+    return inputs, monthly
+
+
+def with_snap_unit_grant_inputs(
+    arrays: Mapping[str, np.ndarray], records: Iterable[Mapping]
+) -> Tuple[Dict[str, np.ndarray], frozenset]:
+    """``arrays`` plus the 0 inputs of ``snap_unit_grant_inputs``, and the
+    monthly input names (``MONTHLY_INPUTS`` and the monthly programs).
+
+    Fails if a zeroed program is already an input.
+    """
+    inputs, monthly = snap_unit_grant_inputs(
+        records, len(arrays["spm_unit_id"])
+    )
+    clash = sorted(set(inputs) & set(arrays))
+    if clash:
+        raise ValueError(f"The overlay already sets {clash}")
+    return {**arrays, **inputs}, MONTHLY_INPUTS | monthly
+
+
+def check_snap_unit_grants_zero(
+    sim, records: Iterable[Mapping], year: int, spm_units: int
+) -> dict:
+    """Fail unless every zeroed SNAP unit grant reads 0 in ``sim``.
+
+    Runs after the transfer overlay is computed. Reads each zeroed program
+    for every month of ``year`` (or for the year, if it is annual), the
+    periods SNAP reads it for, and fails if any SPM unit's amount is not
+    0 or the number of amounts is not ``spm_units``. Returns the record
+    the run's diagnostics keep.
+    """
+    records = [dict(r) for r in records]
+    zeroed = [r for r in records if r["action"] == "zeroed"]
+    months = [f"{year}-{m:02d}" for m in range(1, 13)]
+    for r in zeroed:
+        periods = months if r["definition_period"] == "month" else [str(year)]
+        for period in periods:
+            values = np.asarray(
+                sim.calculate(r["name"], period).values, dtype=np.float64
+            )
+            if values.shape != (spm_units,):
+                raise AssertionError(
+                    f"{r['name']} {period}: {values.size} amounts for "
+                    f"{spm_units} SPM units"
+                )
+            nonzero = int((values != 0).sum())
+            if nonzero:
+                raise AssertionError(
+                    f"{r['name']} reads a nonzero amount for {nonzero} SPM "
+                    f"units in {period}; its 0 input did not hold"
+                )
+    return {
+        "parameter": SNAP_UNIT_SOURCES_PARAMETER,
+        "sources": records,
+        "zeroed": [r["name"] for r in zeroed],
+        "all_zero": True,
+        "checked_periods": {
+            r["name"]: (12 if r["definition_period"] == "month" else 1)
+            for r in zeroed
+        },
+        "spm_units": spm_units,
+    }
+
+
+def check_input_names(
+    variables: Mapping,
+    names: Iterable[str],
+    monthly: Iterable[str] = MONTHLY_INPUTS,
+) -> None:
     """Fail unless PolicyEngine US defines every input the overlay writes.
 
     PolicyEngine Core drops unknown dataset variables without a warning, so
     a renamed or removed variable would silently leave an input unset.
-    ``write_h5`` writes ``MONTHLY_INPUTS`` for each month and every other
-    input for the year, so each variable's definition period must match:
-    month for the monthly inputs, year or eternity for the rest.
+    ``write_h5`` writes the ``monthly`` inputs (``MONTHLY_INPUTS``, plus
+    the monthly zeroed SNAP unit grants in a transfer run) for each month
+    and every other input for the year, so each variable's definition
+    period must match: month for the monthly inputs, year or eternity for
+    the rest.
     """
     names = list(names)
+    monthly = frozenset(monthly)
     unknown = sorted(n for n in names if n not in variables)
     if unknown:
         raise KeyError(f"PolicyEngine US does not define {unknown}")
     period = {n: str(variables[n].definition_period) for n in names}
     wrong_period = sorted(
-        n for n in names if n in MONTHLY_INPUTS and period[n] != "month"
+        n for n in names if n in monthly and period[n] != "month"
     )
     if wrong_period:
         raise ValueError(f"Expected monthly variables: {wrong_period}")
     not_annual = sorted(
         n
         for n in names
-        if n not in MONTHLY_INPUTS and period[n] not in ("year", "eternity")
+        if n not in monthly and period[n] not in ("year", "eternity")
     )
     if not_annual:
         raise ValueError(f"Expected annual variables: {not_annual}")
 
 
-def write_h5(arrays: Mapping[str, np.ndarray], year: int, path: Path) -> None:
-    """Write inputs in PolicyEngine Core's TIME_PERIOD_ARRAYS layout."""
+def write_h5(
+    arrays: Mapping[str, np.ndarray],
+    year: int,
+    path: Path,
+    monthly: Iterable[str] = MONTHLY_INPUTS,
+) -> None:
+    """Write inputs in PolicyEngine Core's TIME_PERIOD_ARRAYS layout.
+
+    The ``monthly`` inputs get one dataset per month of ``year``; every
+    other input gets one for the year.
+    """
     import h5py
 
+    monthly = frozenset(monthly)
     with h5py.File(path, "w") as f:
         for name, arr in arrays.items():
             grp = f.create_group(name)
-            if name in MONTHLY_INPUTS:
+            if name in monthly:
                 for m in range(1, 13):
                     grp.create_dataset(f"{year}-{m:02d}", data=arr)
             else:
@@ -959,10 +1206,14 @@ def simulate(
 ) -> Tuple[Optional[pd.DataFrame], Optional[pd.DataFrame], dict]:
     """Run PolicyEngine US on these persons; return overlays and checks.
 
-    The tax overlay comes from a simulation of current law. The transfer
-    overlay comes from a simulation under ``school_breakfast_reform``,
-    checked by ``check_school_breakfast_reform`` before any output is read.
-    The two run one after the other, and each is freed before the next.
+    The tax overlay comes from a simulation of current law on the mapped
+    inputs. The transfer overlay comes from a simulation under
+    ``school_breakfast_reform``, checked by
+    ``check_school_breakfast_reform`` before any output is read, whose
+    inputs also set every SNAP unit grant PolicyEngine US computes to 0
+    (``snap_unit_grants``); ``check_snap_unit_grants_zero`` then checks
+    that each reads 0. The two run one after the other, and each is freed
+    before the next.
     """
     from policyengine_core.data import Dataset
     from policyengine_us import Microsimulation
@@ -1000,33 +1251,53 @@ def simulate(
         "P_SEQ": pp["P_SEQ"].to_numpy(dtype=np.int64),
     }
 
-    def build_sim(h5: Path, reform=None):
+    def build_sim(h5: Path, inputs, monthly, reform=None):
         sim = Microsimulation(dataset=_H5(h5), reform=reform)
-        check_input_names(sim.tax_benefit_system.variables, arrays)
+        check_input_names(sim.tax_benefit_system.variables, inputs, monthly)
         person_ids = np.asarray(sim.calculate("person_id", year).values)
         if not np.array_equal(person_ids, arrays["person_id"]):
             raise AssertionError("PolicyEngine US reordered persons")
         return sim
 
     with tempfile.TemporaryDirectory() as tmp:
-        h5 = Path(tmp) / f"cps_{year}.h5"
-        write_h5(arrays, year, h5)
         if "tax" in kinds:
-            sim = build_sim(h5)
+            h5 = Path(tmp) / f"cps_{year}_tax.h5"
+            write_h5(arrays, year, h5, MONTHLY_INPUTS)
+            sim = build_sim(h5, arrays, MONTHLY_INPUTS)
             tax_df = tax_overlay(sim, pp, year, key, n)
             checks.update(tax_checks(sim, pp, year))
             del sim
             gc.collect()
         if "transfer" in kinds:
-            sim = build_sim(h5, school_breakfast_reform(system.parameters))
+            sources = snap_unit_sources(system.parameters, year)
+            grants = snap_unit_grants(sources, system.variables)
+            tr_inputs, monthly = with_snap_unit_grant_inputs(arrays, grants)
+            h5 = Path(tmp) / f"cps_{year}_transfer.h5"
+            write_h5(tr_inputs, year, h5, monthly)
+            sim = build_sim(
+                h5,
+                tr_inputs,
+                monthly,
+                school_breakfast_reform(system.parameters),
+            )
             checks["school_meals_reform"] = check_school_breakfast_reform(
                 sim.tax_benefit_system, system.parameters, year
             )
             checks["school_meals_scope"] = SCHOOL_MEALS_SCOPE
             checks["school_meals_notes"] = dict(SCHOOL_MEALS_NOTES)
+            if snap_unit_sources(sim.tax_benefit_system.parameters, year) != (
+                sources
+            ):
+                raise AssertionError(
+                    f"The transfer simulation's {SNAP_UNIT_SOURCES_PARAMETER}"
+                    " differs from the loaded system's"
+                )
             tr_df = transfer_overlay(sim, pp, year, key, n)
+            checks["snap_unit_grants"] = check_snap_unit_grants_zero(
+                sim, grants, year, len(arrays["spm_unit_id"])
+            )
             checks.update(transfer_checks(pp, tr_df))
-            del sim
+            del sim, tr_inputs
             gc.collect()
     return tax_df, tr_df, checks
 
@@ -1736,6 +2007,64 @@ def transfer_diagnostics(
     return participation, json.loads(disclosures.pop()) if disclosures else {}
 
 
+def _dollars(amount: int) -> str:
+    """Whole dollars with thousands separators and the sign first."""
+    return f"-${-amount:,}" if amount < 0 else f"${amount:,}"
+
+
+def retirement_source_totals(
+    merged: Mapping[str, Tuple[Path, dict]],
+) -> Tuple[Dict[str, dict], str]:
+    """Each year's DBTN_VAL comparison, and the disclosure that states it.
+
+    Reads ``DBTN_VAL_DIAGNOSTIC`` from every merged run's input
+    diagnostics (``povcalc.pe_inputs.dbtn_val_comparison``, summed over
+    chunks). Every run of a year reads the same CPS ASEC file, so the runs
+    of a year must agree on the whole-dollar fields (and, to float
+    rounding, on the weighted one). A difference is disclosed, not a
+    failure.
+    """
+    by_year: Dict[str, dict] = {}
+    for name, (_, s) in sorted(merged.items()):
+        year = str(s["binding"]["reference_year"])
+        got = (s.get("input_diagnostics") or {}).get(DBTN_VAL_DIAGNOSTIC)
+        if not isinstance(got, Mapping) or set(got) != {
+            *DBTN_VAL_WHOLE_DOLLAR_FIELDS,
+            DBTN_VAL_WEIGHTED_FIELD,
+        }:
+            raise ValueError(
+                f"{name}: the run has no {DBTN_VAL_DIAGNOSTIC} input "
+                "diagnostic"
+            )
+        seen = by_year.setdefault(year, dict(got))
+        if any(
+            seen[k] != got[k] for k in DBTN_VAL_WHOLE_DOLLAR_FIELDS
+        ) or not math.isclose(
+            seen[DBTN_VAL_WEIGHTED_FIELD], got[DBTN_VAL_WEIGHTED_FIELD]
+        ):
+            raise ValueError(
+                f"RY{year} runs disagree on {DBTN_VAL_DIAGNOSTIC}"
+            )
+    parts = []
+    for year, got in sorted(by_year.items()):
+        if not got["persons"]:
+            parts.append(f"RY{year} equal for every person")
+            continue
+        parts.append(
+            f"RY{year} different for {got['persons']:,} persons, by "
+            f"{_dollars(got['absolute_dollars'])} in absolute value and "
+            f"{_dollars(got['net_dollars'])} net (DST_VAL1 + DST_VAL2 - "
+            f"DBTN_VAL, unweighted; ${got[DBTN_VAL_WEIGHTED_FIELD]:.6g} "
+            "billion absolute, weighted)"
+        )
+    text = (
+        "Census's DBTN_VAL compared with DST_VAL1 + DST_VAL2 on the source "
+        "integers: " + "; ".join(parts) + ". The retirement inputs follow "
+        "DST_VAL1 and DST_VAL2 by DST_SC code either way."
+    )
+    return by_year, text
+
+
 def write_pointer(
     cache: Path, set_id: str, name: str = PE_OVERLAY_POINTER
 ) -> None:
@@ -1777,8 +2106,10 @@ def publish_set(
     step, so an interrupted publish leaves CURRENT on the previous set.
     A set from dirty runs never moves CURRENT or the build record: it is
     pointed to by ``<cache>/CURRENT-dirty``, which only a caller that asks
-    for it reads, and whatever is built from it is unpublished. Returns
-    the set's folder.
+    for it reads, and whatever is built from it is unpublished. The
+    manifest's disclosures are the transfer runs' plus each year's
+    DBTN_VAL comparison (``retirement_source_totals``). Returns the set's
+    folder.
     """
     expected = list(expected or expected_publication())
     merged = collect_merged(out, expected, run_ids)
@@ -1835,6 +2166,11 @@ def publish_set(
         if shares_by_year.setdefault(year, shares) != shares:
             raise ValueError(f"RY{year} runs read different SOI shares")
     participation, disclosures = transfer_diagnostics(merged)
+    _, source_totals = retirement_source_totals(merged)
+    disclosures = {
+        **disclosures,
+        RETIREMENT_SOURCE_DISCLOSURE: source_totals,
+    }
     files = {
         name: {
             "sha256": s["csv_sha256"],
@@ -1933,9 +2269,11 @@ def cmd_check(args) -> None:
     """Check the source, input names and school meal reform; no simulation.
 
     Checks the year's source structure, checks input names on household
-    chunk 0 of 64, builds the reformed parameter tree to confirm breakfast
-    rates read 0 and lunch rates are unchanged, and prints the SOI splits
-    and the whole year's input diagnostics.
+    chunk 0 of 64 (also with the transfer runs' zeroed SNAP unit grants,
+    ``snap_unit_grants``), builds the reformed parameter tree to confirm
+    breakfast rates read 0 and lunch rates are unchanged, and prints the
+    SOI splits, what the transfer runs do with each SNAP unit income
+    source and the whole year's input diagnostics.
     Stops first unless povcalc comes from this checkout and the
     PolicyEngine pins hold.
     """
@@ -1951,6 +2289,9 @@ def cmd_check(args) -> None:
         system.parameters,
         args.year,
     )
+    grants = snap_unit_grants(
+        snap_unit_sources(system.parameters, args.year), system.variables
+    )
     pp, hh = load_asec_tables(args.year)
     structure = check_source_structure(pp, hh)
     mask = household_chunk(pp["PH_SEQ"].to_numpy(), 0, 64)
@@ -1962,6 +2303,9 @@ def cmd_check(args) -> None:
         wic_child_age_limit=wic_age,
     )
     check_input_names(system.variables, arrays)
+    # The transfer runs' inputs: the same plus the zeroed SNAP unit grants.
+    tr_inputs, monthly = with_snap_unit_grant_inputs(arrays, grants)
+    check_input_names(system.variables, tr_inputs, monthly)
     print(
         json.dumps(
             {
@@ -1972,6 +2316,7 @@ def cmd_check(args) -> None:
                 "soi_shares": shares,
                 "wic_child_age_limit": wic_age,
                 "school_meals_reform": school_meals,
+                "snap_unit_grants": grants,
                 "source_structure": structure,
                 "year_inputs": input_diagnostics(pp),
                 "chunk_inputs": input_diagnostics(pp[mask]),
@@ -1979,7 +2324,10 @@ def cmd_check(args) -> None:
             indent=1,
         )
     )
-    print(f"{len(arrays)} input names exist in PolicyEngine US")
+    print(
+        f"{len(tr_inputs)} input names exist in PolicyEngine US "
+        f"({len(tr_inputs) - len(arrays)} zeroed SNAP unit grants)"
+    )
 
 
 def cmd_run(args) -> None:
@@ -2177,7 +2525,11 @@ def run_preflight(
     publishes a full take-up tax overlay, but the full take-up inputs
     reach the tax simulation too, so preflight compares it as well.
     Compares each overlay, and in reported mode each person's take-up and
-    receipt inputs, by (PH_SEQ, P_SEQ) with ``compare_by_key``.
+    receipt inputs, by (PH_SEQ, P_SEQ) with ``compare_by_key``. Every
+    transfer simulation must also pass ``check_snap_unit_grants_zero``,
+    the gate for the zeroed SNAP unit grants: ``simulate`` stops when a
+    grant reads nonzero, and the verdict fails when a transfer run did
+    not record the check.
     """
     simulate_fn = simulate_fn or simulate
     kinds = list(PREFLIGHT_KINDS)
@@ -2189,7 +2541,7 @@ def run_preflight(
     ):
         raise AssertionError("Chunks 0 and 1 of 2K do not split chunk 0 of K")
     runs = {"whole": whole, "half_0": halves[0], "half_1": halves[1]}
-    comparisons, school_meals = [], []
+    comparisons, school_meals, snap_grants = [], [], []
     for takeup in TAKEUP_MODES:
         age = wic_child_age if takeup == "reported" else None
         frames: Dict[str, Dict[str, pd.DataFrame]] = {}
@@ -2214,6 +2566,18 @@ def run_preflight(
                         **checks["school_meals_reform"],
                     }
                 )
+            if "transfer" in kinds:
+                # simulate stops unless every zeroed grant reads 0; a run
+                # without the check's record fails the preflight.
+                grants = checks.get("snap_unit_grants") or {}
+                snap_grants.append(
+                    {
+                        "takeup": takeup,
+                        "run": label,
+                        "zeroed": grants.get("zeroed"),
+                        "all_zero": grants.get("all_zero") is True,
+                    }
+                )
         compared = list(kinds)
         if takeup == "reported":
             compared.append("takeup_flags")
@@ -2231,7 +2595,12 @@ def run_preflight(
                     **compare_by_key(frames["whole"][kind], chunked),
                 }
             )
-    passed = bool(comparisons) and all(c["identical"] for c in comparisons)
+    passed = (
+        bool(comparisons)
+        and all(c["identical"] for c in comparisons)
+        and bool(snap_grants)
+        and all(g["all_zero"] for g in snap_grants)
+    )
     return {
         "verdict": "pass" if passed else "fail",
         "chunks": {
@@ -2246,6 +2615,7 @@ def run_preflight(
         "dollar_tolerance": PREFLIGHT_DOLLAR_TOLERANCE,
         "comparisons": comparisons,
         "school_meals_reform": school_meals,
+        "snap_unit_grants": snap_grants,
     }
 
 
@@ -2255,8 +2625,10 @@ def cmd_preflight(args) -> None:
     Needs PolicyEngine US. Runs twelve small simulations (a tax and a
     transfer simulation for each of the three runs in each take-up mode)
     one after the other in this one process, freeing each before the
-    next, so run_capped can cap its memory. Writes the JSON verdict to
-    ``--out`` and exits 1 unless every comparison passes. Stops first
+    next, so run_capped can cap its memory. Writes the JSON verdict, with
+    the whole year's input diagnostics (the DBTN_VAL comparison among
+    them), to ``--out`` and exits 1 unless every comparison and every
+    zeroed SNAP unit grant check passes. Stops first
     unless povcalc comes from this checkout and the PolicyEngine pins
     hold.
     """
@@ -2277,10 +2649,14 @@ def cmd_preflight(args) -> None:
     wic_age = wic_child_age_limit(system.parameters, year)
     pp, hh = load_asec_tables(year)
     structure = check_source_structure(pp, hh)
+    # The whole year's input diagnostics, so the verdict shows the
+    # real-data DBTN_VAL comparison before a full rerun.
+    year_inputs = input_diagnostics(pp)
     report = run_preflight(pp, hh, year, shares, wic_age)
     verdict = {
         "year": year,
         **report,
+        "year_inputs": year_inputs,
         "source_structure": structure,
         "povcalc_origin": origin,
         "policyengine_us": importlib.metadata.version("policyengine-us"),

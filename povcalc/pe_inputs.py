@@ -39,9 +39,19 @@ private pension income.
 The early-withdrawal pairs (DST_SC1_YNG, DST_VAL1_YNG and DST_SC2_YNG,
 DST_VAL2_YNG) stay out: Census leaves them out of money income, so leaving
 them out keeps PolicyEngine US's tax base on the income basis of SPM
-resources. The archived policyengine-us-data builder included them. Every
-person's pension and distribution inputs must sum to PNSN_VAL + ANN_VAL +
-DBTN_VAL, and ``build_input_arrays`` fails otherwise.
+resources. The archived policyengine-us-data builder included them.
+
+Retirement source totals. The distribution mapping works on the source
+integers: each person's mapped distributions must sum to DST_VAL1 +
+DST_VAL2 exactly, with no tolerance, and ``build_input_arrays`` fails
+otherwise (``check_distribution_conservation``). The float32 inputs must
+then sum to PNSN_VAL + ANN_VAL + DST_VAL1 + DST_VAL2 within the float32
+rounding of the imputed pension split (``check_retirement_conservation``).
+Census's DBTN_VAL should equal DST_VAL1 + DST_VAL2:
+``dbtn_val_comparison`` compares them on the source integers, and the
+input diagnostics record the persons and dollars that differ. A
+difference does not stop the run, and the inputs follow DST_VAL1 and
+DST_VAL2 either way.
 
 Reported take-up and receipt. An SPM unit receives TANF when a member
 reports PAW_VAL > 0 with PAW_TYP 1 (TANF) or 3 (TANF and other
@@ -51,12 +61,11 @@ emergency or refugee cash assistance and the like) enters PolicyEngine US
 as reported ``general_assistance`` income in both take-up modes, so its
 SNAP, school meal and WIC income tests count the same income that SPM
 resources keep. PolicyEngine US also computes some state and county cash
-grants itself (the formula grants in
-``gov.usda.snap.income.sources.unearned_spm_unit``) for every unit it
-finds eligible, whatever the unit reported, and counts them in SNAP; the
-overlay never adds them to SPM resources. So such a grant can lower SNAP
-for a unit that reported no other assistance, and SNAP can count a
-reporter's grant twice.
+grants itself and counts them in full as SNAP unearned income (the
+programs in ``gov.usda.snap.income.sources.unearned_spm_unit``). The
+transfer runs set each of those that PolicyEngine US computes to 0 as an
+input (scripts/build_policyengine_overlays.py), so SNAP counts reported
+other assistance once, as ``general_assistance``.
 Medicaid enrollment is CAID == 1; MCAID also counts CHIP
 and other means-tested coverage. CPS reports WIC receipt (WICYN) only for
 adult women, so a child under PolicyEngine US's WIC child age limit
@@ -252,6 +261,16 @@ INPUT_NOTES: Dict[str, str] = {
         "them out of money income; the archived policyengine-us-data "
         "builder included them."
     ),
+    "retirement_source_totals": (
+        "Census's DBTN_VAL should equal DST_VAL1 + DST_VAL2. The run "
+        "compares them on the source integers and records in "
+        "dbtn_val_mismatch the persons whose amounts differ and the "
+        "dollars by which they differ (DST_VAL1 + DST_VAL2 - DBTN_VAL), "
+        "unweighted, plus the weighted absolute difference. The "
+        "retirement inputs follow DST_VAL1 and DST_VAL2 by DST_SC code "
+        "either way, and their mapping must conserve DST_VAL1 + DST_VAL2 "
+        "exactly."
+    ),
     "tanf_receipt": (
         "TANF receipt is PAW_VAL > 0 with PAW_TYP 1 or 3. CPS cannot split "
         "a PAW_TYP 3 (TANF and other) amount, so the whole amount counts "
@@ -274,6 +293,17 @@ INPUT_NOTES: Dict[str, str] = {
     ),
 }
 
+# The DBTN_VAL comparison's fields in the input diagnostics
+# (``dbtn_val_comparison``): whole-dollar counts first, then the weighted
+# absolute difference in billions.
+DBTN_VAL_DIAGNOSTIC = "dbtn_val_mismatch"
+DBTN_VAL_WHOLE_DOLLAR_FIELDS: Tuple[str, ...] = (
+    "persons",
+    "absolute_dollars",
+    "net_dollars",
+)
+DBTN_VAL_WEIGHTED_FIELD = "weighted_absolute_billions"
+
 # The fields ``input_diagnostics`` returns. Household chunks partition a
 # year's persons, so every count and dollar total adds across chunks;
 # ``input_notes`` is text that every chunk shares.
@@ -281,6 +311,7 @@ INPUT_DIAGNOSTIC_KEYS: Tuple[str, ...] = (
     "early_withdrawals_excluded_persons",
     "early_withdrawals_excluded_weighted_billions",
     "retirement_distributions_weighted_billions_by_dst_sc",
+    DBTN_VAL_DIAGNOSTIC,
     "public_assistance_persons_by_paw_typ",
     "public_assistance_weighted_billions_by_paw_typ",
     "input_notes",
@@ -452,28 +483,48 @@ def county_fips_codes(state: np.ndarray, gtco: np.ndarray) -> np.ndarray:
     )
 
 
-def retirement_components(
-    pp: pd.DataFrame, taxable_pension_share: float
-) -> Dict[str, np.ndarray]:
-    """Pension and retirement account distribution inputs for each person.
+def source_integers(pp: pd.DataFrame, column: str) -> np.ndarray:
+    """A CPS ASEC column as 64-bit integers, read without rounding.
 
-    PNSN_VAL + ANN_VAL is split by ``taxable_pension_share`` (an
-    imputation; see ``PENSION_SPLIT_NOTE``). DST_VAL1 and DST_VAL2 map by
-    their DST_SC codes through ``DST_CODE_INPUTS``; code 7 ("other") adds
-    to taxable private pension income in full. The early-withdrawal pairs
-    stay out. A positive amount under a code outside the Census dictionary
-    fails rather than being dropped.
+    CPS ASEC public-use codes and amounts are whole numbers. An integer
+    column passes as it is; a float column must hold only finite whole
+    numbers, or the call fails rather than truncate one.
+    """
+    values = pp[column].to_numpy()
+    if np.issubdtype(values.dtype, np.integer):
+        return values.astype(np.int64)
+    as_float = values.astype(np.float64)
+    bad = ~np.isfinite(as_float) | (as_float != np.round(as_float))
+    if bad.any():
+        raise ValueError(
+            f"{column} holds {int(bad.sum())} values that are not whole "
+            "numbers"
+        )
+    return as_float.astype(np.int64)
+
+
+def _first_person(pp: pd.DataFrame, bad: np.ndarray) -> str:
+    first = pp.iloc[int(np.flatnonzero(bad)[0])]
+    return f"PH_SEQ {int(first['PH_SEQ'])}, P_SEQ {int(first['P_SEQ'])}"
+
+
+def distribution_components(pp: pd.DataFrame) -> Dict[str, np.ndarray]:
+    """Each person's DST_VAL1 and DST_VAL2, by input, in whole dollars.
+
+    Maps each (DST_SC, DST_VAL) pair through ``DST_CODE_INPUTS`` on the
+    source integers (``source_integers``). A positive amount under a code
+    outside the Census dictionary fails rather than being dropped, and
+    the mapped amounts must conserve DST_VAL1 + DST_VAL2 exactly
+    (``check_distribution_conservation``).
     """
     n = len(pp)
-    out = {name: np.zeros(n, dtype=np.float64) for name in RETIREMENT_INPUTS}
-    pensions = sum(pp[c].to_numpy(dtype=np.float64) for c in PENSION_COLS)
-    out["taxable_private_pension_income"] += pensions * taxable_pension_share
-    out["tax_exempt_private_pension_income"] += pensions * (
-        1 - taxable_pension_share
-    )
+    out = {
+        name: np.zeros(n, dtype=np.int64)
+        for name in dict.fromkeys(DST_CODE_INPUTS.values())
+    }
     for code_col, val_col in DISTRIBUTION_PAIRS:
-        code = pp[code_col].to_numpy(dtype=np.int64)
-        val = pp[val_col].to_numpy(dtype=np.float64)
+        code = source_integers(pp, code_col)
+        val = source_integers(pp, val_col)
         unknown = np.unique(
             code[(val != 0) & ~np.isin(code, [*DST_CODE_INPUTS])]
         )
@@ -484,6 +535,60 @@ def retirement_components(
             )
         for c, name in DST_CODE_INPUTS.items():
             out[name] += np.where(code == c, val, 0)
+    check_distribution_conservation(pp, out)
+    return out
+
+
+def check_distribution_conservation(
+    pp: pd.DataFrame, mapped: Mapping[str, np.ndarray]
+) -> None:
+    """Fail unless each person's mapped distributions sum to DST_VAL1 +
+    DST_VAL2 exactly.
+
+    ``mapped`` holds whole-dollar integer arrays
+    (``distribution_components``). The sums are integers, so the check
+    has no tolerance: a mapping that loses or adds one dollar fails.
+    """
+    got = np.zeros(len(pp), dtype=np.int64)
+    for name, values in mapped.items():
+        values = np.asarray(values)
+        if not np.issubdtype(values.dtype, np.integer):
+            raise TypeError(f"{name}: mapped distributions must be integers")
+        got = got + values.astype(np.int64)
+    want = sum(source_integers(pp, v) for _, v in DISTRIBUTION_PAIRS)
+    bad = got != want
+    if bad.any():
+        raise ValueError(
+            f"{int(bad.sum())} persons' mapped retirement distributions do "
+            "not sum to DST_VAL1 + DST_VAL2 exactly (first: "
+            f"{_first_person(pp, bad)}; mapped minus source "
+            f"{int((got - want)[bad].sum())} dollars in all)"
+        )
+
+
+def retirement_components(
+    pp: pd.DataFrame, taxable_pension_share: float
+) -> Dict[str, np.ndarray]:
+    """Pension and retirement account distribution inputs for each person.
+
+    PNSN_VAL + ANN_VAL is split by ``taxable_pension_share`` (an
+    imputation; see ``PENSION_SPLIT_NOTE``). DST_VAL1 and DST_VAL2 map by
+    their DST_SC codes through ``DST_CODE_INPUTS`` on the source integers
+    (``distribution_components``, which checks the mapping exactly); code
+    7 ("other") adds to taxable private pension income in full. The
+    early-withdrawal pairs stay out.
+    """
+    n = len(pp)
+    out = {name: np.zeros(n, dtype=np.float64) for name in RETIREMENT_INPUTS}
+    pensions = sum(source_integers(pp, c) for c in PENSION_COLS).astype(
+        np.float64
+    )
+    out["taxable_private_pension_income"] += pensions * taxable_pension_share
+    out["tax_exempt_private_pension_income"] += pensions * (
+        1 - taxable_pension_share
+    )
+    for name, amount in distribution_components(pp).items():
+        out[name] += amount.astype(np.float64)
     return {k: v.astype(np.float32) for k, v in out.items()}
 
 
@@ -492,23 +597,59 @@ def check_retirement_conservation(
 ) -> None:
     """Fail unless each person's retirement inputs sum to the CPS amounts.
 
-    The pension and distribution inputs must add up to PNSN_VAL + ANN_VAL +
-    DBTN_VAL for every person, to the dollar.
+    The float32 pension and distribution inputs must add up to PNSN_VAL +
+    ANN_VAL + DST_VAL1 + DST_VAL2 for every person, within float32
+    rounding: at most one unit in the last float32 place of the person's
+    total per input (``len(RETIREMENT_INPUTS)`` units, half a dollar for a
+    total below 2**20 dollars). Only the imputed pension split rounds; the
+    distribution mapping is checked exactly on the source integers
+    (``check_distribution_conservation``). DBTN_VAL is compared with
+    DST_VAL1 + DST_VAL2 only as a diagnostic (``dbtn_val_comparison``).
     """
-    got = sum(
+    parts = [
         np.asarray(arrays[k], dtype=np.float64) for k in RETIREMENT_INPUTS
-    )
+    ]
+    got = sum(parts)
     want = sum(
-        pp[c].to_numpy(dtype=np.float64) for c in (*PENSION_COLS, "DBTN_VAL")
-    )
-    bad = ~np.isclose(got, want, rtol=0, atol=1)
+        source_integers(pp, c)
+        for c in (*PENSION_COLS, *(v for _, v in DISTRIBUTION_PAIRS))
+    ).astype(np.float64)
+    scale = np.maximum(sum(np.abs(p) for p in parts), np.abs(want))
+    rounding = len(RETIREMENT_INPUTS) * np.spacing(
+        scale.astype(np.float32)
+    ).astype(np.float64)
+    bad = ~(np.abs(got - want) <= rounding)
     if bad.any():
-        first = pp.iloc[int(np.flatnonzero(bad)[0])]
         raise ValueError(
             f"{int(bad.sum())} persons' pension and retirement distribution "
-            "inputs do not sum to PNSN_VAL + ANN_VAL + DBTN_VAL (first: "
-            f"PH_SEQ {int(first['PH_SEQ'])}, P_SEQ {int(first['P_SEQ'])})"
+            "inputs do not sum to PNSN_VAL + ANN_VAL + DST_VAL1 + DST_VAL2 "
+            f"(first: {_first_person(pp, bad)})"
         )
+
+
+def dbtn_val_comparison(pp: pd.DataFrame) -> Dict[str, object]:
+    """Census's DBTN_VAL against DST_VAL1 + DST_VAL2, on source integers.
+
+    DBTN_VAL should equal the sum. Returns the persons whose amounts
+    differ, the absolute and net (DST_VAL1 + DST_VAL2 - DBTN_VAL)
+    differences in whole dollars, unweighted, and the absolute difference
+    weighted by MARSUPWT / 100 in billions. Household chunks partition a
+    year's persons, so each field adds across chunks. A difference is a
+    diagnostic, not a failure: the inputs follow DST_VAL1 and DST_VAL2.
+    """
+    diff = sum(
+        source_integers(pp, v) for _, v in DISTRIBUTION_PAIRS
+    ) - source_integers(pp, "DBTN_VAL")
+    w = pp["MARSUPWT"].to_numpy(dtype=np.float64) / 100.0
+    persons, absolute, net = DBTN_VAL_WHOLE_DOLLAR_FIELDS
+    return {
+        persons: int((diff != 0).sum()),
+        absolute: int(np.abs(diff).sum()),
+        net: int(diff.sum()),
+        DBTN_VAL_WEIGHTED_FIELD: float(
+            np.dot(np.abs(diff).astype(np.float64), w) / 1e9
+        ),
+    }
 
 
 def _public_assistance(pp: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
@@ -554,8 +695,9 @@ def input_diagnostics(pp: pd.DataFrame) -> dict:
     """Weighted counts and dollars that document the input mapping.
 
     Person amounts use MARSUPWT. Reports the early withdrawals left out,
-    retirement distributions by DST_SC code, public assistance by PAW_TYP
-    and the notes in ``INPUT_NOTES``.
+    retirement distributions by DST_SC code, Census's DBTN_VAL against
+    DST_VAL1 + DST_VAL2 (``dbtn_val_comparison``), public assistance by
+    PAW_TYP and the notes in ``INPUT_NOTES``.
     """
     w = pp["MARSUPWT"].to_numpy(dtype=np.float64) / 100.0
     early = sum(
@@ -579,6 +721,7 @@ def input_diagnostics(pp: pd.DataFrame) -> dict:
             np.dot(early, w) / 1e9
         ),
         "retirement_distributions_weighted_billions_by_dst_sc": by_code,
+        DBTN_VAL_DIAGNOSTIC: dbtn_val_comparison(pp),
         "public_assistance_persons_by_paw_typ": {
             str(t): int(((paw > 0) & (kind == t)).sum()) for t in PAW_TYP_CODES
         },
@@ -793,7 +936,9 @@ def build_input_arrays(
     assigns when it reads the ids (``entity_ids``; marital unit ids are
     dense, so they fit Core's 32-bit integers). The function fails unless
     every person's pension and distribution inputs sum to PNSN_VAL +
-    ANN_VAL + DBTN_VAL (``check_retirement_conservation``).
+    ANN_VAL + DST_VAL1 + DST_VAL2 (``check_retirement_conservation``,
+    after ``distribution_components`` checks the distribution mapping
+    exactly).
     """
     if takeup not in TAKEUP_MODES:
         raise ValueError(f"takeup must be one of {TAKEUP_MODES}")

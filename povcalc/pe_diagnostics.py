@@ -46,12 +46,14 @@ except for the standard utility allowance in states that always grant it
 school meals are lunch only, with Census's remaining scope differences; a
 PAW_TYP 3 amount counts wholly as TANF; other assistance (PAW_TYP 2)
 stays in resources and enters PolicyEngine US as general assistance,
-while state and county grants that PolicyEngine US computes itself count
-in its SNAP but never reach resources (they can lower SNAP for a unit
-that reported none, or count a reporter's grant twice);
-children under the WIC age limit in a WIC-reporting unit are assumed
-enrolled; designated Roth 401(k) and 403(b) distributions count as
-taxable.
+and the transfer runs set the state and county grants that PolicyEngine
+US computes and counts in SNAP to 0 as inputs, so SNAP counts reported
+other assistance once; children under the WIC age limit in a
+WIC-reporting unit are assumed enrolled; designated Roth 401(k) and
+403(b) distributions count as taxable; and the run compares Census's
+DBTN_VAL with DST_VAL1 + DST_VAL2 and records any difference.
+``publish`` adds the year-by-year result of that comparison to the
+manifest's disclosures.
 """
 
 from __future__ import annotations
@@ -178,21 +180,32 @@ DISCLOSURES: Dict[str, str] = {
     "general_assistance": (
         INPUT_NOTES["general_assistance"]
         + " PolicyEngine US also computes some state and county cash "
-        "grants itself: the formula grants listed in "
+        "grants itself and counts them in full as SNAP unearned income: "
+        "the programs listed in "
         "gov.usda.snap.income.sources.unearned_spm_unit, such as DC GAC "
         "and POWER, Massachusetts EAEDC, Washington SFA, Los Angeles "
         "General Relief and other California county general assistance. "
-        "In both take-up modes it pays them to every unit it finds "
-        "eligible, whatever the unit reported, and counts them as SNAP "
-        "unearned income, but the overlay never adds them to SPM "
-        "resources. So for a unit that reported no other assistance, a "
-        "modeled grant can lower PolicyEngine US's SNAP while resources "
-        "hold no grant; for a unit that reported other assistance, SNAP "
-        "can count its grant twice, once as general_assistance and once "
-        "as the modeled grant."
+        "In both take-up modes, each transfer run reads that list from the "
+        "loaded PolicyEngine US system and sets every program on it that "
+        "PolicyEngine US computes to 0 as an input for the whole year, "
+        "except tanf (which reported TANF receipt sets) and "
+        "snap_reported_unit_cash_assistance (which only passes through "
+        "unit-level CAPI and AABD inputs, and the overlay gives none). A "
+        "check after each simulation stops the run unless every zeroed "
+        "program reads 0 in every month. So SNAP counts reported other "
+        "assistance once, as general_assistance, and counts no modeled "
+        "grant from that list. Programs on the list that PolicyEngine US "
+        "takes only as inputs get no input and keep their defaults (0 for "
+        "New York Safety Net Assistance). The person-level entries in "
+        "SNAP's income "
+        "list (California CAPI, Illinois AABD and state SSI supplements) "
+        "stay as PolicyEngine US computes them; they fall under the state "
+        "supplement limit in ssi_federal_only. The tax runs leave every "
+        "grant as PolicyEngine US computes it."
     ),
     "wic_children": INPUT_NOTES["wic_receipt"],
     "designated_roth": INPUT_NOTES["designated_roth"],
+    "retirement_source_totals": INPUT_NOTES["retirement_source_totals"],
 }
 
 

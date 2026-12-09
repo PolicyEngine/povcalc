@@ -15,9 +15,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from povcalc import pe_inputs
 from povcalc.engine import TRANSFER_OVERLAY_COLUMNS, _align_and_sum_overlay
 from povcalc.pe_diagnostics import sum_chunks
 from povcalc.pe_inputs import (
+    DBTN_VAL_DIAGNOSTIC,
+    DBTN_VAL_WHOLE_DOLLAR_FIELDS,
     DST_CODE_INPUTS,
     INPUT_DIAGNOSTIC_KEYS,
     INPUT_NOTES,
@@ -27,10 +30,12 @@ from povcalc.pe_inputs import (
     SOI_SPLITS,
     SOI_YAML_DIR,
     build_input_arrays,
+    check_distribution_conservation,
     check_retirement_conservation,
     check_source_structure,
     county_fips_codes,
     cps_other_assistance,
+    distribution_components,
     entity_ids,
     household_chunk,
     input_diagnostics,
@@ -40,6 +45,7 @@ from povcalc.pe_inputs import (
     social_security_components,
     soi_shares,
     soi_values_from_yaml,
+    source_integers,
     tanf_reporters,
 )
 
@@ -469,12 +475,93 @@ def test_retirement_distributions_map_by_dst_sc_code_and_conserve():
     check_retirement_conservation(pp, out)
 
 
-def test_retirement_conservation_fails_fast():
+def test_a_one_dollar_dbtn_val_mismatch_is_recorded_not_fatal():
+    """D17: DBTN_VAL against DST_VAL1 + DST_VAL2 is a diagnostic on the
+    source integers; the inputs follow DST_VAL1 and DST_VAL2."""
     pp, hh = synthetic_year()
-    pp.loc[0, "DBTN_VAL"] = 7_500  # DST_VAL1 + DST_VAL2 is 7,000
-    with pytest.raises(ValueError, match="PNSN_VAL \\+ ANN_VAL \\+ DBTN_VAL"):
-        build(pp, hh)
+    assert input_diagnostics(pp)[DBTN_VAL_DIAGNOSTIC] == {
+        "persons": 0,
+        "absolute_dollars": 0,
+        "net_dollars": 0,
+        "weighted_absolute_billions": 0.0,
+    }
+    pp.loc[0, "DBTN_VAL"] = 7_001  # DST_VAL1 + DST_VAL2 is 7,000
+    for takeup in ("reported", "full"):
+        a = build_input_arrays(
+            pp,
+            hh,
+            shares_2024(),
+            takeup=takeup,
+            wic_child_age_limit=WIC_CHILD_AGE,
+        )
+        assert a["taxable_ira_distributions"][0] == 6_000
+        assert a["tax_exempt_ira_distributions"][0] == 1_000
+    got = input_diagnostics(pp)[DBTN_VAL_DIAGNOSTIC]
+    assert got == {
+        "persons": 1,
+        "absolute_dollars": 1,
+        "net_dollars": -1,
+        "weighted_absolute_billions": pytest.approx(1 * 1_000 / 1e9),
+    }
+    assert list(got)[:3] == list(DBTN_VAL_WHOLE_DOLLAR_FIELDS)
+    for field in DBTN_VAL_WHOLE_DOLLAR_FIELDS:
+        assert type(got[field]) is int, field
+    assert "DBTN_VAL" in INPUT_NOTES["retirement_source_totals"]
+
+
+def test_the_dbtn_val_comparison_reads_source_integers():
+    """The comparison never rounds: a float column must hold whole
+    numbers, and a fraction fails rather than truncating to a match."""
+    pp, _ = synthetic_year()
+    pp["DBTN_VAL"] = pp["DBTN_VAL"].astype(np.float64)
+    assert input_diagnostics(pp)[DBTN_VAL_DIAGNOSTIC]["persons"] == 0
+    pp.loc[0, "DBTN_VAL"] = 7_000.5
+    with pytest.raises(ValueError, match="DBTN_VAL holds 1 values"):
+        input_diagnostics(pp)
+    np.testing.assert_array_equal(
+        source_integers(pd.DataFrame({"x": [1.0, 2.0]}), "x"), [1, 2]
+    )
+    with pytest.raises(ValueError, match="not whole"):
+        source_integers(pd.DataFrame({"x": [1.0, np.nan]}), "x")
+
+
+def test_a_mapping_loss_is_fatal(monkeypatch):
+    """D17: the mapping must conserve DST_VAL1 + DST_VAL2 exactly; one lost
+    dollar stops the run, with no tolerance."""
+    pp, hh = synthetic_year()
+    mapped = distribution_components(pp)
+    check_distribution_conservation(pp, mapped)
+    lossy = {k: v.copy() for k, v in mapped.items()}
+    lossy["taxable_ira_distributions"][0] -= 1
+    with pytest.raises(ValueError, match="DST_VAL1 \\+ DST_VAL2 exactly"):
+        check_distribution_conservation(pp, lossy)
+    with pytest.raises(TypeError, match="integers"):
+        check_distribution_conservation(
+            pp, {k: v.astype(np.float64) for k, v in mapped.items()}
+        )
+
+    # The end-to-end check on the float32 inputs also catches one dollar.
+    arrays = build(pp, hh)
+    check_retirement_conservation(pp, arrays)
+    off = dict(arrays)
+    off["taxable_ira_distributions"] = arrays["taxable_ira_distributions"] - 1
+    with pytest.raises(ValueError, match="DST_VAL1 \\+ DST_VAL2"):
+        check_retirement_conservation(pp, off)
+
+    # A mapping that loses a dollar stops build_input_arrays in both modes.
+    original = pe_inputs.distribution_components
+
+    def loses_a_dollar(frame):
+        out = original(frame)
+        out["tax_exempt_ira_distributions"] = np.maximum(
+            out["tax_exempt_ira_distributions"] - 1, 0
+        )
+        return out
+
+    monkeypatch.setattr(pe_inputs, "distribution_components", loses_a_dollar)
     with pytest.raises(ValueError, match="P_SEQ 1"):
+        build(pp, hh)
+    with pytest.raises(ValueError, match="DST_VAL1 \\+ DST_VAL2"):
         build_input_arrays(pp, hh, shares_2024(), takeup="full")
 
 
@@ -811,12 +898,96 @@ def school_meal_tree():
                         {
                             "school_meals": FakeNode({"amount": amount}),
                             "wic": FakeNode({"child": other}),
+                            "snap": snap_sources_node(),
                         }
                     )
                 }
             )
         }
     )
+
+
+# A fixture of gov.usda.snap.income.sources.unearned_spm_unit: some names
+# the pin lists, one of each kind (D15).
+SNAP_SOURCES = (
+    "tanf",
+    "dc_gac",
+    "ny_safety_net_assistance",
+    "snap_reported_unit_cash_assistance",
+    "ca_ala_general_assistance",
+    "la_general_relief",
+)
+# The formula programs in SNAP_SOURCES, less tanf and the pass-through.
+SNAP_ZEROED = ["dc_gac", "ca_ala_general_assistance", "la_general_relief"]
+
+
+def snap_sources_node(dated=None):
+    """gov.usda.snap.income.sources.unearned_spm_unit under a ``snap``
+    node, holding SNAP_SOURCES from 2009 unless ``dated`` says otherwise."""
+    dated = dated or {"2009-01-01": list(SNAP_SOURCES)}
+    return FakeNode(
+        {
+            "income": FakeNode(
+                {
+                    "sources": FakeNode(
+                        {"unearned_spm_unit": FakeParameter(dated)}
+                    )
+                }
+            )
+        }
+    )
+
+
+def fake_variable(
+    entity="spm_unit", period="month", formula=False, adds=None, subtracts=None
+):
+    """A variable with Core's attributes: a formula (``formulas`` holds one
+    by start date), ``adds`` or ``subtracts``, or none of them (an input
+    variable)."""
+    return SimpleNamespace(
+        formulas={"0001-01-01": object()} if formula else {},
+        adds=adds,
+        subtracts=subtracts,
+        entity=SimpleNamespace(key=entity),
+        definition_period=period,
+    )
+
+
+def snap_variables():
+    """The fixture programs as the pin defines them (entity, period, and
+    formula, adds/subtracts or input only)."""
+    return {
+        "tanf": fake_variable(period="year", adds=["tanf_if_takes_up"]),
+        "dc_gac": fake_variable(formula=True),
+        "ny_safety_net_assistance": fake_variable(),
+        "snap_reported_unit_cash_assistance": fake_variable(formula=True),
+        "ca_ala_general_assistance": fake_variable(
+            adds=["ca_ala_general_assistance_base_amount"],
+            subtracts=["ca_ala_general_assistance_countable_income"],
+        ),
+        "la_general_relief": fake_variable(
+            adds=["la_general_relief_base_amount"]
+        ),
+        "wa_sfa": fake_variable(formula=True),
+    }
+
+
+class FakeVariables(dict):
+    """Every input name exists: the SNAP fixture programs as
+    ``snap_variables`` defines them, ``MONTHLY_INPUTS`` by month and
+    everything else by year."""
+
+    def __init__(self):
+        super().__init__(snap_variables())
+
+    def __contains__(self, name):
+        return True
+
+    def __getitem__(self, name):
+        if dict.__contains__(self, name):
+            return dict.__getitem__(self, name)
+        period = "month" if name in MONTHLY_INPUTS else "year"
+        return SimpleNamespace(definition_period=period)
 
 
 def apply_reform_values(tree, values):
@@ -934,30 +1105,21 @@ def test_check_school_breakfast_reform_proves_lunch_only():
         mod.check_school_breakfast_reform(FakeSystem(extra), base, 2024)
 
 
-ANY_VARIABLES = type(
-    "AnyVariables",
-    (dict,),
-    {
-        "__contains__": lambda self, name: True,
-        "__getitem__": lambda self, name: SimpleNamespace(
-            definition_period="month" if name in MONTHLY_INPUTS else "year"
-        ),
-    },
-)
+def stub_policyengine(monkeypatch, mod, pp, arrays, base, formula=None):
+    """Install stub PolicyEngine modules (no PolicyEngine import) and a
+    ``write_h5`` that keeps what it would write.
 
-
-def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
-    """simulate with stub PolicyEngine modules (no PolicyEngine import):
-    the tax overlay comes from a current-law simulation, the transfer
-    overlay from one built with the breakfast reform, checked first."""
+    A simulation reads its inputs from the file it was built on. A zeroed
+    SNAP unit grant reads its 0 input, unless ``formula`` maps the grant
+    to the amount its formula gives SPM unit 0 in every month: then the
+    stub returns that amount, as if Core had ignored the input. Returns the
+    simulations built and the files written, by path.
+    """
     import copy
     import types
 
-    mod = load_script()
-    pp, hh = synthetic_year()
-    arrays = build(pp, hh)
-    base = school_meal_tree()
-    built = []
+    built, written = [], {}
+    formula = formula or {}
 
     class Microsimulation:
         def __init__(self, dataset, reform=None):
@@ -965,11 +1127,13 @@ def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
             if reform is not None:
                 apply_reform_values(tree, reform.parameter_values)
             self.reform = reform
+            self.inputs = written[str(dataset.file_path)]
             self.tax_benefit_system = FakeSystem(tree)
-            self.tax_benefit_system.variables = ANY_VARIABLES()
+            self.tax_benefit_system.variables = FakeVariables()
             built.append(self)
 
-        def calculate(self, var, year):
+        def calculate(self, var, period):
+            year = int(str(period)[:4])
             n_tax = len(arrays["tax_unit_id"])
             n_spm = len(arrays["spm_unit_id"])
             values = {
@@ -992,6 +1156,11 @@ def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
                 out = np.full(n_spm, free * 100)
             elif var in values:
                 out = values[var]
+            elif var in formula:
+                out = np.zeros(n_spm)
+                out[0] = formula[var]
+            elif var in SNAP_ZEROED and var in self.inputs["arrays"]:
+                out = self.inputs["arrays"][var]
             elif var in ("snap", "tanf", "reduced_price_school_meals"):
                 out = np.zeros(n_spm)
             elif var in ("ssi", "wic", "social_security"):
@@ -1019,6 +1188,8 @@ def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
         m.__dict__.update(attrs)
         return m
 
+    system = FakeSystem(base)
+    system.variables = FakeVariables()
     stubs = {
         "policyengine_core": module("policyengine_core"),
         "policyengine_core.data": module(
@@ -1031,12 +1202,32 @@ def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
             "policyengine_us", Microsimulation=Microsimulation
         ),
         "policyengine_us.system": module(
-            "policyengine_us.system", system=FakeSystem(base)
+            "policyengine_us.system", system=system
         ),
     }
     for name, stub in stubs.items():
         monkeypatch.setitem(sys.modules, name, stub)
-    monkeypatch.setattr(mod, "write_h5", lambda arrays, year, path: None)
+
+    def write_h5(inputs, year, path, monthly=MONTHLY_INPUTS):
+        written[str(path)] = {
+            "arrays": dict(inputs),
+            "monthly": frozenset(monthly),
+            "year": year,
+        }
+
+    monkeypatch.setattr(mod, "write_h5", write_h5)
+    return built, written
+
+
+def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
+    """simulate with stub PolicyEngine modules (no PolicyEngine import):
+    the tax overlay comes from a current-law simulation, the transfer
+    overlay from one built with the breakfast reform, checked first."""
+    mod = load_script()
+    pp, hh = synthetic_year()
+    arrays = build(pp, hh)
+    base = school_meal_tree()
+    built, _ = stub_policyengine(monkeypatch, mod, pp, arrays, base)
 
     tax_df, tr_df, checks = mod.simulate(
         pp,
@@ -1069,6 +1260,195 @@ def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
     # A tax-only run builds no reform simulation.
     built.clear()
     mod.simulate(pp, hh, 2023, shares_2024(), "reported", ["tax"], 5)
+    assert [sim.reform for sim in built] == [None]
+
+
+# --- D15: other assistance counts once in SNAP --------------------------------
+
+
+def snap_tree(dated=None):
+    usda = FakeNode({"snap": snap_sources_node(dated)})
+    return FakeNode({"gov": FakeNode({"usda": usda})})
+
+
+def test_snap_unit_grants_zero_the_formula_programs_in_the_list():
+    """The zeroed list is every program on the loaded list that PolicyEngine
+    US computes (a formula, adds or subtracts), less tanf and the CAPI and
+    AABD pass-through; input-only programs get nothing."""
+    mod = load_script()
+    sources = mod.snap_unit_sources(snap_tree(), 2024)
+    assert sources == list(SNAP_SOURCES)
+    records = mod.snap_unit_grants(sources, snap_variables())
+    assert mod.zeroed_snap_unit_grants(records) == SNAP_ZEROED
+    by_name = {r["name"]: r for r in records}
+    assert by_name["tanf"]["action"] == "kept"
+    assert by_name["snap_reported_unit_cash_assistance"]["action"] == "kept"
+    assert by_name["ny_safety_net_assistance"] == {
+        "name": "ny_safety_net_assistance",
+        "computed_by": None,
+        "entity": "spm_unit",
+        "definition_period": "month",
+        "action": "input only",
+    }
+    assert by_name["dc_gac"]["computed_by"] == "formula"
+    assert by_name["la_general_relief"]["computed_by"] == "adds/subtracts"
+    assert set(mod.SNAP_UNIT_SOURCES_KEPT) == {
+        "tanf",
+        "snap_reported_unit_cash_assistance",
+    }
+    json.dumps(records)
+
+    # The list comes from the loaded tree: a program added mid-year is
+    # zeroed for that year's run, not the year before.
+    dated = {
+        "2009-01-01": list(SNAP_SOURCES),
+        "2024-07-01": [*SNAP_SOURCES, "wa_sfa"],
+    }
+    later = mod.snap_unit_sources(snap_tree(dated), 2024)
+    assert later == [*SNAP_SOURCES, "wa_sfa"]
+    assert mod.snap_unit_sources(snap_tree(dated), 2023) == list(SNAP_SOURCES)
+    assert mod.zeroed_snap_unit_grants(
+        mod.snap_unit_grants(later, snap_variables())
+    ) == [*SNAP_ZEROED, "wa_sfa"]
+
+
+def test_snap_unit_grants_refuse_what_the_overlay_cannot_zero():
+    mod = load_script()
+    variables = snap_variables()
+    with pytest.raises(KeyError, match="does not define"):
+        mod.snap_unit_grants(["dc_gac", "xx_grant"], variables)
+    variables["dc_gac"] = fake_variable(entity="person", formula=True)
+    with pytest.raises(ValueError, match="person variable"):
+        mod.snap_unit_grants(["dc_gac"], variables)
+    variables["dc_gac"] = fake_variable(period="eternity", formula=True)
+    with pytest.raises(ValueError, match="defined by eternity"):
+        mod.snap_unit_grants(["dc_gac"], variables)
+    # An input-only or kept program is never zeroed, whatever its entity.
+    variables["tanf"] = fake_variable(entity="person", period="year")
+    assert mod.snap_unit_grants(["tanf"], variables)[0]["action"] == "kept"
+    with pytest.raises(TypeError, match="list of names"):
+        mod.snap_unit_sources(snap_tree({"2009-01-01": 5}), 2024)
+    with pytest.raises(ValueError, match="empty"):
+        mod.snap_unit_sources(snap_tree({"2009-01-01": []}), 2024)
+
+
+def test_zeroed_grants_become_monthly_spm_unit_inputs():
+    mod = load_script()
+    pp, hh = synthetic_year()
+    arrays = build(pp, hh)
+    records = mod.snap_unit_grants(SNAP_SOURCES, snap_variables())
+    inputs, monthly = mod.with_snap_unit_grant_inputs(arrays, records)
+    assert set(inputs) - set(arrays) == set(SNAP_ZEROED)
+    for name in SNAP_ZEROED:
+        assert inputs[name].dtype == np.float32
+        np.testing.assert_array_equal(inputs[name], np.zeros(3))
+    assert monthly == MONTHLY_INPUTS | set(SNAP_ZEROED)
+    # Each passes the input name and period check.
+    mod.check_input_names(FakeVariables(), inputs, monthly)
+    with pytest.raises(ValueError, match="monthly"):
+        mod.check_input_names(
+            {**snap_variables(), "dc_gac": fake_variable(period="year")},
+            ["dc_gac"],
+            monthly,
+        )
+    with pytest.raises(ValueError, match="already sets"):
+        mod.with_snap_unit_grant_inputs(
+            {**arrays, "dc_gac": np.ones(3)}, records
+        )
+
+
+def test_check_snap_unit_grants_zero_fails_on_a_nonzero_amount():
+    mod = load_script()
+    records = mod.snap_unit_grants(SNAP_SOURCES, snap_variables())
+    reads = []
+
+    class Sim:
+        def __init__(self, bad=None, units=3):
+            self.bad, self.units = bad or {}, units
+
+        def calculate(self, var, period):
+            reads.append((var, period))
+            out = np.zeros(self.units)
+            if (var, period) in self.bad:
+                out[1] = self.bad[(var, period)]
+            return SimpleNamespace(values=out)
+
+    got = mod.check_snap_unit_grants_zero(Sim(), records, 2024, 3)
+    assert got["zeroed"] == SNAP_ZEROED and got["all_zero"] is True
+    assert got["checked_periods"] == {name: 12 for name in SNAP_ZEROED}
+    assert got["parameter"] == mod.SNAP_UNIT_SOURCES_PARAMETER
+    # Every month of every zeroed program, and nothing else.
+    assert sorted(reads) == sorted(
+        (name, f"2024-{m:02d}") for name in SNAP_ZEROED for m in range(1, 13)
+    )
+    with pytest.raises(AssertionError, match="la_general_relief reads"):
+        mod.check_snap_unit_grants_zero(
+            Sim({("la_general_relief", "2024-11"): 1.0}), records, 2024, 3
+        )
+    with pytest.raises(AssertionError, match="dc_gac reads"):
+        mod.check_snap_unit_grants_zero(
+            Sim({("dc_gac", "2024-01"): np.nan}), records, 2024, 3
+        )
+    with pytest.raises(AssertionError, match="amounts for 3 SPM units"):
+        mod.check_snap_unit_grants_zero(Sim(units=6), records, 2024, 3)
+
+
+def test_simulate_zeroes_snap_unit_grants_in_transfer_runs_only(
+    monkeypatch,
+):
+    """The transfer simulation's inputs set each zeroed grant to 0 for all
+    twelve months, the tax simulation's do not, and a grant that reads
+    nonzero after the simulation stops the run."""
+    mod = load_script()
+    pp, hh = synthetic_year()
+    arrays = build(pp, hh)
+    base = school_meal_tree()
+    built, written = stub_policyengine(monkeypatch, mod, pp, arrays, base)
+    for takeup, age in (("reported", WIC_CHILD_AGE), ("full", None)):
+        built.clear()
+        written.clear()
+        _, _, checks = mod.simulate(
+            pp,
+            hh,
+            2024,
+            shares_2024(),
+            takeup,
+            ["tax", "transfer"],
+            wic_child_age=age,
+        )
+        tax, transfer = (sim.inputs for sim in built)
+        assert not set(SNAP_SOURCES) & set(tax["arrays"])
+        assert tax["monthly"] == MONTHLY_INPUTS
+        assert set(transfer["arrays"]) - set(tax["arrays"]) == set(SNAP_ZEROED)
+        assert transfer["monthly"] == MONTHLY_INPUTS | set(SNAP_ZEROED)
+        for name in SNAP_ZEROED:
+            np.testing.assert_array_equal(
+                transfer["arrays"][name], np.zeros(3)
+            )
+        grants = checks["snap_unit_grants"]
+        assert grants["zeroed"] == SNAP_ZEROED and grants["all_zero"]
+        json.dumps(checks["snap_unit_grants"])
+
+    # Core ignoring the dc_gac input would leave its formula's amount.
+    built, _ = stub_policyengine(
+        monkeypatch, mod, pp, arrays, base, formula={"dc_gac": 250.0}
+    )
+    with pytest.raises(AssertionError, match="dc_gac reads"):
+        mod.simulate(
+            pp,
+            hh,
+            2024,
+            shares_2024(),
+            "reported",
+            ["transfer"],
+            wic_child_age=WIC_CHILD_AGE,
+        )
+    # A tax-only run reads no grant and needs no SNAP list.
+    built.clear()
+    no_list = school_meal_tree()
+    del no_list.get_child("gov.usda").children["snap"]
+    built, _ = stub_policyengine(monkeypatch, mod, pp, arrays, no_list)
+    mod.simulate(pp, hh, 2024, shares_2024(), "reported", ["tax"], 5)
     assert [sim.reform for sim in built] == [None]
 
 
@@ -1255,11 +1635,12 @@ def preflight_year():
     return pp, hh
 
 
-def fake_simulate(chunk_bias=0.0, full_tax_bias=0.0):
+def fake_simulate(chunk_bias=0.0, full_tax_bias=0.0, grant_check=True):
     """A simulate stand-in whose outputs depend only on each person (plus
     ``chunk_bias`` times the run's size in transfers, or
     ``full_tax_bias`` times it in full take-up taxes, to model a chunking
-    bug)."""
+    bug). Transfer runs record the zeroed SNAP unit grant check unless
+    ``grant_check`` is False."""
     calls = []
 
     def simulate(pp, hh, year, shares, takeup, kinds, wic_child_age=None):
@@ -1276,6 +1657,11 @@ def fake_simulate(chunk_bias=0.0, full_tax_bias=0.0):
         checks = {}
         if "transfer" in kinds:
             checks["school_meals_reform"] = {"breakfast_leaves_zeroed": 9}
+            if grant_check:
+                checks["snap_unit_grants"] = {
+                    "zeroed": list(SNAP_ZEROED),
+                    "all_zero": True,
+                }
         return tax, tr, checks
 
     return simulate, calls
@@ -1309,8 +1695,32 @@ def test_preflight_passes_when_chunks_match_the_whole_run():
         ("full", ("tax", "transfer"), 6),
     ]
     assert len(report["school_meals_reform"]) == 6
+    # D15: every transfer run passed the zeroed SNAP unit grant check.
+    assert [
+        (g["takeup"], g["run"], g["all_zero"])
+        for g in report["snap_unit_grants"]
+    ] == [
+        (takeup, run, True)
+        for takeup in ("reported", "full")
+        for run in ("whole", "half_0", "half_1")
+    ]
+    assert report["snap_unit_grants"][0]["zeroed"] == SNAP_ZEROED
     assert report["dollar_tolerance"] == 0.01
     json.dumps(report)
+
+
+def test_preflight_fails_without_the_zeroed_grant_check():
+    """The runtime check is the D15 gate: a transfer run that does not
+    record it fails the verdict even when every output matches."""
+    mod = load_script()
+    pp, hh = preflight_year()
+    simulate, _ = fake_simulate(grant_check=False)
+    report = mod.run_preflight(
+        pp, hh, 2024, shares_2024(), WIC_CHILD_AGE, simulate, chunks=2
+    )
+    assert all(c["identical"] for c in report["comparisons"])
+    assert report["verdict"] == "fail"
+    assert not any(g["all_zero"] for g in report["snap_unit_grants"])
 
 
 def test_preflight_fails_when_chunking_changes_outputs():

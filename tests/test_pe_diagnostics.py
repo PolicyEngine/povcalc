@@ -353,6 +353,7 @@ def test_disclosures_cover_the_d9_list():
         "general_assistance",
         "wic_children",
         "designated_roth",
+        "retirement_source_totals",
     }
     assert "state supplement" in DISCLOSURES["ssi_federal_only"]
     # PolicyEngine US 11cdb89204b: with no housing or utility inputs, the
@@ -365,14 +366,20 @@ def test_disclosures_cover_the_d9_list():
     assert "July 4, 2025" in shelter
     assert "zero" in shelter
     assert "counts only the utility allowance" not in shelter
+    # D15: the disclosure says what the transfer runs do, not that SNAP
+    # can count a grant twice.
     ga = DISCLOSURES["general_assistance"]
     assert "PAW_TYP 2" in ga and "general_assistance" in ga
-    assert "sources.unearned_spm_unit" in ga and "twice" in ga
-    # Both directions: a grant PolicyEngine US computes for a unit that
-    # reported none lowers its SNAP, and never reaches resources.
-    assert "never adds them to SPM resources" in ga
-    assert "reported no other assistance" in ga and "lower" in ga
-    assert "both take-up modes" in ga
+    assert "sources.unearned_spm_unit" in ga
+    assert "to 0 as an input" in ga and "both take-up modes" in ga
+    assert "reads 0 in every month" in ga
+    assert "tanf" in ga and "snap_reported_unit_cash_assistance" in ga
+    assert "counts reported other assistance once" in ga
+    assert "New York Safety Net Assistance" in ga
+    assert "tax runs" in ga
+    assert "twice" not in ga and "lower" not in ga
+    retirement = DISCLOSURES["retirement_source_totals"]
+    assert "DBTN_VAL" in retirement and "DST_VAL1 + DST_VAL2" in retirement
     assert "general_assistance" in DISCLOSURES["tanf_paw_typ_3"]
     assert (
         "gov.usda.school_meals.amount.sbp"
@@ -393,13 +400,17 @@ def test_disclosures_cover_the_d9_list():
             "PAW_TYP 2",
             "WIC",
             "designated Roth 401(k)",
-            "lower SNAP for a unit that reported",
+            "SNAP counts reported other assistance once",
+            "DBTN_VAL",
         ):
             assert phrase in doc, phrase
         assert "counts only the utility allowance" not in doc
+        assert "twice" not in doc
     inputs_doc = " ".join(pe_inputs.__doc__.split())
-    assert "lower SNAP for a unit that reported" in inputs_doc
-    assert "never adds them to SPM resources" in inputs_doc
+    assert "SNAP counts reported other assistance once" in inputs_doc
+    assert "to 0 as an input" in inputs_doc
+    assert "DST_VAL1 + DST_VAL2 exactly" in inputs_doc
+    assert "twice" not in inputs_doc
 
 
 def test_web_snap_shelter_text_follows_the_overlays():
