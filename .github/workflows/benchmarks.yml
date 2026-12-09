@@ -1,0 +1,41 @@
+name: Benchmarks
+
+# Rebuilds Table 7's administrative benchmarks from the pinned sources and
+# fails if the committed JSON or paper table differ from the rebuild. FNS and
+# IRS replace some sources in place, so this runs when the benchmark files
+# change and weekly, not on every pull request: a weekly failure means a source
+# changed and the benchmarks need a deliberate update.
+
+on:
+  pull_request:
+    paths:
+      - scripts/build_admin_benchmarks.py
+      - povcalc/data/admin_benchmarks_2024.json
+      - web/public/data/admin_benchmarks_2024.json
+      - web/public/data/summary.json
+      - paper/_generated/table7.md
+      - .github/workflows/benchmarks.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/build_admin_benchmarks.py
+      - povcalc/data/admin_benchmarks_2024.json
+      - web/public/data/admin_benchmarks_2024.json
+      - web/public/data/summary.json
+      - paper/_generated/table7.md
+      - .github/workflows/benchmarks.yml
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install -e ".[dev]"
+      - run: python scripts/build_admin_benchmarks.py --check

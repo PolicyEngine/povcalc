@@ -1616,7 +1616,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance need"
                     concept="Adds a basic health insurance benchmark to the poverty threshold."
-                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (65-age CMS curve with MA and DC curves, per-person NY and VT rates in place of family tiers, statutory 3-child <21 cap) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
+                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; statutory 3-child <21 cap, applied to the NY and VT approximation too) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
                   />
                 </label>
               </Accordion>
@@ -2452,9 +2452,9 @@ export default function App() {
             </div>
             <p className="pov-pumf-note">
               *<code>povcalc</code>&apos;s public-use HIPM approximation uses 51-jurisdiction
-              state-level ACA age-40 SLCSP benchmarks rated by the 65-age CMS curve (with MA and DC state
-              curves, and per-person NY and VT rates in place of their family tiers), the statutory ACA 3-child (&lt;21) rating
-              cap, statutory CMS Medicare Part B + Part D base premiums, actual{" "}
+              state-level ACA age-40 SLCSP benchmarks, adjusted to other ages by CMS&apos;s default curve or
+              the MA or DC curve, per-person NY and VT rates in place of their family tiers, the statutory ACA
+              3-child (&lt;21) rating cap (applied to the NY and VT approximation too), statutory CMS Medicare Part B + Part D base premiums, actual{" "}
               <code>PHIP_VAL + PEMCPREM</code> premiums, the statutory ACA OOP maximum and the CMS
               Medicare Advantage in-network OOP cap, and a $0 Medicaid/dual-eligible OOP cap. It
               departs from Census&apos;s HIPM in three ways: state rather than rating-area SLCSP

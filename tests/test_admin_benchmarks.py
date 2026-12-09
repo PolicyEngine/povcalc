@@ -68,7 +68,8 @@ def test_paper_table_is_generated_from_the_json():
 
 
 def test_paper_prose_uses_the_generated_figures():
-    rows = _bench()["rows"]
+    """Every figure item 3 prints, and every ratio it states, matches the data."""
+    bench_rows = _bench()["rows"]
     agg = json.loads(SUMMARY.read_text())["transfer_aggregates_billions"][
         "2024"
     ]
@@ -78,17 +79,17 @@ def test_paper_prose_uses_the_generated_figures():
     def money(dollars):
         return f"\\${dollars / 1e9:,.1f}B"
 
-    for key in ("snap", "wic", "ssi", "school_lunch", "social_security"):
-        assert money(rows[key]["value_dollars"]) in text, key
-    lunch = rows["school_lunch"]
-    assert (
-        money(lunch["nslp_cash_dollars"] + lunch["commodity_dollars"]) in text
-    )
-    eitc_total = rows["eitc"]["tax_year_2024_total_dollars"]
-    assert f"{money(eitc_total)} in EITC that IRS counts" in text
+    def cps_money(key):
+        return f"\\${cps[key]:,.1f}B"
+
+    for key in ("snap", "wic", "ssi", "social_security"):
+        pair = (
+            f"({cps_money(key)} vs. {money(bench_rows[key]['value_dollars'])})"
+        )
+        assert pair in text, (key, pair)
 
     def share(key):
-        return cps[key] * 1e9 / rows[key]["value_dollars"]
+        return cps[key] * 1e9 / bench_rows[key]["value_dollars"]
 
     assert share("snap") < 0.5 and "under half of SNAP" in text
     assert 0.62 <= share("wic") <= 0.71 and "about two-thirds of WIC" in text
@@ -96,10 +97,41 @@ def test_paper_prose_uses_the_generated_figures():
     assert (
         f"{round(share('social_security') * 100)}% of Social Security" in text
     )
+
+    snap, wic = bench_rows["snap"], bench_rows["wic"]
+    snap_terr = snap["territory_dollars"] / snap["value_dollars"] * 100
+    wic_terr = wic["territory_dollars"] / wic["value_dollars"] * 100
+    assert (
+        f"account for {snap_terr:.1f}% of SNAP benefits and {wic_terr:.1f}% of WIC food"
+        in text
+    )
+    assert snap["calendar_2024_dollars"] > snap["value_dollars"]
+    assert (
+        f"SNAP benefits came to {money(snap['calendar_2024_dollars'])} in "
+        f"calendar 2024" in text
+    )
+    assert f"against {money(snap['value_dollars'])} in fiscal 2024" in text
+
+    lunch = bench_rows["school_lunch"]
+    assert cps["school_lunch"] * 1e9 > lunch["value_dollars"]
+    assert f"The resulting {cps_money('school_lunch')} exceeds" in text
+    assert f"combined ({money(lunch['value_dollars'])})" in text
+    nslp_total = lunch["nslp_cash_dollars"] + lunch["nslp_commodity_dollars"]
+    assert f"commodity costs, {money(nslp_total)}" in text
+    assert (
+        f"Summer EBT benefit, \\${lunch['summer_ebt_per_child_dollars']:,.0f} "
+        "per child" in text
+    )
+
+    eitc = bench_rows["eitc"]
+    eitc_total = eitc["tax_year_2024_total_dollars"]
     eitc_share = round(cps["eitc"] * 1e9 / eitc_total * 100)
-    assert f"about {eitc_share}% of the" in text
-    assert cps["school_lunch"] * 1e9 > lunch["value_dollars"], (
-        "school meals direction"
+    assert (
+        f"full EITC ({cps_money('eitc')}) comes to about {eitc_share}%" in text
+    )
+    assert (
+        f"{money(eitc_total)} in EITC that IRS counts on tax-year 2024 returns "
+        f"processed through {eitc['tax_year_2024_as_of']}" in text
     )
     assert "~\\$" not in text
 
@@ -125,6 +157,20 @@ def test_app_reads_benchmarks_instead_of_literals():
 
 
 COMPONENT = REPO / "web" / "src" / "components" / "AdminBenchmarkTable.jsx"
+WEB_LIB = REPO / "web" / "src" / "lib" / "adminBenchmarks.js"
+
+
+def _xlsx(rows: list[list]) -> bytes:
+    import io
+
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    for r in rows:
+        wb.active.append(r)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
 
 
 def test_manifest_lookup_reads_only_the_files_mapping():
@@ -146,7 +192,7 @@ files:
 """
     entry = builder._manifest_entry(manifest, "a.csv")
     assert entry["sha256"] == a
-    assert entry["download_url"] == "https://example.org/a.csv"
+    assert entry["publisher_url"] == "https://example.org/a.csv"
     with pytest.raises(SystemExit):
         builder._manifest_entry(manifest, "missing.csv")
     conflicting = (
@@ -154,20 +200,42 @@ files:
     )
     with pytest.raises(SystemExit):
         builder._manifest_entry(conflicting, "a.csv")
+    # A second entry for the same file may list table pages but must not name
+    # a different publisher URL, and some entry must name one.
+    listed = manifest + (
+        f"  third:\n    filename: a.csv\n    sha256: {a}\n"
+        "    source_urls:\n    - https://example.org/table.html\n"
+    )
+    entry = builder._manifest_entry(listed, "a.csv")
+    assert entry["publisher_url"] == "https://example.org/a.csv"
+    assert entry["publisher_table_urls"] == ["https://example.org/table.html"]
+    other_url = manifest + (
+        f"  third:\n    filename: a.csv\n    sha256: {a}\n"
+        "    source_url: https://example.org/other.csv\n"
+    )
+    with pytest.raises(SystemExit):
+        builder._manifest_entry(other_url, "a.csv")
+    no_url = f"files:\n  only:\n    filename: a.csv\n    sha256: {a}\n"
+    with pytest.raises(SystemExit):
+        builder._manifest_entry(no_url, "a.csv")
 
 
 def test_explorer_table_holds_no_benchmark_numbers():
-    code = re.sub(r"//[^\n]*|/\*.*?\*/", "", COMPONENT.read_text(), flags=re.S)
-    literals = set(re.findall(r"(?<![\w.$])\d+(?:\.\d+)?", code))
-    # Only layout values and the 2024 key into summary.json may appear.
-    assert literals <= {"0", "1", "4", "1.1", "2024"}, literals
+    for path in (COMPONENT, WEB_LIB):
+        code = re.sub(r"//[^\n]*|/\*.*?\*/", "", path.read_text(), flags=re.S)
+        literals = set(re.findall(r"(?<![\w.$])\d+(?:\.\d+)?", code))
+        # Only layout values and the 2024 reference year may appear.
+        assert literals <= {"0", "1", "4", "1.1", "2024"}, (
+            path.name,
+            literals,
+        )
     app = APP.read_text()
     assert "value_billions" not in app
     assert "AdminBenchmarkTable" in app
 
 
 def test_explorer_rows_match_the_builder():
-    pairs = re.findall(r'\["([^"]+)", "([a-z_]+)"\]', COMPONENT.read_text())
+    pairs = re.findall(r'\["([^"]+)", "([a-z_]+)"\]', WEB_LIB.read_text())
     assert [(k, label) for label, k in pairs] == list(_builder().TABLE_ROWS)
 
 
@@ -193,3 +261,78 @@ def test_internet_toggle_label_matches_the_spec():
             )
         )
         assert labels == {label}, (path.name, labels)
+
+
+def test_header_labels_must_match_exactly():
+    import pytest
+
+    builder = _builder()
+    rows = [
+        ["Fiscal Year", "Cash Payments National School Lunch (all programs)"]
+    ]
+    with pytest.raises(SystemExit):
+        builder._header_row(rows, {1: "Cash Payments National School Lunch"})
+    twice = [["Fiscal Year", "Cost"], ["Fiscal Year", "Cost"]]
+    with pytest.raises(SystemExit):
+        builder._header_row(twice, {0: "Fiscal Year", 1: "Cost"})
+
+
+def test_school_parser_rejects_a_changed_column_or_unit():
+    import pytest
+
+    builder = _builder()
+    head = [builder.SCHOOL_HEADER.get(i, f"col{i}") for i in range(9)]
+    units = [None, "-----Millions of Dollars-----"]
+    year = [2024, 16280.1, 5755.2, 4.7, 22039.9, 1554.5, 8.8, 1563.3, 23603.2]
+    nslp, sbp = builder.parse_school(_xlsx([head, units, year]))
+    assert (round(nslp), round(sbp)) == (16280100000, 5755200000)
+    renamed = list(head)
+    renamed[7] = "Commodity Costs Total 2] (all programs)"
+    with pytest.raises(SystemExit):
+        builder.parse_school(_xlsx([renamed, units, year]))
+    thousands = [None, "-----Thousands of Dollars-----"]
+    with pytest.raises(SystemExit):
+        builder.parse_school(_xlsx([head, thousands, year]))
+    with pytest.raises(SystemExit):
+        builder.parse_school(_xlsx([head, units, year, year]))
+
+
+def test_ssa_parser_rejects_repeated_or_missing_rows():
+    import pytest
+
+    builder = _builder()
+    good = (
+        "variable,period,value\nssi_payments,2024,1\n"
+        "social_security_benefits,2024,2\n"
+    )
+    assert builder.parse_ssa_csv(good.encode())["ssi_payments"] == 1
+    with pytest.raises(SystemExit):
+        builder.parse_ssa_csv((good + "ssi_payments,2024,9\n").encode())
+    with pytest.raises(SystemExit):
+        builder.parse_ssa_csv(b"variable,period,value\nssi_payments,2024,1\n")
+
+
+def test_wic_state_parser_checks_its_totals():
+    import pytest
+
+    builder = _builder()
+    head = ["State / Indian Tribe", "FY 2021", "FY 2022", "FY 2023", "FY 2024"]
+    rows = [
+        head,
+        ["Arizona", 0, 0, 0, 30.0],
+        ["  Dept. of Health", 0, 0, 0, 20.0],
+        ["  Navajo Nation", 0, 0, 0, 10.0],
+        ["Guam", 0, 0, 0, 5.0],
+        ["TOTAL", 0, 0, 0, 35.0],
+    ]
+    assert builder.parse_wic_states(_xlsx(rows), ["Guam"]) == (35.0, 5.0)
+    bad_state = [
+        r if r[0] != "  Navajo Nation" else [r[0], 0, 0, 0, 15.0] for r in rows
+    ]
+    with pytest.raises(SystemExit):
+        builder.parse_wic_states(_xlsx(bad_state), ["Guam"])
+    bad_total = rows[:-1] + [["TOTAL", 0, 0, 0, 40.0]]
+    with pytest.raises(SystemExit):
+        builder.parse_wic_states(_xlsx(bad_total), ["Guam"])
+    with pytest.raises(SystemExit):
+        builder.parse_wic_states(_xlsx(rows), ["Puerto Rico"])
