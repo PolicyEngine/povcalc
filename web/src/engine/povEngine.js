@@ -181,9 +181,10 @@ export function effectiveEquivalenceScale(spec) {
 }
 
 // A shared link or a structure change can pair the HHS guideline scale with
-// another structure. This stores the scale the engine applies instead, so the
-// scale selector and the summary name the scale behind the numbers. It
-// returns the same spec when the stored scale already applies.
+// another structure. This stores the linear per-person scale instead for the
+// selector and summary. The component basket applies that scale; the
+// Orshansky structure uses its family matrix whatever the scale. It returns
+// the same spec when the stored scale needs no normalization.
 export function normalizeEquivalenceScale(spec) {
   const scale = effectiveEquivalenceScale(spec);
   if (scale === spec.equivalence_scale) return spec;

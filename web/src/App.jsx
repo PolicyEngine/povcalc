@@ -568,8 +568,9 @@ export default function App() {
       setYear(2025);
     }
     setSpec((prev) => {
-      // Leaving the HHS structure stores the linear per-person scale the
-      // engine applies in place of the HHS guideline scale.
+      // Leaving the HHS structure replaces the HHS guideline scale with the
+      // linear per-person scale for the component basket; the Orshansky
+      // structure uses its family matrix whatever the scale.
       const next = normalizeEquivalenceScale({ ...prev, [key]: value });
       if (requiresCohabitingUnit(next)) {
         next.pool_cohabiting_partners = true;

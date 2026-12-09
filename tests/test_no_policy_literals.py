@@ -379,15 +379,15 @@ HIPM_PYTHON_EXPRESSIONS = {
 }
 
 GROUPED_DIGITS = r"\d{1,3}(?:,\d{3})+"
-PROSE_DIGITS = rf"{GROUPED_DIGITS}|\d[\d_]*"
-CODE_DIGITS = r"\d[\d_]*"
+CODE_DIGITS = r"\d(?:_?\d)*"
+PROSE_DIGITS = rf"{GROUPED_DIGITS}|{CODE_DIGITS}"
 
 
 def _unsigned_number(digits: str) -> str:
     """Return a regex for a number whose integer part matches ``digits``."""
     return (
-        rf"(?P<number>(?:{digits})(?:\.[\d_]+)?|\.[\d_]+)"
-        r"(?P<exponent>[eE][+-]?[\d_]+)?"
+        rf"(?P<number>(?:{digits})(?:\.{CODE_DIGITS})?|\.{CODE_DIGITS})"
+        rf"(?P<exponent>[eE][+-]?{CODE_DIGITS})?"
     )
 
 
@@ -491,8 +491,8 @@ class DenyRule:
 
     With ``percent_points`` set, the rule also denies the multipliers and
     ratios written as percentage points, such as 130 for 1.3 or 125 for an
-    AK ratio. Code scans, JSON numbers and paper table cells that hold only
-    a number set it; other paper text and JSON strings read percentages
+    AK ratio. Code scans, JSON numbers and paper table cells set it;
+    other paper text and JSON strings read percentages
     only where a percent sign or word marks them.
     """
 
@@ -576,14 +576,22 @@ def _deny_rule() -> DenyRule:
     )
 
 
-def _number_value(match: re.Match[str]) -> float:
+def _number_value(match: re.Match[str]) -> float | None:
     groups = match.groupdict()
     number = groups["number"].replace(",", "")
-    return float(number + (groups.get("exponent") or ""))
+    try:
+        return float(number + (groups.get("exponent") or ""))
+    except ValueError:
+        # Text may resemble a number without being a valid numeric literal.
+        return None
 
 
 def _denied_numbers(
-    source: str, patterns: tuple[re.Pattern[str], ...], deny: DenyRule
+    source: str,
+    patterns: tuple[re.Pattern[str], ...],
+    deny: DenyRule,
+    *,
+    wrapped_percent: bool = False,
 ):
     """Yield each number in ``source`` that ``deny`` holds, in text order.
 
@@ -591,15 +599,20 @@ def _denied_numbers(
     32 or as 32150, or "130" in "130 to 200 percent" as 130 or as 1.3. The
     readings of a number share its start; the scan yields the first denied
     reading, once, so a number fails if any reading of it is denied. A
-    percentage reads as a fraction.
+    percentage reads as a fraction. If the next line starts with a percent
+    sign or word, also read the last number as if it ended in "percent".
     """
     readings: dict[int, list[float]] = {}
-    for pattern in patterns:
-        for match in pattern.finditer(source):
-            value = _number_value(match)
-            if match.groupdict().get("percent"):
-                value /= 100
-            readings.setdefault(match.start(), []).append(value)
+    sources = (source + " percent", source) if wrapped_percent else (source,)
+    for text in sources:
+        for pattern in patterns:
+            for match in pattern.finditer(text):
+                value = _number_value(match)
+                if value is None:
+                    continue
+                if match.groupdict().get("percent"):
+                    value /= 100
+                readings.setdefault(match.start(), []).append(value)
     for start in sorted(readings):
         denied = [value for value in readings[start] if value in deny]
         if denied:
@@ -701,13 +714,13 @@ def _text_literals(
     source: str,
     heading: re.Pattern[str],
     wrapped_percent: re.Pattern[str],
-    denied_in_line: Callable[[str], Iterable[float]],
+    denied_in_line: Callable[[str, bool], Iterable[float]],
 ):
     """Yield denied numbers in text, read line by line.
 
-    ``denied_in_line`` yields the denied numbers in one line. A line whose
-    next line starts as ``wrapped_percent`` matches reads as if it ended in
-    "percent".
+    ``denied_in_line`` yields the denied numbers in one line, also reading
+    it as if it ended in "percent" when the next line matches
+    ``wrapped_percent``.
     """
     scope = MODULE
     lines = source.splitlines()
@@ -716,10 +729,8 @@ def _text_literals(
         if match:
             scope = match[1]
         following = lines[line_number] if line_number < len(lines) else ""
-        scanned = line
-        if wrapped_percent.match(following):
-            scanned += " percent"
-        for value in denied_in_line(scanned):
+        wrapped = bool(wrapped_percent.match(following))
+        for value in denied_in_line(line, wrapped):
             yield Literal(file, scope, value, line.strip(), line_number)
         if heading == JS_FUNCTION and line.rstrip() == "}":
             scope = MODULE
@@ -738,26 +749,31 @@ def _browser_code_literals(file: str, source: str, deny: DenyRule):
         source,
         JS_FUNCTION,
         LINE_STARTS_WITH_PERCENT,
-        lambda line: _denied_numbers(line, CODE_NUMBERS, literal_deny),
+        lambda line, wrapped: _denied_numbers(
+            line, CODE_NUMBERS, literal_deny, wrapped_percent=wrapped
+        ),
     )
 
 
-def _paper_line_numbers(line: str, deny: DenyRule):
+def _paper_line_numbers(
+    line: str, deny: DenyRule, *, wrapped_percent: bool = False
+):
     """Yield the denied numbers in a line of the paper.
 
-    The line reads as prose, cell by cell in a Markdown table. A cell that
-    holds only a number reads like a JSON number, in percentage points,
-    since its table can give the unit in a column header.
+    The line reads as prose, cell by cell in a Markdown table. Every number
+    in a table cell reads in percentage points, since its table can give
+    the unit in a column header.
     """
-    literal_deny = _literal_deny(deny)
     cells = line.split("|")
-    for cell in cells:
-        text = _prose_text(cell)
-        number = _pure_number(text) if len(cells) > 1 else None
-        if number is None:
-            yield from _denied_numbers(text, PROSE_NUMBERS, deny)
-        elif number in literal_deny:
-            yield number
+    if len(cells) > 1:
+        deny = _literal_deny(deny)
+    for index, cell in enumerate(cells):
+        yield from _denied_numbers(
+            _prose_text(cell),
+            PROSE_NUMBERS,
+            deny,
+            wrapped_percent=wrapped_percent and index == len(cells) - 1,
+        )
 
 
 def _json_leaves(data, path: tuple = ()):
@@ -929,7 +945,9 @@ def _paper_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
             _read_source(PAPER, root),
             MD_HEADING,
             PROSE_LINE_STARTS_WITH_PERCENT,
-            lambda line: _paper_line_numbers(line, paper_deny),
+            lambda line, wrapped: _paper_line_numbers(
+                line, paper_deny, wrapped_percent=wrapped
+            ),
         )
     )
 
@@ -1390,12 +1408,40 @@ def test_python_strings_end_numbers_at_commas(tmp_path):
 
 
 @pytest.mark.parametrize(
+    "source",
+    [
+        'if path.name.startswith("._"):\n    pass\n',
+        'root.glob("2025_*.csv")\n',
+        'NOTE = "1__3"\n',
+    ],
+)
+def test_python_strings_skip_malformed_numeric_tokens(tmp_path, source):
+    root = _tree(tmp_path, {"scripts/files.py": source})
+    deny = _deny_rule()
+    assert _python_tree_literals(deny, root) == []
+    # Separators between digits are still valid in integers, decimals and
+    # exponents, including in numeric tokens written inside a string.
+    source = 'NOTE = "1_000 1.2_5 .1_3 1e+0_3"\n'
+    literals = _python_literals(
+        "scripts/files.py", source, deny.with_values({1000, 1.25, 0.13})
+    )
+    assert [literal.value for literal in literals] == [1000, 1.25, 0.13, 1000]
+
+
+def test_number_conversion_skips_invalid_matches():
+    # Even if a text pattern matches a malformed token, the scan continues.
+    pattern = re.compile(r"(?P<number>\._|65)")
+    assert list(_denied_numbers("._ 65", (pattern,), _deny_rule())) == [65]
+
+
+@pytest.mark.parametrize(
     "text, value",
     [
         ("Medicare starts at age 65 %s", 65),
         ("Four-person guideline 32150 %d", 32150),
         ("Gross limit 1.3 %(unit)s", 1.3),
         ("AK ratio 1.2502 %s", 1.2502),
+        ("Medicare at 65 % of cost", 65),
     ],
 )
 def test_strings_read_numbers_before_format_directives(tmp_path, text, value):
@@ -1413,14 +1459,6 @@ def test_strings_read_numbers_before_format_directives(tmp_path, text, value):
     assert [literal.value for literal in python] == [value]
     data = _data_literals(deny, root)
     assert [literal.value for literal in data] == [value]
-
-
-def test_python_strings_deny_spaced_percentages_as_percentage_points():
-    # A Python string reads a spaced "130 %" as a bare 130, which the code
-    # rule denies as 1.3 in percentage points.
-    source = 'NOTE = "SNAP uses 130 % of the guideline"\n'
-    literals = _python_literals("povcalc/notes.py", source, _deny_rule())
-    assert [literal.value for literal in literals] == [130]
 
 
 @pytest.mark.parametrize(
@@ -1506,6 +1544,46 @@ def test_paper_scan_reads_table_cells_that_hold_only_a_number(tmp_path):
         (3, 130),
         (4, 185),
         (5, 125),
+    ]
+
+
+@pytest.mark.parametrize(
+    "cell, value",
+    [("130\N{EN DASH}200", 130), ("≤ 185", 185), ("130^a^", 130)],
+)
+def test_paper_scan_reads_percentage_points_in_decorated_cells(
+    tmp_path, cell, value
+):
+    table = (
+        f"| Program | % of guideline |\n|---|---:|\n| Income test | {cell} |\n"
+    )
+    root = _tree(tmp_path, {PAPER: table})
+    paper = _paper_literals(_deny_rule(), root)
+    assert [(literal.line, literal.value) for literal in paper] == [(3, value)]
+
+
+@pytest.mark.parametrize("percent", ["%", "\\%"])
+def test_paper_scan_keeps_bare_values_before_wrapped_percent(
+    tmp_path, percent
+):
+    root = _tree(
+        tmp_path,
+        {
+            PAPER: (
+                "Medicare eligibility begins at age 65\n"
+                f"{percent} note\n"
+                "Compare age 65 to age 65\n"
+                f"{percent} note\n"
+            )
+        },
+    )
+    # Read the unmarked numbers too, once per occurrence rather than once
+    # per distinct value or once per reading.
+    paper = _paper_literals(_deny_rule(), root)
+    assert [(literal.line, literal.value) for literal in paper] == [
+        (1, 65),
+        (3, 65),
+        (3, 65),
     ]
 
 

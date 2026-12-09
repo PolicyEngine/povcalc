@@ -344,8 +344,9 @@ export function parseScenarioQuery(
     year,
     activePreset: changed ? null : "spm",
     variantSelect: "",
-    // A link may pair the HHS guideline scale with another structure; keep
-    // the scale the engine applies so the controls can show it.
+    // A link may pair the HHS guideline scale with another structure; store
+    // and show the linear per-person scale instead. The component basket
+    // applies it; the Orshansky structure uses its family matrix regardless.
     spec: normalizeEquivalenceScale(next),
     fromUrl: true,
   };
