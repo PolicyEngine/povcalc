@@ -3,6 +3,7 @@
 import ast
 import json
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
@@ -397,28 +398,72 @@ def _number_pattern(digits: str, end: str) -> re.Pattern[str]:
 
 # A number in code ends at a percent sign or word, an "x" multiplier
 # suffix, or a character that cannot continue it. A spaced "65 % 10" in
-# code is a remainder, so a percent sign must touch the number.
-CODE_END = r"(?:(?P<percent>\\?%|(?i:\s*per\s*cent)\b)|[xX](?!\w)|(?!\w|\.\d))"
-# Prose also writes a percentage as "130 %", "130\,\%" or "130-percent".
-PROSE_END = (
-    r"(?:(?P<percent>(?:\s|~|\\[,;: ])*\\?%"
-    r"|(?i:[\s\-\u2010\u2011]*per[\s\-\u2010\u2011]*cent)\b)"
+# code is a remainder, and "65 %s" is a format directive, so a percent sign
+# must touch the number, as "pct" must in a label such as "130pct".
+CODE_END = (
+    r"(?:(?P<percent>\\?%|(?i:\s*per\s*cent|pct)\b)"
     r"|[xX](?!\w)|(?!\w|\.\d))"
 )
+# Prose also writes a percentage as "130 %", "130\,\%", "130-percent" or
+# "130 pct".
+PERCENT_GAP = r"[\s\-\u2010\u2011]*"
+PROSE_PERCENT = (
+    r"(?:\s|~|\\[,;: ])*\\?%"
+    rf"|(?i:{PERCENT_GAP}(?:per{PERCENT_GAP}cent|pct))\b"
+)
+PROSE_END = rf"(?:(?P<percent>{PROSE_PERCENT})|[xX](?!\w)|(?!\w|\.\d))"
 # Prose groups thousands with commas, as in "$31,200".
-NUMBER = _number_pattern(PROSE_DIGITS, PROSE_END)
+PROSE_NUMBER = _number_pattern(PROSE_DIGITS, PROSE_END)
+# In a range such as "130 to 200 percent" or "130-200%", the percent sign
+# or word after the second bound marks the first bound too.
+RANGE_LINK = (
+    r"\s*(?:-{1,3}|[\u2010-\u2015\u2212])\s*"
+    r"|\s+(?i:to|and|or|through|thru)\s+"
+)
+PROSE_RANGE_START = re.compile(
+    rf"(?<![\w.]){_unsigned_number(PROSE_DIGITS)}"
+    rf"(?=(?:{RANGE_LINK})(?:{PROSE_DIGITS})(?:\.\d+)?"
+    rf"(?P<percent>{PROSE_PERCENT}))"
+)
+PROSE_NUMBERS = (PROSE_NUMBER, PROSE_RANGE_START)
 # Neither JavaScript nor Python allows a comma in a numeric literal, so code
 # reads "[130,185]" as two numbers.
 CODE_NUMBER = _number_pattern(CODE_DIGITS, CODE_END)
-# Strings, templates and JSX text in browser code are prose, where
-# "$31,200" is one number. The code scan reads such a token both ways: as
-# the parts CODE_NUMBER finds and as the grouped number this finds.
+# Strings, templates and JSX text in code are prose, where "$31,200" is one
+# number. The code scans read such a token both ways: as the parts
+# CODE_NUMBER finds and as the grouped number this finds.
 GROUPED_CODE_NUMBER = _number_pattern(GROUPED_DIGITS, CODE_END)
-CODE_NUMBERS = (CODE_NUMBER, GROUPED_CODE_NUMBER)
+# A JavaScript BigInt literal, such as 130n: an integer with an "n" suffix.
+BIGINT_NUMBER = re.compile(rf"(?<![\w.])(?P<number>{CODE_DIGITS})n(?!\w)")
+CODE_NUMBERS = (CODE_NUMBER, GROUPED_CODE_NUMBER, BIGINT_NUMBER)
+# A JSON string can be a format template, as in "Medicare at 65 %s", so
+# its numbers also read with the percent sign touching them, as in code.
+JSON_TEXT_NUMBERS = (
+    *PROSE_NUMBERS,
+    _number_pattern(PROSE_DIGITS, CODE_END),
+)
 # A JSON string that holds nothing but a number, such as "130" or "1,300".
 PURE_NUMBER = re.compile(rf"\s*[+-]?{_unsigned_number(PROSE_DIGITS)}\s*")
-# A wrapped line can leave "percent" at the start of the next line.
+# A wrapped line can leave "percent" at the start of the next line. In
+# prose it can also leave a percent sign there; in code, a line that starts
+# with one continues a remainder.
 LINE_STARTS_WITH_PERCENT = re.compile(r"\s*(?i:per\s*cent)\b")
+PROSE_LINE_STARTS_WITH_PERCENT = re.compile(
+    rf"\s*(?:\\?%|(?i:per{PERCENT_GAP}cent)\b)"
+)
+# Markup that prose can put next to a number: Markdown emphasis, as in
+# "**130**%"; HTML spaces, as in "130&nbsp;%"; and LaTeX thousands
+# separators, as in "$32{,}150" or "$32\,150".
+EMPHASIS_BY_DIGIT = re.compile(
+    r"(?<![\w.*])(?:\*{1,3}|_{1,3})(?=\d)"
+    r"|(?<=\d)(?:\*{1,3}|_{1,3})(?![\w*]|\.\d)"
+)
+HTML_SPACE = re.compile(
+    r"&(?:nbsp|ensp|emsp|thinsp|#160|#8194|#8195|#8201|#8239"
+    r"|#x0*a0|#x2002|#x2003|#x2009|#x202f);",
+    re.IGNORECASE,
+)
+LATEX_THOUSANDS = re.compile(r"(?<=\d)(?:\{,\}|\\,)(?=\d{3}(?!\d))")
 JS_FUNCTION = re.compile(
     r"^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+(\w+)\s*\("
 )
@@ -446,8 +491,9 @@ class DenyRule:
 
     With ``percent_points`` set, the rule also denies the multipliers and
     ratios written as percentage points, such as 130 for 1.3 or 125 for an
-    AK ratio. Code scans and JSON numbers set it; the paper and other JSON
-    strings read percentages only where a percent sign or word marks them.
+    AK ratio. Code scans, JSON numbers and paper table cells that hold only
+    a number set it; other paper text and JSON strings read percentages
+    only where a percent sign or word marks them.
     """
 
     values: frozenset[int | float]
@@ -531,22 +577,40 @@ def _deny_rule() -> DenyRule:
 
 
 def _number_value(match: re.Match[str]) -> float:
-    number = match["number"].replace(",", "")
-    return float(number + (match["exponent"] or ""))
+    groups = match.groupdict()
+    number = groups["number"].replace(",", "")
+    return float(number + (groups.get("exponent") or ""))
 
 
-def _numbers_in_text(source: str, *patterns: re.Pattern[str]):
-    """Yield the numbers the patterns find, reading percentages as fractions.
+def _denied_numbers(
+    source: str, patterns: tuple[re.Pattern[str], ...], deny: DenyRule
+):
+    """Yield each number in ``source`` that ``deny`` holds, in text order.
 
-    Numbers come in the order they appear in ``source``.
+    The patterns can read one number in several ways, such as "32,150" as
+    32 or as 32150, or "130" in "130 to 200 percent" as 130 or as 1.3. The
+    readings of a number share its start; the scan yields the first denied
+    reading, once, so a number fails if any reading of it is denied. A
+    percentage reads as a fraction.
     """
-    matches = sorted(
-        (match for pattern in patterns for match in pattern.finditer(source)),
-        key=lambda match: match.span(),
-    )
-    for match in matches:
-        value = _number_value(match)
-        yield value / 100 if match["percent"] else value
+    readings: dict[int, list[float]] = {}
+    for pattern in patterns:
+        for match in pattern.finditer(source):
+            value = _number_value(match)
+            if match.groupdict().get("percent"):
+                value /= 100
+            readings.setdefault(match.start(), []).append(value)
+    for start in sorted(readings):
+        denied = [value for value in readings[start] if value in deny]
+        if denied:
+            yield denied[0]
+
+
+def _prose_text(text: str) -> str:
+    """Return prose with the markup next to its numbers taken out."""
+    text = HTML_SPACE.sub(" ", text)
+    text = LATEX_THOUSANDS.sub(",", text)
+    return EMPHASIS_BY_DIGIT.sub("", text)
 
 
 def _pure_number(text: str) -> float | None:
@@ -609,14 +673,17 @@ class PythonLiterals(ast.NodeVisitor):
                     Literal(self.file, scope, node.value, line, node.lineno)
                 )
         elif isinstance(node.value, str):
-            for value in _numbers_in_text(node.value, NUMBER):
-                if value in self.deny:
-                    source = "\n".join(
-                        self.lines[node.lineno - 1 : node.end_lineno]
-                    ).strip()
-                    self.literals.append(
-                        Literal(self.file, scope, value, source, node.lineno)
-                    )
+            # A Python string can hold code, such as the Stata that
+            # export.py writes, or a format template, so it reads like
+            # browser code text: a comma ends a number, and a percent sign
+            # must touch it.
+            for value in _denied_numbers(node.value, CODE_NUMBERS, self.deny):
+                source = "\n".join(
+                    self.lines[node.lineno - 1 : node.end_lineno]
+                ).strip()
+                self.literals.append(
+                    Literal(self.file, scope, value, source, node.lineno)
+                )
 
 
 def _literal_deny(deny: DenyRule) -> DenyRule:
@@ -632,11 +699,16 @@ def _paper_deny(deny: DenyRule) -> DenyRule:
 def _text_literals(
     file: str,
     source: str,
-    deny: DenyRule,
     heading: re.Pattern[str],
-    numbers: tuple[re.Pattern[str], ...],
+    wrapped_percent: re.Pattern[str],
+    denied_in_line: Callable[[str], Iterable[float]],
 ):
-    """Yield denied numbers in text, read line by line with ``numbers``."""
+    """Yield denied numbers in text, read line by line.
+
+    ``denied_in_line`` yields the denied numbers in one line. A line whose
+    next line starts as ``wrapped_percent`` matches reads as if it ended in
+    "percent".
+    """
     scope = MODULE
     lines = source.splitlines()
     for line_number, line in enumerate(lines, 1):
@@ -645,11 +717,10 @@ def _text_literals(
             scope = match[1]
         following = lines[line_number] if line_number < len(lines) else ""
         scanned = line
-        if LINE_STARTS_WITH_PERCENT.match(following):
+        if wrapped_percent.match(following):
             scanned += " percent"
-        for value in _numbers_in_text(scanned, *numbers):
-            if value in deny:
-                yield Literal(file, scope, value, line.strip(), line_number)
+        for value in denied_in_line(scanned):
+            yield Literal(file, scope, value, line.strip(), line_number)
         if heading == JS_FUNCTION and line.rstrip() == "}":
             scope = MODULE
 
@@ -661,9 +732,32 @@ def _browser_code_literals(file: str, source: str, deny: DenyRule):
     scan also reads a comma-grouped token such as "$31,200" whole, since
     strings, templates and JSX text group thousands as prose does.
     """
+    literal_deny = _literal_deny(deny)
     return _text_literals(
-        file, source, _literal_deny(deny), JS_FUNCTION, CODE_NUMBERS
+        file,
+        source,
+        JS_FUNCTION,
+        LINE_STARTS_WITH_PERCENT,
+        lambda line: _denied_numbers(line, CODE_NUMBERS, literal_deny),
     )
+
+
+def _paper_line_numbers(line: str, deny: DenyRule):
+    """Yield the denied numbers in a line of the paper.
+
+    The line reads as prose, cell by cell in a Markdown table. A cell that
+    holds only a number reads like a JSON number, in percentage points,
+    since its table can give the unit in a column header.
+    """
+    literal_deny = _literal_deny(deny)
+    cells = line.split("|")
+    for cell in cells:
+        text = _prose_text(cell)
+        number = _pure_number(text) if len(cells) > 1 else None
+        if number is None:
+            yield from _denied_numbers(text, PROSE_NUMBERS, deny)
+        elif number in literal_deny:
+            yield number
 
 
 def _json_leaves(data, path: tuple = ()):
@@ -691,20 +785,18 @@ def _json_literals(file: str, data, deny: DenyRule):
     A JSON number, or a string or key that holds only a number, reads like
     a code literal, so 130 also counts as 1.3 in percentage points. Other
     strings and keys read as prose: a percentage needs a percent sign or
-    word.
+    word. Since a string can be a format template, a number with a space
+    before its percent sign also reads as a bare number.
     """
     literal_deny = _literal_deny(deny)
     for path, leaf, source in _json_leaves(data):
         if type(leaf) in (int, float):
             found = [leaf] if leaf in literal_deny else []
         elif isinstance(leaf, str):
-            number = _pure_number(leaf)
+            text = _prose_text(leaf)
+            number = _pure_number(text)
             if number is None:
-                found = [
-                    value
-                    for value in _numbers_in_text(leaf, NUMBER)
-                    if value in deny
-                ]
+                found = list(_denied_numbers(text, JSON_TEXT_NUMBERS, deny))
             else:
                 found = [number] if number in literal_deny else []
         else:
@@ -830,13 +922,14 @@ def _data_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
 
 
 def _paper_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
+    paper_deny = _paper_deny(deny)
     return list(
         _text_literals(
             PAPER,
             _read_source(PAPER, root),
-            _paper_deny(deny),
             MD_HEADING,
-            (NUMBER,),
+            PROSE_LINE_STARTS_WITH_PERCENT,
+            lambda line: _paper_line_numbers(line, paper_deny),
         )
     )
 
@@ -1060,7 +1153,7 @@ def test_scanners_flag_percent_and_multiplier_notation(tmp_path):
     jsx = _web_literals(deny, root)
     assert [literal.value for literal in jsx] == [130, 185, 1.3]
     # Prose reads a percentage only where a sign or word marks it, so the
-    # bare table number on the last line passes.
+    # 130 in the sentence on the last line, outside any table, passes.
     paper = _paper_literals(deny, root)
     assert [(literal.line, literal.value) for literal in paper] == [
         (1, 1.3),
@@ -1273,6 +1366,93 @@ def test_browser_code_scan_ends_numbers_at_commas(tmp_path, code, values):
     ]
 
 
+def test_python_strings_end_numbers_at_commas(tmp_path):
+    # The Stata that export.py writes can list values with no spaces, so a
+    # comma in a Python string ends a number, as it does in browser code.
+    root = _tree(
+        tmp_path,
+        {
+            "povcalc/export.py": (
+                "def generate_stata_do():\n"
+                "    return [\n"
+                '        "gen byte reduced = inrange(fpl_pct,130,185)",\n'
+                '        "gen byte medicare = inlist(age,65,66)",\n'
+                "    ]\n"
+            )
+        },
+    )
+    literals = _python_tree_literals(_deny_rule(), root)
+    assert [(literal.scope, literal.value) for literal in literals] == [
+        ("generate_stata_do", 130),
+        ("generate_stata_do", 185),
+        ("generate_stata_do", 65),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text, value",
+    [
+        ("Medicare starts at age 65 %s", 65),
+        ("Four-person guideline 32150 %d", 32150),
+        ("Gross limit 1.3 %(unit)s", 1.3),
+        ("AK ratio 1.2502 %s", 1.2502),
+    ],
+)
+def test_strings_read_numbers_before_format_directives(tmp_path, text, value):
+    # A space and a percent sign after a number can start a format
+    # directive rather than mark a percentage, so "65 %s" still holds 65.
+    root = _tree(
+        tmp_path,
+        {
+            "povcalc/messages.py": f"MESSAGE = {text!r} % note\n",
+            "povcalc/data/labels.json": json.dumps({"label": text}),
+        },
+    )
+    deny = _deny_rule()
+    python = _python_tree_literals(deny, root)
+    assert [literal.value for literal in python] == [value]
+    data = _data_literals(deny, root)
+    assert [literal.value for literal in data] == [value]
+
+
+def test_python_strings_deny_spaced_percentages_as_percentage_points():
+    # A Python string reads a spaced "130 %" as a bare 130, which the code
+    # rule denies as 1.3 in percentage points.
+    source = 'NOTE = "SNAP uses 130 % of the guideline"\n'
+    literals = _python_literals("povcalc/notes.py", source, _deny_rule())
+    assert [literal.value for literal in literals] == [130]
+
+
+@pytest.mark.parametrize(
+    "line, value",
+    [
+        ("const snapGrossPct = 130n;", 130),
+        ("const fpg4 = 32150n;", 32150),
+        ('const label = "SNAP 130pct FPL";', 1.3),
+    ],
+)
+def test_browser_code_scan_reads_bigints_and_glued_pct(tmp_path, line, value):
+    root = _tree(
+        tmp_path,
+        {
+            "web/src/components/Limits.jsx": (
+                f"export function Limits() {{\n  {line}\n}}\n"
+            )
+        },
+    )
+    literals = _web_literals(_deny_rule(), root)
+    assert [(literal.scope, literal.value) for literal in literals] == [
+        ("Limits", value)
+    ]
+
+
+def test_browser_code_scan_skips_numbers_inside_identifiers():
+    # Preset ids such as fpl_130pct_snap name a policy; the underscore
+    # before the digits keeps the scan from reading them.
+    source = 'const id = "fpl_130pct_snap";\nconst ordinal = "2nd";\n'
+    assert list(_browser_code_literals(APP, source, _deny_rule())) == []
+
+
 @pytest.mark.parametrize(
     "line",
     [
@@ -1298,19 +1478,78 @@ def test_browser_code_scan_reads_grouped_amounts_in_text(tmp_path, line):
     ]
 
 
-def test_paper_scan_keeps_thousands_separators(tmp_path):
-    # $31,200 is the 2024 HHS guideline for a family of four.
-    root = _tree(tmp_path, {PAPER: "Four people need $31,200 in 2024.\n"})
+@pytest.mark.parametrize("amount", ["$31,200", "$\\$31{,}200$", "\\$31\\,200"])
+def test_paper_scan_keeps_thousands_separators(tmp_path, amount):
+    # $31,200 is the 2024 HHS guideline for a family of four. LaTeX groups
+    # thousands with "{,}" in math or a "\," thin space.
+    root = _tree(tmp_path, {PAPER: f"Four people need {amount} in 2024.\n"})
     paper = _paper_literals(_deny_rule(), root)
     assert [literal.value for literal in paper] == [31200]
 
 
-def test_prose_scans_read_spaced_and_hyphenated_percentages(tmp_path):
+def test_paper_scan_reads_table_cells_that_hold_only_a_number(tmp_path):
+    # A table can give the unit in its column header, so a cell that holds
+    # only a number reads in percentage points, as a JSON number does.
+    table = (
+        "| Program | Income limit (% of guideline) |\n"
+        "|---|---:|\n"
+        "| SNAP gross income test | 130 |\n"
+        "| WIC and reduced-price school meals | **185** |\n"
+        "| Alaska threshold (% of contiguous) | 125 |\n"
+        "| Households in the sample | 2,130 |\n"
+        "\n"
+        "Table 130 lists sample sizes.\n"
+    )
+    root = _tree(tmp_path, {PAPER: table})
+    paper = _paper_literals(_deny_rule(), root)
+    assert [(literal.line, literal.value) for literal in paper] == [
+        (3, 130),
+        (4, 185),
+        (5, 125),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "BBCE raises the gross limit from 130 to 200 percent of FPG.",
+        "BBCE raises the gross limit to 130\N{EN DASH}200% of FPG.",
+        "BBCE gross limits run 130--200\\% of FPG.",
+    ],
+)
+def test_prose_scans_read_the_first_bound_of_a_percent_range(tmp_path, text):
+    # The percent word or sign after the second bound marks the first too.
+    root = _tree(
+        tmp_path,
+        {
+            PAPER: f"{text}\nSample sizes run from 130 to 200 households.\n",
+            "povcalc/data/notes.json": json.dumps({"note": text}),
+            "web/src/data/notes.json": json.dumps({"note": text}),
+        },
+    )
+    deny = _deny_rule()
+    for literals in (
+        _paper_literals(deny, root),
+        _data_literals(deny, root),
+        _web_literals(deny, root),
+    ):
+        assert [literal.value for literal in literals] == [1.3]
+
+
+def test_prose_scans_read_spaced_marked_up_and_wrapped_percentages(tmp_path):
     forms = [
         "SNAP applies the 130-percent gross income test.",
         "SNAP uses 130 % of the guideline.",
         "SNAP uses 130\\,\\% of the guideline.",
         "School meals use 185\N{THIN SPACE}% of it.",
+        "SNAP uses 130&nbsp;% of the guideline.",
+        "SNAP uses **130**% of the guideline.",
+        "SNAP uses **130** percent of the guideline.",
+        "SNAP uses _130_% of the guideline.",
+        "SNAP uses 130 pct of the guideline.",
+        # A wrapped line can leave the percent sign on the next line.
+        "SNAP's gross limit is 130\n% of the guideline.",
+        "SNAP's gross limit is 130\n\\% of the guideline.",
     ]
     root = _tree(
         tmp_path,
@@ -1322,15 +1561,17 @@ def test_prose_scans_read_spaced_and_hyphenated_percentages(tmp_path):
         },
     )
     deny = _deny_rule()
-    expected = [1.3, 1.3, 1.3, 1.85]
+    expected = [1.3, 1.3, 1.3, 1.85, *[1.3] * 7]
     paper = _paper_literals(deny, root)
     assert [literal.value for literal in paper] == expected
     data = _data_literals(deny, root)
     assert [literal.value for literal in data] == expected
     # Code keeps its own rule: a spaced percent sign there is a remainder,
-    # so the scan still reads 65, the Medicare age, as a bare number.
-    code = _browser_code_literals(APP, "const r = 65 % 10;\n", deny)
-    assert [literal.value for literal in code] == [65]
+    # even at the start of the next line, so the scan still reads 65, the
+    # Medicare age, as a bare number.
+    for source in ("const r = 65 % 10;\n", "const r = 65\n  % 10;\n"):
+        code = _browser_code_literals(APP, source, deny)
+        assert [literal.value for literal in code] == [65]
 
 
 def test_methods_json_holds_only_reviewed_method_choices():
