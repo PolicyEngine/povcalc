@@ -351,7 +351,7 @@ PRESETS: Dict[str, PovertyMeasure] = {
     ),
     "spm_ce_no_internet": PovertyMeasure(
         name="spm_ce_no_internet",
-        label="SPM Without Home Internet in CE Threshold (Pre-2021 Basket)",
+        label="SPM Without Home Internet in CE Threshold",
         **_after_tax_inkind_kwargs(ce_include_internet=False),
     ),
     "spm_reported_transfers": PovertyMeasure(

@@ -1,0 +1,58 @@
+name: Benchmarks
+
+# Rebuilds Table 7's administrative benchmarks and fails if the committed JSON
+# or paper table differ from the rebuild. The rebuild reads FNS and IRS sources
+# from the committed snapshots in data/admin_benchmark_sources/ and the rest
+# from checksum-pinned downloads, and runs when the benchmark files change.
+# The weekly upstream job reads USDA and IRS sources from the publishers
+# instead: it fails if a source cannot be read or parsed or if any value in the
+# rebuilt files changes (printed in Table 7 or not), and only warns when a
+# publisher replaced a file but the rebuilt files are identical.
+
+on:
+  pull_request:
+    paths:
+      - scripts/build_admin_benchmarks.py
+      - data/admin_benchmark_sources/**
+      - povcalc/data/admin_benchmarks_2024.json
+      - web/public/data/admin_benchmarks_2024.json
+      - web/public/data/summary.json
+      - paper/_generated/table7.md
+      - .github/workflows/benchmarks.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/build_admin_benchmarks.py
+      - data/admin_benchmark_sources/**
+      - povcalc/data/admin_benchmarks_2024.json
+      - web/public/data/admin_benchmarks_2024.json
+      - web/public/data/summary.json
+      - paper/_generated/table7.md
+      - .github/workflows/benchmarks.yml
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install -e ".[dev]"
+      - run: python scripts/build_admin_benchmarks.py --check
+
+  upstream:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install -e ".[dev]"
+      - run: python scripts/build_admin_benchmarks.py --check --live

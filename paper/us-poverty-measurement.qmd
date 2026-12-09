@@ -26,11 +26,12 @@ abstract: |
   2018 SPM; every rate except the 2018 SPM rounds to the published decimal),
   and six comparable Census marginal program-effect counts fall within 0.08M
   (five of six round to the published figure). `povcalc`'s public-use HIPM
-  approximation, built from 51-state ACA
-  SLCSP benchmarks with 65-age rating curves, the ACA 3-child cap, statutory
+  approximation, built from state-average ACA
+  SLCSP benchmarks, CMS age-rating curves, the ACA 3-child cap, statutory
   CMS Medicare Part B + Part D base premiums, actual `PHIP_VAL + PEMCPREM`
   premiums, statutory ACA OOP maximums, CMS Medicare Advantage OOP caps, and a
-  \$0 Medicaid/dual-eligible cap, comes within 0.20 pp of the rates in Census's
+  \$0 cap for Medicaid, CHIP, and other means-tested coverage, comes within
+  0.20 pp of the rates in Census's
   HIPM working papers for
   2022–2024 (14.20% vs. 14.0%, 14.72% vs. 14.8%, and 14.66% vs. 14.8%, rising
   to 14.75% in 2025; Census's 2023 working paper revised 2022 to 14.3%). Using both a 10-step sequential waterfall and a hybrid
@@ -46,9 +47,11 @@ abstract: |
   across the Census Tax Model (2018–2025), NBER TAXSIM 35 (2018–2025), and
   PolicyEngine US (`policyengine-us` 1.822.5 plus two later Maryland
   child-care-subsidy commits; 2021–2025 taxes and 2024–2025 transfers), while a
-  2024 comparison with administrative outlays shows gaps consistent with CPS
-  ASEC transfer underreporting, alongside a full-take-up simulation of five means-tested
-  programs.
+  2024 comparison with administrative totals finds CPS ASEC aggregates for
+  SNAP, WIC, SSI, and Social Security below those totals, gaps consistent
+  with underreported receipt that also include differences in timing,
+  coverage, and valuation the comparison does not measure, alongside a
+  full-take-up simulation of five means-tested programs.
 ---
 
 # Introduction
@@ -141,7 +144,8 @@ measure-specific field names in the core schema:
    SPM-unit expenses (`SPM_CAPWKCCXPNS`, `SPM_CHILDSUPPD`) strictly at the
    cohabiting-unit (`SPM_ID`) level in CPS ASEC, disabling cohabiting pooling
    automatically switches SNAP and LIHEAP to raw survey-reported household
-   dollars (`HFDVAL`/`HENGVAL`, allocated across sub-units) while temporarily
+   dollars (`HFDVAL`/`HENGVAL`, split across sub-units in proportion to their
+   members) while temporarily
    suspending `SPM_ID`-only fields—and restoring them cleanly when cohabiting
    pooling is re-enabled.
 2. **Cash and in-kind resources.** Individual toggles govern six cash transfer
@@ -157,16 +161,31 @@ measure-specific field names in the core schema:
    out-of-pocket expenses (MOOP, including Medicare Part B premiums `PEMCPREM`),
    capped or uncapped work and childcare expenses, and child support paid can
    be deducted independently. Health-inclusive accounting (HIPM) adds a
-   health insurance need ($\text{HIN}_u$: 51-state ACA age-40 SLCSP rated by
-   exact 65-age CMS 3:1, MA 2:1, DC, and NY/VT community-rating curves with the
-   statutory 45 CFR 147.102 3-child `<21` cap for non-elderly; annualized CMS
-   Medicare Part B standard monthly premium plus Part D national base
-   beneficiary premium for Medicare enrollees) to the threshold, and adds net
-   health insurance value ($\text{HIB}_u - \text{Prem}_u - \text{NonPremMOOP}_u^{\text{cap}}$,
-   where $\text{Prem}_u = \text{PHIP\_VAL} + \text{PEMCPREM}$, capped at
-   statutory IRS/HHS ACA individual OOP limits, CMS Medicare Advantage
-   mandatory in-network MOOP caps, or \$0 for Medicaid/dual-eligible enrollees)
-   to resources.
+   health insurance need ($\text{HIN}_u$: each state's ACA age-40 SLCSP, an
+   unweighted average of PolicyEngine US rating-area premiums taken to age 40
+   with the state's own age curve in AL, DC, MA, MN, MS, OR, and UT, CMS's
+   default 3:1 curve elsewhere, and the single-adult rate in NY and VT;
+   `povcalc` adjusts that benchmark to other ages with the default, MA, or DC
+   curve, not yet the AL, MN, MS, OR, or UT curve; replaces NY's and VT's
+   family tiers with per-person rates, charging the adult rate from age 21
+   and, under 21, NY's 0.412 child-only factor or VT's full adult rate; and
+   applies the 45 CFR 147.102 cap, which counts at most three children under
+   21 per family, to these per-person premiums within each SPM unit (or OPM
+   family unit), including the NY and VT approximation; plus the annualized
+   CMS Medicare Part B standard monthly premium and Part D national base
+   beneficiary premium for people aged 65 or older or reporting Medicare
+   coverage last year, `MCARE == 1`) to the threshold, and adds net health
+   insurance value ($\text{HIB}_u - \text{Prem}_u - \text{NonPremMOOP}_u^{\text{cap}}$,
+   where $\text{HIB}_u$ sums the full annual need of each person covered at
+   any time last year, `COV == 1`, including people covered for only part of
+   the year; $\text{Prem}_u = \text{PHIP\_VAL} + \text{PEMCPREM}$ in full; and
+   $\text{NonPremMOOP}_u^{\text{cap}}$ is non-premium MOOP,
+   `PMED_VAL + POTC_VAL`, deducted in full for the uninsured and capped for
+   each insured person at \$0 for anyone with Medicaid, CHIP, or other
+   means-tested coverage at any time last year, `MCAID == 1`, including dual
+   enrollees; otherwise at the CMS Medicare Advantage mandatory in-network
+   MOOP cap for people aged 65 or older or with Medicare, or the statutory
+   HHS ACA individual OOP limit for everyone else) to resources.
 5. **Modular thresholds, geography, scale, and inflation indexing.** Three
    threshold structures are supported: (a) the 1963 Orshansky 48-cell
    food-multiplier matrix [@orshansky1965counting], (b) the modular BLS CE
@@ -244,7 +263,7 @@ derive Census's resource or threshold inputs.
 | 2025 | 134,729 | 59,088 | 55,401 | 0 | 0 | 0 | 0 |
 | **Total** | **1,221,587** | — | — | **0** | **0** | **0** | **0** |
 
-: Table 1: Row-by-row CPS ASEC public-use microdata reconstruction audit (2018–2025). \*In 2020, 3 of 163,543 persons have `opm_ftotval < opm_fpovcut` while `PERLIS == 2` due to public-use `INT_VAL` disclosure rounding (0 arithmetic mismatches).
+: Row-by-row CPS ASEC public-use microdata reconstruction audit (2018–2025). \*In 2020, 3 of 163,543 persons have `opm_ftotval < opm_fpovcut` while `PERLIS == 2` due to public-use `INT_VAL` disclosure rounding (0 arithmetic mismatches). {#tbl-row-checks}
 
 ## BLS CE threshold formula parity and browser engine parity
 
@@ -337,7 +356,7 @@ Bureau *Poverty in the United States* P60 reports [@census2019p60266;
 | 2023 HIPM (All persons)* | Census SEHSD-WP-2024-24 | 14.8% | 14.72% | -0.08 pp |
 | 2022 HIPM (All persons)* | Census SEHSD-WP2024-05 | 14.0% | 14.20% | +0.20 pp |
 
-: Table 2: External validation of `povcalc` CPS ASEC outputs (2018–2025) against published Census Bureau reports and working papers. Marginal-effect rows compare the change in the number of people in poverty when Census or `povcalc` removes one element. †Census removes the EITC and the refundable CTC jointly; `povcalc` sums their separate effects, which Census notes do not add up to the combined estimate [@census2026poverty2025], so the agreement counts in the text exclude this row. \*HIPM rows use `povcalc`'s public-use HIPM approximation: 51-state ACA SLCSP benchmarks, 65-age curves (default, NY/VT, MA, DC), the statutory ACA 3-child rating cap, statutory CMS Medicare Part B + Part D base premiums, actual `PHIP_VAL + PEMCPREM` premiums, statutory ACA OOP maximums, CMS Medicare Advantage in-network OOP caps, and a \$0 Medicaid/dual-eligible OOP cap. The 2018 SPM benchmark is the 12.8% in Census's corrected P60-268; Census's 2023 HIPM paper revised 2022 HIPM to 14.3% (-0.10 pp vs. `povcalc`).
+: External validation of `povcalc` CPS ASEC outputs (2018–2025) against published Census Bureau reports and working papers. Marginal-effect rows give the number of people in SPM poverty with one element minus the number after Census or `povcalc` removes it, so a negative value means the element lowers the count. †Census removes the EITC and the refundable CTC jointly; `povcalc` sums their separate effects, which Census notes do not add up to the combined estimate [@census2026poverty2025], so the agreement counts in the text exclude this row. \*HIPM rows use `povcalc`'s public-use HIPM approximation: 51-state ACA SLCSP benchmarks, age-40 benchmarks adjusted to other ages by the default, MA, or DC curve, per-person NY and VT rates in place of their family tiers, the statutory ACA 3-child rating cap (applied to the NY and VT approximation too), statutory CMS Medicare Part B + Part D base premiums, actual `PHIP_VAL + PEMCPREM` premiums, statutory ACA OOP maximums, CMS Medicare Advantage in-network OOP caps, and a \$0 OOP cap for Medicaid, CHIP, and other means-tested coverage (`MCAID == 1`). The 2018 SPM benchmark is the 12.8% in Census's corrected P60-268; Census's 2023 HIPM paper revised 2022 HIPM to 14.3% (-0.10 pp vs. `povcalc`). {#tbl-external}
 
 Every headline OPM and SPM rate across 2018–2025 falls within 0.07 pp of the
 rates in each year's own Census P60 report (P60-266 through P60-290, with
@@ -362,11 +381,15 @@ benchmarks.
 Comparing 2018 through 2025 on CPS ASEC requires accounting for five documented
 statistical breaks:
 
-1. **Pre-2021 ITWG thresholds (2018–2019 Published) vs. 2019 Revised–2025:**
-   The 2018 and 2019 CPS ASEC PUMFs embed pre-2021 ITWG thresholds (30th–36th
-   percentile FCSU without internet or in-kind benefits) and pre-2021
-   work-expense estimates, whereas 2020–2024 reflect the 2021 ITWG revision
-   (0.83 share) and 2025 reflects the July 2026 BLS 0.82-share correction.
+1. **Original-method thresholds (2018–2019 Published) vs. 2019 Revised–2025:**
+   The CPS ASEC PUMFs for reference years 2018 and 2019 (survey years 2019
+   and 2020) embed thresholds from BLS's original
+   method (30th–36th percentile FCSU, without internet and with SNAP as the only
+   in-kind benefit) and
+   the earlier work-expense estimates, whereas 2020–2024 reflect the revisions
+   the SPM ITWG approved in September 2020 and BLS first applied to the 2020
+   thresholds (0.83 share) [@bls2026spmthresholds], and 2025 reflects the July
+   2026 BLS 0.82-share correction.
    `povcalc` provides both the as-published SPM series (**12.73%** in 2018,
    **11.71%** in 2019, **9.13%** in 2020, **7.77%** in 2021, **12.39%** in
    2022, **12.93%** in 2023–2024, **13.11%** in 2025) and a **Harmonized
@@ -385,17 +408,16 @@ statistical breaks:
    [@rothbaum2020covid]. Adding reference year **2018** (fielded March 2019,
    under the same redesigned processing system) provides a pre-pandemic
    baseline free of March 2020 lockdown nonresponse, although its published
-   thresholds, like 2019's, follow the pre-2021 ITWG method (break 1).
+   thresholds, like 2019's, follow BLS's original method (break 1).
 3. **2020 Census population controls:** Implemented beginning in RY2021.
 4. **October 2025 CPI-U annual average:** BLS's 2025 CPI-U annual index
    reflects the 11-month published average due to the October 2025 federal data
    gap.
 5. **Sampling uncertainty:** This release reports point estimates without
-   160-replicate SDR margins of error (`REPWT1`–`REPWT160`). Typical Census P60
-   90% MOEs are roughly ±0.2–0.3 pp overall and ±0.6–1.2 pp for race/ethnicity
-   subgroups; small subgroup gaps (such as 2025 SPM Hispanic 20.03% vs. Black
-   non-Hispanic 19.77%) are not statistically distinguishable without
-   replicate-weight standard errors.
+   160-replicate SDR margins of error (`REPWT1`–`REPWT160`), so small subgroup
+   gaps (such as 2025 SPM Hispanic 20.03% vs. Black non-Hispanic 19.77%) may
+   not be statistically significant; testing them requires replicate-weight
+   standard errors.
 
 # Key empirical findings (2018–2025)
 
@@ -434,19 +456,19 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
 | SPM threshold (CE + tenure + geoadj) | +3.75 pp | **+2.10 pp** | **+2.08 pp** | **+2.15 pp** | **+2.72 pp** |
 | **Total (SPM minus OPM)** | **+2.91 pp** | **+1.95 pp** | **+1.66 pp** | **+6.70 pp** | **+10.08 pp** |
 
-: Table 3: Hybrid domain-first + 64-coalition Shapley attribution of the 2025 OPM–SPM level gap and 2018–2025, 2019–2025, and 2021–2025 trend divergences.
+: Hybrid domain-first + 64-coalition Shapley attribution of the 2025 OPM–SPM level gap and 2018–2025, 2019–2025, and 2021–2025 trend divergences. {#tbl-decomposition}
 
 - **Pre-pandemic 2018–2025 and 2019–2025:** The SPM threshold block's Shapley
   contribution rises by **+2.10 pp** over 2018–2025 and **+2.08 pp** over
   2019–2025 (**+2.53 pp** and **+2.47 pp** for children), more than the whole
   pre-pandemic-to-2025 SPM–OPM divergence (+1.95 pp from 2018; +1.66 pp from
   2019). Because this difference also reflects shifts in the income
-  distribution near the thresholds and, for 2018–2019, the pre-2021 threshold
+  distribution near the thresholds and, for 2018–2019, BLS's original threshold
   method, the anchored result gives a more direct test of real threshold
   growth: holding the 2019 SPM threshold fixed in real CPI-U terms turns the
   2019–2025 SPM trend from a +1.40 pp rise into a **-1.46 pp decline**
   (11.71% to **10.25%**). The anchored series starts from the as-published
-  2019 threshold, which also follows the pre-2021 method, so its gap from the
+  2019 threshold, which also follows the original method, so its gap from the
   official SPM trend carries that method change too (2019: 11.71% as
   published vs. 11.59% harmonized). Starting from 2018 gives nearly the same
   block change, so March 2020 nonresponse does not drive the result. The gap
@@ -487,7 +509,7 @@ indices uprated from both 2019 and 2021 bases.
 | CPI Medical Care (sub-index) | 9.23% | 8.83% | 9.30% | 9.15% |
 | FCSUti composite CPI (approximation; spm-calculator fixed weights) | 10.47% | 10.74% | 10.49% | 11.10% |
 
-: Table 4: Sensitivity of 2025 US poverty rates (OPM and Anchored SPM) to choice of inflation index uprated from 2019 and 2021 bases. `spm-calculator` 1.1.0 builds the FCSUti composite from five CPI-U series (food and beverages, apparel, shelter, fuels and utilities, and telephone services; no internet) with fixed weights, so it approximates an FCSUti price index rather than reproducing a BLS series.
+: Sensitivity of 2025 US poverty rates (OPM and Anchored SPM) to choice of inflation index uprated from 2019 and 2021 bases. `spm-calculator` 1.1.0 builds the FCSUti composite from five CPI-U series (food and beverages, apparel, shelter, fuels and utilities, and telephone services; no internet) with fixed weights, so it approximates an FCSUti price index rather than reproducing a BLS series. {#tbl-sensitivity}
 
 Switching from CPI-U to chained CPI-U trims 2025 poverty by -0.15 pp on OPM
 and -0.27 pp on 2019-anchored SPM; switching to BEA PCE trims it by **-0.32 pp**
@@ -504,7 +526,8 @@ approximate FCSUti composite), 2025 OPM spans 7.95% (CPI Telephone) to 11.22%
 
 ## Demographic, geographic, health-inclusive, and 3-year state profiles
 
-Table 5 partitions **100 percent** of the 2025 CPS ASEC population into five
+Table 5 partitions **100 percent** of the CPS ASEC population for reference
+year 2025 (survey year 2026) into five
 mutually exclusive race/ethnicity groups—adding **AIAN / NHPI / Multiracial
 (non-Hispanic)** alongside White, Black, Hispanic, and Asian—plus metropolitan
 vs. non-metropolitan status (`GTMETSTA`), poverty depth, and FGT(1) gap across
@@ -518,16 +541,19 @@ five measures.
 | Anchored SPM (2019, CPI-U) | 10.25% | 7.42% | 15.34% | 15.36% | 9.66% | 9.65% | 10.38% | 9.48% | 3.79% | 35.46% | 4.47% |
 | Health-Inclusive (HIPM) | 14.75% | 10.02% | 21.70% | 24.27% | 13.11% | 14.39% | 14.95% | 13.67% | 3.45% | 53.23% | 4.71% |
 
-: Table 5: Complete 2025 US poverty rates by 5-group race/ethnicity, metro/non-metro status, poverty depth, and FGT(1) gap across five measures (CPS ASEC). Small gaps between subgroups (e.g., SPM Hispanic 20.03% vs. Black NH 19.77%) lie within CPS ASEC sampling error.
+: Complete 2025 US poverty rates by 5-group race/ethnicity, metro/non-metro status, poverty depth, and FGT(1) gap across five measures (CPS ASEC survey year 2026). This paper reports no standard errors, so it does not test small differences between subgroups, such as the SPM rates for Hispanic (20.03%) and Black non-Hispanic (19.77%) people. The metro and non-metro columns omit people whose metropolitan status the public-use file does not identify. {#tbl-race}
 
 Three patterns stand out:
 
-1. **Geographic rent adjustment flips the urban–rural gradient:** Under OPM,
+1. **The metropolitan–non-metropolitan gap reverses between OPM and SPM:**
+   Under OPM,
    non-metropolitan poverty (13.25%) exceeds metropolitan poverty (9.72%) by
-   +3.53 pp. Under SPM, geographic housing adjustments reverse the gap to
-   13.30% metro vs. 12.12% non-metro—lifting Hispanic (+6.12 pp) and Asian
-   non-Hispanic (+5.10 pp) poverty while leaving AIAN/NHPI/Multi (NH) nearly
-   unchanged (12.66% to 12.72%).
+   3.53 pp; under SPM, metropolitan poverty (13.30%) exceeds non-metropolitan
+   poverty (12.12%). The SPM changes resources, thresholds, and the
+   geographic housing adjustment at once, so this comparison does not isolate
+   the adjustment's effect. Moving from OPM to SPM raises Hispanic (+6.12 pp)
+   and Asian non-Hispanic (+5.10 pp) poverty most and leaves AIAN/NHPI/Multi
+   (NH) nearly unchanged (12.66% to 12.72%).
 2. **Health inclusion concentrates poverty among the uninsured while lowering
    deep poverty:** Under `povcalc`'s public-use HIPM approximation, 2025
    headline poverty is **14.75%**
@@ -544,12 +570,12 @@ Three patterns stand out:
    and DC (15.63%), and the lowest in Maine (6.72%), Nebraska (7.51%),
    Wisconsin (7.85%), South Dakota (7.96%), and New Hampshire (7.96%).
 
-## Cross-model tax comparison and transfer underreporting audit
+## Cross-model tax comparison and administrative benchmarks
 
 Table 6 compares 2018–2025 SPM rates across tax models and transfer regimes on
 CPS ASEC, and Table 7 compares 2024 aggregate weighted program dollars (\$B)
-with FY2024 administrative outlays (for EITC and ACTC, IRS refundable credit
-outlays [@irs2024afr]).
+with administrative totals for the periods shown (for EITC and ACTC, FY2024
+IRS refundable credit outlays [@irs2024afr]).
 
 | Year | CPS Reported Dollars Only | CPS Reported Receipt (Official SPM) | CPS + TAXSIM 35 Taxes | CPS + PE US Taxes (2021–2025) | CPS + PE US Taxes & Full-Take-up Transfers (2024–2025) |
 |---:|---:|---:|---:|---:|---:|
@@ -562,21 +588,9 @@ outlays [@irs2024afr]).
 | 2024 | 14.04% | 12.93% | 12.88% | 12.96% | 11.95% |
 | 2025 | 14.11% | 13.11% | 13.01% | 13.09% | 12.31% |
 
-: Table 6: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (where all 50 states + DC have income tax schedules validated against TAXSIM) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible, and passes through CPS ASEC housing subsidies, LIHEAP, and broadband.
+: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (where all 50 states + DC have income tax schedules validated against TAXSIM) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible, and passes through CPS ASEC housing subsidies, LIHEAP, and broadband. {#tbl-crossmodel}
 
-| 2024 Program | CPS ASEC Estimates | PE US Simulated (CPS) | FY2024 Admin Benchmark |
-|---|---:|---:|---:|
-| SNAP | \$44.4B | \$69.2B | ~\$94.0B |
-| SSI | \$58.7B | \$56.0B | ~\$60.5B |
-| TANF / Cash PA | \$7.6B | \$14.0B | ~\$8.0B |
-| WIC | \$3.2B | \$7.5B | ~\$5.2B |
-| School Meals | \$23.3B | \$24.1B | ~\$17.5B |
-| Housing Subsidies (capped) | \$33.6B | \$33.6B | ~\$55.0B |
-| EITC | \$42.8B | \$42.1B | \$60.0B |
-| Refundable CTC (ACTC) | \$21.8B | \$22.0B | \$26.2B |
-| Social Security | \$1,226.3B | \$1,226.3B | ~\$1,450.0B |
-
-: Table 7: 2024 aggregate weighted program dollars (\$B) in CPS ASEC (reported receipt; EITC and ACTC from the Census Tax Model), PolicyEngine US simulated on CPS ASEC inputs (SNAP, SSI, TANF, WIC, and school meals at full take-up among units PolicyEngine US models as eligible; EITC and ACTC computed; CPS housing subsidies and Social Security passed through unchanged), and FY2024 administrative outlays. Outlays are approximate except for EITC and ACTC, which are FY2024 refundable credit outlays (payments in excess of tax liability) from the IRS FY2024 Agency Financial Report [@irs2024afr]. The CPS ASEC EITC and ACTC values are Census Tax Model estimates of total credits, not survey reports; IRS statistics put total EITC for tax year 2024 at \$70.6B [@irs2026eitcstats].
+{{< include _generated/table7.md >}}
 
 1. **Tax models agree tightly:** Across 2018–2025, NBER TAXSIM 35 tracks the
    Census Tax Model within 0.05–0.11 pp in every year except 2021 (+0.27 pp,
@@ -588,12 +602,44 @@ outlays [@irs2024afr]).
    dollars only (`HFDVAL`/`HENGVAL`) to 13.11% under Census SPM reported
    receipt down to 12.31% under full take-up among units PolicyEngine US
    models as eligible.
-3. **Survey underreporting remains substantial on CPS ASEC:** In Table 7, CPS
-   ASEC totals come to roughly half of administrative SNAP (\$44.4B vs.
-   ~\$94B) and 85% of Social Security (\$1,226.3B vs. ~\$1,450B), in line with
-   linked survey and administrative records showing that surveys underreport
-   transfer receipt [@meyer2019underreporting]. The Census Tax Model's EITC
-   (\$42.8B) comes to about 61% of tax-year 2024 total EITC (\$70.6B).
+3. **CPS ASEC totals for SNAP, WIC, SSI, and Social Security fall short of
+   administrative totals:** In Table 7, CPS ASEC totals come to under half of
+   SNAP benefits (\$44.4B vs. \$93.5B), about two-thirds of WIC food costs
+   (\$3.2B vs. \$4.9B), 93% of SSI payments (\$58.7B vs. \$63.1B), and 85% of
+   Social Security benefits paid in the 50 states and DC (\$1,226.3B vs.
+   \$1,450.0B). These are aggregate gaps, not measured underreporting rates,
+   and the comparison does not estimate how much of each gap differences in
+   timing, coverage, and valuation account for. Matching the administrative
+   totals to the CPS ASEC universe would narrow some gaps: removing U.S.
+   territories, which account for 0.2% of SNAP benefits and 3.5% of WIC food
+   costs [@usda2026snap; @usda2026wicstates], from USDA's totals, and removing
+   benefits paid to nursing-home residents, whom the CPS ASEC universe
+   excludes, from SSA's Social Security total. Other adjustments would widen gaps: SNAP benefits came to \$95.0B in
+   calendar 2024, the CPS ASEC reference year, against \$93.5B in fiscal 2024;
+   SSA's SSI total omits state-administered supplements, which the CPS ASEC
+   question does not exclude; and the CPS ASEC asks no WIC amount, so Census
+   gives each recipient in a household that reported WIC at any time in 2024
+   twelve months of the state's average monthly food cost per participant, an
+   assumption that, if anything, raises the CPS total. The shortfalls are
+   consistent with linked survey and administrative records showing that the
+   CPS understates transfer dollars [@meyer2019underreporting]. School meals
+   run the other way. The CPS ASEC asks how many children usually ate a
+   complete school lunch, how many received it free or at a reduced price, and
+   whether anyone in the household received Summer EBT, but no dollar amount.
+   Census values each such child's lunches at the USDA reimbursement rate plus
+   commodity value for every school day and imputes the 2024 Summer EBT
+   benefit, \$120 per child, for households that report Summer EBT but not
+   SNAP in states Census treats as participating, including Oklahoma, where
+   three tribal nations participated though the state did not
+   [@census2025p60287; @shrider2023schoollunch]. The resulting \$23.3B
+   exceeds federal cash payments for school lunches, snacks, and breakfasts
+   combined (\$22.0B), although Census assigns no value to breakfasts or
+   snacks. National School Lunch Program cash payments plus that program's
+   commodity costs, \$17.8B [@usda2026nslp], come closer to the CPS ASEC
+   concept: they leave out breakfasts and count commodities, but they still
+   include afterschool snacks and exclude Summer EBT. The Census Tax Model's
+   estimate of the full EITC (\$42.8B) comes to about 61% of the \$70.6B in
+   EITC that IRS counts on tax-year 2024 returns [@irs2026eitcstats].
    Simulating SNAP, SSI, TANF, WIC,
    and school meals at full take-up among units PolicyEngine US models as
    eligible gives an eligibility scenario, not a strict upper bound: it imputes
@@ -632,22 +678,33 @@ every capability of `povcalc` directly in the browser without a server backend:
   where rounded `INT_VAL` falls below `FPOVCUT` while `PERLIS == 2`). Adding
   160-replicate SDR standard errors (`REPWT1`–`REPWT160`) is planned for a
   future release.
-- **HIPM geographic granularity:** Public-use CPS ASEC suppresses county codes
-  for ~40% of households and omits sub-annual coverage months on `COV == 1`;
-  `povcalc` uses 51-state ACA age-40 SLCSP benchmarks, exact 65-age
-  curves, the statutory 3-child (`<21`) cap, statutory CMS Medicare Part B +
+- **HIPM geography and coverage timing:** Public-use CPS ASEC suppresses county codes
+  for over half of households and flags part-year coverage (`COV_CYR`,
+  `MCAID_CYR`) without coverage months;
+  `povcalc` uses state-level ACA age-40 SLCSP benchmarks (unweighted
+  averages of rating-area premiums, taken to age 40 with the state's own age
+  curve where it has one or CMS's default curve otherwise; New York and
+  Vermont use the single-adult rate), CMS's default age curve or the
+  Massachusetts or DC curve at other ages (the Alabama, Minnesota,
+  Mississippi, Oregon, and Utah curves so far set only those states' age-40
+  benchmarks), per-person rates in place of New York's and Vermont's family
+  tiers (the adult rate from age 21; under 21, New York's 0.412 child-only
+  factor or Vermont's full adult rate), the statutory 3-child (`<21`) cap within each SPM unit (or OPM family unit), which it also applies to the New York and Vermont approximation, statutory CMS Medicare Part B +
   Part D base premiums, actual `PHIP_VAL + PEMCPREM` premiums, statutory ACA
-  OOP maximums, CMS Medicare Advantage OOP caps, and \$0 Medicaid/dual-eligible
-  caps—staying within 0.20 pp of Census's public HIPM working papers (which
+  OOP maximums, CMS Medicare Advantage OOP caps, and \$0 caps for Medicaid,
+  CHIP, and other means-tested coverage—staying within 0.20 pp of Census's public HIPM working papers (which
   link rating-area benchmark plans at the lowest public-use geography: county,
   metro, state) across 2022–2024 (0.08–0.14 pp against Census's revised
-  2022–2024 series). This public-use HIPM approximation departs from Census's
-  HIPM in three ways: state rather than rating-area SLCSP geography; a Medicare
-  need equal to the Part B standard premium plus the Part D base beneficiary
-  premium (\$2,512.80 in 2024) instead of Census's average government
-  contribution to Medicare (\$17,786 in 2024) plus a drug plan; and a benefit
-  equal to need for every insured person, where Census assigns zero value to
-  unsubsidized coverage [@creamer2025hipm2024]. The 0.20 pp agreement
+  2022–2024 series). Key differences between this public-use HIPM
+  approximation and Census's HIPM include state rather than rating-area SLCSP
+  geography; a Medicare need equal to the Part B standard premium plus the
+  Part D base beneficiary premium (\$2,512.80 in 2024) instead of Census's
+  average government contribution to Medicare (\$17,786 in 2024) plus a drug
+  plan; a full-year benefit equal to need for everyone covered at any time in
+  the year, where Census assigns zero value to unsubsidized coverage and
+  part-year benefits to people with Medicaid for only part of the year; and
+  premiums subtracted in full, where Census caps out-of-pocket premium
+  spending [@creamer2025hipm2024]. The 0.20 pp agreement
   therefore compares different methods; it does not replicate Census's
   estimates.
 - **PolicyEngine US CPS overlay inputs:** Because public-use CPS ASEC does not
@@ -668,7 +725,7 @@ every capability of `povcalc` directly in the browser without a server backend:
   on a current release may change the PolicyEngine US columns in Tables 6
   and 7.
 - **Future extensions:** Extending exact CPS ASEC ingestion to earlier
-  fixed-width releases (2014–2017), integrating ACS owner-cost and DOL
+  fixed-width releases (reference years 2014–2017), integrating ACS owner-cost and DOL
   childcare-price inputs to support a microdata-backed Principal Poverty
   Measure [@nasem2023ppm], and integrating administratively calibrated
   multi-survey populations once housing-subsidy imputation is complete.

@@ -50,10 +50,10 @@ const STARTING_CARDS = [
     kind: "top",
     title: "Health-Inclusive Poverty (HIPM)",
     description:
-      "povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health insurance need to the threshold and net health insurance value to resources instead of subtracting MOOP.",
+      "povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health insurance need to the threshold and net health insurance value to resources in place of the SPM's MOOP deduction.",
     info: {
       concept: "Korenman–Remler / Census SEHSD framework treating health insurance as both a basic need in the threshold and a resource for the insured.",
-      method: "State-level ACA SLCSP for 51 jurisdictions (65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap), statutory CMS Medicare Part B+D base premiums, actual PHIP_VAL+PEMCPREM premiums, the statutory ACA OOP max and CMS MA OOP cap, and $0 Medicaid cap. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, and zero value for unsubsidized coverage. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024).",
+      method: "State-level ACA SLCSP for 51 jurisdictions (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; statutory 3-child <21 cap, applied to the NY and VT approximation too), statutory CMS Medicare Part B+D base premiums for 65+/Medicare, a full-year benefit for anyone insured during the year, actual PHIP_VAL+PEMCPREM premiums, and non-premium MOOP in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA OOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024).",
     },
   },
   {
@@ -545,7 +545,7 @@ export function Wizard({
                 selected={dataset === "cps"}
                 title="CPS ASEC public-use microdata (2018–2025)"
                 badge="Default"
-                description="Census Bureau Annual Social and Economic Supplement (~144k persons/yr, 0 row-level PUMF mismatches). Supports survey-reported benefits, Census Tax Model, NBER TAXSIM 35, and PolicyEngine US overlays."
+                description="Census Bureau Annual Social and Economic Supplement (135k–180k persons a year, 0 arithmetic mismatches). Supports survey-reported benefits, Census Tax Model, NBER TAXSIM 35, and PolicyEngine US overlays."
                 info={{
                   concept: "Official Census Bureau annual income and poverty survey (March CPS ASEC, survey years 2019–2026).",
                   method: "SHA-256 verified public-use CSV files (1,221,587 rows); OPM and SPM poverty status recomputed from the public-use person, family, household, and SPM unit columns with 0 arithmetic mismatches.",
@@ -923,7 +923,7 @@ export function Wizard({
                   description="povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction)."
                   info={{
                     concept: "Korenman–Remler / Census SEHSD Health-Inclusive Poverty Measure: values health insurance coverage in resources and adds basic coverage need to the threshold.",
-                    method: "51-state ACA SLCSP age-40 premiums rated by 65-age CMS + MA/DC/NY/VT curves (statutory 3-child <21 cap); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP capped at statutory ACA OOP max, CMS MA MOOP cap, or $0 for Medicaid. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, and zero value for unsubsidized coverage. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for ~40% of CPS PUMF.",
+                    method: "51-state ACA SLCSP age-40 premiums, adjusted to other ages by CMS's default curve or the MA or DC curve, with per-person NY and VT rates in place of family tiers (statutory 3-child <21 cap, applied to the NY and VT approximation too); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; a full-year benefit for anyone insured during the year; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP, in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA MOOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for over half of CPS ASEC public-use households.",
                   }}
                   onClick={() => {
                     const nextOn = !(
@@ -1097,7 +1097,7 @@ export function Wizard({
                   <InfoTip
                     title="Equivalence scale"
                     concept="Adjusts the 2-adult, 2-child reference threshold for sharing-unit size and adult/child composition."
-                    method="Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 48-cell family matrix uses official Census OPM matrices. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person uses HHS FPL increments."
+                    method="Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 48-cell family matrix uses official Census OPM matrices. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds a fixed 0.35 per extra person, near the HHS FPL increment-to-base ratio (0.347 to 0.358 in 2018 to 2025)."
                   />
                 </label>
                 <PeSelect

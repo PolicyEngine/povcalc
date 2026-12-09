@@ -246,6 +246,13 @@ HOUSEHOLD_COLUMNS: Tuple[str, ...] = (
 )
 
 
+# ACA family rating (45 CFR 147.102): premiums count at most three covered
+# children under age 21. The paper and Explorer state both limits;
+# tests/test_admin_benchmarks.py checks that their copy matches these values.
+ACA_CHILD_AGE_LIMIT = 21
+ACA_RATED_CHILDREN_CAP = 3
+
+
 def default_cache_dir() -> Path:
     """Return CPS ASEC zip cache directory (reuses spm-calculator cache)."""
     env = os.environ.get("POVCALC_CPS_CACHE") or os.environ.get(
@@ -561,7 +568,7 @@ def assemble_asec_microdata(
     ).astype(np.int64)
 
     # Health-Inclusive Poverty Measure (HIPM) health-insurance need & benefit
-    # using 51-state ACA SLCSP benchmarks + NY/VT/MA/DC statutory curves + ACA 3-child (<21) cap
+    # using 51-state ACA SLCSP benchmarks + MA/DC age curves + per-person NY/VT rates + ACA 3-child (<21) cap
     # and statutory CMS Medicare Part B + Part D base premiums + CMS MA in-network MOOP caps
     hipm_cfg = load_hipm_benchmarks()
     yr_cfg = hipm_cfg["years"][str(reference_year)]
@@ -580,17 +587,18 @@ def assemble_asec_microdata(
         aca_person_annual,
     )
 
-    # Enforce statutory ACA 3-child rating cap (45 CFR 147.102): at most 3 non-Medicare
-    # children under age 21 per sharing unit are rated in ACA premium benchmarks.
+    # Enforce statutory ACA 3-child rating cap (45 CFR 147.102): at most
+    # ACA_RATED_CHILDREN_CAP non-Medicare children under ACA_CHILD_AGE_LIMIT per
+    # sharing unit are rated in ACA premium benchmarks.
     def _apply_aca_3child_cap(
         hin_raw: np.ndarray, unit_ids: pd.Series
     ) -> np.ndarray:
-        is_aca_child = (~is_medicare) & (age_arr < 21)
+        is_aca_child = (~is_medicare) & (age_arr < ACA_CHILD_AGE_LIMIT)
         if not is_aca_child.any():
             return hin_raw
         capped = hin_raw.copy()
         child_idx = np.flatnonzero(is_aca_child)
-        # Sort by unit_id asc, hin_raw desc so the 3 highest-rated children are kept
+        # Sort by unit_id asc, hin_raw desc so the highest-rated children are kept
         order = np.lexsort(
             (-hin_raw[child_idx], unit_ids.to_numpy()[child_idx])
         )
@@ -601,7 +609,7 @@ def assemble_asec_microdata(
             first_pos, np.diff(np.append(first_pos, len(sorted_u)))
         )
         ranks = np.arange(len(sorted_u)) - group_starts
-        drop_idx = sorted_idx[ranks >= 3]
+        drop_idx = sorted_idx[ranks >= ACA_RATED_CHILDREN_CAP]
         capped[drop_idx] = 0.0
         return capped
 
@@ -611,8 +619,9 @@ def assemble_asec_microdata(
     person_hib_opm = np.where(is_insured, person_hin_opm, 0.0)
 
     # Non-premium MOOP (PMED_VAL + POTC_VAL), capped per insured person at statutory
-    # annual ACA OOP max ($7,900-$9,450), statutory CMS Medicare Advantage in-network
-    # MOOP cap ($6,700-$9,350), or $0 for Medicaid / dual-eligible enrollees (MCAID == 1)
+    # annual ACA OOP max ($7,350-$9,450), statutory CMS Medicare Advantage in-network
+    # MOOP cap ($6,700-$9,350), or $0 for Medicaid, CHIP, or other means-tested
+    # coverage (MCAID == 1)
     moop_cap_noneld = float(yr_cfg["aca_oop_max_individual"])
     moop_cap_mcare = float(yr_cfg["medicare_ma_moop_cap_individual"])
     person_nonprem_moop = out["PMED_VAL"].to_numpy(dtype=np.float64) + out[

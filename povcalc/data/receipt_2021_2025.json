@@ -7403,7 +7403,7 @@
       },
       "spm_ce_no_internet": {
         "name": "spm_ce_no_internet",
-        "label": "SPM Without Home Internet in CE Threshold (Pre-2021 Basket)",
+        "label": "SPM Without Home Internet in CE Threshold",
         "reference_year": 2018,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -8239,7 +8239,7 @@
       },
       "spm_ce_no_internet": {
         "name": "spm_ce_no_internet",
-        "label": "SPM Without Home Internet in CE Threshold (Pre-2021 Basket)",
+        "label": "SPM Without Home Internet in CE Threshold",
         "reference_year": 2019,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -9075,7 +9075,7 @@
       },
       "spm_ce_no_internet": {
         "name": "spm_ce_no_internet",
-        "label": "SPM Without Home Internet in CE Threshold (Pre-2021 Basket)",
+        "label": "SPM Without Home Internet in CE Threshold",
         "reference_year": 2020,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -9911,7 +9911,7 @@
       },
       "spm_ce_no_internet": {
         "name": "spm_ce_no_internet",
-        "label": "SPM Without Home Internet in CE Threshold (Pre-2021 Basket)",
+        "label": "SPM Without Home Internet in CE Threshold",
         "reference_year": 2021,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -10747,7 +10747,7 @@
       },
       "spm_ce_no_internet": {
         "name": "spm_ce_no_internet",
-        "label": "SPM Without Home Internet in CE Threshold (Pre-2021 Basket)",
+        "label": "SPM Without Home Internet in CE Threshold",
         "reference_year": 2022,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -11583,7 +11583,7 @@
       },
       "spm_ce_no_internet": {
         "name": "spm_ce_no_internet",
-        "label": "SPM Without Home Internet in CE Threshold (Pre-2021 Basket)",
+        "label": "SPM Without Home Internet in CE Threshold",
         "reference_year": 2023,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -12419,7 +12419,7 @@
       },
       "spm_ce_no_internet": {
         "name": "spm_ce_no_internet",
-        "label": "SPM Without Home Internet in CE Threshold (Pre-2021 Basket)",
+        "label": "SPM Without Home Internet in CE Threshold",
         "reference_year": 2024,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
@@ -13255,7 +13255,7 @@
       },
       "spm_ce_no_internet": {
         "name": "spm_ce_no_internet",
-        "label": "SPM Without Home Internet in CE Threshold (Pre-2021 Basket)",
+        "label": "SPM Without Home Internet in CE Threshold",
         "reference_year": 2025,
         "threshold_structure": "component_basket",
         "tax_model": "census_tax_model",
