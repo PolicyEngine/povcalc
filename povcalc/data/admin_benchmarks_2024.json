@@ -48,7 +48,7 @@
         "via": "PolicyEngine Chronicle",
         "chronicle_commit": "a9c008d87a856549cda25035a9eff6cb489a8dcb",
         "chronicle_path": "db/data/hhs_acf/tanf_financial_2024/fy-2024-tanf-moe-financial-data.xlsx",
-        "publisher_url": "https://acf.gov/ofa/data/tanf-financial-data-fy-2024",
+        "publisher_url": "https://acf.gov/sites/default/files/documents/ofa/fy-2024-tanf-moe-financial-data.xlsx",
         "sha256": "e14c29171ac508247fb95119caf9af3c1db1ca04865b3b182556c2b48459e2ba"
       },
       "note": "CPS ASEC public assistance (PAW_VAL) also counts general assistance."

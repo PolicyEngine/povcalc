@@ -168,20 +168,58 @@ def _get(url: str, cache: Path) -> bytes:
     return data
 
 
+def _manifest_entry(manifest: str, filename: str) -> dict[str, str]:
+    """Return the scalar fields of the manifest entry whose filename matches.
+
+    Chronicle manifests list each file as an indented mapping with
+    ``filename``, ``sha256`` and URLs. Only that entry's own fields are read,
+    so another file's checksum can never be used.
+    """
+    lines = manifest.splitlines()
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped != f"filename: {filename}":
+            continue
+        indent = len(line) - len(line.lstrip())
+        # The entry starts at the first line with this indent above the match
+        # and runs until a line with a smaller indent.
+        start = i
+        while start > 0:
+            prev = lines[start - 1]
+            if prev.strip() and len(prev) - len(prev.lstrip()) < indent:
+                break
+            start -= 1
+        fields: dict[str, str] = {}
+        for entry_line in lines[start:]:
+            if (
+                entry_line.strip()
+                and len(entry_line) - len(entry_line.lstrip()) < indent
+            ):
+                if fields:
+                    break
+                continue
+            if len(entry_line) - len(entry_line.lstrip()) != indent:
+                continue
+            key, _, value = entry_line.strip().partition(":")
+            if value.strip():
+                fields[key] = value.strip().strip("'\"")
+        if re_sha.fullmatch(fields.get("sha256", "")):
+            return fields
+    raise SystemExit(f"Chronicle manifest has no sha256 for {filename}")
+
+
+re_sha = re.compile(r"[0-9a-f]{64}")
+
+
 def _fetch(name: str, cache: Path) -> tuple[bytes, dict]:
     """Download one source, check its checksum, and return (bytes, provenance)."""
     spec = SOURCES[name]
     if "chronicle_dir" in spec:
         manifest = _get(
             CHRONICLE_RAW + spec["chronicle_dir"] + "/manifest.yaml", cache
-        )
-        text = manifest.decode()
-        # The manifest lists each file with its sha256 and the publisher's URL.
-        block = (
-            text[text.index(spec["file"]) :] if spec["file"] in text else text
-        )
-        want = re.search(r"sha256:\s*([0-9a-f]{64})", block).group(1)
-        url_m = re.search(r"(?:download_url|source_url):\s*(\S+)", text)
+        ).decode()
+        entry = _manifest_entry(manifest, spec["file"])
+        want = entry["sha256"]
         data = _get(
             CHRONICLE_RAW + spec["chronicle_dir"] + "/" + spec["file"], cache
         )
@@ -189,7 +227,8 @@ def _fetch(name: str, cache: Path) -> tuple[bytes, dict]:
             "via": "PolicyEngine Chronicle",
             "chronicle_commit": CHRONICLE_COMMIT,
             "chronicle_path": spec["chronicle_dir"] + "/" + spec["file"],
-            "publisher_url": url_m.group(1) if url_m else None,
+            "publisher_url": entry.get("download_url")
+            or entry.get("source_url"),
         }
     else:
         want = spec["sha256"]
