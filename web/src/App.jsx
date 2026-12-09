@@ -1306,8 +1306,7 @@ export default function App() {
                     <strong>Microcosm US (2024–2025)</strong> (
                     <code>{versions.microcosm_release}</code> ·{" "}
                     <code>{versions.microcosm_build}</code>) fuses CPS ASEC, IRS PUF,
-                    ACS, SIPP &amp; SCF. Taxes and transfers are calculated via{" "}
-                    <code>policyengine-us v{versions.policyengine_us}</code> using
+                    ACS, SIPP &amp; SCF. Taxes and transfers are calculated via PolicyEngine US using
                     Microcosm&apos;s calibrated administrative take-up draws.
                   </p>
                 ) : (
@@ -2487,7 +2486,7 @@ export default function App() {
                     <thead>
                       <tr>
                         <th>Program</th>
-                        <th className="num">CPS ASEC Reported</th>
+                        <th className="num">CPS ASEC Estimates</th>
                         <th className="num">PE US Simulated (CPS)</th>
                         <th className="num">FY2024 Admin Benchmark</th>
                       </tr>

@@ -300,8 +300,12 @@ export function parseScenarioQuery(
     } else if (typeof defVal === "number") {
       const n = Number(raw);
       if (Number.isFinite(n)) {
-        // Old links may carry the removed 0.86 share; keep the default then.
-        if (k === "ce_reference_share" && ![0.82, 0.83].includes(n)) continue;
+        // Old links may carry the removed 0.86 share: keep the default share
+        // but still treat the link as a scenario.
+        if (k === "ce_reference_share" && ![0.82, 0.83].includes(n)) {
+          changed = true;
+          continue;
+        }
         next[k] = n;
         changed = true;
       }
@@ -723,17 +727,14 @@ export function Wizard({
               <div className="wiz-subsection">
                 <span className="wiz-label">Tax &amp; transfer model</span>
                 <div className="wiz-chip-group">
-                  <span className="wiz-info-badge">
-                    policyengine-us v{peVer}
-                  </span>
+                  <span className="wiz-info-badge">PolicyEngine US</span>
                   <span className="wiz-info-badge">Calibrated take-up</span>
                 </div>
                 <p className="wiz-note">
                   Microcosm ({mcRelease} · {mcBuild}) fuses CPS, IRS PUF, ACS,
                   SIPP &amp; SCF with calibrated administrative take-up.
                   Survey-reported Census values do not apply to PUF replicates,
-                  so all taxes and transfers are calculated via{" "}
-                  <code>policyengine-us v{peVer}</code>.
+                  so all taxes and transfers are calculated via PolicyEngine US.
                 </p>
               </div>
             ) : (

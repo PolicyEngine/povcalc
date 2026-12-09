@@ -46,8 +46,8 @@ abstract: |
   across the Census Tax Model (2018–2025), NBER TAXSIM 35 (2018–2025), and
   PolicyEngine US (`policyengine-us` 1.822.5 plus two later Maryland
   child-care-subsidy commits; 2021–2025 taxes and 2024–2025 transfers), while a
-  2024 administrative benchmark comparison quantifies CPS ASEC transfer
-  underreporting alongside a full-take-up simulation of five means-tested
+  2024 comparison with administrative outlays shows gaps consistent with CPS
+  ASEC transfer underreporting, alongside a full-take-up simulation of five means-tested
   programs.
 ---
 
@@ -564,7 +564,7 @@ outlays [@irs2024afr]).
 
 : Table 6: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (where all 50 states + DC have income tax schedules validated against TAXSIM) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible, and passes through CPS ASEC housing subsidies, LIHEAP, and broadband.
 
-| 2024 Program | CPS ASEC Reported | PE US Simulated (CPS) | FY2024 Admin Benchmark |
+| 2024 Program | CPS ASEC Estimates | PE US Simulated (CPS) | FY2024 Admin Benchmark |
 |---|---:|---:|---:|
 | SNAP | \$44.4B | \$69.2B | ~\$94.0B |
 | SSI | \$58.7B | \$56.0B | ~\$60.5B |
@@ -576,7 +576,7 @@ outlays [@irs2024afr]).
 | Refundable CTC (ACTC) | \$21.8B | \$22.0B | \$26.2B |
 | Social Security | \$1,226.3B | \$1,226.3B | ~\$1,450.0B |
 
-: Table 7: 2024 aggregate weighted program dollars (\$B) in CPS ASEC reported receipt, PolicyEngine US simulated on CPS ASEC inputs (SNAP, SSI, TANF, WIC, and school meals at full take-up among units PolicyEngine US models as eligible; EITC and ACTC computed; CPS housing subsidies and Social Security passed through unchanged), and FY2024 administrative outlays. Outlays are approximate except for EITC and ACTC, which are FY2024 refundable credit outlays (payments in excess of tax liability) from the IRS FY2024 Agency Financial Report [@irs2024afr]. The CPS ASEC EITC and ACTC values are Census Tax Model estimates of total credits, not survey reports; IRS statistics put total EITC for tax year 2024 at \$70.6B [@irs2026eitcstats].
+: Table 7: 2024 aggregate weighted program dollars (\$B) in CPS ASEC (reported receipt; EITC and ACTC from the Census Tax Model), PolicyEngine US simulated on CPS ASEC inputs (SNAP, SSI, TANF, WIC, and school meals at full take-up among units PolicyEngine US models as eligible; EITC and ACTC computed; CPS housing subsidies and Social Security passed through unchanged), and FY2024 administrative outlays. Outlays are approximate except for EITC and ACTC, which are FY2024 refundable credit outlays (payments in excess of tax liability) from the IRS FY2024 Agency Financial Report [@irs2024afr]. The CPS ASEC EITC and ACTC values are Census Tax Model estimates of total credits, not survey reports; IRS statistics put total EITC for tax year 2024 at \$70.6B [@irs2026eitcstats].
 
 1. **Tax models agree tightly:** Across 2018–2025, NBER TAXSIM 35 tracks the
    Census Tax Model within 0.05–0.11 pp in every year except 2021 (+0.27 pp,
@@ -588,8 +588,8 @@ outlays [@irs2024afr]).
    dollars only (`HFDVAL`/`HENGVAL`) to 13.11% under Census SPM reported
    receipt down to 12.31% under full take-up among units PolicyEngine US
    models as eligible.
-3. **Survey underreporting remains substantial on CPS ASEC:** Table 7 confirms
-   that CPS ASEC captures roughly half of administrative SNAP (\$44.4B vs.
+3. **Survey underreporting remains substantial on CPS ASEC:** In Table 7, CPS
+   ASEC totals come to roughly half of administrative SNAP (\$44.4B vs.
    ~\$94B) and 85% of Social Security (\$1,226.3B vs. ~\$1,450B), in line with
    linked survey and administrative records showing that surveys underreport
    transfer receipt [@meyer2019underreporting]. The Census Tax Model's EITC
@@ -645,7 +645,7 @@ every capability of `povcalc` directly in the browser without a server backend:
   HIPM in three ways: state rather than rating-area SLCSP geography; a Medicare
   need equal to the Part B standard premium plus the Part D base beneficiary
   premium (\$2,512.80 in 2024) instead of Census's average government
-  contribution to Medicare plus a drug plan (\$17,786 in 2024); and a benefit
+  contribution to Medicare (\$17,786 in 2024) plus a drug plan; and a benefit
   equal to need for every insured person, where Census assigns zero value to
   unsubsidized coverage [@creamer2025hipm2024]. The 0.20 pp agreement
   therefore compares different methods; it does not replicate Census's
@@ -657,8 +657,8 @@ every capability of `povcalc` directly in the browser without a server backend:
   CPS ASEC also omits rent paid and liquid assets, the PolicyEngine US transfer
   overlay passes \$0 rent and \$0 assets. The SNAP excess shelter deduction
   then rests only on PolicyEngine US's standard utility allowance, which
-  applies in the 15 always-SUA jurisdictions (including California and New
-  York) and is zero elsewhere; with \$0 modeled resources, every unit passes
+  applies in the always-SUA states (including California and New York) and
+  is zero elsewhere; with \$0 modeled resources, every unit passes
   the SSI resource test.
 - **PolicyEngine US build:** The overlays ran on `policyengine-us` 1.822.5
   (published to PyPI on 2026-09-04; not on PyPI as of 2026-12-08) plus two
