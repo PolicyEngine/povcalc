@@ -431,11 +431,19 @@ def overlay_publication(
     the years with a transfer overlay. Years may not mix sets or statuses.
     With ``allow_missing`` the record is labelled unpublished and wraps
     what was read; otherwise any problem fails.
+
+    Each year reads the cache's CURRENT pointer on its own, so a year with
+    no PolicyEngine US files (2018-2020) still names the published set it
+    read. Those years count in the set and status checks too: a publish or
+    rollback between two years' reads would otherwise leave
+    ``policyengine_diagnostics``, which reads the first published year,
+    describing another set than this record.
     """
     with_pe = {
         ry: ov.policyengine
         for ry, ov in overlays.items()
         if ov.policyengine.get("sha256")
+        or ov.policyengine.get("status") == "published"
     }
     statuses = sorted({pe.get("status") for pe in with_pe.values()})
     problems: List[str] = []
@@ -690,20 +698,33 @@ def policyengine_diagnostics(
     """The published manifest's participation and input diagnostics and
     disclosures.
 
-    None unless the overlays come from a published set
-    (``overlay_publication`` checks that every year reads the same one).
+    None unless the overlays come from a published set. Every year that
+    read a published set, with PolicyEngine US files or not, must name the
+    same one (``overlay_publication`` checks this too); otherwise this
+    fails rather than label one set's diagnostics with another's id.
     """
-    for ov in overlays.values():
-        pe = getattr(ov, "policyengine", None) or {}
-        if pe.get("status") == "published":
-            man = pe.get("manifest") or {}
-            return {
-                "set_id": pe.get("set_id"),
-                "participation": man.get("participation"),
-                "input_diagnostics": man.get("input_diagnostics"),
-                "disclosures": man.get("disclosures"),
-            }
-    return None
+    published = [
+        pe
+        for pe in (
+            getattr(ov, "policyengine", None) or {} for ov in overlays.values()
+        )
+        if pe.get("status") == "published"
+    ]
+    if not published:
+        return None
+    set_ids = sorted({str(pe.get("set_id")) for pe in published})
+    if len(set_ids) > 1:
+        raise ValueError(
+            f"years read different published PolicyEngine US sets {set_ids}"
+        )
+    pe = published[0]
+    man = pe.get("manifest") or {}
+    return {
+        "set_id": pe.get("set_id"),
+        "participation": man.get("participation"),
+        "input_diagnostics": man.get("input_diagnostics"),
+        "disclosures": man.get("disclosures"),
+    }
 
 
 def main() -> None:

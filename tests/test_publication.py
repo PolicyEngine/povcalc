@@ -13,6 +13,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -1014,25 +1015,93 @@ def test_unpublished_legacy_record_needs_every_year_recognized(mod, art):
     assert record["transfer_takeup"] is None
 
 
-def test_the_committed_build_record_lists_the_seven_legacy_files():
-    """povcalc/data/policyengine_us_build.json names today's legacy set:
-    tax 2021-2025 and transfer 2024-2025, one SHA-256 each."""
-    record = json.loads(engine.PE_BUILD_RECORD.read_text(encoding="utf-8"))
-    recorded = record["legacy_overlays"]["sha256"]
-    want = sorted(
-        name
-        for ry in range(2021, 2026)
-        for key, name in engine.pe_overlay_names(ry).items()
-        if key != "policyengine_transfer_full_takeup"
+# The set id publish_set makes: the UTC publish time, then the first 12 hex
+# of the SHA-256 of the files' digests.
+SET_ID = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{12}")
+# Today's legacy flat files: tax 2021-2025 and transfer 2024-2025.
+LEGACY_FILES = sorted(
+    name
+    for ry in range(2021, 2026)
+    for key, name in engine.pe_overlay_names(ry).items()
+    if key != "policyengine_transfer_full_takeup"
+)
+
+
+def build_record_state(mod, path: Path) -> str:
+    """Check that the policyengine_us_build.json at ``path`` is in one of
+    its two valid states, and return which.
+
+    Before the first publish ("legacy") it names no overlay set and lists
+    the seven legacy flat files, one SHA-256 each, which
+    legacy_overlay_provenance recognizes. ``publish`` rewrites it
+    ("published"): it names a set id of the form publish_set makes, at the
+    pinned PolicyEngine US version, and no flat file counts as legacy.
+    """
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if "overlay_set" not in record:
+        recorded = record["legacy_overlays"]["sha256"]
+        assert sorted(recorded) == LEGACY_FILES and len(LEGACY_FILES) == 7
+        assert all(len(d) == 64 and int(d, 16) >= 0 for d in recorded.values())
+        prov = engine.legacy_overlay_provenance(path, files=recorded)
+        assert prov["recognized"] and prov["transfer_mode"] == "full"
+        prov = engine.legacy_overlay_provenance(
+            path, files={LEGACY_FILES[0]: "0" * 64}
+        )
+        assert not prov["recognized"]
+        return "legacy"
+    assert SET_ID.fullmatch(str(record["overlay_set"])), record
+    assert record["version"] == mod.PE_US_PIN
+    # Once a set is named, no flat file is legacy, whatever its SHA-256.
+    flat = (record.get("legacy_overlays") or {}).get("sha256") or {
+        name: "0" * 64 for name in LEGACY_FILES
+    }
+    assert not engine.legacy_overlay_provenance(path, files=flat)["recognized"]
+    return "published"
+
+
+def test_the_committed_build_record_is_legacy_or_published(mod):
+    """povcalc/data/policyengine_us_build.json lists today's seven legacy
+    files until the first publish rewrites it to name the set; either
+    state passes, so committing the rewritten record keeps CI green."""
+    state = build_record_state(mod, engine.PE_BUILD_RECORD)
+    assert state in ("legacy", "published")
+
+
+def test_the_record_publish_writes_passes_the_committed_record_check(
+    mod, cache, tmp_path
+):
+    """What publish writes over a legacy record is a valid committed record,
+    and the check refuses a record in neither state."""
+    legacy = tmp_path / "legacy_build.json"
+    legacy.write_text(
+        json.dumps(
+            {
+                **LEGACY_BUILD,
+                "legacy_overlays": {
+                    "sha256": {name: "e" * 64 for name in LEGACY_FILES}
+                },
+            }
+        ),
+        encoding="utf-8",
     )
-    assert sorted(recorded) == want and len(want) == 7
-    assert all(len(d) == 64 and int(d, 16) >= 0 for d in recorded.values())
-    assert "overlay_set" not in record
-    prov = engine.legacy_overlay_provenance(files=recorded)
-    assert prov["recognized"] and prov["transfer_mode"] == "full"
-    first = sorted(recorded)[0]
-    prov = engine.legacy_overlay_provenance(files={first: "0" * 64})
-    assert not prov["recognized"]
+    assert build_record_state(mod, legacy) == "legacy"
+
+    stage_2024(mod, cache["out"], cache["keys"])
+    final = publish(mod, cache)
+    record = json.loads(cache["build"].read_text())
+    assert record["overlay_set"] == final.name
+    assert "legacy_overlays" not in record
+    assert build_record_state(mod, cache["build"]) == "published"
+
+    for bad in (
+        {**record, "version": "1.822.5"},
+        {**record, "overlay_set": "not-a-set"},
+        {k: v for k, v in record.items() if k != "overlay_set"},
+    ):
+        path = tmp_path / "bad_build.json"
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        with pytest.raises((AssertionError, KeyError)):
+            build_record_state(mod, path)
 
 
 def test_legacy_fallback_is_labelled_legacy(mod, art, cache):
@@ -1239,6 +1308,56 @@ def test_build_all_artifacts_reads_takeup_from_the_manifest(mod, art, cache):
     # A build record that does not name the set means publish did not finish.
     with pytest.raises(ValueError, match="publish did not finish"):
         art.overlay_publication({2024: ov}, LEGACY_BUILD)
+
+
+def test_a_publish_between_two_years_reads_fails_the_build(mod, art, cache):
+    """Each year reads CURRENT on its own. A TAXSIM-only year (2018) that
+    read set X while 2024 read set Y must fail, though the build record
+    names Y: policyengine_diagnostics reads the first published year, so
+    summary.json would label X's diagnostics as set Y's."""
+    keys = cache["keys"]
+    write_gz(
+        overlay(mod, "tax", keys, scale=7),
+        cache["root"] / "taxsim_2018.csv.gz",
+    )
+    stage_2024(mod, cache["out"], keys, scale=1)
+    first = publish(mod, cache)
+    early = load_cached_overlays(2018)
+    assert early.policyengine["status"] == "published"
+    assert early.policyengine["set_id"] == first.name
+    assert early.policyengine["sha256"] == {}
+    # Nothing in a TAXSIM-only year's own checks sees the set.
+    assert art.validate_year_overlays(early, 2018) == []
+
+    shutil.rmtree(cache["out"])
+    stage_2024(mod, cache["out"], keys, scale=3)
+    second = publish(mod, cache, now=START + datetime.timedelta(hours=1))
+    late = load_cached_overlays(2024)
+    assert late.policyengine["set_id"] == second.name
+    build = json.loads(cache["build"].read_text())
+    assert build["overlay_set"] == second.name
+
+    raced = {2018: early, 2024: late}
+    with pytest.raises(ValueError, match="different published sets"):
+        art.overlay_publication(raced, build)
+    record = art.overlay_publication(raced, build, allow_missing=True)
+    assert record["status"] == "unpublished"
+    assert any("different published sets" in p for p in record["problems"])
+    with pytest.raises(ValueError, match="different published"):
+        art.policyengine_diagnostics(raced)
+
+    # Both years on one set pass, and the diagnostics name that set.
+    steady = {2018: load_cached_overlays(2018), 2024: late}
+    assert art.overlay_publication(steady, build)["set_id"] == second.name
+    assert art.policyengine_diagnostics(steady)["set_id"] == second.name
+
+    # A rollback between reads (2018 published, 2024 legacy) mixes statuses.
+    legacy = CachedOverlays(
+        {"policyengine_tax": late["policyengine_tax"]},
+        {"status": "legacy", "recognized": True, "sha256": {"t": "0" * 64}},
+    )
+    with pytest.raises(ValueError, match="years mix"):
+        art.overlay_publication({2018: early, 2024: legacy}, LEGACY_BUILD)
 
 
 def test_build_all_artifacts_refuses_unlisted_or_mismatched_files(
