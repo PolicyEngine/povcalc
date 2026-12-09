@@ -119,7 +119,7 @@ test("switching the FPL preset to another structure stores the linear scale", ()
   }
 });
 
-test("the scale controls show the scale the engine applies", () => {
+test("the scale controls show the effective scale", () => {
   // The selectors and the summary show effectiveEquivalenceScale(spec), and
   // offer the HHS scale only under the HHS structure.
   const structures = [

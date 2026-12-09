@@ -166,8 +166,10 @@ export function requiresCohabitingUnit(spec) {
 }
 
 // The HHS guideline scale only has meaning inside the HHS guideline structure.
-// Under any other structure the engine applies the linear per-person scale,
-// as povcalc's PovertyMeasure.effective_equivalence_scale does in Python.
+// Under any other structure the spec stores and shows the linear per-person
+// scale instead, which the component basket applies; the Orshansky structure
+// uses its family matrix whatever the scale. povcalc's
+// PovertyMeasure.effective_equivalence_scale does the same in Python.
 export function effectiveEquivalenceScale(spec) {
   if (
     spec.equivalence_scale === "hhs_guideline" &&

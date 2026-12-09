@@ -16,14 +16,19 @@ WEB_CODE_EXTENSIONS = ("js", "jsx", "mjs", "cjs", "ts", "tsx")
 RATIO_TOLERANCE = 5e-4
 # PE stores income limits as multiples of the guideline, all below this.
 MULTIPLIER_CEILING = 10
-# Deny the HHS guideline for every unit size up to this one.
-LARGEST_GUIDELINE_UNIT = 10
+# Deny the HHS guideline for every unit size up to this one. The engines
+# compute it for any size, so the bound sits well past HHS's printed table,
+# which stops at eight people.
+LARGEST_GUIDELINE_UNIT = 20
 FIRST_PERSON = "gov.hhs.fpg.first_person."
 ADDITIONAL_PERSON = "gov.hhs.fpg.additional_person."
 PE_GENERATOR = "scripts/build_pe_parameters.py"
 DATA_DIRECTORY = "povcalc/data"
 WEB_DIRECTORY = "web/src"
 PE_PARAMETERS = "povcalc/data/pe_parameters.json"
+# The files the PE generator writes, which CI's rebuild check compares with
+# a fresh build. A marked file anywhere else is a copy, and the scan reads it.
+PE_OUTPUTS = {PE_PARAMETERS, "povcalc/data/fpl_guidelines.json"}
 HIPM_BENCHMARKS = "povcalc/data/hipm_benchmarks.json"
 METHODS = "povcalc/data/methods.json"
 # Statistical method choices reviewed as such; a new key needs the same
@@ -40,10 +45,11 @@ DATA_SKIPS = {
         "Model output that scripts/build_all_artifacts.py writes; over 1 MB."
     ),
 }
-# The file types the guard reads in each tree that can hold policy data:
-# the value scan reads JSON and the code scans read Python and browser code.
-# CSS holds styles only. Any other file there, such as YAML, TOML or CSV,
-# fails until it moves to JSON or REVIEWED_DATA_FILES lists it.
+# The file types that pass the unread-file check in each tree that can hold
+# policy data: the value scan reads JSON and the code scans read Python and
+# browser code. CSS passes unread, since the guard's boundary leaves styles
+# out. Any other file there, such as YAML, TOML or CSV, fails until it moves
+# to JSON or REVIEWED_DATA_FILES lists it.
 READ_SUFFIXES = {
     DATA_DIRECTORY: {".json", ".py"},
     WEB_DIRECTORY: {
@@ -55,8 +61,10 @@ READ_SUFFIXES = {
 # Files in those trees that no scan reads, each reviewed to hold no policy
 # values, with the reason.
 REVIEWED_DATA_FILES: dict[str, str] = {}
-# Operating-system metadata, never data.
-SYSTEM_FILES = {".DS_Store"}
+# Operating-system and editor files, never data: macOS metadata, Vim swap
+# files, backups ending in "~", and Emacs auto-save and lock files. They
+# come and go as a developer works, so listing one would soon go stale.
+NOT_DATA_NAME = re.compile(r"\.DS_Store|\._.+|\..+\.sw[a-p]|.+~|#.+#|\.#.+")
 PAPER = "paper/us-poverty-measurement.qmd"
 APP = "web/src/App.jsx"
 WIZARD = "web/src/components/Wizard.jsx"
@@ -369,7 +377,8 @@ HIPM_PYTHON_EXPRESSIONS = {
     ),
 }
 
-PROSE_DIGITS = r"\d{1,3}(?:,\d{3})+|\d[\d_]*"
+GROUPED_DIGITS = r"\d{1,3}(?:,\d{3})+"
+PROSE_DIGITS = rf"{GROUPED_DIGITS}|\d[\d_]*"
 CODE_DIGITS = r"\d[\d_]*"
 
 
@@ -381,18 +390,31 @@ def _unsigned_number(digits: str) -> str:
     )
 
 
-# A number in text ends at a percent sign or word, an "x" multiplier
-# suffix, or a character that cannot continue it.
-NUMBER_END = (
-    r"(?:(?P<percent>\\?%|(?i:\s*per\s*cent)\b)|[xX](?!\w)|(?!\w|\.\d))"
+def _number_pattern(digits: str, end: str) -> re.Pattern[str]:
+    """Return a regex for a number in text that ends as ``end`` says."""
+    return re.compile(rf"(?<![\w.]){_unsigned_number(digits)}{end}")
+
+
+# A number in code ends at a percent sign or word, an "x" multiplier
+# suffix, or a character that cannot continue it. A spaced "65 % 10" in
+# code is a remainder, so a percent sign must touch the number.
+CODE_END = r"(?:(?P<percent>\\?%|(?i:\s*per\s*cent)\b)|[xX](?!\w)|(?!\w|\.\d))"
+# Prose also writes a percentage as "130 %", "130\,\%" or "130-percent".
+PROSE_END = (
+    r"(?:(?P<percent>(?:\s|~|\\[,;: ])*\\?%"
+    r"|(?i:[\s\-\u2010\u2011]*per[\s\-\u2010\u2011]*cent)\b)"
+    r"|[xX](?!\w)|(?!\w|\.\d))"
 )
 # Prose groups thousands with commas, as in "$31,200".
-NUMBER = re.compile(rf"(?<![\w.]){_unsigned_number(PROSE_DIGITS)}{NUMBER_END}")
+NUMBER = _number_pattern(PROSE_DIGITS, PROSE_END)
 # Neither JavaScript nor Python allows a comma in a numeric literal, so code
 # reads "[130,185]" as two numbers.
-CODE_NUMBER = re.compile(
-    rf"(?<![\w.]){_unsigned_number(CODE_DIGITS)}{NUMBER_END}"
-)
+CODE_NUMBER = _number_pattern(CODE_DIGITS, CODE_END)
+# Strings, templates and JSX text in browser code are prose, where
+# "$31,200" is one number. The code scan reads such a token both ways: as
+# the parts CODE_NUMBER finds and as the grouped number this finds.
+GROUPED_CODE_NUMBER = _number_pattern(GROUPED_DIGITS, CODE_END)
+CODE_NUMBERS = (CODE_NUMBER, GROUPED_CODE_NUMBER)
 # A JSON string that holds nothing but a number, such as "130" or "1,300".
 PURE_NUMBER = re.compile(rf"\s*[+-]?{_unsigned_number(PROSE_DIGITS)}\s*")
 # A wrapped line can leave "percent" at the start of the next line.
@@ -513,9 +535,16 @@ def _number_value(match: re.Match[str]) -> float:
     return float(number + (match["exponent"] or ""))
 
 
-def _numbers_in_text(source: str, pattern: re.Pattern[str]):
-    """Yield the numbers ``pattern`` finds, reading percentages as fractions."""
-    for match in pattern.finditer(source):
+def _numbers_in_text(source: str, *patterns: re.Pattern[str]):
+    """Yield the numbers the patterns find, reading percentages as fractions.
+
+    Numbers come in the order they appear in ``source``.
+    """
+    matches = sorted(
+        (match for pattern in patterns for match in pattern.finditer(source)),
+        key=lambda match: match.span(),
+    )
+    for match in matches:
         value = _number_value(match)
         yield value / 100 if match["percent"] else value
 
@@ -605,7 +634,7 @@ def _text_literals(
     source: str,
     deny: DenyRule,
     heading: re.Pattern[str],
-    numbers: re.Pattern[str],
+    numbers: tuple[re.Pattern[str], ...],
 ):
     """Yield denied numbers in text, read line by line with ``numbers``."""
     scope = MODULE
@@ -618,7 +647,7 @@ def _text_literals(
         scanned = line
         if LINE_STARTS_WITH_PERCENT.match(following):
             scanned += " percent"
-        for value in _numbers_in_text(scanned, numbers):
+        for value in _numbers_in_text(scanned, *numbers):
             if value in deny:
                 yield Literal(file, scope, value, line.strip(), line_number)
         if heading == JS_FUNCTION and line.rstrip() == "}":
@@ -628,34 +657,44 @@ def _text_literals(
 def _browser_code_literals(file: str, source: str, deny: DenyRule):
     """Yield denied numbers in browser code, which the scan reads as text.
 
-    Code has no thousands separators, so a comma always ends a number.
+    A numeric literal has no thousands separators, so a comma ends it. The
+    scan also reads a comma-grouped token such as "$31,200" whole, since
+    strings, templates and JSX text group thousands as prose does.
     """
     return _text_literals(
-        file, source, _literal_deny(deny), JS_FUNCTION, CODE_NUMBER
+        file, source, _literal_deny(deny), JS_FUNCTION, CODE_NUMBERS
     )
 
 
 def _json_leaves(data, path: tuple = ()):
-    """Yield each scalar in a JSON value with its key path."""
+    """Yield each scalar and key in a JSON value with its path and source.
+
+    A key reads as a string at its parent's path, written as ``"key":`` so
+    a report tells it from a value, since a table keyed by "130" holds a
+    policy value as much as one whose value is 130.
+    """
     if isinstance(data, dict):
         for key, value in data.items():
-            yield from _json_leaves(value, (*path, str(key)))
+            key = str(key)
+            yield path, key, f"{json.dumps(key)}:"
+            yield from _json_leaves(value, (*path, key))
     elif isinstance(data, list):
         for value in data:
             yield from _json_leaves(value, path)
     else:
-        yield path, data
+        yield path, data, json.dumps(data)
 
 
 def _json_literals(file: str, data, deny: DenyRule):
     """Yield denied numbers in a JSON value, scoped by their key path.
 
-    A JSON number, or a string that holds only a number, reads like a code
-    literal, so 130 also counts as 1.3 in percentage points. Other strings
-    read as prose: a percentage needs a percent sign or word.
+    A JSON number, or a string or key that holds only a number, reads like
+    a code literal, so 130 also counts as 1.3 in percentage points. Other
+    strings and keys read as prose: a percentage needs a percent sign or
+    word.
     """
     literal_deny = _literal_deny(deny)
-    for path, leaf in _json_leaves(data):
+    for path, leaf, source in _json_leaves(data):
         if type(leaf) in (int, float):
             found = [leaf] if leaf in literal_deny else []
         elif isinstance(leaf, str):
@@ -672,14 +711,16 @@ def _json_literals(file: str, data, deny: DenyRule):
             found = []
         for value in found:
             scope = ".".join(path) or MODULE
-            yield Literal(file, scope, value, json.dumps(leaf), 0)
+            yield Literal(file, scope, value, source, 0)
 
 
 def _data_files(root: Path = ROOT) -> list[str]:
     """List the JSON files at any depth under povcalc/data the scan reads.
 
     The scan skips PE output, which is the source of the denied values, and
-    the files in DATA_SKIPS.
+    the files in DATA_SKIPS. PE output means a file the generator writes
+    that carries its marker; CI rebuilds those and compares. A marked copy
+    elsewhere is hand-made, so the scan reads it.
     """
     files = []
     for path in sorted((root / DATA_DIRECTORY).rglob("*.json")):
@@ -687,7 +728,11 @@ def _data_files(root: Path = ROOT) -> list[str]:
         if file in DATA_SKIPS:
             continue
         data = json.loads(_read_source(file, root))
-        if isinstance(data, dict) and data.get("generated_by") == PE_GENERATOR:
+        if (
+            file in PE_OUTPUTS
+            and isinstance(data, dict)
+            and data.get("generated_by") == PE_GENERATOR
+        ):
             continue
         files.append(file)
     return files
@@ -709,7 +754,7 @@ def _unread_file_problems(
             if (
                 path.is_file()
                 and path.suffix not in suffixes
-                and path.name not in SYSTEM_FILES
+                and not NOT_DATA_NAME.fullmatch(path.name)
                 and "__pycache__" not in relative.parts
             ):
                 unread.add(relative.as_posix())
@@ -717,7 +762,8 @@ def _unread_file_problems(
         *(
             f"{file}: no scan reads this file. Policy data must be JSON, "
             "which the value scan reads; if the file holds no policy "
-            "values, add it to REVIEWED_DATA_FILES with a reason."
+            "values, add it to REVIEWED_DATA_FILES with a reason. Delete "
+            "a stray local file, such as a merge leftover, instead."
             for file in sorted(unread - reviewed.keys())
         ),
         *(
@@ -790,7 +836,7 @@ def _paper_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
             _read_source(PAPER, root),
             _paper_deny(deny),
             MD_HEADING,
-            NUMBER,
+            (NUMBER,),
         )
     )
 
@@ -937,18 +983,22 @@ def test_scanners_flag_hhs_guideline_amounts_by_unit_size(tmp_path):
         base = values[FIRST_PERSON + region]["2025"]
         return base + values[ADDITIONAL_PERSON + region]["2025"] * (size - 1)
 
-    four, two, alaska_four = (
+    four, two, alaska_four, eleven, twenty = (
         guideline("CONTIGUOUS_US", 4),
         guideline("CONTIGUOUS_US", 2),
         guideline("AK", 4),
+        guideline("CONTIGUOUS_US", 11),
+        guideline("CONTIGUOUS_US", LARGEST_GUIDELINE_UNIT),
     )
     # The 2025 HHS poverty guidelines for these households.
-    assert (four, two, alaska_four) == (32150, 21150, 40190)
+    assert (four, two, alaska_four, eleven) == (32150, 21150, 40190, 70650)
     root = _tree(
         tmp_path,
         {
             "povcalc/engine.py": (
-                f'FOUR_PERSON_FPL = {four}\nNOTE = "${two:,} for two"\n'
+                f"FOUR_PERSON_FPL = {four}\n"
+                f"LARGE_UNIT_FPL = [{eleven}, {twenty}]\n"
+                f'NOTE = "${two:,} for two"\n'
             ),
             "web/src/components/Fpl.jsx": (
                 f"export function Fpl() {{\n  const fpg4 = {alaska_four};\n}}\n"
@@ -958,7 +1008,7 @@ def test_scanners_flag_hhs_guideline_amounts_by_unit_size(tmp_path):
     )
     deny = _deny_rule()
     python = _python_tree_literals(deny, root)
-    assert [literal.value for literal in python] == [four, two]
+    assert [literal.value for literal in python] == [four, eleven, twenty, two]
     jsx = _web_literals(deny, root)
     assert [literal.value for literal in jsx] == [alaska_four]
     paper = _paper_literals(deny, root)
@@ -1050,18 +1100,29 @@ def test_data_scan_reads_hand_made_json_and_skips_pe_output(tmp_path):
 
 def test_data_scan_reads_json_at_any_depth(tmp_path):
     rules = "povcalc/data/rules/snap.json"
-    root = _tree(
-        tmp_path,
-        {
-            rules: json.dumps({"gross_limit": 1.3}),
-            "povcalc/data/pe/extra.json": json.dumps(
-                {"generated_by": PE_GENERATOR, "gross_limit": 1.3}
-            ),
-        },
-    )
+    root = _tree(tmp_path, {rules: json.dumps({"gross_limit": 1.3})})
     assert _data_files(root) == [rules]
     assert _data_literals(_deny_rule(), root) == [
         Literal(rules, "gross_limit", 1.3, "1.3", 0)
+    ]
+
+
+def test_data_scan_reads_marked_copies_of_pe_output(tmp_path):
+    # A copy of PE output keeps the generator's marker, but CI's rebuild
+    # check never compares it, so the scan must read it.
+    copy = "povcalc/data/overrides/pe_parameters_2026.json"
+    marked = json.dumps(
+        {
+            "generated_by": PE_GENERATOR,
+            "values": {"gov.usda.snap.income.limit.gross": {"2026": 1.3}},
+        }
+    )
+    root = _tree(tmp_path, dict.fromkeys([*sorted(PE_OUTPUTS), copy], marked))
+    assert _data_files(root) == [copy]
+    assert _data_literals(_deny_rule(), root) == [
+        Literal(
+            copy, "values.gov.usda.snap.income.limit.gross.2026", 1.3, "1.3", 0
+        )
     ]
 
 
@@ -1087,6 +1148,14 @@ def test_data_trees_reject_files_no_scan_reads(tmp_path):
         "web/src/engine/rules.ts",
         "web/src/engine/limits.json",
         "web/src/styles.css",
+        # Editor and operating-system files come and go as a developer
+        # works, so the check skips them rather than ask for a listing.
+        "web/src/components/.Wizard.jsx.swp",
+        "povcalc/data/rules/.snap.yaml.swo",
+        "web/src/App.jsx~",
+        "web/src/#App.jsx#",
+        "web/src/.#App.jsx",
+        "povcalc/data/._snap.yaml",
     ]
     files = [*unread, "web/src/assets/logo.svg", *read]
     root = _tree(tmp_path, dict.fromkeys(files, "gross_limit: 1.3\n"))
@@ -1121,6 +1190,36 @@ def test_json_scans_read_percentage_points(tmp_path):
     ]
     for literals in (_data_literals(deny, root), _web_literals(deny, root)):
         found = [(literal.scope, literal.value) for literal in literals]
+        assert found == expected
+
+
+def test_json_scans_read_keys(tmp_path):
+    rules = json.dumps(
+        {
+            "limits": {
+                "130": "snap",
+                "1.3": "snap_gross",
+                "gross at 185% of the guideline": "wic",
+                # Prose needs a percent sign or word, so this count passes.
+                "130 households": "sample",
+            }
+        }
+    )
+    root = _tree(
+        tmp_path,
+        {"povcalc/data/snap.json": rules, "web/src/engine/snap.json": rules},
+    )
+    deny = _deny_rule()
+    expected = [
+        ("limits", 130, '"130":'),
+        ("limits", 1.3, '"1.3":'),
+        ("limits", 1.85, '"gross at 185% of the guideline":'),
+    ]
+    for literals in (_data_literals(deny, root), _web_literals(deny, root)):
+        found = [
+            (literal.scope, literal.value, literal.source)
+            for literal in literals
+        ]
         assert found == expected
 
 
@@ -1174,11 +1273,64 @@ def test_browser_code_scan_ends_numbers_at_commas(tmp_path, code, values):
     ]
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        'const note = "Four people need $32,150 in 2025";',
+        "const note = `Four people need $32,150 in ${year}`;",
+        "return <p>Four people need $32,150 in 2025.</p>;",
+    ],
+)
+def test_browser_code_scan_reads_grouped_amounts_in_text(tmp_path, line):
+    # $32,150 is the 2025 HHS guideline for a family of four. Strings,
+    # templates and JSX text group thousands as prose does.
+    root = _tree(
+        tmp_path,
+        {
+            "web/src/components/Fpl.jsx": (
+                f"export function Fpl() {{\n  {line}\n}}\n"
+            )
+        },
+    )
+    literals = _web_literals(_deny_rule(), root)
+    assert [(literal.scope, literal.value) for literal in literals] == [
+        ("Fpl", 32150)
+    ]
+
+
 def test_paper_scan_keeps_thousands_separators(tmp_path):
     # $31,200 is the 2024 HHS guideline for a family of four.
     root = _tree(tmp_path, {PAPER: "Four people need $31,200 in 2024.\n"})
     paper = _paper_literals(_deny_rule(), root)
     assert [literal.value for literal in paper] == [31200]
+
+
+def test_prose_scans_read_spaced_and_hyphenated_percentages(tmp_path):
+    forms = [
+        "SNAP applies the 130-percent gross income test.",
+        "SNAP uses 130 % of the guideline.",
+        "SNAP uses 130\\,\\% of the guideline.",
+        "School meals use 185\N{THIN SPACE}% of it.",
+    ]
+    root = _tree(
+        tmp_path,
+        {
+            PAPER: "".join(f"{form}\n" for form in forms),
+            "povcalc/data/notes.json": json.dumps(
+                {f"note_{index}": form for index, form in enumerate(forms)}
+            ),
+        },
+    )
+    deny = _deny_rule()
+    expected = [1.3, 1.3, 1.3, 1.85]
+    paper = _paper_literals(deny, root)
+    assert [literal.value for literal in paper] == expected
+    data = _data_literals(deny, root)
+    assert [literal.value for literal in data] == expected
+    # Code keeps its own rule: a spaced percent sign there is a remainder,
+    # so the scan still reads 65, the Medicare age, as a bare number.
+    code = _browser_code_literals(APP, "const r = 65 % 10;\n", deny)
+    assert [literal.value for literal in code] == [65]
 
 
 def test_methods_json_holds_only_reviewed_method_choices():

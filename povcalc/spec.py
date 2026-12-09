@@ -147,13 +147,14 @@ class PovertyMeasure:
 
     @property
     def effective_equivalence_scale(self) -> str:
-        """Return the equivalence scale every engine applies.
+        """Return the equivalence scale the engines read for this spec.
 
         The HHS guideline scale only has meaning inside the HHS guideline
-        structure. Under any other threshold structure the engines apply
-        the linear per-person scale, so a spec built with
-        ``dataclasses.replace`` or from browser URL state gives the same
-        thresholds as one built with :meth:`from_preset`.
+        structure. Under any other threshold structure this returns the
+        linear per-person scale, which the component basket applies; the
+        Orshansky structure uses its family matrix whatever the scale. So a
+        spec built with ``dataclasses.replace`` or from browser URL state
+        gives the same thresholds as one built with :meth:`from_preset`.
         """
         if (
             self.equivalence_scale == "hhs_guideline"
