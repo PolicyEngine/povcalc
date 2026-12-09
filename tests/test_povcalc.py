@@ -49,6 +49,7 @@ from povcalc.reference import (
     linear_per_person_scale,
     load_pe_parameters,
     lookup_state_aca_silver_annual,
+    pe_parameter,
     recover_acs_rent_index,
 )
 
@@ -619,6 +620,21 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     )
 
 
+def test_pe_parameter_reads_the_table_and_rejects_missing_entries():
+    # This lives here, not in test_pe_parameters.py, because the PE
+    # parameters workflow runs that file without povcalc installed.
+    path = DATA_DIR / "pe_parameters.json"
+    values = json.loads(path.read_text(encoding="utf-8"))["values"]
+    for year, age in values[MEDICARE_ELIGIBILITY_AGE].items():
+        assert pe_parameter(MEDICARE_ELIGIBILITY_AGE, int(year)) == age
+    with pytest.raises(ValueError, match="no value for 2017"):
+        pe_parameter(MEDICARE_ELIGIBILITY_AGE, 2017)
+    with pytest.raises(ValueError, match="no value for 2026"):
+        pe_parameter(MEDICARE_ELIGIBILITY_AGE, 2026)
+    with pytest.raises(ValueError, match="no PolicyEngine US parameter"):
+        pe_parameter("gov.hhs.medicare.eligibility.max_age", 2025)
+
+
 def test_asec_medicare_age_comes_from_pe_parameters(monkeypatch):
     calls = []
     read_parameter = asec.pe_parameter
@@ -759,18 +775,22 @@ def test_anchored_alaska_threshold_uses_anchor_year_ratio():
     thresholds, _ = compute_thresholds(df, spec, ctx=ctx)
     assert thresholds[0] == cps_2021
 
-    # Microcosm rounds once. A unit $1 below the 2021-ratio threshold is
-    # poor and a unit at it is not, which pins the threshold to that value.
-    mc_2021 = np.round(anchored * ratios["2021"]["AK"])[0]
-    mc_2025 = np.round(anchored * ratios["2025"]["AK"])[0]
-    assert mc_2025 <= mc_2021 - 1
+    # Microcosm must give the same threshold. It rounds the uprated base and
+    # the AK/HI product in one step, which can differ from CPS and the
+    # browser by $1 in other cells (a known gap the owner tracks outside
+    # this test). In this cell both orders agree, so the expectation is the
+    # CPS value.
+    assert np.round(anchored * ratios["2021"]["AK"])[0] == cps_2021
+    assert np.round(anchored * ratios["2025"]["AK"])[0] == cps_2025
+    # A unit $1 below the 2021-ratio threshold is poor and a unit at it is
+    # not, which pins the threshold to that value.
     bundle = _microcosm_bundle(
         2025,
         fips=[2, 2],
         nper=[4, 4],
         kids=[2, 2],
         adults=[2, 2],
-        cash=[mc_2021 - 1, mc_2021],
+        cash=[cps_2021 - 1, cps_2021],
     )
     result = evaluate_microcosm_measure(2025, spec, bundle=bundle)
     assert result["all_pct"] == pytest.approx(50.0)

@@ -7,7 +7,7 @@
     "dev": "vite --port 4173",
     "build": "vite build",
     "preview": "vite preview --port 4173",
-    "test": "node --test src/lib/adminBenchmarks.test.js"
+    "test": "node --test src/lib/adminBenchmarks.test.js src/engine/povEngine.test.js"
   },
   "dependencies": {
     "@policyengine/ui-kit": "^0.12.1",
