@@ -3,10 +3,16 @@
 import ast
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
+PYTHON_DIRECTORIES = ("povcalc", "scripts")
+# A literal this close to any year's AK or HI ratio counts as a copy of it.
+RATIO_TOLERANCE = 5e-4
 PE_PARAMETERS = "povcalc/data/pe_parameters.json"
 HIPM_BENCHMARKS = "povcalc/data/hipm_benchmarks.json"
 PAPER = "paper/us-poverty-measurement.qmd"
@@ -192,9 +198,6 @@ KNOWN_FAILURES = [
     ExceptionSite(
         "povcalc/asec.py", MODULE, 3, "ACA_RATED_CHILDREN_CAP =", HIPM
     ),
-    ExceptionSite(
-        "povcalc/asec.py", "assemble_asec_microdata", 65, "is_medicare =", HIPM
-    ),
     *[
         ExceptionSite(
             "povcalc/reference.py",
@@ -210,13 +213,6 @@ KNOWN_FAILURES = [
             (1.0, "age_ratio = np.where(vt,"),
         )
     ],
-    ExceptionSite(
-        "scripts/build_microcosm_bundles.py",
-        "extract_year_bundle",
-        65,
-        "else (p_age",
-        HIPM,
-    ),
     ExceptionSite(
         "scripts/build_microcosm_bundles.py",
         "extract_year_bundle._cap_3child",
@@ -328,27 +324,53 @@ JS_FUNCTION = re.compile(
 MD_HEADING = re.compile(r"^#{1,6}\s+(.+)")
 
 
-def _read_source(file: str) -> str:
-    path = ROOT / file
+@dataclass(frozen=True)
+class DenyRule:
+    """Deny exact PE values and anything near a PE-derived AK/HI ratio."""
+
+    values: frozenset[int | float]
+    ratios: tuple[float, ...]
+
+    def __contains__(self, value: int | float) -> bool:
+        return value in self.values or any(
+            abs(value - ratio) < RATIO_TOLERANCE for ratio in self.ratios
+        )
+
+    def with_values(self, extra: set[int | float]) -> "DenyRule":
+        return DenyRule(self.values | frozenset(extra), self.ratios)
+
+
+def _read_source(file: str, root: Path = ROOT) -> str:
+    path = root / file
     assert path.stat().st_size <= 1_000_000, f"Source file too large: {file}"
     return path.read_text(encoding="utf-8")
 
 
-def _deny_set() -> set[int | float]:
+def _deny_rule() -> DenyRule:
     parameters = json.loads(_read_source(PE_PARAMETERS))
-    return {
-        1.38,
-        *(
-            value
-            for years in parameters["values"].values()
-            for value in years.values()
+    return DenyRule(
+        values=frozenset(
+            {
+                1.38,
+                *(
+                    value
+                    for years in parameters["values"].values()
+                    for value in years.values()
+                ),
+            }
         ),
-        *(
-            round(ratio, 2)
-            for regions in parameters["derived"]["ak_hi_ratio_4p"].values()
-            for ratio in regions.values()
+        ratios=tuple(
+            sorted(
+                {
+                    ratio
+                    for regions in parameters["derived"][
+                        "ak_hi_ratio_4p"
+                    ].values()
+                    for ratio in regions.values()
+                }
+            )
         ),
-    }
+    )
 
 
 def _numbers_in_text(source: str):
@@ -359,7 +381,7 @@ def _numbers_in_text(source: str):
 
 
 class PythonLiterals(ast.NodeVisitor):
-    def __init__(self, file: str, source: str, deny: set[int | float]):
+    def __init__(self, file: str, source: str, deny: DenyRule):
         self.file = file
         self.lines = source.splitlines()
         self.deny = deny
@@ -423,10 +445,10 @@ class PythonLiterals(ast.NodeVisitor):
 
 
 def _text_literals(
-    file: str, deny: set[int | float], heading: re.Pattern[str]
+    file: str, source: str, deny: DenyRule, heading: re.Pattern[str]
 ):
     scope = MODULE
-    for line_number, line in enumerate(_read_source(file).splitlines(), 1):
+    for line_number, line in enumerate(source.splitlines(), 1):
         match = heading.match(line)
         if match:
             scope = match[1]
@@ -435,6 +457,34 @@ def _text_literals(
                 yield Literal(file, scope, value, line.strip(), line_number)
         if heading == JS_FUNCTION and line.rstrip() == "}":
             scope = MODULE
+
+
+def _python_literals(file: str, source: str, deny: DenyRule) -> list[Literal]:
+    visitor = PythonLiterals(file, source, deny)
+    visitor.visit(ast.parse(source, filename=file))
+    return visitor.literals
+
+
+def _python_files(root: Path) -> list[str]:
+    """List Python files under povcalc/ and scripts/ at any depth.
+
+    The scan skips __pycache__ folders.
+    """
+    files = []
+    for directory in PYTHON_DIRECTORIES:
+        for path in sorted((root / directory).rglob("*.py")):
+            relative = path.relative_to(root)
+            if "__pycache__" not in relative.parts:
+                files.append(relative.as_posix())
+    return files
+
+
+def _python_tree_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
+    return [
+        literal
+        for file in _python_files(root)
+        for literal in _python_literals(file, _read_source(file, root), deny)
+    ]
 
 
 def _hipm_schedules():
@@ -452,28 +502,29 @@ def _hipm_schedules():
         yield Literal(HIPM_BENCHMARKS, "schedules", key, key, 0)
 
 
-def test_no_hand_typed_policy_values():
-    deny = _deny_set()
-    literals = []
-    for directory in ("povcalc", "scripts"):
-        for path in sorted((ROOT / directory).glob("*.py")):
-            file = path.relative_to(ROOT).as_posix()
-            source = _read_source(file)
-            visitor = PythonLiterals(file, source, deny)
-            visitor.visit(ast.parse(source, filename=file))
-            literals.extend(visitor.literals)
+def _repository_literals() -> list[Literal]:
+    deny = _deny_rule()
+    literals = _python_tree_literals(deny)
     for extension in ("js", "jsx"):
         for path in sorted((ROOT / "web" / "src").rglob(f"*.{extension}")):
+            file = path.relative_to(ROOT).as_posix()
             literals.extend(
-                _text_literals(
-                    path.relative_to(ROOT).as_posix(), deny, JS_FUNCTION
-                )
+                _text_literals(file, _read_source(file), deny, JS_FUNCTION)
             )
-    literals.extend(_text_literals(PAPER, deny | {0.412, 2512.8}, MD_HEADING))
+    paper_deny = deny.with_values({0.412, 2512.8})
+    literals.extend(
+        _text_literals(PAPER, _read_source(PAPER), paper_deny, MD_HEADING)
+    )
     literals.extend(_hipm_schedules())
+    return literals
 
+
+def _problems(
+    literals: list[Literal], sites: list[ExceptionSite]
+) -> list[str]:
+    """Report sites with the wrong match count and literals no site covers."""
     problems = []
-    for site in ALLOWLIST + KNOWN_FAILURES:
+    for site in sites:
         matches = [literal for literal in literals if site.matches(literal)]
         if len(matches) != site.count:
             problems.append(
@@ -486,5 +537,85 @@ def test_no_hand_typed_policy_values():
         ]
     for file, scope, value, source, line in literals:
         problems.append(f"{file}:{line} ({scope}): {value} in {source}")
+    return problems
 
+
+def test_no_hand_typed_policy_values():
+    problems = _problems(_repository_literals(), ALLOWLIST + KNOWN_FAILURES)
     assert not problems, "\n".join(problems)
+
+
+def test_python_scan_reaches_nested_files_and_skips_caches(tmp_path):
+    source = "GROSS_LIMIT = 1.3\n"
+    (tmp_path / "povcalc").mkdir()
+    for directory in ("scripts/rules", "scripts/__pycache__"):
+        (tmp_path / directory).mkdir(parents=True)
+        (tmp_path / directory / "snap.py").write_text(source, encoding="utf-8")
+
+    assert _python_tree_literals(_deny_rule(), tmp_path) == [
+        Literal("scripts/rules/snap.py", MODULE, 1.3, "GROSS_LIMIT = 1.3", 1)
+    ]
+
+
+@pytest.mark.parametrize("copy", ["1.2502", "1.250199203187251", "1.1502"])
+def test_scanners_flag_copies_of_ak_hi_ratios(copy):
+    deny = _deny_rule()
+    python = _python_literals(
+        "scripts/rules/geo.py",
+        f'AK_RATIO = {copy}\nNOTE = "Alaska uses {copy} times"\n',
+        deny,
+    )
+    jsx = _text_literals(
+        "web/src/components/Geo.jsx",
+        f"export function Geo() {{\n  const akRatio = {copy};\n}}\n",
+        deny,
+        JS_FUNCTION,
+    )
+    paper = _text_literals(
+        PAPER,
+        f"Alaska thresholds rise by a factor of {copy}\n",
+        deny,
+        MD_HEADING,
+    )
+    value = float(copy)
+    assert [literal.value for literal in python] == [value, value]
+    assert [(literal.scope, literal.value) for literal in jsx] == [
+        ("Geo", value)
+    ]
+    assert [literal.value for literal in paper] == [value]
+
+
+@pytest.mark.parametrize("near_miss", ["1.249", "1.2508", "1.149", "1.26"])
+def test_scanners_ignore_values_outside_the_ratio_tolerance(near_miss):
+    deny = _deny_rule()
+    source = f"FACTOR = {near_miss}\n"
+    assert _python_literals("povcalc/engine.py", source, deny) == []
+    assert list(_text_literals(APP, source, deny, JS_FUNCTION)) == []
+
+
+def test_exception_site_matches_exactly_its_count():
+    site = next(
+        site
+        for site in ALLOWLIST
+        if (site.file, site.value, site.source_fragment)
+        == (APP, 1.25, "(NAS high)")
+    )
+    deny = _deny_rule()
+
+    def problems(*labels: str) -> list[str]:
+        body = "".join(f'  label: "{label}",\n' for label in labels)
+        source = f"function App() {{\n{body}}}\n"
+        literals = list(_text_literals(APP, source, deny, JS_FUNCTION))
+        return _problems(literals, [site])
+
+    nas_high = "1.25 (NAS high)"
+    assert problems(nas_high, nas_high) == []
+    for labels in ((nas_high,), (nas_high,) * 3):
+        assert problems(*labels) == [
+            f"{APP} (App) '(NAS high)': expected 2 occurrence(s) of 1.25, "
+            f"found {len(labels)}. NAS other-needs option."
+        ]
+    # Sites match by value, so a ratio copy on an allowlisted line still fails.
+    assert problems(nas_high, nas_high, "1.2502 (NAS high)") == [
+        f'{APP}:4 (App): 1.2502 in label: "1.2502 (NAS high)",'
+    ]

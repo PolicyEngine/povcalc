@@ -14,6 +14,7 @@ from povcalc import (
     PRESETS,
     REFERENCE_YEARS,
     PovertyMeasure,
+    asec,
     assemble_asec_microdata,
     build_web_unit_bundle,
     compute_marginal_element_effects,
@@ -38,6 +39,7 @@ from povcalc import (
 from povcalc.asec import PERSON_INCOME_COLUMNS, default_asec_zip_path
 from povcalc.reference import (
     DATA_DIR,
+    MEDICARE_ELIGIBILITY_AGE,
     load_pe_parameters,
     lookup_state_aca_silver_annual,
     recover_acs_rent_index,
@@ -607,6 +609,35 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     )
     assert inflation_factor("cpi_u", 2021, 2025) > inflation_factor(
         "pce", 2021, 2025
+    )
+
+
+def test_asec_medicare_age_comes_from_pe_parameters(monkeypatch):
+    calls = []
+    read_parameter = asec.pe_parameter
+
+    def lowered_age(path, year):
+        calls.append((path, year))
+        if path == MEDICARE_ELIGIBILITY_AGE:
+            return 40
+        return read_parameter(path, year)
+
+    baseline = _synthetic_asec(2025)
+    monkeypatch.setattr(asec, "pe_parameter", lowered_age)
+    lowered = _synthetic_asec(2025)
+
+    assert calls == [(MEDICARE_ELIGIBILITY_AGE, 2025)]
+    medicare = float(
+        load_hipm_benchmarks()["years"]["2025"]["medicare_benchmark_annual"]
+    )
+    age = lowered["A_AGE"].to_numpy()
+    # The uninsured 40-year-old reports no Medicare, so only age moves them.
+    assert baseline["hipm_person_hin"].to_numpy()[age == 40][0] != medicare
+    assert lowered["hipm_person_hin"].to_numpy()[age == 40][0] == medicare
+    younger = age < 40
+    assert np.array_equal(
+        baseline["hipm_person_hin"].to_numpy()[younger],
+        lowered["hipm_person_hin"].to_numpy()[younger],
     )
 
 

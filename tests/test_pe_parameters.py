@@ -3,8 +3,24 @@
 import json
 from pathlib import Path
 
+import pytest
+
+from povcalc.reference import MEDICARE_ELIGIBILITY_AGE, pe_parameter
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "povcalc" / "data"
+
+
+def test_pe_parameter_reads_the_table_and_rejects_missing_entries():
+    values = json.loads((DATA / "pe_parameters.json").read_text())["values"]
+    for year, age in values[MEDICARE_ELIGIBILITY_AGE].items():
+        assert pe_parameter(MEDICARE_ELIGIBILITY_AGE, int(year)) == age
+    with pytest.raises(ValueError, match="no value for 2017"):
+        pe_parameter(MEDICARE_ELIGIBILITY_AGE, 2017)
+    with pytest.raises(ValueError, match="no value for 2026"):
+        pe_parameter(MEDICARE_ELIGIBILITY_AGE, 2026)
+    with pytest.raises(ValueError, match="no PolicyEngine US parameter"):
+        pe_parameter("gov.hhs.medicare.eligibility.max_age", 2025)
 
 
 def test_policy_json_provenance():

@@ -81,11 +81,36 @@ def load_fpl_guidelines() -> Dict[int, Dict[str, Dict[str, int]]]:
     return {int(yr): info for yr, info in raw.items()}
 
 
+MEDICARE_ELIGIBILITY_AGE = "gov.hhs.medicare.eligibility.min_age"
+
+
 @lru_cache(maxsize=1)
 def load_pe_parameters() -> dict:
     """Return policy parameters generated from PolicyEngine US."""
     path = DATA_DIR / "pe_parameters.json"
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def pe_parameter(path: str, year: int) -> int | float:
+    """Return one PolicyEngine US parameter value for ``year``.
+
+    The value comes from the generated ``pe_parameters.json``. An unknown
+    path or a year outside the table raises ``ValueError``, so callers never
+    fall back to a hand-typed value.
+    """
+    values = load_pe_parameters()["values"]
+    if path not in values:
+        raise ValueError(
+            f"pe_parameters.json has no PolicyEngine US parameter {path!r}; "
+            "add it to scripts/build_pe_parameters.py and rebuild."
+        )
+    years = values[path]
+    if str(year) not in years:
+        raise ValueError(
+            f"PolicyEngine US parameter {path!r} has no value for {year}; "
+            f"pe_parameters.json covers {', '.join(sorted(years))}."
+        )
+    return years[str(year)]
 
 
 @lru_cache(maxsize=1)
