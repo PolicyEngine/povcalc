@@ -601,3 +601,53 @@ def test_aca_child_cap_copy_matches_the_code():
         assert caps == {str(ACA_RATED_CHILDREN_CAP)}, (path.name, caps)
         ages = set(re.findall(r"\d+-child \(?`?(?:<|&lt;)(\d+)", text))
         assert ages == {str(ACA_CHILD_AGE_LIMIT)}, (path.name, ages)
+
+
+def test_live_check_tells_a_changed_file_from_a_changed_figure(
+    monkeypatch, tmp_path, capsys
+):
+    import copy
+    import sys
+
+    import pytest
+
+    builder = _builder()
+    spec = builder.SOURCES["fns_wic"]
+    snapshot = (builder.SNAPSHOTS / spec["snapshot"]).read_bytes()
+    monkeypatch.setattr(builder, "_get", lambda url, cache: snapshot + b"x")
+    # A replaced publisher file is parsed and reported in live mode only, and
+    # its provenance keeps the pinned checksum.
+    drift = []
+    data, prov = builder._fetch("fns_wic", tmp_path, live=True, drift=drift)
+    assert drift == ["fns_wic"] and data == snapshot + b"x"
+    assert prov["sha256"] == spec["sha256"]
+    data, _ = builder._fetch("fns_wic", tmp_path)
+    assert data == snapshot
+    # A source without a snapshot must still match its pin, live or not.
+    with pytest.raises(SystemExit):
+        builder._fetch("irs_afr", tmp_path, live=True, drift=[])
+
+    committed = json.loads(BENCH.read_text())
+
+    def same_figures(cache, live, drift):
+        assert live
+        drift.append("fns_wic")
+        return committed
+
+    def new_figure(cache, live, drift):
+        drift.append("fns_wic")
+        bench = copy.deepcopy(committed)
+        bench["rows"]["wic"]["value_dollars"] += 1e8
+        return bench
+
+    argv = ["build", "--check", "--live", "--cache", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(builder, "build", same_figures)
+    builder.main()
+    assert "::warning::Publishers replaced fns_wic" in capsys.readouterr().out
+    monkeypatch.setattr(builder, "build", new_figure)
+    with pytest.raises(SystemExit, match="changed sources: fns_wic"):
+        builder.main()
+    monkeypatch.setattr(sys, "argv", ["build", "--live"])
+    with pytest.raises(SystemExit):
+        builder.main()
