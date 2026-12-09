@@ -1,5 +1,5 @@
 import React from "react";
-import { noteText, tableRows } from "../lib/adminBenchmarks.js";
+import { HEADING, noteText, tableRows } from "../lib/adminBenchmarks.js";
 
 export { loadBenchmarks } from "../lib/adminBenchmarks.js";
 
@@ -12,7 +12,7 @@ export function AdminBenchmarkTable({ summary, bench }) {
   return (
     <div className="section-gap">
       <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-        Administrative Benchmark Comparison (CPS ASEC 2024, $ Billions)
+        {HEADING}
       </h2>
       <p className="chart-sub">{noteText(bench)}</p>
       <div className="table-scroll">

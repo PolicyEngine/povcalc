@@ -7,8 +7,10 @@ files with their checksums. Chronicle does not yet hold WIC, school meals, SSA's
 by-state OASDI table, the IRS credit figures or Census's Summer EBT rule, so the
 script reads those from the publishers with checksums pinned here: SSA's page
 and Census's P60-287 through fixed Internet Archive copies (ssa.gov refuses
-scripted requests), and two IRS pages by the checksum of the passage it parses,
-because their navigation changes often.
+scripted requests). USDA replaces its workbooks in place each month and IRS
+edits its pages, so for those the script reads copies committed under
+data/admin_benchmark_sources/ (for an IRS page, the passage it parses), checked
+against the same pins; --live reads the publishers' current files instead.
 
 Writes:
 - povcalc/data/admin_benchmarks_2024.json (canonical)
@@ -18,7 +20,9 @@ Writes:
 Usage:
   python scripts/build_admin_benchmarks.py [--cache DIR]   # fetch, verify, parse, write all
   python scripts/build_admin_benchmarks.py --table-only    # rebuild table7.md from committed JSON
-The full build needs network access and ``pdftotext`` (poppler) for the IRS PDF.
+  python scripts/build_admin_benchmarks.py --check         # fail if a rebuild differs
+  python scripts/build_admin_benchmarks.py --check --live  # same, from the publishers' current files
+The full build needs network access and ``pdftotext`` (poppler) for the PDFs.
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -42,6 +48,7 @@ OUT_JSON = REPO / "povcalc" / "data" / "admin_benchmarks_2024.json"
 WEB_JSON = REPO / "web" / "public" / "data" / "admin_benchmarks_2024.json"
 TABLE_MD = REPO / "paper" / "_generated" / "table7.md"
 SUMMARY_JSON = REPO / "web" / "public" / "data" / "summary.json"
+SNAPSHOTS = REPO / "data" / "admin_benchmark_sources"
 
 CHRONICLE_COMMIT = "a9c008d87a856549cda25035a9eff6cb489a8dcb"
 CHRONICLE_RAW = f"https://raw.githubusercontent.com/PolicyEngine/chronicle/{CHRONICLE_COMMIT}/"
@@ -61,24 +68,28 @@ SOURCES = {
         "chronicle_dir": "db/data/hhs_acf/tanf_financial_2024",
         "file": "fy-2024-tanf-moe-financial-data.xlsx",
     },
-    # FNS replaces these workbooks in place each month ("Data as of ..."), so
-    # their checksums fail when it does; .github/workflows/benchmarks.yml runs
-    # this check weekly and on changes to the benchmark files, not on every PR.
+    # USDA replaces these workbooks in place each month ("Data as of ..."), so
+    # the build reads the copies in data/admin_benchmark_sources/ (``snapshot``)
+    # that match the pins; --live compares the publisher's current file.
     "fns_wic": {
         "url": "https://www.fns.usda.gov/sites/default/files/resource-files/wisummary-11.xlsx",
         "sha256": "e18388a810f5dccc1313e5877703e222fe328e5107a9601ed20a97e70e15340f",
+        "snapshot": "wisummary-11.xlsx",
     },
     "fns_wic_states": {
         "url": "https://www.fns.usda.gov/sites/default/files/resource-files/24wicfood-costs-11.xlsx",
         "sha256": "81d21e29ec5544a2c8da834ba6fbd1eaa287b95120733b3774ce0abe30950990",
+        "snapshot": "24wicfood-costs-11.xlsx",
     },
     "fns_school": {
         "url": "https://www.fns.usda.gov/sites/default/files/resource-files/cncost-11.xlsx",
         "sha256": "cad9ed982521ecd98e1c9959c49ad22535d80589acb29e72d6830e2c2386da67",
+        "snapshot": "cncost-11.xlsx",
     },
     "fns_nslp": {
         "url": "https://www.fns.usda.gov/sites/default/files/resource-files/36slmonthly-11.xlsx",
         "sha256": "8dd4ebc3a18edf29e9706489e68d39a4f9aeb35dec2251d911ef01a7664f613b",
+        "snapshot": "36slmonthly-11.xlsx",
     },
     "census_p60_287": {
         "url": (
@@ -102,8 +113,9 @@ SOURCES = {
         "url": "https://www.irs.gov/pub/irs-prior/p5456--112024.pdf",
         "sha256": "d8505f6f22f139fc7bec4461b4019b7785caf1709436ed2bb3cc3c59a2b7706e",
     },
-    # IRS pages change their navigation often, so for these two the checksum
-    # covers the extracted passage the parser reads, not the whole page.
+    # IRS pages change their navigation often, so for this one the checksum
+    # covers the extracted passage the parser reads, not the whole page, and
+    # the snapshot holds that passage.
     "irs_eitc_stats": {
         "url": (
             "https://www.irs.gov/credits-deductions/individuals/"
@@ -111,14 +123,7 @@ SOURCES = {
         ),
         "passage": "eitc_stats",
         "passage_sha256": "0f0b484d92e9db7b936fcefc0e9c1c2da9e85c8ef49e59498ea1174b26c9790d",
-    },
-    "irs_eitc_by_state": {
-        "url": (
-            "https://www.irs.gov/tax-professionals/eitc-central/"
-            "statistics-for-tax-returns-with-the-earned-income-tax-credit-eitc"
-        ),
-        "passage": "eitc_as_of",
-        "passage_sha256": "1bd414dd3317e24566639102ea4533e1c7d20664fcf36f22e63d298a20a6039d",
+        "snapshot": "irs_eitc_statistics_passage.txt",
     },
 }
 
@@ -217,8 +222,18 @@ def _get(url: str, cache: Path) -> bytes:
     req = urllib.request.Request(
         url, headers={"User-Agent": "povcalc-benchmarks/1.0"}
     )
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        data = resp.read()
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = resp.read()
+            break
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or attempt == 2:
+                raise SystemExit(f"could not download {url}: {e}") from e
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            if attempt == 2:
+                raise SystemExit(f"could not download {url}: {e}") from e
+        time.sleep(15 * (attempt + 1))
     dest.write_bytes(data)
     return data
 
@@ -233,7 +248,28 @@ def _manifest_entry(manifest: str, filename: str) -> dict:
     """
     import yaml
 
-    doc = yaml.safe_load(manifest)
+    class UniqueKeys(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node, deep=False):
+        keys = [loader.construct_object(k, deep=deep) for k, _ in node.value]
+        dup = {k for k in keys if keys.count(k) > 1}
+        if dup:
+            raise SystemExit(
+                f"Chronicle manifest: duplicate keys {sorted(dup)}"
+            )
+        return loader.construct_mapping(node, deep=deep)
+
+    UniqueKeys.add_constructor(
+        yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping
+    )
+
+    def is_url(u) -> bool:
+        return (
+            isinstance(u, str) and re.fullmatch(r"https?://\S+", u) is not None
+        )
+
+    doc = yaml.load(manifest, Loader=UniqueKeys)
     files = doc.get("files") if isinstance(doc, dict) else None
     if not isinstance(files, dict):
         raise SystemExit("Chronicle manifest has no files mapping")
@@ -252,13 +288,18 @@ def _manifest_entry(manifest: str, filename: str) -> dict:
     urls = {
         u
         for e in matches
-        if (u := e.get("download_url") or e.get("source_url"))
+        if (u := e.get("download_url") or e.get("source_url")) is not None
     }
-    if len(urls) != 1:
+    if len(urls) != 1 or not is_url(next(iter(urls))):
         raise SystemExit(
-            f"Chronicle manifest: missing or conflicting publisher URL for {filename}"
+            f"Chronicle manifest: missing, malformed or conflicting publisher URL for {filename}"
         )
-    tables = sorted({u for e in matches for u in e.get("source_urls") or []})
+    lists = [e.get("source_urls") or [] for e in matches]
+    if not all(isinstance(x, list) and all(map(is_url, x)) for x in lists):
+        raise SystemExit(
+            f"Chronicle manifest: source_urls for {filename} is not a list of URLs"
+        )
+    tables = sorted({u for x in lists for u in x})
     return {
         "sha256": next(iter(shas)),
         "publisher_url": next(iter(urls)),
@@ -303,20 +344,19 @@ def passage_eitc_stats(data: bytes) -> str:
     )
 
 
-def passage_eitc_as_of(data: bytes) -> str:
-    """IRS's as-of sentence for tax-year 2024 EITC returns."""
-    return _between(
-        _page_text(data),
-        "2024 EITC tax returns by state processed in",
-        "in EITC.",
-    )
+PASSAGES = {"eitc_stats": passage_eitc_stats}
 
 
-PASSAGES = {"eitc_stats": passage_eitc_stats, "eitc_as_of": passage_eitc_as_of}
+def _fetch(
+    name: str, cache: Path, live: bool = False, drift: list | None = None
+) -> tuple[bytes, dict]:
+    """Read one source, check its checksum, and return (bytes, provenance).
 
-
-def _fetch(name: str, cache: Path) -> tuple[bytes, dict]:
-    """Download one source, check its checksum, and return (bytes, provenance)."""
+    A source with a ``snapshot`` is read from data/admin_benchmark_sources/
+    unless ``live`` is set. In live mode a publisher file that no longer matches
+    its pin is still parsed, and its name goes on ``drift``, so the caller can
+    tell a changed file from a changed figure.
+    """
     spec = SOURCES[name]
     if "chronicle_dir" in spec:
         manifest = _get(
@@ -335,29 +375,40 @@ def _fetch(name: str, cache: Path) -> tuple[bytes, dict]:
         }
         if entry["publisher_table_urls"]:
             prov["publisher_table_urls"] = entry["publisher_table_urls"]
-    elif "passage" in spec:
-        text = PASSAGES[spec["passage"]](_get(spec["url"], cache))
-        got = _sha256(text.encode())
-        if got != spec["passage_sha256"]:
+        got = _sha256(data)
+        if got != want:
             raise SystemExit(
-                f"{name}: passage sha256 {got} does not match pinned "
-                f"{spec['passage_sha256']}; the page's content changed"
+                f"{name}: sha256 {got} does not match pinned {want}"
             )
-        return text.encode(), {
-            "via": "publisher",
-            "url": spec["url"],
-            "passage_sha256": got,
-        }
+        prov["sha256"] = got
+        return data, prov
+    key = "passage_sha256" if "passage" in spec else "sha256"
+    want = spec[key]
+    if "snapshot" in spec and not live:
+        data = (SNAPSHOTS / spec["snapshot"]).read_bytes()
+        if "passage" in spec:
+            # Passage snapshots end with one newline that the passage lacks.
+            data = data.removesuffix(b"\n")
     else:
-        want = spec["sha256"]
         data = _get(spec["url"], cache)
-        prov = {"via": spec.get("via", "publisher"), "url": spec["url"]}
-        if "original_url" in spec:
-            prov["original_url"] = spec["original_url"]
+        if "passage" in spec:
+            data = PASSAGES[spec["passage"]](data).encode()
     got = _sha256(data)
     if got != want:
-        raise SystemExit(f"{name}: sha256 {got} does not match pinned {want}")
-    prov["sha256"] = got
+        if live and drift is not None and "snapshot" in spec:
+            drift.append(name)
+        else:
+            raise SystemExit(
+                f"{name}: {key} {got} does not match pinned {want}"
+            )
+    prov = {"via": spec.get("via", "publisher"), "url": spec["url"]}
+    if "original_url" in spec:
+        prov["original_url"] = spec["original_url"]
+    if "snapshot" in spec:
+        prov["snapshot"] = str(
+            (SNAPSHOTS / spec["snapshot"]).relative_to(REPO)
+        )
+    prov[key] = want
     return data, prov
 
 
@@ -407,11 +458,32 @@ def _header_row(rows: list, expected: dict[int, str]) -> int:
     return hits[0]
 
 
+SNAP_TITLE = (
+    "SNAP Monthly State Participation and Benefit Summary P-EBT/Other Excluded "
+    "- Public Data, Fiscal Year {fy}"
+)
+
+
+def _snap_sheet(wb, sheet: str, fy: int) -> list:
+    """Rows of one sheet of FNS's SNAP workbook for fiscal year ``fy``.
+
+    Fails unless the sheet's title names that year and excludes P-EBT, and its
+    header has the cost column.
+    """
+    rows = [list(r) for r in wb[sheet].iter_rows(values_only=True)]
+    title = SNAP_TITLE.format(fy=fy)
+    if [_norm(r[0]) for r in rows[:5] if r].count(title) != 1:
+        raise SystemExit(f"SNAP {sheet}: title is not {title!r}")
+    _header_row(rows, {0: "Fiscal Year and Month", 3: "Cost"})
+    return rows
+
+
 def parse_snap(data: bytes) -> tuple[float, dict[str, float]]:
     """FY2024 SNAP benefit cost (P-EBT excluded) and each state's or territory's cost.
 
     Reads the US Summary 'Total' row and every state block on the regional
-    sheets, and fails unless the blocks add up to the US total.
+    sheets, and fails unless the blocks cover exactly the states, DC and
+    SNAP_TERRITORIES, once each, and add up to the US total.
     """
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         book = zf.read("FY24.xlsx")
@@ -420,16 +492,13 @@ def parse_snap(data: bytes) -> tuple[float, dict[str, float]]:
     wb = openpyxl.load_workbook(
         io.BytesIO(book), data_only=True, read_only=True
     )
-    header = {0: "Fiscal Year and Month", 3: "Cost"}
-    us = [list(r) for r in wb["US Summary"].iter_rows(values_only=True)]
-    _header_row(us, header)
+    us = _snap_sheet(wb, "US Summary", 2024)
     total = float(_only_row(us, "Total")[3])
     by_area: dict[str, float] = {}
     for sheet in wb.sheetnames:
         if sheet == "US Summary":
             continue
-        rows = [list(r) for r in wb[sheet].iter_rows(values_only=True)]
-        _header_row(rows, header)
+        rows = _snap_sheet(wb, sheet, 2024)
         area = None
         for r in rows:
             label = _norm(r[0]) if r else ""
@@ -441,6 +510,13 @@ def parse_snap(data: bytes) -> tuple[float, dict[str, float]]:
                         raise SystemExit(f"SNAP: {area} appears twice")
                     by_area[area] = float(r[3])
                 area = None
+    expected = set(STATES_AND_DC) | set(SNAP_TERRITORIES)
+    if set(by_area) != expected:
+        raise SystemExit(
+            f"SNAP: areas differ from the states, DC and territories: "
+            f"missing {sorted(expected - set(by_area))}, "
+            f"extra {sorted(set(by_area) - expected)}"
+        )
     if abs(sum(by_area.values()) - total) > 1:
         raise SystemExit("SNAP: state blocks do not add up to the US total")
     return total, by_area
@@ -473,10 +549,7 @@ def parse_snap_calendar(data: bytes, year: int = 2024) -> float:
             wb = openpyxl.load_workbook(
                 io.BytesIO(book), data_only=True, read_only=True
             )
-            rows = [
-                list(r) for r in wb["US Summary"].iter_rows(values_only=True)
-            ]
-            _header_row(rows, {0: "Fiscal Year and Month", 3: "Cost"})
+            rows = _snap_sheet(wb, "US Summary", fy)
             for m in months:
                 total += float(_only_row(rows, f"{m} {year}")[3])
     return total
@@ -512,12 +585,15 @@ def parse_wic(data: bytes) -> float:
     return float(_only_row(rows, "2024")[2]) * 1e6
 
 
-def parse_wic_states(data: bytes, areas: list[str]) -> tuple[float, float]:
+def parse_wic_states(
+    data: bytes, areas: list[str], expected: list[str] | None = None
+) -> tuple[float, float]:
     """FY2024 WIC food costs: the TOTAL row and the sum over ``areas``, in dollars.
 
     Indented rows are a state's own and tribal agencies, listed under the state
     row that totals them. The check is that each state row equals its indented
-    rows, the state rows add up to TOTAL, and each named area appears once.
+    rows, the state rows add up to TOTAL, no state row repeats, the state rows
+    are exactly ``expected`` when given, and each named area appears once.
     """
     rows = list(_xlsx_rows(data))
     head = _header_row(rows, {0: "State / Indian Tribe", 4: "FY 2024"})
@@ -534,6 +610,15 @@ def parse_wic_states(data: bytes, areas: list[str]) -> tuple[float, float]:
             states[-1][2] = (states[-1][2] or 0.0) + float(r[4])
         else:
             states.append([_norm(r[0]), float(r[4]), None])
+    names = [name for name, _, _ in states]
+    if len(set(names)) != len(names):
+        raise SystemExit("WIC: a state row appears twice")
+    if expected is not None and set(names) != set(expected):
+        raise SystemExit(
+            f"WIC: areas differ from the expected list: "
+            f"missing {sorted(set(expected) - set(names))}, "
+            f"extra {sorted(set(names) - set(expected))}"
+        )
     for name, value, parts in states:
         if parts is not None and abs(parts - value) > 1:
             raise SystemExit(f"WIC: {name} does not equal its agencies")
@@ -558,8 +643,8 @@ SCHOOL_HEADER = {
 }
 
 
-def parse_school(data: bytes) -> tuple[float, float]:
-    """FY2024 NSLP and SBP cash payments, millions -> dollars."""
+def parse_school(data: bytes) -> tuple[float, float, float]:
+    """FY2024 NSLP and SBP cash payments and total commodity costs, millions -> dollars."""
     rows = list(_xlsx_rows(data))
     head = _header_row(rows, SCHOOL_HEADER)
     below = [
@@ -570,7 +655,22 @@ def parse_school(data: bytes) -> tuple[float, float]:
             "school meals: the units row under the header changed"
         )
     row = _only_row(rows, "2024")
-    return float(row[1]) * 1e6, float(row[2]) * 1e6
+    return float(row[1]) * 1e6, float(row[2]) * 1e6, float(row[7]) * 1e6
+
+
+def school_meals(school: bytes, nslp: bytes) -> tuple[float, float, float]:
+    """FY2024 NSLP cash, SBP cash and NSLP commodities, in dollars.
+
+    The two FNS tables report in different units (millions; dollars), so
+    requiring their cash and commodity figures to agree checks both scales.
+    """
+    nslp_cash, sbp_cash, commodities = parse_school(school)
+    monthly_cash, monthly_commodities = parse_nslp(nslp)
+    if abs(monthly_cash - nslp_cash) > 1:
+        raise SystemExit("NSLP cash payments disagree between FNS tables")
+    if abs(monthly_commodities - commodities) > 1:
+        raise SystemExit("NSLP commodity costs disagree between FNS tables")
+    return nslp_cash, sbp_cash, monthly_commodities
 
 
 def parse_nslp(data: bytes) -> tuple[float, float]:
@@ -605,24 +705,29 @@ def _pdftotext(data: bytes, *args: str) -> str:
     ).stdout.decode("utf-8", "replace")
 
 
-def parse_p60_summer_ebt(data: bytes) -> float:
-    """P60-287 endnote: the 2024 Summer EBT benefit per child Census assigns.
+SUMMER_EBT_NOTE = re.compile(
+    r"The 2024 summer P-EBT benefit was \$(\d+) per child\. Oklahoma did not "
+    r"participate in the Summer EBT program in 2024, but (\w+) tribal nations "
+    r"participated and covered eligible children within their boundaries, "
+    r"regardless of tribal affiliation\. As such, Oklahoma is included as a "
+    r"Summer EBT participant in the school lunch calculation\."
+)
+NUMBER_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
 
-    Also checks the endnote still says Census counts Oklahoma as participating,
-    which the paper and caption state.
-    """
-    text = " ".join(_pdftotext(data).split())
-    hits = re.findall(
-        r"The 2024 summer P-EBT benefit was \$(\d+) per child\.", text
-    )
-    if len(hits) != 1:
-        raise SystemExit("P60-287: Summer EBT benefit endnote not found")
-    if (
-        "three tribal nations participated" not in text
-        or "Oklahoma is included as a Summer EBT participant" not in text
-    ):
-        raise SystemExit("P60-287: Oklahoma Summer EBT endnote not found")
-    return float(hits[0])
+
+def summer_ebt_note(text: str) -> tuple[float, int]:
+    """P60-287 endnote 3: the Summer EBT benefit per child and the number of
+    Oklahoma tribal nations. Fails unless the whole note reads as the paper and
+    caption describe it."""
+    hits = SUMMER_EBT_NOTE.findall(" ".join(text.split()))
+    if len(hits) != 1 or hits[0][1] not in NUMBER_WORDS:
+        raise SystemExit("P60-287: the Summer EBT endnote changed")
+    return float(hits[0][0]), NUMBER_WORDS[hits[0][1]]
+
+
+def parse_p60_summer_ebt(data: bytes) -> tuple[float, int]:
+    """P60-287's Summer EBT endnote, read from the PDF."""
+    return summer_ebt_note(_pdftotext(data))
 
 
 def parse_ssa_5j1(data: bytes) -> tuple[float, float]:
@@ -713,32 +818,21 @@ def parse_eitc_stats(passage: bytes) -> tuple[float, float]:
     return float(hits[0][0]), float(hits[0][1]) * 1e9
 
 
-def parse_eitc_as_of(passage: bytes) -> tuple[str, float, float]:
-    """IRS's as-of month, return count (millions) and EITC (billions) for tax year 2024."""
-    m = re.fullmatch(
-        r"2024 EITC tax returns by state processed in (\d{4}) \*? ?As of "
-        r"([A-Z][a-z]+ \d{4}), approximately ([\d.]+) million workers and "
-        r"families received ~ ?\$([\d.]+) billion in EITC\.",
-        passage.decode(),
-    )
-    if not m or not m.group(2).endswith(m.group(1)):
-        raise SystemExit("IRS EITC by state: as-of sentence changed")
-    return m.group(2), float(m.group(3)), float(m.group(4))
+def build(cache: Path, live: bool = False, drift: list | None = None) -> dict:
+    def fetch(name: str) -> tuple[bytes, dict]:
+        return _fetch(name, cache, live, drift)
 
-
-def build(cache: Path) -> dict:
-    snap_b, snap_p = _fetch("chronicle_snap", cache)
-    ssa_b, ssa_p = _fetch("chronicle_ssa", cache)
-    tanf_b, tanf_p = _fetch("chronicle_tanf", cache)
-    wic_b, wic_p = _fetch("fns_wic", cache)
-    wic_states_b, wic_states_p = _fetch("fns_wic_states", cache)
-    sch_b, sch_p = _fetch("fns_school", cache)
-    nslp_b, nslp_p = _fetch("fns_nslp", cache)
-    p60_b, p60_p = _fetch("census_p60_287", cache)
-    j1_b, j1_p = _fetch("ssa_5j", cache)
-    irs_b, irs_p = _fetch("irs_afr", cache)
-    eitc_stats_b, eitc_stats_p = _fetch("irs_eitc_stats", cache)
-    eitc_as_of_b, eitc_as_of_p = _fetch("irs_eitc_by_state", cache)
+    snap_b, snap_p = fetch("chronicle_snap")
+    ssa_b, ssa_p = fetch("chronicle_ssa")
+    tanf_b, tanf_p = fetch("chronicle_tanf")
+    wic_b, wic_p = fetch("fns_wic")
+    wic_states_b, wic_states_p = fetch("fns_wic_states")
+    sch_b, sch_p = fetch("fns_school")
+    nslp_b, nslp_p = fetch("fns_nslp")
+    p60_b, p60_p = fetch("census_p60_287")
+    j1_b, j1_p = fetch("ssa_5j")
+    irs_b, irs_p = fetch("irs_afr")
+    eitc_stats_b, eitc_stats_p = fetch("irs_eitc_stats")
 
     ssa = parse_ssa_csv(ssa_b)
     oasdi_all, oasdi_states = parse_ssa_5j1(j1_b)
@@ -749,35 +843,16 @@ def build(cache: Path) -> dict:
     snap_total, snap_by_area = parse_snap(snap_b)
     wic_total = parse_wic(wic_b)
     wic_states_total, wic_territories = parse_wic_states(
-        wic_states_b, WIC_TERRITORIES
+        wic_states_b, WIC_TERRITORIES, STATES_AND_DC + WIC_TERRITORIES
     )
     if abs(wic_states_total - wic_total) > 0.05e6:
         raise SystemExit(
             "WIC: state food costs disagree with the national table"
         )
-    nslp, sbp = parse_school(sch_b)
-    nslp_monthly, nslp_commodities = parse_nslp(nslp_b)
-    if abs(nslp_monthly - nslp) > 1:
-        raise SystemExit("NSLP cash payments disagree between FNS tables")
-    summer_ebt = parse_p60_summer_ebt(p60_b)
+    nslp, sbp, nslp_commodities = school_meals(sch_b, nslp_b)
+    summer_ebt, tribal_nations = parse_p60_summer_ebt(p60_b)
     eitc, actc = parse_irs(irs_b)
-    eitc_returns_m, eitc_ty = parse_eitc_stats(eitc_stats_b)
-    as_of, as_of_returns_m, as_of_billions = parse_eitc_as_of(eitc_as_of_b)
-    if (
-        abs(as_of_returns_m - eitc_returns_m) > 0.5
-        or abs(as_of_billions * 1e9 - eitc_ty) > 1e9
-    ):
-        raise SystemExit(
-            "IRS: the as-of sentence and the statistics table disagree"
-        )
-    missing = [a for a in SNAP_TERRITORIES if a not in snap_by_area]
-    if missing:
-        raise SystemExit(f"territory rows missing: {missing}")
-    unplaced = set(snap_by_area) - set(STATES_AND_DC) - set(SNAP_TERRITORIES)
-    if unplaced:
-        raise SystemExit(
-            f"SNAP areas neither states nor territories: {unplaced}"
-        )
+    _, eitc_ty = parse_eitc_stats(eitc_stats_b)
     snap_territories = sum(snap_by_area[a] for a in SNAP_TERRITORIES)
 
     def row(value, period, concept, publisher, table, prov, note=None):
@@ -797,7 +872,7 @@ def build(cache: Path) -> dict:
             snap_total,
             "FY2024",
             "SNAP benefits issued (excludes P-EBT and administrative costs)",
-            "USDA Food and Nutrition Service",
+            "USDA Food and Nutrition Administration",
             "SNAP Data Tables, FY24 'US Summary', Total cost",
             snap_p,
         ),
@@ -822,7 +897,7 @@ def build(cache: Path) -> dict:
             wic_total,
             "FY2024",
             "WIC food costs, net of infant formula rebates (excludes nutrition services and administration)",
-            "USDA Food and Nutrition Service",
+            "USDA Food and Nutrition Administration",
             "WIC Program Participation and Costs",
             wic_p,
         ),
@@ -830,10 +905,10 @@ def build(cache: Path) -> dict:
             nslp + sbp,
             "FY2024",
             "Federal cash payments for the National School Lunch Program (lunches and snacks) and the School Breakfast Program; excludes commodities",
-            "USDA Food and Nutrition Service",
+            "USDA Food and Nutrition Administration",
             "Federal Cost of School Food Programs",
             sch_p,
-            "CPS ASEC SPM_SCHLUNCH values lunches at USDA reimbursement plus commodity rates, assigns no value to breakfasts or snacks, and adds the Summer EBT benefit for households that report Summer EBT but not SNAP in states Census treats as participating, Oklahoma included.",
+            "CPS ASEC SPM_SCHLUNCH values lunches at USDA reimbursement plus commodity rates, assigns no value to breakfasts or snacks, and imputes the 2024 Summer EBT benefit per child for households that report Summer EBT but not SNAP in states Census treats as participating, Oklahoma included.",
         ),
         "housing": None,
         "eitc": row(
@@ -843,7 +918,7 @@ def build(cache: Path) -> dict:
             "Internal Revenue Service",
             "FY2024 Agency Financial Report, p. 149 (PDF p. 157)",
             irs_p,
-            "Total EITC on tax-year 2024 returns (IRS administrative data, EITC statistics page) is in tax_year_2024_total_dollars, as of tax_year_2024_as_of.",
+            "Total EITC on tax-year 2024 returns from IRS's EITC statistics page, which IRS reports as actual volume and gives no processing date for, is in tax_year_2024_total_dollars.",
         ),
         "actc": row(
             actc,
@@ -875,12 +950,11 @@ def build(cache: Path) -> dict:
     rows["school_lunch"]["nslp_commodity_dollars"] = round(nslp_commodities, 2)
     rows["school_lunch"]["nslp_source"] = nslp_p
     rows["school_lunch"]["summer_ebt_per_child_dollars"] = summer_ebt
+    rows["school_lunch"]["summer_ebt_oklahoma_tribal_nations"] = tribal_nations
     rows["school_lunch"]["summer_ebt_source"] = p60_p
     rows["tanf"]["basic_assistance_all_dollars"] = round(parse_tanf(tanf_b), 2)
     rows["eitc"]["tax_year_2024_total_dollars"] = round(eitc_ty, 2)
-    rows["eitc"]["tax_year_2024_as_of"] = as_of
     rows["eitc"]["tax_year_2024_total_source"] = eitc_stats_p
-    rows["eitc"]["tax_year_2024_as_of_source"] = eitc_as_of_p
     rows["social_security"]["all_areas_dollars"] = round(oasdi_all, 2)
     bench = {
         "generated_by": "scripts/build_admin_benchmarks.py",
@@ -909,11 +983,15 @@ def caption(bench: dict) -> str:
     oasdi_all = rows["social_security"]["all_areas_dollars"] / 1e9
     tanf_all = rows["tanf"]["basic_assistance_all_dollars"] / 1e9
     eitc_ty = rows["eitc"]["tax_year_2024_total_dollars"] / 1e9
-    as_of = rows["eitc"]["tax_year_2024_as_of"]
     summer_ebt = rows["school_lunch"]["summer_ebt_per_child_dollars"]
+    nations = {v: k for k, v in NUMBER_WORDS.items()}[
+        rows["school_lunch"]["summer_ebt_oklahoma_tribal_nations"]
+    ]
     return (
-        "2024 aggregate weighted program dollars (\\$B) in CPS ASEC (reported receipt; "
-        "EITC and ACTC from the Census Tax Model), PolicyEngine US simulated on CPS ASEC "
+        "2024 aggregate weighted program dollars (\\$B) in CPS ASEC survey year 2025 "
+        "(reported receipt; "
+        "EITC and ACTC from the Census Tax Model, summed over SPM units with SPM unit "
+        "weights), PolicyEngine US simulated on CPS ASEC "
         "inputs (SNAP, SSI, TANF, WIC, and school meals at full take-up among units "
         "PolicyEngine US models as eligible; EITC and ACTC computed; CPS housing subsidies "
         "and Social Security passed through unchanged), and administrative totals for the "
@@ -930,26 +1008,26 @@ def caption(bench: dict) -> str:
         f"{_money(round(nslp, 1))}); and EITC and ACTC refundable outlays, the payments in "
         "excess of tax liability [@irs2024afr]. SNAP, SSI, and TANF come from PolicyEngine "
         "Chronicle [@policyengine2026chronicle]; `scripts/build_admin_benchmarks.py` "
-        "downloads each source, checks its checksum, and builds this table. No "
+        "reads each source from Chronicle, the publisher, or a committed copy of a file "
+        "the publisher replaces in place, checks its checksum, and builds this table. No "
         "administrative total matches the Census-modeled housing subsidy: Census values it "
         "as market rent minus the total tenant payment and caps it at the housing portion "
         "of the applicable SPM threshold minus that payment [@census2025spmtechdoc], a cap "
         "HUD outlays do not reflect. For the CPS ASEC school lunch value, Census gives each "
         "child reported as usually eating school lunch the USDA reimbursement rate plus "
         "commodity value for every day of the school year, assigns no value to breakfasts "
-        f"or snacks, and adds the 2024 Summer EBT benefit, \\${summer_ebt:,.0f} per child, "
+        f"or snacks, and imputes the 2024 Summer EBT benefit, \\${summer_ebt:,.0f} per child, "
         "for households that report Summer EBT but not SNAP in states Census treats as "
-        "participating, including Oklahoma, where three tribal nations ran the program "
+        f"participating, including Oklahoma, where {nations} tribal nations participated "
         "though the state did not [@census2025p60287; @shrider2023schoollunch]. The CPS "
         "ASEC public assistance amount (`PAW_VAL`) includes general assistance, emergency "
         "and diversion payments, and refugee cash assistance along with TANF; ACF counts "
         "emergency and diversion payments outside basic assistance. The CPS ASEC's EITC "
         "value is the Census Tax Model's estimate of the full credit and its ACTC value "
         "the model's estimate of the refundable portion of the child tax credit; neither "
-        f"is a survey report. IRS administrative data count {_money(round(eitc_ty, 1))} "
-        f"of EITC on tax-year 2024 returns processed through {as_of}, after math-error "
-        "corrections and before amended returns, examinations, or other adjustments "
-        "[@irs2026eitcstats; @irs2026eitcbystate]."
+        f"is a survey report. IRS's EITC statistics count {_money(round(eitc_ty, 1))} of "
+        "EITC on tax-year 2024 returns, a figure IRS reports as actual volume rather "
+        "than a sample estimate [@irs2026eitcstats]."
     )
 
 
@@ -989,12 +1067,23 @@ def main() -> None:
         action="store_true",
         help="rebuild from the pinned sources and fail if the committed files differ",
     )
+    ap.add_argument(
+        "--live",
+        action="store_true",
+        help=(
+            "with --check, read FNS and IRS sources from the publishers instead of "
+            "the committed snapshots; a changed file whose figures match only warns"
+        ),
+    )
     args = ap.parse_args()
+    if args.live and not args.check:
+        ap.error("--live works only with --check")
     summary = json.loads(SUMMARY_JSON.read_text())
     if args.check:
         cache = args.cache or Path(tempfile.mkdtemp(prefix="povcalc-bench-"))
         cache.mkdir(parents=True, exist_ok=True)
-        text = json.dumps(build(cache), indent=2) + "\n"
+        drift: list[str] = []
+        text = json.dumps(build(cache, args.live, drift), indent=2) + "\n"
         stale = [
             str(path.relative_to(REPO))
             for path, want in (
@@ -1006,9 +1095,18 @@ def main() -> None:
         ]
         if stale:
             raise SystemExit(
-                "Committed benchmark files differ from a rebuild from the pinned sources: "
+                "Committed benchmark files differ from a rebuild from the "
+                + ("publishers' current" if args.live else "pinned")
+                + " sources: "
                 + ", ".join(stale)
+                + (f" (changed sources: {', '.join(drift)})" if drift else "")
             )
+        if drift:
+            print(
+                f"::warning::Publishers replaced {', '.join(drift)}, but every "
+                "figure is unchanged; refresh the snapshots and pins."
+            )
+            return
         print("Benchmark files match a rebuild from the pinned sources.")
         return
     if args.table_only:

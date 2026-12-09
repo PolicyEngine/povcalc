@@ -1,15 +1,17 @@
 name: Benchmarks
 
-# Rebuilds Table 7's administrative benchmarks from the pinned sources and
-# fails if the committed JSON or paper table differ from the rebuild. FNS and
-# IRS replace some sources in place, so this runs when the benchmark files
-# change and weekly, not on every pull request: a weekly failure means a source
-# changed and the benchmarks need a deliberate update.
+# Rebuilds Table 7's administrative benchmarks and fails if the committed JSON
+# or paper table differ from the rebuild. The rebuild reads FNS and IRS sources
+# from the committed snapshots in data/admin_benchmark_sources/ and the rest
+# from checksum-pinned downloads, and runs when the benchmark files change.
+# The weekly upstream job reads FNS and IRS sources from the publishers
+# instead: it fails if a figure changed and warns if only a file changed.
 
 on:
   pull_request:
     paths:
       - scripts/build_admin_benchmarks.py
+      - data/admin_benchmark_sources/**
       - povcalc/data/admin_benchmarks_2024.json
       - web/public/data/admin_benchmarks_2024.json
       - web/public/data/summary.json
@@ -19,6 +21,7 @@ on:
     branches: [main]
     paths:
       - scripts/build_admin_benchmarks.py
+      - data/admin_benchmark_sources/**
       - povcalc/data/admin_benchmarks_2024.json
       - web/public/data/admin_benchmarks_2024.json
       - web/public/data/summary.json
@@ -39,3 +42,15 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: pip install -e ".[dev]"
       - run: python scripts/build_admin_benchmarks.py --check
+
+  upstream:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install -e ".[dev]"
+      - run: python scripts/build_admin_benchmarks.py --check --live

@@ -25,7 +25,7 @@ import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmark
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-09-v2";
+const DATA_VERSION = "2026-12-09-v3";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -1600,8 +1600,8 @@ export default function App() {
                   Health insurance benefit (resources)
                   <InfoTip
                     title="HIPM health insurance benefit"
-                    concept="Adds the value of coverage for insured individuals minus actual premiums paid and capped non-premium MOOP."
-                    method="povcalc's public-use HIPM approximation: HIB = HIN for insured (COV==1), $0 for uninsured; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP capped at statutory ACA OOP max, CMS MA MOOP cap, or $0 for Medicaid. Census instead assigns zero value to unsubsidized coverage."
+                    concept="Adds the value of coverage for insured individuals minus actual premiums paid and non-premium MOOP (capped for insured people)."
+                    method="povcalc's public-use HIPM approximation: HIB = full-year HIN for anyone insured at any time in the year (COV==1), $0 otherwise; subtracts actual PHIP_VAL+PEMCPREM premiums and PMED_VAL+POTC_VAL non-premium MOOP, in full for the uninsured and, for insured people, capped at $0 with Medicaid, CHIP, or other means-tested coverage (MCAID==1), else the CMS MA MOOP cap for 65+/Medicare or the statutory ACA OOP max. Census instead assigns zero value to unsubsidized coverage, gives part-year Medicaid enrollees part-year benefits, and caps premium spending."
                   />
                 </label>
                 <label className="check-row pov-label-tip">
@@ -1616,7 +1616,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance need"
                     concept="Adds a basic health insurance benchmark to the poverty threshold."
-                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; statutory 3-child <21 cap, applied to the NY and VT approximation too) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
+                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; statutory 3-child <21 cap, applied to the NY and VT approximation too) for people under 65 without Medicare; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
                   />
                 </label>
               </Accordion>
@@ -1663,8 +1663,8 @@ export default function App() {
                   <div className="pov-spinner" />
                   <span>
                     {activeLoadProgress.stage === "parsing"
-                      ? `Preparing ${activeLoadProgress.activeYear} ${dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata…`
-                      : `Loading ${activeLoadProgress.activeYear} ${dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata for custom toggles${
+                      ? `Preparing ${dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata for ${activeLoadProgress.activeYear}…`
+                      : `Loading ${dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata for ${activeLoadProgress.activeYear} custom toggles${
                           activeLoadProgress.pct != null ? ` (${activeLoadProgress.pct}%)` : "…"
                         }`}
                   </span>
@@ -1763,7 +1763,7 @@ export default function App() {
                         Calculating custom {year} measure…
                       </div>
                       <div className="hero-caption" style={{ marginTop: 2 }}>
-                        Waiting for {year} {dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata bundle to finish downloading.
+                        Waiting for the {dataset === "microcosm" ? "Microcosm" : "CPS ASEC"} microdata bundle for {year} to finish downloading.
                       </div>
                     </div>
                   </div>
@@ -2133,7 +2133,8 @@ export default function App() {
                 </h2>
                 <p className="chart-sub">
                   Census P60 style (rates: P60-290 Table 5; Table B-6 in P60-283 and P60-287):
-                  impact of removing each element alone.
+                  the SPM rate with each element minus the rate after removing that element
+                  alone; negative values mean the element lowers poverty.
                 </p>
                 <DivergingBarChart
                   items={sorted.map((r) => ({ label: r.label, value: r[field] }))}
@@ -2456,12 +2457,14 @@ export default function App() {
               the MA or DC curve, per-person NY and VT rates in place of their family tiers, the statutory ACA
               3-child (&lt;21) rating cap (applied to the NY and VT approximation too), statutory CMS Medicare Part B + Part D base premiums, actual{" "}
               <code>PHIP_VAL + PEMCPREM</code> premiums, the statutory ACA OOP maximum and the CMS
-              Medicare Advantage in-network OOP cap, and a $0 Medicaid/dual-eligible OOP cap. It
-              departs from Census&apos;s HIPM in three ways: state rather than rating-area SLCSP
-              geography; a Medicare need equal to the Part B standard premium plus the Part D base
-              premium, where Census uses the average government contribution to Medicare plus a
-              drug plan; and a benefit equal to need for every insured person, where Census assigns
-              zero value to unsubsidized coverage. Agreement within 0.20 pp therefore compares
+              Medicare Advantage in-network OOP cap, and a $0 OOP cap for Medicaid, CHIP, and other
+              means-tested coverage. Key differences from Census&apos;s HIPM include state rather
+              than rating-area SLCSP geography; a Medicare need equal to the Part B standard
+              premium plus the Part D base premium, where Census uses the average government
+              contribution to Medicare plus a drug plan; a full-year benefit equal to need for
+              everyone insured at any time in the year, where Census assigns zero value to
+              unsubsidized coverage and part-year benefits for part-year Medicaid; and premiums
+              subtracted in full, where Census caps out-of-pocket premium spending. Agreement within 0.20 pp therefore compares
               different methods. The 2018 SPM benchmark is the 12.8% in Census&apos;s corrected
               P60-268; Census&apos;s 2023 HIPM paper revised 2022 HIPM to 14.3%. Applying
               BLS&apos;s 0.82-share formula to CE component means backed out of BLS&apos;s published
@@ -2479,7 +2482,7 @@ export default function App() {
           {summary.state_3yr_2023_2025 && (
             <div className="section-gap">
               <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                3-Year Pooled State Poverty Rates (CPS ASEC 2023–2025)
+                3-Year Pooled State Poverty Rates (CPS ASEC Reference Years 2023–2025)
               </h2>
               <p className="chart-sub">
                 Following Census Bureau practice for sub-national CPS ASEC reliability, state rates

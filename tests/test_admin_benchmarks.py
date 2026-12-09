@@ -131,8 +131,64 @@ def test_paper_prose_uses_the_generated_figures():
     )
     assert (
         f"{money(eitc_total)} in EITC that IRS counts on tax-year 2024 returns "
-        f"processed through {eitc['tax_year_2024_as_of']}" in text
+        "[@irs2026eitcstats]" in text
     )
+    # IRS dates no processing cutoff for this series.
+    assert "processed through" not in text
+
+    pe = agg["pe_statutory"]
+
+    def pe_money(key):
+        return f"\\${pe[key]:,.1f}B"
+
+    # Every dollar figure and percentage in item 3 is one of these, and each
+    # appears: a typed or stale number fails.
+    qmd = PAPER.read_text()
+    start = qmd.index("3. **CPS ASEC totals for SNAP")
+    item3 = " ".join(qmd[start : qmd.index("\n#", start)].split())
+    expected_money = {
+        money(bench_rows[k]["value_dollars"])
+        for k in ("snap", "wic", "ssi", "social_security")
+    }
+    expected_money |= {
+        cps_money(k)
+        for k in (
+            "snap",
+            "wic",
+            "ssi",
+            "social_security",
+            "school_lunch",
+            "eitc",
+        )
+    }
+    expected_money |= {pe_money("ssi"), pe_money("eitc")}
+    expected_money |= {
+        money(snap["calendar_2024_dollars"]),
+        money(lunch["value_dollars"]),
+        money(nslp_total),
+        money(eitc_total),
+        f"\\${lunch['summer_ebt_per_child_dollars']:,.0f}",
+    }
+    found_money = set(re.findall(r"\\\$[\d,]+(?:\.\d+)?B?", item3))
+    assert found_money == expected_money, found_money ^ expected_money
+    expected_pct = {
+        f"{round(share('ssi') * 100)}%",
+        f"{round(share('social_security') * 100)}%",
+        f"{snap_terr:.1f}%",
+        f"{wic_terr:.1f}%",
+        f"{eitc_share}%",
+    }
+    found_pct = set(re.findall(r"\d+(?:\.\d+)?%", item3))
+    assert found_pct == expected_pct, found_pct ^ expected_pct
+    assert pe["ssi"] < cps["ssi"] and pe["eitc"] < cps["eitc"]
+    assert (
+        f"simulated SSI ({pe_money('ssi')}) and EITC ({pe_money('eitc')}) still "
+        f"fall below their CPS ASEC values ({cps_money('ssi')} and "
+        f"{cps_money('eitc')})" in item3
+    )
+    words = {v: k for k, v in _builder().NUMBER_WORDS.items()}
+    nations = words[lunch["summer_ebt_oklahoma_tribal_nations"]]
+    assert f"where {nations} tribal nations participated" in item3
     assert "~\\$" not in text
 
 
@@ -218,14 +274,33 @@ files:
     no_url = f"files:\n  only:\n    filename: a.csv\n    sha256: {a}\n"
     with pytest.raises(SystemExit):
         builder._manifest_entry(no_url, "a.csv")
+    # PyYAML keeps the last of two equal keys; the lookup must refuse them.
+    duplicate = manifest + (
+        f"  second:\n    filename: a.csv\n    sha256: {a}\n"
+        "    download_url: https://example.org/a.csv\n"
+    )
+    with pytest.raises(SystemExit):
+        builder._manifest_entry(duplicate, "a.csv")
+    scalar = manifest + (
+        f"  third:\n    filename: a.csv\n    sha256: {a}\n"
+        "    source_urls: https://example.org/table.html\n"
+    )
+    with pytest.raises(SystemExit):
+        builder._manifest_entry(scalar, "a.csv")
+    not_a_url = manifest.replace(
+        "download_url: https://example.org/a.csv", "download_url: a.csv"
+    )
+    with pytest.raises(SystemExit):
+        builder._manifest_entry(not_a_url, "a.csv")
 
 
 def test_explorer_table_holds_no_benchmark_numbers():
     for path in (COMPONENT, WEB_LIB):
         code = re.sub(r"//[^\n]*|/\*.*?\*/", "", path.read_text(), flags=re.S)
         literals = set(re.findall(r"(?<![\w.$])\d+(?:\.\d+)?", code))
-        # Only layout values and the 2024 reference year may appear.
-        assert literals <= {"0", "1", "4", "1.1", "2024"}, (
+        # Only layout values, the formatter's rounding constants and the 2024
+        # reference year may appear.
+        assert literals <= {"0", "1", "2", "3", "4", "0.05", "1.1", "2024"}, (
             path.name,
             literals,
         )
@@ -235,8 +310,14 @@ def test_explorer_table_holds_no_benchmark_numbers():
 
 
 def test_explorer_rows_match_the_builder():
-    pairs = re.findall(r'\["([^"]+)", "([a-z_]+)"\]', WEB_LIB.read_text())
-    assert [(k, label) for label, k in pairs] == list(_builder().TABLE_ROWS)
+    rows = re.findall(
+        r'\["([^"]+)", "([a-z_]+)", (FY|CY|null)\]', WEB_LIB.read_text()
+    )
+    assert [(k, label) for label, k, _ in rows] == list(_builder().TABLE_ROWS)
+    bench = _bench()["rows"]
+    for _, key, period in rows:
+        want = bench[key]["period"] if bench[key] else None
+        assert (None if period == "null" else f"{period}2024") == want, key
 
 
 def test_benchmarks_have_no_wall_clock_date():
@@ -284,8 +365,12 @@ def test_school_parser_rejects_a_changed_column_or_unit():
     head = [builder.SCHOOL_HEADER.get(i, f"col{i}") for i in range(9)]
     units = [None, "-----Millions of Dollars-----"]
     year = [2024, 16280.1, 5755.2, 4.7, 22039.9, 1554.5, 8.8, 1563.3, 23603.2]
-    nslp, sbp = builder.parse_school(_xlsx([head, units, year]))
-    assert (round(nslp), round(sbp)) == (16280100000, 5755200000)
+    nslp, sbp, commodities = builder.parse_school(_xlsx([head, units, year]))
+    assert (round(nslp), round(sbp), round(commodities)) == (
+        16280100000,
+        5755200000,
+        1563300000,
+    )
     renamed = list(head)
     renamed[7] = "Commodity Costs Total 2] (all programs)"
     with pytest.raises(SystemExit):
@@ -336,3 +421,183 @@ def test_wic_state_parser_checks_its_totals():
         builder.parse_wic_states(_xlsx(bad_total), ["Guam"])
     with pytest.raises(SystemExit):
         builder.parse_wic_states(_xlsx(rows), ["Puerto Rico"])
+    dup = rows[:-1] + [["Guam", 0, 0, 0, 5.0], ["TOTAL", 0, 0, 0, 40.0]]
+    with pytest.raises(SystemExit):
+        builder.parse_wic_states(_xlsx(dup), ["Guam"])
+    assert builder.parse_wic_states(
+        _xlsx(rows), ["Guam"], ["Arizona", "Guam"]
+    ) == (35.0, 5.0)
+    with pytest.raises(SystemExit):
+        builder.parse_wic_states(
+            _xlsx(rows), ["Guam"], ["Arizona", "Alaska", "Guam"]
+        )
+
+
+def test_school_tables_must_agree_on_cash_and_commodities():
+    import pytest
+
+    builder = _builder()
+    head = [builder.SCHOOL_HEADER.get(i, f"col{i}") for i in range(9)]
+    units = [None, "-----Millions of Dollars-----"]
+    year = [2024, 16280.1, 5755.2, 4.7, 22039.9, 1554.5, 8.8, 1563.3, 23603.2]
+    school = _xlsx([head, units, year])
+
+    def nslp(cash, commodities):
+        return _xlsx(
+            [
+                ["Fiscal Year"]
+                + [None] * 5
+                + ["Cash Payments", "Total Commodity Costs"],
+                ["ANNUAL SUMMARY"],
+                ["FY 2024", 0, 0, 0, 0, 0, cash, commodities],
+                ["MONTHLY DATA"],
+            ]
+        )
+
+    got = builder.school_meals(school, nslp(16280.1e6, 1563.3e6))
+    assert [round(x) for x in got] == [16280100000, 5755200000, 1563300000]
+    # A commodity column rescaled to thousands, with cash still matching.
+    with pytest.raises(SystemExit):
+        builder.school_meals(school, nslp(16280.1e6, 1563.3e3))
+    with pytest.raises(SystemExit):
+        builder.school_meals(school, nslp(16280.1e3, 1563.3e6))
+
+
+SUMMER_EBT_NOTE = (
+    "3 The 2024 summer P-EBT benefit was $120 per child. Oklahoma did not "
+    "participate in the Summer EBT program in 2024, but three tribal nations "
+    "participated and covered eligible children within their boundaries, "
+    "regardless of tribal affiliation. As such, Oklahoma is included as a "
+    "Summer EBT participant in the school lunch calculation. 4 Nine states"
+)
+
+
+def test_summer_ebt_endnote_must_read_in_full():
+    import pytest
+
+    builder = _builder()
+    wrapped = SUMMER_EBT_NOTE.replace(" tribal ", "\ntribal ", 1)
+    assert builder.summer_ebt_note(wrapped) == (120.0, 3)
+    for old, new in (
+        ("Oklahoma did not participate", "Oklahoma did participate"),
+        ("is included as", "is not included as"),
+        ("per child", "per eligible child"),
+        ("three tribal", "several tribal"),
+    ):
+        with pytest.raises(SystemExit):
+            builder.summer_ebt_note(SUMMER_EBT_NOTE.replace(old, new))
+
+
+def _snap_zip(fy24_title=None, fy25_title=None, drop=None):
+    import io
+    import zipfile
+
+    import openpyxl
+
+    builder = _builder()
+    areas = [
+        a
+        for a in builder.STATES_AND_DC + builder.SNAP_TERRITORIES
+        if a != drop
+    ]
+    head = ["Fiscal Year and Month", "Households", "Persons", "Cost"]
+
+    def book(fy, title, months):
+        wb = openpyxl.Workbook()
+        us = wb.active
+        us.title = "US Summary"
+        title = title or builder.SNAP_TITLE.format(fy=fy)
+        us.append([None])
+        us.append([title])
+        us.append(head)
+        for m in months:
+            us.append([m, 1, 1, 10.0])
+        us.append(["Total", 1, 1, 10.0 * len(areas)])
+        region = wb.create_sheet("NERO")
+        region.append([None])
+        region.append([title])
+        region.append(head)
+        for a in areas:
+            region.append([a, None, None, None])
+            region.append(["Total", 1, 1, 10.0])
+        out = io.BytesIO()
+        wb.save(out)
+        return out.getvalue()
+
+    months = builder.MONTHS
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "FY24.xlsx",
+            book(2024, fy24_title, [f"{m} 2024" for m in months[:9]]),
+        )
+        zf.writestr(
+            "FY25.xlsx",
+            book(2025, fy25_title, [f"{m} 2024" for m in months[9:]]),
+        )
+    return buf.getvalue()
+
+
+def test_snap_parsers_check_scope_year_and_areas():
+    import pytest
+
+    builder = _builder()
+    total, by_area = builder.parse_snap(_snap_zip())
+    assert total == 10.0 * len(by_area) and "Guam" in by_area
+    assert builder.parse_snap_calendar(_snap_zip()) == 120.0
+    included = builder.SNAP_TITLE.format(fy=2024).replace(
+        "P-EBT/Other Excluded", "P-EBT/Other Included"
+    )
+    with pytest.raises(SystemExit):
+        builder.parse_snap(_snap_zip(fy24_title=included))
+    with pytest.raises(SystemExit):
+        builder.parse_snap_calendar(_snap_zip(fy24_title=included))
+    wrong_year = builder.SNAP_TITLE.format(fy=2024)
+    with pytest.raises(SystemExit):
+        builder.parse_snap_calendar(_snap_zip(fy25_title=wrong_year))
+    with pytest.raises(SystemExit):
+        builder.parse_snap(_snap_zip(drop="Wyoming"))
+
+
+def test_snapshots_match_their_pins():
+    import hashlib
+
+    builder = _builder()
+    snapshots = {
+        name: spec
+        for name, spec in builder.SOURCES.items()
+        if "snapshot" in spec
+    }
+    assert {"fns_wic", "fns_wic_states", "fns_school", "fns_nslp"} <= set(
+        snapshots
+    )
+    for name, spec in snapshots.items():
+        data = (builder.SNAPSHOTS / spec["snapshot"]).read_bytes()
+        if "passage" in spec:
+            assert data.endswith(b"\n") and not data.endswith(b"\n\n"), name
+            want = spec["passage_sha256"]
+            data = data[:-1]
+        else:
+            want = spec["sha256"]
+        assert hashlib.sha256(data).hexdigest() == want, name
+
+
+WIZARD = REPO / "web" / "src" / "components" / "Wizard.jsx"
+
+
+def test_aca_child_cap_copy_matches_the_code():
+    from povcalc.asec import ACA_CHILD_AGE_LIMIT, ACA_RATED_CHILDREN_CAP
+
+    words = {3: "three"}
+    paper = " ".join(PAPER.read_text().split())
+    assert (
+        f"at most {words[ACA_RATED_CHILDREN_CAP]} children under "
+        f"{ACA_CHILD_AGE_LIMIT}" in paper
+    )
+    for path in (PAPER, APP, WIZARD):
+        text = path.read_text()
+        # The ACA cap, not the SPM reference family ("2-adult, 2-child").
+        caps = set(re.findall(r"(\d+)-child (?=cap|rating|\(|<|&lt;)", text))
+        assert caps == {str(ACA_RATED_CHILDREN_CAP)}, (path.name, caps)
+        ages = set(re.findall(r"\d+-child \(?`?(?:<|&lt;)(\d+)", text))
+        assert ages == {str(ACA_CHILD_AGE_LIMIT)}, (path.name, ages)

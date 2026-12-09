@@ -3,35 +3,41 @@
 // data/admin_benchmarks_2024.json, which scripts/build_admin_benchmarks.py
 // builds from pinned sources; this file holds no benchmark numbers.
 
-// Table 7 rows, in the order of TABLE_ROWS in scripts/build_admin_benchmarks.py.
+// Table 7 rows, in the order of TABLE_ROWS in scripts/build_admin_benchmarks.py,
+// with the period each administrative total covers (null: no benchmark).
+const REFERENCE_YEAR = 2024;
+const FY = `FY${REFERENCE_YEAR}`;
+const CY = `CY${REFERENCE_YEAR}`;
+// The CPS ASEC asks about the previous year's income, so reference year N
+// comes from the survey year N + 1 release.
+export const HEADING = `Administrative Benchmark Comparison (Reference Year ${REFERENCE_YEAR}, CPS ASEC Survey Year ${REFERENCE_YEAR + 1}, $ Billions)`;
 export const ADMIN_ROWS = [
-  ["SNAP", "snap"],
-  ["SSI", "ssi"],
-  ["TANF / Cash PA", "tanf"],
-  ["WIC", "wic"],
-  ["School meals", "school_lunch"],
-  ["Housing subsidies (capped)", "housing"],
-  ["EITC", "eitc"],
-  ["Refundable CTC (ACTC)", "actc"],
-  ["Social Security", "social_security"],
+  ["SNAP", "snap", FY],
+  ["SSI", "ssi", CY],
+  ["TANF / Cash PA", "tanf", FY],
+  ["WIC", "wic", FY],
+  ["School meals", "school_lunch", FY],
+  ["Housing subsidies (capped)", "housing", null],
+  ["EITC", "eitc", FY],
+  ["Refundable CTC (ACTC)", "actc", FY],
+  ["Social Security", "social_security", CY],
 ];
 
-const REFERENCE_YEAR = 2024;
-const PERIODS = new Set([`FY${REFERENCE_YEAR}`, `CY${REFERENCE_YEAR}`]);
 const text = (s) => typeof s === "string" && s.trim() !== "";
 
-const isRow = (r) =>
+const isRow = (r, period) =>
   r !== null &&
   typeof r === "object" &&
   Number.isFinite(r.value_billions) &&
   r.value_billions > 0 &&
-  PERIODS.has(r.period) &&
+  r.period === period &&
   text(r.concept) &&
   text(r.publisher) &&
   text(r.table);
 
 // True when the benchmark file is the 2024 file with every row in the expected
-// shape. No administrative total matches the housing row, so it must be null.
+// shape and period. No administrative total matches the housing row, so it
+// must be null.
 export function isValidBenchmarks(b) {
   if (
     !b ||
@@ -43,7 +49,9 @@ export function isValidBenchmarks(b) {
   ) {
     return false;
   }
-  return ADMIN_ROWS.every(([, k]) => (k === "housing" ? b.rows[k] === null : isRow(b.rows[k])));
+  return ADMIN_ROWS.every(([, k, period]) =>
+    period === null ? b.rows[k] === null : isRow(b.rows[k], period),
+  );
 }
 
 // Loads the benchmark file. Resolves to {status: "ok", data} or {status: "error"}.
@@ -57,8 +65,19 @@ export function loadBenchmarks(url, fetchImpl = fetch) {
     .catch(() => ({ status: "error" }));
 }
 
-const MONEY = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-export const money = (x) => (Number.isFinite(x) ? `$${MONEY.format(x)}B` : "—");
+// Formats billions as Table 7 does (Python's f"{x:,.1f}"): rounds the stored
+// double to one decimal and breaks exact ties (n.25, n.75) to the even digit,
+// so 33.65, stored as 33.6499..., shows $33.6B as in the paper.
+export function money(x) {
+  if (!Number.isFinite(x)) return "—";
+  let s = x.toFixed(1);
+  if (Math.abs(x * 4) % 2 === 1 && Number(s.slice(-1)) % 2 === 1) {
+    // toFixed rounded an exact tie away from zero onto an odd digit.
+    s = (x < 0 ? x + 0.05 : x - 0.05).toFixed(1);
+  }
+  const [whole, frac] = s.split(".");
+  return `$${whole.replace(/\B(?=(\d{3})+$)/g, ",")}.${frac}B`;
+}
 
 // The table's rows as display strings.
 // summary: summary.json; bench: {status: "loading" | "ok" | "error", data?}.

@@ -1,7 +1,12 @@
-// Run with: npm test (node --test, no extra dependencies).
+// Run with: npm test (node --test; esbuild, which Vite installs, compiles the
+// component's JSX for the render tests).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { transformSync } from "esbuild";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   ADMIN_ROWS,
   isValidBenchmarks,
@@ -15,22 +20,87 @@ const readJson = (rel) => JSON.parse(readFileSync(new URL(rel, import.meta.url),
 const BENCH = readJson("../../public/data/admin_benchmarks_2024.json");
 const SUMMARY = readJson("../../public/data/summary.json");
 const clone = (x) => JSON.parse(JSON.stringify(x));
+const TABLE7 = readFileSync(new URL("../../../paper/_generated/table7.md", import.meta.url), "utf8");
 
-// A copy of the real file in which every row carries a distinct value and
-// period, so a row that shows another row's figure fails.
+registerHooks({
+  load(url, context, nextLoad) {
+    if (!url.endsWith(".jsx")) return nextLoad(url, context);
+    const { source } = nextLoad(url, { ...context, format: "module" });
+    const { code } = transformSync(String(source), { loader: "jsx", format: "esm", jsx: "automatic" });
+    return { format: "module", source: code, shortCircuit: true };
+  },
+});
+const { AdminBenchmarkTable } = await import("../components/AdminBenchmarkTable.jsx");
+
+// The body cells of the rendered table, row by row.
+function renderedCells(summary, bench) {
+  const html = renderToStaticMarkup(createElement(AdminBenchmarkTable, { summary, bench }));
+  const body = html.slice(html.indexOf("<tbody>"), html.indexOf("</tbody>"));
+  return [...body.matchAll(/<tr>(.*?)<\/tr>/g)].map(([, tr]) =>
+    [...tr.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(([, td]) => td.replace(/&amp;/g, "&")),
+  );
+}
+
+// A copy of the real file in which every row carries a distinct value, so a
+// row that shows another row's figure fails.
 function distinctBench() {
   const b = clone(BENCH);
   ADMIN_ROWS.forEach(([, k], i) => {
-    if (b.rows[k]) {
-      b.rows[k].value_billions = 100 + i;
-      b.rows[k].period = i % 2 ? "CY2024" : "FY2024";
-    }
+    if (b.rows[k]) b.rows[k].value_billions = 100 + i;
   });
   return b;
 }
 
 test("the committed benchmark file is valid", () => {
   assert.ok(isValidBenchmarks(BENCH));
+});
+
+test("money matches Table 7's Python formatting, ties and separators included", () => {
+  const cases = [
+    [33.65, "$33.6B"],
+    [22.25, "$22.2B"],
+    [21.75, "$21.8B"],
+    [2.85, "$2.9B"],
+    [999.95, "$1,000.0B"],
+    [1226.32, "$1,226.3B"],
+    [1234567.89, "$1,234,567.9B"],
+    [NaN, "—"],
+  ];
+  for (const [x, want] of cases) assert.equal(money(x), want, String(x));
+});
+
+test("the rendered table matches Table 7 cell for cell", () => {
+  const md = TABLE7.split("\n")
+    .filter((l) => l.startsWith("| ") && !l.startsWith("| 2024 Program"))
+    .map((l) => l.slice(2, -2).split(" | ").map((c) => c.replaceAll("\\$", "$")));
+  assert.equal(md.length, ADMIN_ROWS.length);
+  assert.deepEqual(renderedCells(SUMMARY, { status: "ok", data: BENCH }), md);
+});
+
+test("each rendered column shows its own source", () => {
+  // Distinct values in every row and column, with literal expected cells, so a
+  // swapped column or row fails.
+  const keys = ADMIN_ROWS.map(([, k]) => k);
+  const summary = {
+    transfer_aggregates_billions: {
+      2024: {
+        cps_reported: Object.fromEntries(keys.map((k, i) => [k, 1 + i])),
+        pe_statutory: Object.fromEntries(keys.map((k, i) => [k, 11 + i])),
+      },
+    },
+  };
+  const got = renderedCells(summary, { status: "ok", data: distinctBench() });
+  assert.deepEqual(got, [
+    ["SNAP", "$1.0B", "$11.0B", "$100.0B", "FY2024"],
+    ["SSI", "$2.0B", "$12.0B", "$101.0B", "CY2024"],
+    ["TANF / Cash PA", "$3.0B", "$13.0B", "$102.0B", "FY2024"],
+    ["WIC", "$4.0B", "$14.0B", "$103.0B", "FY2024"],
+    ["School meals", "$5.0B", "$15.0B", "$104.0B", "FY2024"],
+    ["Housing subsidies (capped)", "$6.0B", "$16.0B", "n/a", "—"],
+    ["EITC", "$7.0B", "$17.0B", "$106.0B", "FY2024"],
+    ["Refundable CTC (ACTC)", "$8.0B", "$18.0B", "$107.0B", "FY2024"],
+    ["Social Security", "$9.0B", "$19.0B", "$108.0B", "CY2024"],
+  ]);
 });
 
 test("each row shows its own benchmark, period and source", () => {
@@ -75,6 +145,7 @@ test("a failed load shows unavailable, and loading shows an ellipsis", () => {
 test("malformed benchmark files are rejected", () => {
   const cases = {
     "a future period": (b) => (b.rows.wic.period = "FY2099"),
+    "a swapped period": (b) => (b.rows.wic.period = "CY2024"),
     "a blank period": (b) => (b.rows.snap.period = ""),
     "a missing publisher": (b) => delete b.rows.ssi.publisher,
     "a blank table name": (b) => (b.rows.eitc.table = " "),
