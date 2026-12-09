@@ -1296,6 +1296,17 @@ def test_snap_unit_grants_zero_the_formula_programs_in_the_list():
         "tanf",
         "snap_reported_unit_cash_assistance",
     }
+    # Runs in both take-up modes record this reason, and a full take-up
+    # run sets no TANF receipt, so the reason names both modes and matches
+    # the manifest's general_assistance disclosure.
+    tanf_reason = by_name["tanf"]["reason"]
+    assert "reported TANF receipt in reported mode" in tanf_reason
+    assert "default full take-up in full mode" in tanf_reason
+    assert tanf_reason in mod.DISCLOSURES["general_assistance"]
+    doc = " ".join(mod.__doc__.split())
+    assert "leaves out ``tanf`` (PolicyEngine US computes it" in doc
+    assert "its default full take-up in full mode" in doc
+    assert "receipt sets" not in doc
     json.dumps(records)
 
     # The list comes from the loaded tree: a program added mid-year is

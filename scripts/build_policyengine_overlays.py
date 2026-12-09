@@ -49,11 +49,13 @@ cash grants it computes itself. PolicyEngine US counts those grants in full
 as SNAP unearned income through
 ``gov.usda.snap.income.sources.unearned_spm_unit``. So each transfer run,
 in both take-up modes, reads that list from the loaded system for every
-month of the year (``snap_unit_sources``), leaves out ``tanf`` (reported
-TANF receipt sets it) and ``snap_reported_unit_cash_assistance`` (a
-pass-through of unit-level CAPI and AABD inputs, which the overlay never
-gives), and sets every remaining program that PolicyEngine US computes (a
-formula, or ``adds`` or ``subtracts``) to 0 as an input for all twelve
+month of the year (``snap_unit_sources``), leaves out ``tanf``
+(PolicyEngine US computes it with the run's TANF take-up: reported TANF
+receipt in reported mode, its default full take-up in full mode) and
+``snap_reported_unit_cash_assistance`` (a pass-through of unit-level CAPI
+and AABD inputs, which the overlay never gives), and sets every remaining
+program that PolicyEngine US computes (a formula, or ``adds`` or
+``subtracts``) to 0 as an input for all twelve
 months, or for the year if the program is annual (``snap_unit_grants``).
 Programs it takes only as inputs, such as ``ny_safety_net_assistance``,
 need nothing. Each zeroed program passes the same input name and period
@@ -276,6 +278,7 @@ from povcalc.engine import (  # noqa: E402
 from povcalc.pe_diagnostics import (  # noqa: E402
     DISCLOSURES,
     PERSON_WEIGHT_RULE,
+    SNAP_KEPT_TANF_REASON,
     SPM_UNIT_WEIGHT_RULE,
     TRANSFER_PERSON_COLUMNS,
     TRANSFER_UNIT_COLUMNS,
@@ -389,7 +392,7 @@ SCHOOL_MEALS_NOTES: Dict[str, str] = {
 # (module docstring).
 SNAP_UNIT_SOURCES_PARAMETER = "gov.usda.snap.income.sources.unearned_spm_unit"
 SNAP_UNIT_SOURCES_KEPT: Dict[str, str] = {
-    "tanf": "reported TANF receipt sets PolicyEngine US's TANF",
+    "tanf": SNAP_KEPT_TANF_REASON,
     "snap_reported_unit_cash_assistance": (
         "passes through unit-level CAPI and AABD inputs, which the overlay "
         "never gives"

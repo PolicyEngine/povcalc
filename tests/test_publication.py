@@ -1062,6 +1062,76 @@ def test_every_consumer_refuses_an_incomplete_or_mismatched_set(
 
 
 @pytest.mark.parametrize("problem", sorted(SET_PROBLEMS))
+def test_taxsim_only_reads_ignore_a_set_that_fails_the_shared_check(
+    mod, cache, problem
+):
+    """D4 and D11: a caller that can use no PolicyEngine US overlay reads
+    the TAXSIM flat file alone, so a CURRENT set that fails the shared
+    check (for example in a checkout whose build record predates a
+    publish from another one) does not stop it. A caller that names any
+    PolicyEngine US key still runs the check and fails, and so does
+    build_all_artifacts' load of every year."""
+    from povcalc.spec import PovertyMeasure
+
+    break_set(mod, cache, problem)
+    match = re.escape(SET_PROBLEMS[problem])
+    keys = cache["keys"]
+    n = len(keys)
+    taxsim = pd.read_csv(cache["root"] / "taxsim_2024.csv.gz")
+
+    read = load_cached_overlays(2024, policyengine=False)
+    assert set(read) == {"taxsim"}
+    assert read.policyengine == {"status": "not read", "sha256": {}}
+    implicit = engine.implicit_cached_overlays(
+        2024, n, keys=("taxsim_tax", "taxsim")
+    )
+    assert set(implicit) == {"taxsim"}
+    pd.testing.assert_frame_equal(implicit["taxsim"], taxsim)
+
+    # evaluate_measure's tax path: tax_model="taxsim" with no overlays.
+    df = keys.assign(reference_year=2024)
+    ctx = {"unit_id": df["PH_SEQ"]}
+    taxsim_spec = PovertyMeasure.from_preset("spm", tax_model="taxsim")
+    got = engine._resolve_tax_vectors(df, taxsim_spec, ctx, None)
+    want = engine._resolve_tax_vectors(
+        df, taxsim_spec, ctx, {"taxsim": taxsim}
+    )
+    assert set(got) == set(engine.TAX_OVERLAY_COLUMNS)
+    for col in engine.TAX_OVERLAY_COLUMNS:
+        np.testing.assert_array_equal(got[col], want[col])
+
+    # A year with no PolicyEngine US overlays reads TAXSIM alone, even with
+    # keys=None, as build_web_unit_bundle asks.
+    write_gz(
+        overlay(mod, "tax", keys, scale=5),
+        cache["root"] / "taxsim_2019.csv.gz",
+    )
+    assert set(engine.implicit_cached_overlays(2019, n)) == {"taxsim"}
+
+    # Any PolicyEngine US key, keys=None in a year with PolicyEngine US
+    # overlays, and a load that reads PolicyEngine US overlays (every
+    # year build_all_artifacts loads) still run the shared check.
+    pe_spec = PovertyMeasure.from_preset("spm", tax_model="policyengine")
+    pe_reads = (
+        lambda: engine.implicit_cached_overlays(
+            2024, n, keys=("policyengine_tax", "policyengine")
+        ),
+        lambda: engine.implicit_cached_overlays(
+            2024, n, keys=("taxsim", "policyengine_transfer")
+        ),
+        lambda: engine.implicit_cached_overlays(2024, n),
+        lambda: engine._resolve_tax_vectors(df, pe_spec, ctx, None),
+        lambda: load_cached_overlays(2024),
+        lambda: load_cached_overlays(2019),
+    )
+    for consume in pe_reads:
+        with pytest.raises(ValueError, match=match):
+            consume()
+    with pytest.raises(ValueError, match="policyengine=True"):
+        load_cached_overlays(2024, dirty=True, policyengine=False)
+
+
+@pytest.mark.parametrize("problem", sorted(SET_PROBLEMS))
 def test_a_local_run_reads_a_set_that_fails_the_shared_check(
     mod, art, cache, monkeypatch, problem
 ):
@@ -1349,11 +1419,11 @@ def test_implicit_loads_refuse_flat_overlays_of_unknown_build(mod, cache):
     )
     with pytest.raises(ValueError, match="no known build"):
         engine.implicit_cached_overlays(2024, n)
-    # A TAXSIM request does not use the PolicyEngine US files.
+    # A TAXSIM request does not read the PolicyEngine US files.
     taxsim = engine.implicit_cached_overlays(
         2024, n, keys=("taxsim_tax", "taxsim")
     )
-    assert "taxsim" in taxsim
+    assert set(taxsim) == {"taxsim"}
 
     df = cache["keys"].assign(reference_year=2024)
     ctx = {

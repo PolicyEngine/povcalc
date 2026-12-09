@@ -275,10 +275,12 @@ def check_published_set(
 ) -> None:
     """Fail unless ``published_set_problems`` finds nothing.
 
-    ``load_cached_overlays`` (and so every caller that reads the cache
-    without naming a folder: ``evaluate_measure`` and
-    ``build_web_unit_bundle`` with no overlays) and
-    scripts/build_all_artifacts.py all run this check.
+    ``load_cached_overlays`` (and so every caller that reads PolicyEngine
+    US overlays from the cache without naming a folder:
+    ``evaluate_measure`` and ``build_web_unit_bundle`` with no overlays)
+    and scripts/build_all_artifacts.py all run this check. A caller that
+    uses only TAXSIM overlays reads no PolicyEngine US set, so it skips
+    the check (``implicit_cached_overlays``).
     """
     problems = published_set_problems(
         published, build_record, expected=expected, dirty=dirty
@@ -304,7 +306,9 @@ class CachedOverlays(dict):
     and ``build`` while policyengine_us_build.json still describes them
     and lists each file's SHA-256, and ``recognized`` False otherwise),
     "explicit" (flat files in
-    a ``cache_dir`` the caller named) or "none" (no PolicyEngine US
+    a ``cache_dir`` the caller named), "not read" (a caller that passed
+    ``policyengine=False``: no pointer, set or PolicyEngine US file was
+    read) or "none" (no PolicyEngine US
     overlay). ``policyengine["sha256"]`` maps each PolicyEngine US key to
     the SHA-256 of the bytes read, so a caller can check them against the
     manifest.
@@ -431,6 +435,7 @@ def load_cached_overlays(
     cache_dir: Optional[Path] = None,
     dirty: bool = False,
     allow_problems: bool = False,
+    policyengine: bool = True,
 ) -> CachedOverlays:
     """Load supported precomputed TAXSIM / PolicyEngine overlays for ``reference_year``.
 
@@ -458,6 +463,14 @@ def load_cached_overlays(
     provenance as ``problems``, and listed files absent from the set
     folder are skipped. A file whose SHA-256 differs from its manifest
     entry still fails. ``implicit_cached_overlays`` never passes it.
+
+    ``policyengine=False`` reads the TAXSIM overlay alone, for a caller
+    that uses no PolicyEngine US frame (``implicit_cached_overlays`` with
+    only TAXSIM keys, or in a year with no PolicyEngine US overlays). It
+    reads no pointer, set or PolicyEngine US file and runs no set check,
+    so a set that fails ``check_published_set`` never stops a TAXSIM
+    read; TAXSIM overlays keep their flat-file loading. The provenance
+    status is then "not read".
     """
     explicit = cache_dir is not None
     if dirty and explicit:
@@ -465,11 +478,17 @@ def load_cached_overlays(
             "dirty=True reads the cache's CURRENT-dirty pointer; pass no "
             "cache_dir"
         )
+    if dirty and not policyengine:
+        raise ValueError(
+            "dirty=True reads PolicyEngine US overlays; pass policyengine=True"
+        )
     base = Path(cache_dir) if explicit else default_overlay_cache_dir()
     frames: Dict[str, pd.DataFrame] = {}
     taxsim = base / f"taxsim_{reference_year}.csv.gz"
     if taxsim.exists():
         frames["taxsim"] = pd.read_csv(taxsim)
+    if not policyengine:
+        return CachedOverlays(frames, {"status": "not read", "sha256": {}})
     names = pe_overlay_names(reference_year)
     pointer = PE_OVERLAY_DIRTY_POINTER if dirty else PE_OVERLAY_POINTER
     published = None if explicit else published_overlay_set(base, pointer)
@@ -530,8 +549,16 @@ def implicit_cached_overlays(
     policyengine_us_build.json describes. A set that fails the check,
     and flat files of unknown build, fail here; a caller can still pass
     frames as ``overlays`` itself. This never reads the CURRENT-dirty set.
+
+    A caller that can use no PolicyEngine US overlay (``keys`` names only
+    TAXSIM, or the year has no PolicyEngine US overlays) reads the TAXSIM
+    overlay alone (``load_cached_overlays(policyengine=False)``): no
+    PolicyEngine US frame comes back, so the set check does not apply,
+    and a set that fails it does not stop the TAXSIM read.
     """
-    cached = load_cached_overlays(reference_year)
+    names = pe_overlay_names(reference_year)
+    pe_wanted = [k for k in (names if keys is None else keys) if k in names]
+    cached = load_cached_overlays(reference_year, policyengine=bool(pe_wanted))
     kept = {k: v for k, v in cached.items() if len(v) == n_persons}
     pe = cached.policyengine
     known = pe.get("status") == "published" or (

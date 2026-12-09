@@ -478,9 +478,10 @@ def build_web_unit_bundle(
     """Pack unit-level columnar arrays (incl. TAXSIM & PolicyEngine overlays)."""
     ref_year = int(df["reference_year"].iloc[0])
     if overlays is None:
-        # Frames with one row per person. A published set that fails
-        # check_published_set, and PolicyEngine US flat files of unknown
-        # build, fail (implicit_cached_overlays).
+        # Frames with one row per person. In a year with PolicyEngine US
+        # overlays, a published set that fails check_published_set, and
+        # PolicyEngine US flat files of unknown build, fail; a year with
+        # none (RY2018-2020) reads TAXSIM alone (implicit_cached_overlays).
         ov = implicit_cached_overlays(ref_year, len(df))
     else:
         ov = dict(overlays)
@@ -1009,7 +1010,8 @@ def write_web_unit_bundle(
     """Write gzipped compact unit bundle and return compressed byte size.
 
     With no ``overlays`` the bundle reads the overlay cache
-    (``implicit_cached_overlays``), whose published set must pass
+    (``implicit_cached_overlays``); in a year with PolicyEngine US
+    overlays its published set must pass
     ``povcalc.engine.check_published_set``. The bytes come from
     ``web_bundle_bytes``, so the same bundle always gives the same bytes:
     scripts/build_all_artifacts.py records each bundle's SHA-256 in

@@ -144,6 +144,14 @@ PARTICIPATION_NOTES: Dict[str, Dict[str, str]] = {
     },
 }
 
+# Why the transfer runs leave tanf on SNAP's SPM unit income list as
+# PolicyEngine US computes it. Runs in both take-up modes record the same
+# reason, so it names what each mode does.
+SNAP_KEPT_TANF_REASON = (
+    "PolicyEngine US computes it with the run's TANF take-up: reported "
+    "TANF receipt in reported mode, its default full take-up in full mode"
+)
+
 DISCLOSURES: Dict[str, str] = {
     "ssi_federal_only": (
         "PolicyEngine US's ssi is the federal SSI payment only. State "
@@ -188,7 +196,7 @@ DISCLOSURES: Dict[str, str] = {
         "In both take-up modes, each transfer run reads that list from the "
         "loaded PolicyEngine US system and sets every program on it that "
         "PolicyEngine US computes to 0 as an input for the whole year, "
-        "except tanf (which reported TANF receipt sets) and "
+        f"except tanf ({SNAP_KEPT_TANF_REASON}) and "
         "snap_reported_unit_cash_assistance (which only passes through "
         "unit-level CAPI and AABD inputs, and the overlay gives none). A "
         "check after each simulation stops the run unless every zeroed "

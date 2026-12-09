@@ -374,6 +374,13 @@ def test_disclosures_cover_the_d9_list():
     assert "to 0 as an input" in ga and "both take-up modes" in ga
     assert "reads 0 in every month" in ga
     assert "tanf" in ga and "snap_reported_unit_cash_assistance" in ga
+    # Both modes' runs carry this text, and only reported mode sets TANF
+    # receipt: the kept-tanf reason says what each mode does.
+    tanf_reason = diag.SNAP_KEPT_TANF_REASON
+    assert f"except tanf ({tanf_reason})" in ga
+    assert "reported TANF receipt in reported mode" in tanf_reason
+    assert "default full take-up in full mode" in tanf_reason
+    assert "receipt sets" not in ga
     assert "counts reported other assistance once" in ga
     assert "New York Safety Net Assistance" in ga
     assert "tax runs" in ga

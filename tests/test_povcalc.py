@@ -656,6 +656,43 @@ def test_the_suite_never_reads_the_machines_overlay_cache(
         build_web_unit_bundle(df)
 
 
+def test_taxsim_only_reads_ignore_an_unusable_published_set(
+    isolated_overlay_cache,
+):
+    """A TAXSIM-only request reads the TAXSIM flat file alone, so a CURRENT
+    set that this checkout cannot use (here one with no pins and no
+    files) stops neither evaluate_measure with tax_model="taxsim" nor a
+    web bundle for a year with no PolicyEngine US overlays (RY2018-2020).
+    A bundle for a year with PolicyEngine US overlays still refuses it."""
+    cache = isolated_overlay_cache
+    set_id = "20261210T000000Z-0123456789ab"
+    set_dir = cache / "sets" / set_id
+    set_dir.mkdir(parents=True)
+    (set_dir / "policyengine_overlay_manifest.json").write_text(
+        json.dumps({"set_id": set_id, "files": {}})
+    )
+    (cache / "CURRENT").write_text(set_id + "\n")
+    taxsim_spec = PovertyMeasure.from_preset("spm", tax_model="taxsim")
+    for year in (2019, 2025):
+        df = _synthetic_asec(year)
+        taxsim = df[["PH_SEQ", "P_SEQ"]].assign(
+            fedtax_bc=0.0,
+            eitc=0.0,
+            actc=0.0,
+            other_credits=0.0,
+            sttax=0.0,
+            fica=0.0,
+        )
+        taxsim.to_csv(
+            cache / f"taxsim_{year}.csv.gz", index=False, compression="gzip"
+        )
+        assert evaluate_measure(df, taxsim_spec)["tax_model"] == "taxsim"
+    early = build_web_unit_bundle(_synthetic_asec(2019))
+    assert early["available_tax_models"] == ["census_tax_model", "taxsim"]
+    with pytest.raises(ValueError, match="cannot be used"):
+        build_web_unit_bundle(_synthetic_asec(2025))
+
+
 def test_real_asec_2025_if_cached():
     zp = default_asec_zip_path(2025)
     if not zp.exists():
