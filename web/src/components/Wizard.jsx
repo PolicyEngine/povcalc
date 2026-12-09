@@ -291,6 +291,9 @@ export function parseScenarioQuery(
   const base = defaultSpecForPreset("spm");
   const next = { ...base };
   let changed = false;
+  // A link that carried only the removed 0.86 share still names a scenario,
+  // but leaves the spec at its default (so the SPM preset still applies).
+  let legacyShareOnly = false;
   for (const [k, defVal] of Object.entries(base)) {
     if (!params.has(k)) continue;
     const raw = params.get(k);
@@ -300,10 +303,9 @@ export function parseScenarioQuery(
     } else if (typeof defVal === "number") {
       const n = Number(raw);
       if (Number.isFinite(n)) {
-        // Old links may carry the removed 0.86 share: keep the default share
-        // but still treat the link as a scenario.
+        // Old links may carry the removed 0.86 share: keep the default share.
         if (k === "ce_reference_share" && ![0.82, 0.83].includes(n)) {
-          changed = true;
+          legacyShareOnly = true;
           continue;
         }
         next[k] = n;
@@ -319,6 +321,7 @@ export function parseScenarioQuery(
   }
   if (
     !changed &&
+    !legacyShareOnly &&
     !params.has("year") &&
     !params.has("dataset") &&
     !params.has("tab") &&
