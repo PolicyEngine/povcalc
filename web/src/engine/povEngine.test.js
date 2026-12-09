@@ -8,6 +8,7 @@ import {
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   evaluateBundle,
+  normalizeEquivalenceScale,
 } from "./povEngine.js";
 
 const REF = JSON.parse(
@@ -76,6 +77,76 @@ test("the HHS guideline scale is linear outside the HHS structure", () => {
   assert.equal(scale("component_basket"), "linear_per_person");
   assert.equal(scale("orshansky_food_multiplier"), "linear_per_person");
   assert.equal(scale("component_basket", "three_parameter"), "three_parameter");
+});
+
+// parseScenarioQuery in Wizard.jsx copies a link's text settings onto the SPM
+// default and passes the result to normalizeEquivalenceScale. Wizard.jsx also
+// imports UI-kit components, so these cases build the same spec here.
+const linkSpec = (query) => ({
+  ...defaultSpecForPreset("spm", REF),
+  ...Object.fromEntries(new URLSearchParams(query)),
+});
+
+test("a link with the HHS scale on another structure opens with the linear scale", () => {
+  for (const structure of ["component_basket", "orshansky_food_multiplier"]) {
+    const raw = linkSpec(
+      `threshold_structure=${structure}&equivalence_scale=hhs_guideline`,
+    );
+    assert.equal(raw.equivalence_scale, "hhs_guideline");
+    const spec = normalizeEquivalenceScale(raw);
+    assert.deepEqual(spec, { ...raw, equivalence_scale: "linear_per_person" });
+    // The parsed link object stays as it was.
+    assert.equal(raw.equivalence_scale, "hhs_guideline");
+  }
+});
+
+test("a link with the HHS scale on the HHS structure keeps the HHS scale", () => {
+  const raw = linkSpec(
+    "threshold_structure=administrative_guideline&equivalence_scale=hhs_guideline",
+  );
+  assert.equal(normalizeEquivalenceScale(raw), raw);
+  assert.equal(normalizeEquivalenceScale(raw).equivalence_scale, "hhs_guideline");
+  const fpl = defaultSpecForPreset("fpl", REF);
+  assert.equal(normalizeEquivalenceScale(fpl).equivalence_scale, "hhs_guideline");
+});
+
+test("switching the FPL preset to another structure stores the linear scale", () => {
+  // App's updateToggle passes each edited spec through the same helper.
+  const fpl = defaultSpecForPreset("fpl", REF);
+  for (const structure of ["component_basket", "orshansky_food_multiplier"]) {
+    const next = normalizeEquivalenceScale({ ...fpl, threshold_structure: structure });
+    assert.equal(next.equivalence_scale, "linear_per_person");
+  }
+});
+
+test("the scale controls show the scale the engine applies", () => {
+  // The selectors and the summary show effectiveEquivalenceScale(spec), and
+  // offer the HHS scale only under the HHS structure.
+  const structures = [
+    "component_basket",
+    "orshansky_food_multiplier",
+    "administrative_guideline",
+  ];
+  const scales = [
+    "three_parameter",
+    "orshansky_48cell",
+    "nas_two_parameter",
+    "linear_per_person",
+    "hhs_guideline",
+  ];
+  for (const threshold_structure of structures) {
+    for (const equivalence_scale of scales) {
+      const spec = { threshold_structure, equivalence_scale };
+      const shown = effectiveEquivalenceScale(spec);
+      const stored = normalizeEquivalenceScale(spec);
+      assert.equal(stored.equivalence_scale, shown);
+      assert.equal(effectiveEquivalenceScale(stored), shown);
+      assert.equal(normalizeEquivalenceScale(stored), stored);
+      if (threshold_structure !== "administrative_guideline") {
+        assert.notEqual(shown, "hhs_guideline");
+      }
+    }
+  }
 });
 
 test("the engine applies the linear scale to an HHS spec on a CE basket", () => {

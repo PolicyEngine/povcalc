@@ -1,7 +1,9 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   defaultSpecForPreset,
+  effectiveEquivalenceScale,
   fplIncomeLimitOptions,
+  normalizeEquivalenceScale,
 } from "../engine/povEngine.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
@@ -275,7 +277,7 @@ export function parseScenarioQuery(
       year,
       activePreset: null,
       variantSelect: variant,
-      spec: variantPresets[variant].apply(refData),
+      spec: normalizeEquivalenceScale(variantPresets[variant].apply(refData)),
       fromUrl: true,
     };
   }
@@ -289,7 +291,7 @@ export function parseScenarioQuery(
       year,
       activePreset: preset,
       variantSelect: "",
-      spec: defaultSpecForPreset(preset, refData),
+      spec: normalizeEquivalenceScale(defaultSpecForPreset(preset, refData)),
       fromUrl: true,
     };
   }
@@ -342,7 +344,9 @@ export function parseScenarioQuery(
     year,
     activePreset: changed ? null : "spm",
     variantSelect: "",
-    spec: next,
+    // A link may pair the HHS guideline scale with another structure; keep
+    // the scale the engine applies so the controls can show it.
+    spec: normalizeEquivalenceScale(next),
     fromUrl: true,
   };
 }
@@ -1128,7 +1132,7 @@ export function Wizard({
                   ariaLabel="Equivalence scale"
                   className="w-full"
                   size="sm"
-                  value={spec.equivalence_scale}
+                  value={effectiveEquivalenceScale(spec)}
                   onValueChange={(v) => updateToggle("equivalence_scale", v)}
                   options={Object.entries(SCALE_LABELS)
                     .filter(
@@ -1342,6 +1346,7 @@ export function WizardSummary({
   const inflationLabel =
     refData?.inflation_indices?.[spec.inflation_index]?.label ||
     spec.inflation_index;
+  const scale = effectiveEquivalenceScale(spec);
 
   return (
     <div className="wiz-summary">
@@ -1515,7 +1520,7 @@ export function WizardSummary({
           <div className="wiz-summary-row">
             <span>Equivalence scale</span>
             <strong>
-              {SCALE_LABELS[spec.equivalence_scale] || spec.equivalence_scale}
+              {SCALE_LABELS[scale] || scale}
             </strong>
           </div>
           <div className="wiz-summary-row">

@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
   defaultSpecForPreset,
+  effectiveEquivalenceScale,
   evaluateBundle,
   fetchGzipJson,
   fplIncomeLimitOptions,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
+  normalizeEquivalenceScale,
   requiresCohabitingUnit,
   snapGrossIncomeLimit,
 } from "./engine/povEngine.js";
@@ -566,15 +568,9 @@ export default function App() {
       setYear(2025);
     }
     setSpec((prev) => {
-      const next = { ...prev, [key]: value };
-      if (
-        key === "threshold_structure" &&
-        value !== "administrative_guideline" &&
-        prev.equivalence_scale === "hhs_guideline"
-      ) {
-        // Keep the prior FPL preset's scale for custom non-HHS thresholds.
-        next.equivalence_scale = "linear_per_person";
-      }
+      // Leaving the HHS structure stores the linear per-person scale the
+      // engine applies in place of the HHS guideline scale.
+      const next = normalizeEquivalenceScale({ ...prev, [key]: value });
       if (requiresCohabitingUnit(next)) {
         next.pool_cohabiting_partners = true;
         next.pool_foster_children = true;
@@ -1231,7 +1227,7 @@ export default function App() {
                     ariaLabel="Equivalence scale"
                     size="sm"
                     className="w-full"
-                    value={spec.equivalence_scale}
+                    value={effectiveEquivalenceScale(spec)}
                     onValueChange={(v) => updateToggle("equivalence_scale", v)}
                     options={[
                       { value: "orshansky_48cell", label: "48-cell family matrix" },
