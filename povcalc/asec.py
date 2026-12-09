@@ -1,8 +1,10 @@
 """Verified CPS ASEC public-use loader and diff-zero microdata auditor.
 
 Supports reference years 2018-2025 (survey years 2019-2026) with pinned
-SHA-256 checksums. Reconstructs every OPM and SPM microdata variable from
-person, family, and household records and audits every identity row by row.
+SHA-256 checksums. Recomputes OPM and SPM resources and poverty status from
+the public-use person, family, household and SPM unit columns (SPM status
+against Census's published SPM_POVTHRESHOLD) and audits every identity row
+by row.
 """
 
 from __future__ import annotations

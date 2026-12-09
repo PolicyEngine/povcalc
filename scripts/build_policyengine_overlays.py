@@ -61,8 +61,10 @@ PE_BUILD_OUT = (
 def policyengine_us_provenance() -> dict:
     """Describe the installed policyengine-us build (version, install, commit).
 
-    An editable install reports its pyproject version string, which may match
-    no PyPI release, so record the source checkout's commit as well.
+    An editable install reports its checkout's pyproject version string, which
+    does not reflect commits made after that version bump, so record the source
+    checkout's commit as well, abbreviated to 7 characters (longer only if git
+    needs more to stay unique) to match the hand-recorded build file.
     """
     dist = importlib.metadata.distribution("policyengine-us")
     info = {
@@ -70,7 +72,6 @@ def policyengine_us_provenance() -> dict:
         "editable": False,
         "local_checkout": False,
         "commit": None,
-        "released_on_pypi": None,
         "recorded_on": datetime.date.today().isoformat(),
     }
     direct_url = dist.read_text("direct_url.json")
@@ -83,7 +84,7 @@ def policyengine_us_provenance() -> dict:
             src = url[len("file://") :]
             try:
                 info["commit"] = subprocess.run(
-                    ["git", "-C", src, "rev-parse", "--short", "HEAD"],
+                    ["git", "-C", src, "rev-parse", "--short=7", "HEAD"],
                     capture_output=True,
                     text=True,
                     check=True,
@@ -91,6 +92,40 @@ def policyengine_us_provenance() -> dict:
             except (OSError, subprocess.CalledProcessError):
                 pass
     return info
+
+
+def same_commit(a: str | None, b: str | None) -> bool:
+    """Whether two commit ids name the same commit, allowing abbreviations.
+
+    Git abbreviates to different lengths in different repositories, so treat
+    the ids as equal when the longer starts with the shorter and the shorter
+    has at least 7 characters.
+    """
+    if not a or not b:
+        return False
+    short, full = sorted((a.lower(), b.lower()), key=len)
+    return len(short) >= 7 and full.startswith(short)
+
+
+def merge_recorded_build(prov: dict, path: Path = PE_BUILD_OUT) -> dict:
+    """Keep hand-recorded build fields while the run uses the same checkout.
+
+    ``policyengine_us_build.json`` also holds fields this script cannot detect
+    (base release, upstream commits, PyPI publish record and listing check,
+    note). They describe one version and commit, so drop them when either
+    changes. Commits match by abbreviation prefix (``same_commit``).
+    """
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return prov
+    if old.get("version") != prov.get("version") or not same_commit(
+        old.get("commit"), prov.get("commit")
+    ):
+        return prov
+    merged = dict(old)
+    merged.update(prov)
+    return merged
 
 
 PE_PERSON_COLS = (
@@ -507,7 +542,10 @@ def main() -> None:
 
     OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     PE_BUILD_OUT.write_text(
-        json.dumps(policyengine_us_provenance(), indent=1) + "\n",
+        json.dumps(
+            merge_recorded_build(policyengine_us_provenance()), indent=1
+        )
+        + "\n",
         encoding="utf-8",
     )
     years = (

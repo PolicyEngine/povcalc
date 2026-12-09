@@ -20,7 +20,7 @@ const STARTING_CARDS = [
       "Modern Census benchmark: after-tax cash + in-kind benefits, minus medical and work expenses, against a geographically adjusted CE spending threshold.",
     info: {
       concept: "Census Bureau's modern after-tax, post-transfer poverty measure using BLS Consumer Expenditure thresholds.",
-      method: "Reconstructs SPM_RESOURCES and SPM_POVTHRESHOLD from raw CPS ASEC person/family/household columns with 0 mismatches across 1,221,587 rows (2018–2025).",
+      method: "Recomputes SPM_RESOURCES from Census's published SPM unit components and SPM poverty status against Census's published SPM_POVTHRESHOLD, with 0 mismatches across 1,221,587 rows (2018–2025).",
     },
   },
   {
@@ -50,10 +50,10 @@ const STARTING_CARDS = [
     kind: "top",
     title: "Health-Inclusive Poverty (HIPM)",
     description:
-      "Adds statutory ACA SLCSP / CMS Medicare health insurance need to the threshold and net health insurance value to resources instead of subtracting MOOP.",
+      "povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health insurance need to the threshold and net health insurance value to resources instead of subtracting MOOP.",
     info: {
       concept: "Korenman–Remler / Census SEHSD framework treating health insurance as both a basic need in the threshold and a resource for the insured.",
-      method: "51-state ACA SLCSP (exact 65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap), CMS Medicare Part B+D base premiums, actual PHIP_VAL+PEMCPREM premiums, statutory ACA/CMS MA OOP caps, and $0 Medicaid cap. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024).",
+      method: "State-level ACA SLCSP for 51 jurisdictions (65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap), statutory CMS Medicare Part B+D base premiums, actual PHIP_VAL+PEMCPREM premiums, the statutory ACA OOP max and CMS MA OOP cap, and $0 Medicaid cap. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, and zero value for unsubsidized coverage. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024).",
     },
   },
   {
@@ -352,7 +352,7 @@ export function Wizard({
   canReset = false,
   onDone,
 }) {
-  const peVer = versions?.policyengine_us || "1.822.5 (unreleased dev build cae6fc2)";
+  const peVer = versions?.policyengine_us || "1.822.5 + 2 MD CCS commits (a03e82e)";
   const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
   const mcBuild = versions?.microcosm_build || "populace-us-2024-spm-20260915";
   const [showCashDetails, setShowCashDetails] = useState(false);
@@ -534,12 +534,12 @@ export function Wizard({
             <div className="wiz-card-stack">
               <OptionCard
                 selected={dataset === "cps"}
-                title="CPS ASEC public-use microdata (2019–2025)"
+                title="CPS ASEC public-use microdata (2018–2025)"
                 badge="Default"
                 description="Census Bureau Annual Social and Economic Supplement (~144k persons/yr, 0 row-level PUMF mismatches). Supports survey-reported benefits, Census Tax Model, NBER TAXSIM 35, and PolicyEngine US overlays."
                 info={{
-                  concept: "Official Census Bureau annual income and poverty survey (March CPS ASEC, survey years 2020–2026).",
-                  method: "SHA-256 verified public-use CSV files (1,041,486 rows) reconstructed directly from person, family, and household records with 0 arithmetic mismatches on OPM and SPM.",
+                  concept: "Official Census Bureau annual income and poverty survey (March CPS ASEC, survey years 2019–2026).",
+                  method: "SHA-256 verified public-use CSV files (1,221,587 rows); OPM and SPM poverty status recomputed from the public-use person, family, household, and SPM unit columns with 0 arithmetic mismatches.",
                 }}
                 onClick={() => onSwitchDataset?.("cps")}
               />
@@ -550,7 +550,7 @@ export function Wizard({
                 description={`PolicyEngine's fused multi-survey population (${mcRelease}, build ${mcBuild}) calibrated to administrative totals. Uses policyengine-us v${peVer} calculated taxes & transfers with calibrated take-up.`}
                 info={{
                   concept: "Fused CPS + IRS PUF + ACS + SIPP + SCF population reweighted and calibrated to administrative tax and benefit totals.",
-                  method: `All taxes, transfers, and SPM thresholds computed directly by policyengine-us v${peVer} (0/59,900 unit mismatches vs in_poverty). Note: current build under-captures capped housing subsidies ($4.5B vs $33.6B CPS); see Verification calibration table.`,
+                  method: `All taxes, transfers, and SPM thresholds computed directly by policyengine-us v${peVer} (0/59,900 unit mismatches vs in_poverty).`,
                 }}
                 onClick={() => onSwitchDataset?.("microcosm")}
               />
@@ -769,8 +769,8 @@ export function Wizard({
                     Transfer source
                     <InfoTip
                       title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or full statutory eligibility."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2024–2025) simulates 100% eligible take-up for SNAP, SSI, TANF, WIC, and school meals while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent (no SNAP excess shelter deduction) and $0 assets (no SSI asset test).`}
+                      concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or full take-up among units PolicyEngine US models as eligible."
+                      method={`Reported receipt uses exact CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -793,11 +793,13 @@ export function Wizard({
                   )}
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
-                      Statutory SNAP, SSI, TANF, WIC &amp; school meals via{" "}
-                      <code>policyengine-us v{peVer}</code> (2024–2025, 100%
-                      eligible take-up; CPS ASEC omits rent &amp; assets, so no
-                      SNAP shelter deduction or SSI asset test; keeps CPS ASEC
-                      housing, LIHEAP &amp; broadband).
+                      Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
+                      <code>policyengine-us v{peVer}</code> (2024–2025, full
+                      take-up among units PolicyEngine US models as eligible;
+                      CPS ASEC omits rent &amp; assets, so the SNAP shelter
+                      deduction counts only the utility allowance in always-SUA
+                      states, and every unit passes the SSI resource test; keeps
+                      CPS ASEC housing, LIHEAP &amp; broadband).
                     </p>
                   )}
                 </div>
@@ -912,10 +914,10 @@ export function Wizard({
                       ? "On"
                       : "Off"
                   }
-                  description="Adds statutory ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction)."
+                  description="povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction)."
                   info={{
                     concept: "Korenman–Remler / Census SEHSD Health-Inclusive Poverty Measure: values health insurance coverage in resources and adds basic coverage need to the threshold.",
-                    method: "51-state ACA SLCSP age-40 premiums rated by exact 65-age CMS + MA/DC/NY/VT curves (3-child <21 cap); CMS Medicare Part B+D base premiums for 65+/Medicare; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP capped at statutory ACA OOP max, CMS MA MOOP cap, or $0 for Medicaid. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for ~40% of CPS PUMF.",
+                    method: "51-state ACA SLCSP age-40 premiums rated by 65-age CMS + MA/DC/NY/VT curves (statutory 3-child <21 cap); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP capped at statutory ACA OOP max, CMS MA MOOP cap, or $0 for Medicaid. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, and zero value for unsubsidized coverage. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for ~40% of CPS PUMF.",
                   }}
                   onClick={() => {
                     const nextOn = !(
@@ -978,7 +980,7 @@ export function Wizard({
                     <InfoTip
                       title="BLS Consumer Expenditure (CE) FCSUti components"
                       concept="SPM thresholds are built from 5-year Consumer Expenditure outlays on Food, Clothing, Shelter, Utilities, Telephone, and Internet (FCSUti) for units with children."
-                      method="Exact 2-adult, 2-child component means from BLS spm_shares.xlsx & spm_thresholds.xlsx (2019R–2025). When any component or share differs from the annual Census release, povcalc re-weights the exact tenure-invariant ACS rent index MGI recovered by inverting SPM_GEOADJ."
+                      method="2-adult, 2-child component estimates derived from BLS's published spm_shares.xlsx & spm_thresholds.xlsx (2019R–2025). When any component or share differs from the annual Census release, povcalc re-weights the exact tenure-invariant ACS rent index MGI recovered by inverting SPM_GEOADJ."
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -1035,7 +1037,6 @@ export function Wizard({
                       options={[
                         { value: "0.82", label: "82% (BLS current)" },
                         { value: "0.83", label: "83% (Pre-2026 BLS)" },
-                        { value: "0.86", label: "86% (Legacy 33rd pct)" },
                       ]}
                     />
                   </div>
@@ -1133,7 +1134,7 @@ export function Wizard({
                 <InfoTip
                   title="Base-year anchoring & inflation indexing"
                   concept="Holds a chosen base year's poverty threshold fixed in real terms using a price index so trends reflect real resource changes rather than real threshold growth."
-                  method="Multiplies the exact base-year threshold by index[year] / index[base_year] across 24 official FRED/BLS/BEA annual indices (2005–2025)."
+                  method="Multiplies the exact base-year threshold by index[year] / index[base_year] across 23 BLS and BEA annual indices (via FRED) plus an approximate FCSUti composite (2005–2025)."
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1278,7 +1279,7 @@ export function WizardSummary({
   onEditStep,
   onSwitchAllControls,
 }) {
-  const peVer = versions?.policyengine_us || "1.822.5 (unreleased dev build cae6fc2)";
+  const peVer = versions?.policyengine_us || "1.822.5 + 2 MD CCS commits (a03e82e)";
   const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
   const presetLabel = variantSelect
     ? variantPresets[variantSelect]?.label || variantSelect
@@ -1413,7 +1414,7 @@ export function WizardSummary({
               {dataset === "microcosm"
                 ? `policyengine-us v${peVer} (calibrated)`
                 : spec.transfer_source === "policyengine"
-                  ? `policyengine-us v${peVer} (statutory)`
+                  ? `policyengine-us v${peVer} (modeled, full take-up)`
                   : TRANSFER_SOURCE_LABELS[spec.transfer_source] ||
                     spec.transfer_source}
             </strong>

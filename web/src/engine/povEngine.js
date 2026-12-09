@@ -853,7 +853,9 @@ end`;
   if (spec.transfer_source === "policyengine")
     unsupported.push('transfer_source="policyengine"');
   if (spec.include_health_insurance_benefit || spec.include_health_insurance_need)
-    unsupported.push("HIPM statutory ACA SLCSP & CMS Medicare health-inclusive accounting");
+    unsupported.push(
+      "health-inclusive accounting (povcalc's public-use HIPM approximation: ACA SLCSP + CMS Medicare benchmarks)",
+    );
   if (
     spec.threshold_structure === "component_basket" &&
     (spec.harmonize_ce_methodology || !isDefaultBlsCeBasket(spec))

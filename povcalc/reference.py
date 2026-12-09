@@ -1,12 +1,13 @@
 """Packaged reference tables for US poverty measurement (2018-2025).
 
 Includes:
-- 24 official BLS/BEA inflation indices (2005-2025)
+- 23 BLS/BEA inflation indices plus an approximate FCSUti composite (2005-2025)
 - Official Census 48-cell OPM threshold matrices (2018-2025)
 - Official HHS ASPE Federal Poverty Guidelines (48+DC, Alaska, Hawaii)
 - BLS/Census SPM base thresholds & CE component means (2018, 2019R-2025)
-- Statutory ACA SLCSP (51 jurisdictions + exact 65-age curves) & CMS Medicare
-  Part B/Part D/MA MOOP schedules for the Health-Inclusive Poverty Measure
+- ACA SLCSP premiums (51 jurisdictions + exact 65-age curves) & CMS Medicare
+  Part B/Part D/MA MOOP schedules for povcalc's public-use approximation of
+  the Health-Inclusive Poverty Measure (HIPM)
 """
 
 from __future__ import annotations
@@ -97,14 +98,18 @@ def load_spm_base_thresholds() -> Dict[int, Dict[int, float]]:
 
 @lru_cache(maxsize=1)
 def load_hipm_benchmarks() -> Dict[str, object]:
-    """Return statutory ACA SLCSP and CMS Medicare schedules for HIPM (2019-2025)."""
+    """Return ACA SLCSP and CMS Medicare schedules for the HIPM approximation."""
     path = DATA_DIR / "hipm_benchmarks.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 @lru_cache(maxsize=1)
 def load_ce_components() -> Dict[str, object]:
-    """Return official BLS CE 47th-53rd pct band component means (2019R-2025)."""
+    """Return BLS CE 47th-53rd pct band component means (2018, 2019R-2025).
+
+    2019R-2025 are backed out of BLS's published share and threshold tables;
+    2018 is reconstructed to fit the earlier-method thresholds (note_2018).
+    """
     path = DATA_DIR / "ce_components.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
