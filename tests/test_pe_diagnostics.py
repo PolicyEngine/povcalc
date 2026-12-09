@@ -161,13 +161,19 @@ def test_participation_cross_tab_on_synthetic_units():
         (9_000 * 1_000 + 5_000 * 700) / B
     )
 
-    # WIC is by unit: CPS reports its dollars only for the unit.
+    # WIC is by unit: CPS reports its dollars only for the unit. Counts
+    # take the unit weight, but PolicyEngine US's WIC is a person amount,
+    # so its dollars weight (2, 2) with its own 700, not its head's 500.
     wic = out["programs"]["wic"]
     assert wic["weighted"]["both"] == 500
     assert wic["weighted"]["pe_only"] == 800
+    assert wic["dollar_levels"] == {"cps": "spm_unit", "pe": "person"}
     assert wic["dollars_billions"]["pe"] == pytest.approx(
-        (400 * 500 + 200 * 800) / B
+        (400 * 700 + 200 * 800) / B
     )
+    assert wic["dollars_billions"]["pe_both"] == pytest.approx(400 * 700 / B)
+    assert wic["dollars_billions"]["pe_only"] == pytest.approx(200 * 800 / B)
+    assert wic["dollars_billions"]["cps"] == pytest.approx(700 * 500 / B)
     lunch = out["programs"]["school_lunch"]
     assert lunch["unweighted"]["both"] == 1
     assert lunch["unweighted"]["neither"] == 3
@@ -204,6 +210,55 @@ def test_align_by_key_fails_on_missing_duplicate_or_bad_rows():
         align_by_key(pp, bad, ["snap"])
     with pytest.raises(ValueError, match="lacks columns"):
         align_by_key(pp, ov.drop(columns=["wic"]), ["wic"])
+
+
+def test_participation_dollars_match_program_totals_for_person_amounts(mod):
+    """D6: person amounts take each person's weight, even when they sit on
+    a member who is not the unit's head; counts stay by unit."""
+    pp, ov = persons(), transfer_overlay()
+    # Move unit 201's TANF report from its head (weight 500) to the
+    # second member (weight 700).
+    pp["PAW_VAL"] = [0, 0, 0, 0, 3_000, 0, 0, 2_000]
+    pp["PAW_TYP"] = [0, 0, 0, 0, 1, 0, 0, 3]
+    out = participation_diagnostics(pp, ov)
+    tanf = out["programs"]["tanf"]
+    assert tanf["dollar_levels"] == {"cps": "person", "pe": "spm_unit"}
+    assert tanf["weighted"]["both"] == 500  # unit 201, unit weight
+    assert tanf["dollars_billions"]["cps"] == pytest.approx(
+        (3_000 * 700 + 2_000 * 450) / B
+    )
+    assert tanf["dollars_billions"]["cps_both"] == pytest.approx(
+        3_000 * 700 / B
+    )
+    assert tanf["dollars_billions"]["cps_only"] == pytest.approx(
+        2_000 * 450 / B
+    )
+    # PolicyEngine US's TANF is a unit amount: the unit weight.
+    assert tanf["dollars_billions"]["pe"] == pytest.approx(
+        (1_800 * 1_000 + 2_500 * 500) / B
+    )
+
+    # The same run's program totals agree with the participation dollars.
+    for col in mod.TRANSFER_COLUMNS:
+        if col not in ov:
+            ov[col] = 0.0
+    checks = mod.transfer_checks(pp, ov)
+    assert checks["participation"] == out
+    assert checks["cps_tanf_replaced_weighted_billions"] == pytest.approx(
+        tanf["dollars_billions"]["cps"]
+    )
+    assert checks["wic_weighted_billions"] == pytest.approx(
+        out["programs"]["wic"]["dollars_billions"]["pe"]
+    )
+    assert checks["pe_tanf_only_weighted_billions"] == pytest.approx(
+        tanf["dollars_billions"]["pe"]
+    )
+    assert checks["snap_weighted_billions"] == pytest.approx(
+        out["programs"]["snap"]["dollars_billions"]["pe"]
+    )
+    assert checks["ssi_weighted_billions"] == pytest.approx(
+        out["programs"]["ssi"]["dollars_billions"]["pe"]
+    )
 
 
 # --- unit weights ------------------------------------------------------------
@@ -294,12 +349,25 @@ def test_disclosures_cover_the_d9_list():
         "snap_shelter_utilities_only",
         "school_meals_scope",
         "tanf_paw_typ_3",
+        "general_assistance",
         "wic_children",
         "designated_roth",
     }
     assert "state supplement" in DISCLOSURES["ssi_federal_only"]
-    assert "rent" in DISCLOSURES["snap_shelter_utilities_only"]
-    assert "utility" in DISCLOSURES["snap_shelter_utilities_only"]
+    # PolicyEngine US 11cdb89204b: with no housing or utility inputs, the
+    # SNAP utility allowance is the standard one in always-SUA states only,
+    # and from July 4, 2025 only with an elderly or disabled member.
+    shelter = DISCLOSURES["snap_shelter_utilities_only"]
+    assert "rent" in shelter and "utility" in shelter
+    assert "deductions.utility.always_standard" in shelter
+    assert "heat_and_eat_requires_elderly_disabled" in shelter
+    assert "July 4, 2025" in shelter
+    assert "zero" in shelter
+    assert "counts only the utility allowance" not in shelter
+    ga = DISCLOSURES["general_assistance"]
+    assert "PAW_TYP 2" in ga and "general_assistance" in ga
+    assert "sources.unearned_spm_unit" in ga and "twice" in ga
+    assert "general_assistance" in DISCLOSURES["tanf_paw_typ_3"]
     assert (
         "gov.usda.school_meals.amount.sbp"
         in (DISCLOSURES["school_meals_scope"])
@@ -312,13 +380,16 @@ def test_disclosures_cover_the_d9_list():
         doc = " ".join(doc.split())
         for phrase in (
             "SSI is federal only",
-            "no rent amount",
+            "no rent or utility amounts",
+            "elderly or disabled member",
             "lunch only",
             "PAW_TYP 3",
+            "PAW_TYP 2",
             "WIC",
             "designated Roth 401(k)",
         ):
             assert phrase in doc, phrase
+        assert "counts only the utility allowance" not in doc
 
 
 def test_transfer_checks_record_participation_and_disclosures(mod):
@@ -448,6 +519,7 @@ def published(ov: dict, ry: int = 2024, listed: bool = True):
             "manifest": {
                 "files": files if listed else {},
                 "participation": {"p": 1},
+                "input_diagnostics": {"i": 2},
                 "disclosures": {"d": "x"},
             },
         },
@@ -510,6 +582,7 @@ def test_no_preset_or_headline_output_reads_the_full_takeup_overlay(
     assert art.policyengine_diagnostics({2024: ov}) == {
         "set_id": "set-1",
         "participation": {"p": 1},
+        "input_diagnostics": {"i": 2},
         "disclosures": {"d": "x"},
     }
     assert art.policyengine_diagnostics({2024: legacy}) is None

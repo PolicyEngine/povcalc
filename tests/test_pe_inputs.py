@@ -16,8 +16,11 @@ import pandas as pd
 import pytest
 
 from povcalc.engine import TRANSFER_OVERLAY_COLUMNS, _align_and_sum_overlay
+from povcalc.pe_diagnostics import sum_chunks
 from povcalc.pe_inputs import (
     DST_CODE_INPUTS,
+    INPUT_DIAGNOSTIC_KEYS,
+    INPUT_NOTES,
     MONTHLY_INPUTS,
     PERSON_COLS,
     RETIREMENT_INPUTS,
@@ -511,6 +514,28 @@ def test_synthetic_year_retirement_inputs_and_diagnostics():
     assert "designated Roth" in d["input_notes"]["designated_roth"]
 
 
+def test_input_diagnostics_add_up_over_household_chunks():
+    """merge adds each chunk's input diagnostics into the year's (D8)."""
+    pp, _ = synthetic_year()
+    whole = input_diagnostics(pp)
+    assert list(whole) == list(INPUT_DIAGNOSTIC_KEYS)
+    ph = pp["PH_SEQ"].to_numpy()
+    parts = [
+        input_diagnostics(pp[household_chunk(ph, i, 3)]) for i in range(3)
+    ]
+    summed = sum_chunks(parts, "input_diagnostics")
+    assert summed["input_notes"] == whole["input_notes"]
+    for key in INPUT_DIAGNOSTIC_KEYS[:-1]:
+        got, want = summed[key], whole[key]
+        if isinstance(want, dict):
+            assert got.keys() == want.keys()
+            for k in want:
+                assert got[k] == pytest.approx(want[k]), (key, k)
+        else:
+            assert got == pytest.approx(want), key
+    assert summed["early_withdrawals_excluded_weighted_billions"] > 0
+
+
 # --- D7: Medicaid and WIC ----------------------------------------------------
 
 
@@ -582,6 +607,17 @@ def test_tanf_receipt_uses_paw_typ_one_or_three():
     np.testing.assert_array_equal(
         cps_other_assistance(pp), [0, 0, 1_500, 0, 0]
     )
+    # Other assistance only (PAW_TYP 2) reaches PolicyEngine US's income
+    # tests as reported general assistance, in both take-up modes; TANF
+    # amounts (PAW_TYP 1 or 3) do not.
+    full = build_input_arrays(pp, hh, shares_2024(), takeup="full")
+    for arrays in (a, full):
+        np.testing.assert_array_equal(
+            arrays["general_assistance"], [0, 0, 1_500, 0, 0]
+        )
+        assert arrays["general_assistance"].dtype == np.float32
+    assert "general_assistance" not in MONTHLY_INPUTS
+    assert "PAW_TYP 2" in INPUT_NOTES["general_assistance"]
     pp.loc[4, "PAW_VAL"] = 300  # an amount with no assistance type
     with pytest.raises(ValueError, match="PAW_TYP codes \\[0\\]"):
         tanf_reporters(pp)

@@ -14,13 +14,22 @@ PolicyEngine US overlays come from the published set that the overlay
 cache's CURRENT pointer names (``scripts/build_policyengine_overlays.py
 publish``). Every year's overlays are loaded and checked before anything
 is written: each file must have a manifest entry whose SHA-256 and row
-count match the bytes read, hold its required columns with finite values,
-and cover every CPS person. The take-up mode in summary.json comes from
-the manifest. Before the first publish there is no pointer; the legacy
-flat files are then accepted only while policyengine_us_build.json still
-describes them, and summary.json labels them exactly as legacy.
-``POVCALC_ALLOW_MISSING_OVERLAYS=1`` lets a local run go ahead without
-some overlays and labels its outputs unpublished.
+count match the bytes read and whose run read the CPS ASEC zip that
+``ASEC_RELEASES`` names now, hold its required columns with finite values,
+and cover every CPS person. A set published from uncommitted povcalc code
+is refused. The take-up mode in summary.json comes from the manifest.
+Before the first publish there is no pointer; the legacy flat files are
+then accepted only while policyengine_us_build.json still describes them
+and lists each file's SHA-256, and summary.json labels them exactly as
+legacy. ``POVCALC_ALLOW_MISSING_OVERLAYS=1`` lets a local run go ahead
+without some overlays (or with overlays it cannot verify), labels its
+outputs unpublished and writes them under build/unpublished/ (ignored by
+git), never into web/public/data or povcalc/data.
+
+Outputs are all-or-nothing as far as files allow: every JSON payload is
+serialized and every output is written to a temporary file in its target
+folder before any target changes; then each replaces its target in turn,
+with summary.json last.
 
 The program-dollar audit (``transfer_aggregates_billions``) joins each
 overlay to CPS persons by (PH_SEQ, P_SEQ). SPM unit and tax unit payments
@@ -178,9 +187,12 @@ def policyengine_us_label(build: dict) -> str:
 
 WEB_DATA_DIR = REPO / "web" / "public" / "data"
 ALLOW_MISSING_ENV = "POVCALC_ALLOW_MISSING_OVERLAYS"
+# Where a POVCALC_ALLOW_MISSING_OVERLAYS=1 run writes (build/ is ignored by
+# git), so unverified overlays never reach the tracked, published files.
+UNPUBLISHED_OUT = REPO / "build" / "unpublished"
 UNPUBLISHED_NOTE = (
-    "POVCALC_ALLOW_MISSING_OVERLAYS=1: a local run; do not publish these "
-    "outputs"
+    "POVCALC_ALLOW_MISSING_OVERLAYS=1: a local run, written under "
+    "build/unpublished/; do not publish these outputs"
 )
 OVERLAY_KEY = ("PH_SEQ", "P_SEQ")
 # Columns each PolicyEngine US overlay must hold for the measures and the
@@ -243,6 +255,55 @@ def allow_missing_overlays() -> bool:
     return os.environ.get(ALLOW_MISSING_ENV) == "1"
 
 
+def output_paths(allow_missing: bool) -> Dict[str, Path]:
+    """Where a run writes: the published paths, or build/unpublished/.
+
+    A POVCALC_ALLOW_MISSING_OVERLAYS=1 run may read unverified overlays,
+    so it never writes web/public/data or povcalc/data.
+    """
+    if allow_missing:
+        return {
+            "web_data": UNPUBLISHED_OUT / "web" / "public" / "data",
+            "receipt": UNPUBLISHED_OUT / RECEIPT_OUT.relative_to(REPO),
+        }
+    return {"web_data": WEB_DATA_DIR, "receipt": RECEIPT_OUT}
+
+
+def install_outputs(
+    moves: List[tuple], texts: List[tuple], tag: Optional[str] = None
+) -> None:
+    """Put every output in place: all staged first, then replaced in order.
+
+    ``moves`` are (source file, target) pairs and ``texts`` are (target,
+    serialized text) pairs, each already complete. Every output first goes
+    to a temporary file in its target's folder; if any of that fails, the
+    temporary files are removed and no target changes. Then each temporary
+    file replaces its target with ``os.replace``: moves first, then texts
+    in the order given, so a caller lists summary.json last.
+    """
+    tag = tag or str(os.getpid())
+    staged: List[tuple] = []
+    try:
+        for src, dst in moves:
+            dst = Path(dst)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_name(f".{dst.name}.{tag}.tmp")
+            shutil.move(str(src), str(tmp))
+            staged.append((tmp, dst))
+        for dst, text in texts:
+            dst = Path(dst)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_name(f".{dst.name}.{tag}.tmp")
+            staged.append((tmp, dst))
+            tmp.write_text(text, encoding="utf-8")
+    except BaseException:
+        for tmp, _ in staged:
+            tmp.unlink(missing_ok=True)
+        raise
+    for tmp, dst in staged:
+        os.replace(tmp, dst)
+
+
 def needed_overlays(ry: int, status: str | None) -> List[str]:
     """Overlays the published tables need for ``ry``.
 
@@ -302,6 +363,15 @@ def validate_year_overlays(
                 entry.get("mode"),
             ) != (ry, kind, mode):
                 fatal.append(f"{name}'s manifest entry is for another run")
+            # The overlays join to the CPS ASEC rows load_asec_microdata
+            # reads, so their run must have read the same zip.
+            want_zip = str(ASEC_RELEASES[ry]["sha256"])
+            got_zip = (entry.get("binding") or {}).get("asec_zip_sha256")
+            if got_zip != want_zip:
+                fatal.append(
+                    f"{name}'s run read CPS ASEC zip {got_zip}; povcalc "
+                    f"reads {want_zip} for {ry}"
+                )
     elif status == "legacy" and not pe.get("recognized"):
         excusable.append(
             f"flat PolicyEngine US overlays {sorted(pe['sha256'])}: "
@@ -354,11 +424,11 @@ def overlay_publication(
     """Where the PolicyEngine US overlays came from, for summary.json.
 
     A published set gives its id, files and take-up modes from its
-    manifest, and policyengine_us_build.json must describe that set.
-    Recognized legacy flat files carry their exact legacy label. Years may
-    not mix sets or statuses. With ``allow_missing`` the record is
-    labelled unpublished and wraps what was read; otherwise any problem
-    fails.
+    manifest, and policyengine_us_build.json must describe that set; a set
+    published from uncommitted povcalc code is a problem. Recognized legacy
+    flat files carry their exact legacy label. Years may not mix sets or
+    statuses. With ``allow_missing`` the record is labelled unpublished and
+    wraps what was read; otherwise any problem fails.
     """
     with_pe = {
         ry: ov.policyengine
@@ -379,6 +449,7 @@ def overlay_publication(
             problems.append(f"years read different published sets {set_ids}")
         man = first["manifest"]
         takeup: Dict[str, str] = {}
+        modes: Dict[str, str] = {}
         for ry, pe in with_pe.items():
             names = pe_overlay_names(ry)
             for key in pe["sha256"]:
@@ -389,8 +460,15 @@ def overlay_publication(
                 }
                 if takeup.setdefault(key, entry.get("takeup")) != entry.get(
                     "takeup"
+                ) or modes.setdefault(key, entry.get("mode")) != entry.get(
+                    "mode"
                 ):
                     problems.append(f"{key} take-up modes differ by year")
+        if man.get("povcalc_dirty") is not False:
+            problems.append(
+                f"published set {first['set_id']} came from uncommitted "
+                "povcalc code (or does not say)"
+            )
         if pe_build.get("overlay_set") != first["set_id"] or pe_build.get(
             "version"
         ) != man.get("policyengine_us"):
@@ -406,7 +484,10 @@ def overlay_publication(
                 "policyengine_us": man.get("policyengine_us"),
                 "policyengine_core": man.get("policyengine_core"),
                 "povcalc_commit": man.get("povcalc_commit"),
+                "povcalc_dirty": man.get("povcalc_dirty"),
+                "povcalc_dirty_sha256": man.get("povcalc_dirty_sha256"),
                 "transfer_takeup": takeup.get("policyengine_transfer"),
+                "transfer_mode": modes.get("policyengine_transfer"),
                 "transfer_takeup_by_overlay": {
                     k: v for k, v in takeup.items() if k != "policyengine_tax"
                 },
@@ -434,6 +515,7 @@ def overlay_publication(
                 "label": first.get("label"),
                 "recognized": bool(first.get("recognized")),
                 "transfer_takeup": first.get("transfer_takeup"),
+                "transfer_mode": first.get("transfer_mode"),
                 "school_meals_scope": first.get("school_meals_scope"),
                 "files": files,
             }
@@ -575,7 +657,8 @@ def program_dollar_audit(df: pd.DataFrame, ov: Mapping) -> dict:
 def policyengine_diagnostics(
     overlays: Mapping[int, Mapping],
 ) -> Optional[dict]:
-    """The published manifest's participation diagnostics and disclosures.
+    """The published manifest's participation and input diagnostics and
+    disclosures.
 
     None unless the overlays come from a published set
     (``overlay_publication`` checks that every year reads the same one).
@@ -587,6 +670,7 @@ def policyengine_diagnostics(
             return {
                 "set_id": pe.get("set_id"),
                 "participation": man.get("participation"),
+                "input_diagnostics": man.get("input_diagnostics"),
                 "disclosures": man.get("disclosures"),
             }
     return None
@@ -595,8 +679,10 @@ def policyengine_diagnostics(
 def main() -> None:
     """Load and check every year's overlays, then build all artifacts.
 
-    Unit bundles go to a temporary folder and move into place only after
-    every year has been computed, so a failure writes nothing.
+    Unit bundles go to a temporary folder, and every output is staged
+    beside its target before any target changes (``install_outputs``), so
+    a failure while checking or computing writes nothing. A
+    POVCALC_ALLOW_MISSING_OVERLAYS=1 run writes under build/unpublished/.
     """
     allow_missing = allow_missing_overlays()
     overlays = {ry: load_cached_overlays(ry) for ry in REFERENCE_YEARS}
@@ -608,8 +694,16 @@ def main() -> None:
     publication = overlay_publication(overlays, pe_build, allow_missing)
     if allow_missing:
         publication["excused"] = {ry: p for ry, p in excused.items() if p}
+    paths = output_paths(allow_missing)
     with tempfile.TemporaryDirectory(prefix="povcalc-units-") as tmp:
-        build_artifacts(overlays, pe_build, publication, Path(tmp))
+        build_artifacts(
+            overlays,
+            pe_build,
+            publication,
+            Path(tmp),
+            web_data_dir=paths["web_data"],
+            receipt_out=paths["receipt"],
+        )
 
 
 def build_artifacts(
@@ -617,6 +711,8 @@ def build_artifacts(
     pe_build: dict,
     publication: dict,
     bundle_dir: Path,
+    web_data_dir: Path = WEB_DATA_DIR,
+    receipt_out: Path = RECEIPT_OUT,
 ) -> None:
     audits = {}
     bridges = {}
@@ -793,20 +889,8 @@ def build_artifacts(
         "policyengine_diagnostics": policyengine_diagnostics(overlays),
     }
 
-    WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    for ry in REFERENCE_YEARS:
-        name = f"units_{ry}.json.gz"
-        shutil.move(str(bundle_dir / name), str(WEB_DATA_DIR / name))
-    RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
-    RECEIPT_OUT.write_text(
-        json.dumps(payload, indent=1) + "\n", encoding="utf-8"
-    )
-
-    # Write compact web summary & reference tables
-    WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    (WEB_DATA_DIR / "summary.json").write_text(
-        json.dumps(payload, separators=(",", ":")), encoding="utf-8"
-    )
+    # Serialize everything before any output moves, so a failure here
+    # leaves every target as it was.
     opm_mats = {
         str(yr): {f"{n}|{k}|{int(e)}": v for (n, k, e), v in mat.items()}
         for yr, mat in load_opm_threshold_matrices().items()
@@ -825,13 +909,30 @@ def build_artifacts(
         "hipm_benchmarks": load_hipm_benchmarks(),
         "ce_components": load_ce_components(),
     }
-    (WEB_DATA_DIR / "reference.json").write_text(
-        json.dumps(web_ref, separators=(",", ":")), encoding="utf-8"
+    receipt_text = json.dumps(payload, indent=1) + "\n"
+    summary_text = json.dumps(payload, separators=(",", ":"))
+    reference_text = json.dumps(web_ref, separators=(",", ":"))
+    web_data_dir = Path(web_data_dir)
+    install_outputs(
+        moves=[
+            (
+                bundle_dir / f"units_{ry}.json.gz",
+                web_data_dir / f"units_{ry}.json.gz",
+            )
+            for ry in REFERENCE_YEARS
+        ],
+        texts=[
+            (Path(receipt_out), receipt_text),
+            (web_data_dir / "reference.json", reference_text),
+            # Last: summary.json labels the overlays the rest came from.
+            (web_data_dir / "summary.json", summary_text),
+        ],
     )
     print(
         f"Verified {total_persons:,} rows across {len(REFERENCE_YEARS)} years (0 core mismatches). "
         f"Total gzipped unit bundles: {sum(bundle_sizes.values()) / 1e6:.2f} MB."
     )
+    print(f"Wrote {web_data_dir} and {receipt_out}.")
 
 
 if __name__ == "__main__":

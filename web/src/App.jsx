@@ -23,6 +23,14 @@ import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
+import {
+  peOverlayInfo,
+  peTaxSplits,
+  peTransferConcept,
+  peTransferMethod,
+  peTransferNoteDetail,
+  peTransferOptionLabel,
+} from "./lib/peOverlay.js";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
@@ -694,7 +702,12 @@ export default function App() {
       summary.versions?.microcosm_build ||
       summary.microcosm?.build ||
       "populace-us-2024-spm-20260915",
+    // Where the PolicyEngine US overlays came from (the Wizard reads it too).
+    policyengine_overlays: summary.versions?.policyengine_overlays,
   };
+  // Take-up mode, school meal scope and income splits of the PolicyEngine US
+  // overlays this summary.json was built from.
+  const peInfo = peOverlayInfo(versions);
   const peOverlayActive =
     dataset === "cps" &&
     (spec.tax_model === "policyengine" ||
@@ -1324,7 +1337,7 @@ export default function App() {
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Simulates federal, state, and payroll taxes plus EITC and ACTC on CPS ASEC tax units."
-                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). NBER TAXSIM 35 (PolicyEngine/taxsim@${versions.taxsim_commit || "550e194"}, law through 2025) covers 2018–2025. PolicyEngine US v${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (50-state tax rules validated against TAXSIM; PE US splits CPS interest 90/10, dividends 75/25, pensions 85/15).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). NBER TAXSIM 35 (PolicyEngine/taxsim@${versions.taxsim_commit || "550e194"}, law through 2025) covers 2018–2025. PolicyEngine US v${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (50-state tax rules validated against TAXSIM; PE US ${peTaxSplits(peInfo)}).`}
                     />
                   </label>
                   <PeSelect
@@ -1345,8 +1358,8 @@ export default function App() {
                     Transfer source
                     <InfoTip
                       title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US modeled eligibility with full take-up."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC & school meals among units PolicyEngine US models as eligible while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
+                      concept={`Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or ${peTransferConcept(peInfo)}.`}
+                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. ${peTransferMethod(peInfo, versions.policyengine_us)}; it keeps CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
                     />
                   </label>
                   <PeSelect
@@ -1358,7 +1371,7 @@ export default function App() {
                     options={[
                       { value: "reported_receipt", label: "Reported receipt (CPS ASEC)" },
                       { value: "reported_dollars_only", label: "Reported dollars only" },
-                      { value: "policyengine", label: "PolicyEngine US (2024–2025, full take-up)" },
+                      { value: "policyengine", label: peTransferOptionLabel(peInfo) },
                     ]}
                   />
                 </div>
@@ -1378,7 +1391,7 @@ export default function App() {
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
                     <code>policyengine-us v{versions.policyengine_us}</code>{" "}
-                    (2024–2025, full take-up among units PolicyEngine US models as eligible; CPS
+                    ({peTransferNoteDetail(peInfo)}; CPS
                     ASEC omits rent &amp; assets, so the SNAP shelter deduction counts only the
                     utility allowance in always-SUA states, and every unit passes the SSI resource
                     test; keeps CPS housing, LIHEAP &amp; ACP).

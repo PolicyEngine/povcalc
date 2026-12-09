@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import gzip
+import hashlib
 import importlib.util
 import json
 import os
@@ -21,6 +22,7 @@ import pandas as pd
 import pytest
 
 import povcalc.engine as engine
+from povcalc.asec import ASEC_RELEASES
 from povcalc.engine import (
     CachedOverlays,
     _align_and_sum_overlay,
@@ -28,14 +30,18 @@ from povcalc.engine import (
     load_cached_overlays,
 )
 from povcalc.pe_diagnostics import DISCLOSURES
-from povcalc.pe_inputs import household_chunk
+from povcalc.pe_inputs import (
+    INPUT_DIAGNOSTIC_KEYS,
+    INPUT_NOTES,
+    household_chunk,
+)
 
 REPO = Path(__file__).resolve().parent.parent
 OVERLAYS = REPO / "scripts" / "build_policyengine_overlays.py"
 ARTIFACTS = REPO / "scripts" / "build_all_artifacts.py"
 COMMIT = "a" * 40
 OTHER_COMMIT = "b" * 40
-ZIP_SHA = "c" * 64
+DIRTY_SHA = "d" * 64
 LEGACY_BUILD = {"version": "1.822.5", "commit": "cae6fc2", "editable": True}
 SHARES = {"interest": {"value": 0.5, "soi_tax_year": 2020}}
 START = datetime.datetime(2026, 12, 9, 16, 0, tzinfo=datetime.timezone.utc)
@@ -79,16 +85,29 @@ def overlay(mod, kind: str, keys: pd.DataFrame, scale: int = 1):
     return df
 
 
+def zip_sha(year: int) -> str:
+    """The CPS ASEC zip SHA-256 povcalc reads for ``year``."""
+    return str(ASEC_RELEASES[year]["sha256"])
+
+
 def binding(mod, year=2024, kind="tax", mode="reported", **over):
+    dirty = over.pop("dirty", False)
     commit = {
         "povcalc_commit": over.pop("commit", COMMIT),
-        "povcalc_dirty": over.pop("dirty", False),
+        "povcalc_dirty": dirty,
+        "povcalc_dirty_sha256": over.pop(
+            "dirty_sha", DIRTY_SHA if dirty else None
+        ),
     }
     versions = {
         "policyengine_us": over.pop("us", mod.PE_US_PIN),
         "policyengine_core": over.pop("core", mod.PE_CORE_PIN),
     }
-    return mod.run_binding(year, mode, kind, ZIP_SHA, commit, versions, SHARES)
+    zip_digest = over.pop("zip", zip_sha(year))
+    assert not over, over
+    return mod.run_binding(
+        year, mode, kind, zip_digest, commit, versions, SHARES
+    )
 
 
 def pe_build(mod) -> dict:
@@ -103,10 +122,26 @@ def pe_build(mod) -> dict:
     }
 
 
+def input_stand_in(n: int) -> dict:
+    """Stand-in input diagnostics for a chunk of ``n`` persons."""
+    return {
+        "early_withdrawals_excluded_persons": n,
+        "early_withdrawals_excluded_weighted_billions": 0.5 * n,
+        "retirement_distributions_weighted_billions_by_dst_sc": {
+            "1": 0.25 * n
+        },
+        "public_assistance_persons_by_paw_typ": {"2": 1},
+        "public_assistance_weighted_billions_by_paw_typ": {"2": 0.125},
+        "input_notes": dict(INPUT_NOTES),
+    }
+
+
 def chunk_diagnostics(part: pd.DataFrame, i: int) -> dict:
-    """Stand-in run diagnostics: participation counts that add up."""
+    """Stand-in run diagnostics: participation and input counts that add
+    up."""
     return {
         "chunk": i,
+        **input_stand_in(len(part)),
         "participation": {
             "join": "by key",
             "persons": len(part),
@@ -159,9 +194,23 @@ def write_gz(df: pd.DataFrame, path: Path) -> None:
     df.to_csv(path, index=False, compression="gzip")
 
 
+def legacy_build_for(root: Path) -> dict:
+    """LEGACY_BUILD listing the SHA-256 of the flat PE files in ``root``."""
+    return {
+        **LEGACY_BUILD,
+        "legacy_overlays": {
+            "sha256": {
+                path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in sorted(root.glob("policyengine_*.csv.gz"))
+            }
+        },
+    }
+
+
 @pytest.fixture
 def cache(tmp_path, monkeypatch, mod):
-    """A cache with legacy flat files, a TAXSIM file and a legacy build."""
+    """A cache with legacy flat files, a TAXSIM file and a legacy build
+    that lists the flat files' SHA-256."""
     root = tmp_path / "cache"
     keys = cps_keys()
     write_gz(
@@ -176,7 +225,7 @@ def cache(tmp_path, monkeypatch, mod):
     taxsim = overlay(mod, "tax", keys, scale=7)
     write_gz(taxsim, root / "taxsim_2024.csv.gz")
     build = tmp_path / "policyengine_us_build.json"
-    build.write_text(json.dumps(LEGACY_BUILD), encoding="utf-8")
+    build.write_text(json.dumps(legacy_build_for(root)), encoding="utf-8")
     monkeypatch.setenv("POVCALC_OVERLAY_CACHE", str(root))
     monkeypatch.setattr(engine, "PE_BUILD_RECORD", build)
     monkeypatch.delenv("POVCALC_ALLOW_MISSING_OVERLAYS", raising=False)
@@ -235,24 +284,74 @@ def test_check_and_run_stop_on_pins_before_importing_policyengine(
     assert not (tmp_path / "staging").exists()
 
 
-def test_povcalc_commit_refuses_dirty_code_unless_allowed(mod):
-    def git(clean):
-        def run(*args):
-            if args[0] == "rev-parse":
-                return COMMIT + "\n"
-            assert args[:3] == ("status", "--porcelain", "--")
-            assert set(args[3:]) == {"povcalc", "scripts"}
-            return "" if clean else " M povcalc/engine.py\n"
+def fake_git(clean: bool, diff: bytes = b"", untracked: str = ""):
+    """Stand-ins for ``_git`` and ``_git_bytes`` (nothing runs git)."""
 
-        return run
+    def run(*args):
+        if args[0] == "rev-parse":
+            return COMMIT + "\n"
+        if args[0] == "ls-files":
+            assert args[1:5] == ("--others", "--exclude-standard", "-z", "--")
+            return untracked
+        assert args[:3] == ("status", "--porcelain", "--")
+        assert set(args[3:]) == {"povcalc", "scripts"}
+        return "" if clean else " M povcalc/engine.py\n"
 
-    assert mod.povcalc_commit(git=git(True)) == {
+    def run_bytes(*args):
+        assert args[:4] == ("diff", "--binary", "HEAD", "--")
+        assert set(args[4:]) == {"povcalc", "scripts"}
+        return diff
+
+    return run, run_bytes
+
+
+def test_povcalc_commit_refuses_dirty_code_unless_allowed(mod, tmp_path):
+    git, git_bytes = fake_git(True)
+    assert mod.povcalc_commit(git=git, git_bytes=git_bytes) == {
         "povcalc_commit": COMMIT,
         "povcalc_dirty": False,
+        "povcalc_dirty_sha256": None,
     }
+    git, git_bytes = fake_git(False, b"diff A")
     with pytest.raises(SystemExit, match="allow-dirty"):
-        mod.povcalc_commit(git=git(False))
-    assert mod.povcalc_commit(True, git=git(False))["povcalc_dirty"]
+        mod.povcalc_commit(git=git, git_bytes=git_bytes)
+    a = mod.povcalc_commit(True, git=git, git_bytes=git_bytes)
+    assert a["povcalc_dirty"] and len(a["povcalc_dirty_sha256"]) == 64
+
+    # Different uncommitted code gives a different hash, and so a
+    # different run id.
+    git, git_bytes = fake_git(False, b"diff B")
+    b = mod.povcalc_commit(True, git=git, git_bytes=git_bytes)
+    assert b["povcalc_dirty_sha256"] != a["povcalc_dirty_sha256"]
+    assert mod.run_id(
+        binding(mod, dirty=True, dirty_sha=a["povcalc_dirty_sha256"])
+    ) != mod.run_id(
+        binding(mod, dirty=True, dirty_sha=b["povcalc_dirty_sha256"])
+    )
+    # An untracked file's bytes count too.
+    (tmp_path / "povcalc").mkdir()
+    new_file = tmp_path / "povcalc" / "new.py"
+    new_file.write_text("x = 1\n")
+    git, git_bytes = fake_git(False, b"diff A", "povcalc/new.py\0")
+    c = mod.povcalc_commit(True, git=git, git_bytes=git_bytes, root=tmp_path)
+    new_file.write_text("x = 2\n")
+    d = mod.povcalc_commit(True, git=git, git_bytes=git_bytes, root=tmp_path)
+    assert (
+        len(
+            {
+                a["povcalc_dirty_sha256"],
+                c["povcalc_dirty_sha256"],
+                d["povcalc_dirty_sha256"],
+            }
+        )
+        == 3
+    )
+
+    # A dirty binding must carry the hash, and a clean one none.
+    with pytest.raises(ValueError, match="povcalc_dirty_sha256"):
+        binding(mod, dirty=True, dirty_sha=None)
+    with pytest.raises(ValueError, match="povcalc_dirty_sha256"):
+        binding(mod, dirty=False, dirty_sha=DIRTY_SHA)
 
 
 def test_run_id_hashes_the_canonical_binding(mod):
@@ -268,6 +367,7 @@ def test_run_id_hashes_the_canonical_binding(mod):
         "asec_zip_sha256",
         "povcalc_commit",
         "povcalc_dirty",
+        "povcalc_dirty_sha256",
         "policyengine_us",
         "policyengine_core",
         "soi_shares",
@@ -279,6 +379,8 @@ def test_run_id_hashes_the_canonical_binding(mod):
     others = [
         binding(mod, commit=OTHER_COMMIT),
         binding(mod, dirty=True),
+        binding(mod, dirty=True, dirty_sha="e" * 64),
+        binding(mod, zip="f" * 64),
         binding(mod, kind="transfer", mode="full"),
         binding(mod, year=2025),
         binding(mod, us="2.185.0"),
@@ -520,6 +622,26 @@ def test_publish_needs_every_overlay_one_commit_and_the_pins(mod, cache):
     stage_2024(mod, out, keys, us="2.185.0")
     with pytest.raises(ValueError, match="pins"):
         publish(mod, cache)
+    # A run that read another CPS ASEC zip than povcalc names now.
+    shutil.rmtree(out)
+    stage_2024(mod, out, keys, zip="f" * 64)
+    with pytest.raises(ValueError, match="ASEC_RELEASES names"):
+        publish(mod, cache)
+    # Runs from two different uncommitted states never publish together.
+    shutil.rmtree(out)
+    stage_and_merge(mod, out, binding(mod, 2024, "tax", dirty=True), keys)
+    for mode in ("reported", "full"):
+        stage_and_merge(
+            mod,
+            out,
+            binding(
+                mod, 2024, "transfer", mode, dirty=True, dirty_sha="e" * 64
+            ),
+            keys,
+        )
+    with pytest.raises(ValueError, match="povcalc_dirty_sha256"):
+        publish(mod, cache, allow_dirty=True)
+
     shutil.rmtree(out)
     stage_2024(mod, out, keys, dirty=True)
     with pytest.raises(ValueError, match="allow-dirty"):
@@ -528,6 +650,64 @@ def test_publish_needs_every_overlay_one_commit_and_the_pins(mod, cache):
     final = publish(mod, cache, allow_dirty=True)
     manifest = json.loads((final / mod.MANIFEST_NAME).read_text())
     assert manifest["povcalc_dirty"] is True
+    assert manifest["povcalc_dirty_sha256"] == DIRTY_SHA
+
+
+def test_build_all_artifacts_refuses_a_dirty_set(mod, art, cache):
+    """A set published from uncommitted code reaches summary.json only as
+    an unpublished local run, with the dirty flag in both records."""
+    stage_2024(mod, cache["out"], cache["keys"], dirty=True)
+    publish(mod, cache, allow_dirty=True)
+    build = json.loads(cache["build"].read_text())
+    assert build["povcalc_dirty"] is True
+    assert build["povcalc_dirty_sha256"] == DIRTY_SHA
+    ov = load_cached_overlays(2024)
+    assert art.validate_year_overlays(ov, 2024) == []
+    with pytest.raises(ValueError, match="uncommitted povcalc code"):
+        art.overlay_publication({2024: ov}, build)
+    record = art.overlay_publication({2024: ov}, build, allow_missing=True)
+    assert record["status"] == "unpublished"
+    assert record["overlays_read"]["povcalc_dirty"] is True
+    assert record["overlays_read"]["povcalc_dirty_sha256"] == DIRTY_SHA
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["--year", "2023", "--part", "transfer"], "No transfer reported"),
+        (["--year", "2022", "--takeup", "full"], "No all full"),
+        (["--year", "2025", "--part", "tax", "--takeup", "full"], "No tax"),
+        (["--year", "2019"], "No all reported"),
+    ],
+)
+def test_merge_stops_when_no_overlay_is_published(
+    mod, monkeypatch, tmp_path, argv, message
+):
+    def no_keys(year):
+        raise AssertionError("merge read the CPS keys")
+
+    monkeypatch.setattr(mod, "load_cps_keys", no_keys)
+    with pytest.raises(SystemExit, match=message):
+        mod.main(["merge", *argv, "--chunks", "2", "--out-dir", str(tmp_path)])
+
+
+@pytest.mark.parametrize("chunks", ["0", "-1"])
+def test_merge_rejects_fewer_than_one_chunk(
+    mod, monkeypatch, tmp_path, chunks
+):
+    monkeypatch.setattr(mod, "load_cps_keys", lambda year: 1 / 0)
+    with pytest.raises(SystemExit, match="at least 1"):
+        mod.main(
+            [
+                "merge",
+                "--year",
+                "2024",
+                "--chunks",
+                chunks,
+                "--out-dir",
+                str(tmp_path),
+            ]
+        )
 
 
 def test_a_broken_pointer_fails_instead_of_falling_back(mod, cache):
@@ -542,6 +722,62 @@ def test_a_broken_pointer_fails_instead_of_falling_back(mod, cache):
 # --- legacy fallback ---------------------------------------------------------
 
 
+def test_legacy_needs_every_flat_file_to_match_its_recorded_sha256(
+    mod, art, cache
+):
+    """A flat file the build record does not list with its SHA-256 (for
+    example one an older overlay script wrote into the cache) has no known
+    build, so it is never labelled 1.822.5 + cae6fc2, full take-up."""
+    assert load_cached_overlays(2024).policyengine["recognized"]
+    tr = cache["root"] / "policyengine_transfer_2024.csv.gz"
+    other = overlay(mod, "transfer", cache["keys"], scale=5)
+    write_gz(other, tr)
+    ov = load_cached_overlays(2024)
+    pe = ov.policyengine
+    assert pe["status"] == "legacy" and not pe["recognized"]
+    assert pe["label"] is None and "transfer_takeup" not in pe
+    assert "policyengine_transfer_2024.csv.gz" in pe["note"]
+    with pytest.raises(ValueError, match="build is unknown"):
+        art.validate_year_overlays(ov, 2024)
+    assert art.validate_year_overlays(ov, 2024, allow_missing=True)
+    record = art.overlay_publication(
+        {2024: ov}, LEGACY_BUILD, allow_missing=True
+    )
+    assert record["status"] == "unpublished"
+    assert "full take-up" not in json.dumps(record)
+
+    # A build record with no hash list recognizes nothing.
+    cache["build"].write_text(json.dumps(LEGACY_BUILD))
+    write_gz(
+        overlay(mod, "transfer", cache["keys"], scale=1000).drop(
+            columns=["pe_tanf_only", "cps_other_assistance"]
+        ),
+        tr,
+    )
+    assert not load_cached_overlays(2024).policyengine["recognized"]
+
+
+def test_the_committed_build_record_lists_the_seven_legacy_files():
+    """povcalc/data/policyengine_us_build.json names today's legacy set:
+    tax 2021-2025 and transfer 2024-2025, one SHA-256 each."""
+    record = json.loads(engine.PE_BUILD_RECORD.read_text(encoding="utf-8"))
+    recorded = record["legacy_overlays"]["sha256"]
+    want = sorted(
+        name
+        for ry in range(2021, 2026)
+        for key, name in engine.pe_overlay_names(ry).items()
+        if key != "policyengine_transfer_full_takeup"
+    )
+    assert sorted(recorded) == want and len(want) == 7
+    assert all(len(d) == 64 and int(d, 16) >= 0 for d in recorded.values())
+    assert "overlay_set" not in record
+    prov = engine.legacy_overlay_provenance(files=recorded)
+    assert prov["recognized"] and prov["transfer_mode"] == "full"
+    first = sorted(recorded)[0]
+    prov = engine.legacy_overlay_provenance(files={first: "0" * 64})
+    assert not prov["recognized"]
+
+
 def test_legacy_fallback_is_labelled_legacy(mod, art, cache):
     ov = load_cached_overlays(2024)
     pe = ov.policyengine
@@ -553,12 +789,14 @@ def test_legacy_fallback_is_labelled_legacy(mod, art, cache):
     )
     assert pe["label"] == legacy_overlay_label(LEGACY_BUILD)
     assert pe["transfer_takeup"] == "full take-up"
+    assert pe["transfer_mode"] == "full"
     assert "policyengine_transfer_full_takeup" not in ov
     assert art.validate_year_overlays(ov, 2024) == []
     record = art.overlay_publication({2024: ov}, LEGACY_BUILD)
     assert record["status"] == "legacy"
     assert record["label"] == pe["label"]
     assert record["transfer_takeup"] == "full take-up"
+    assert record["transfer_mode"] == "full"
     assert "reported receipt" not in json.dumps(record)
 
     # Once a publish has rewritten the build record, flat files with no
@@ -580,7 +818,7 @@ def test_legacy_fallback_is_labelled_legacy(mod, art, cache):
     assert record["overlays_read"]["status"] == "legacy"
 
 
-def test_merge_adds_participation_and_publish_carries_it(mod, cache):
+def test_merge_adds_participation_and_publish_carries_it(mod, art, cache):
     keys = cps_keys(households=5)
     cache["keys"] = keys
     stage_2024(mod, cache["out"], keys)
@@ -594,14 +832,32 @@ def test_merge_adds_participation_and_publish_carries_it(mod, cache):
         "programs": {"snap": {"weighted": {"both": 15.0}}},
     }
     assert merged["disclosures"] == DISCLOSURES
+    # The input diagnostics (D8's excluded early withdrawals among them)
+    # add up to the year's for every kind.
+    assert merged["input_diagnostics"] == input_stand_in(10) | {
+        "public_assistance_persons_by_paw_typ": {"2": 2},
+        "public_assistance_weighted_billions_by_paw_typ": {"2": 0.25},
+    }
     tax = binding(mod, 2024, "tax", "reported")
     tax_folder = mod.stage_dir(cache["out"], mod.run_id(tax))
     tax_merged = json.loads(
         (tax_folder / f"{stem(mod, tax)}.json").read_text()
     )
     assert "participation" not in tax_merged
+    assert tax_merged["input_diagnostics"] == merged["input_diagnostics"]
     final = publish(mod, cache)
     manifest = json.loads((final / mod.MANIFEST_NAME).read_text())
+    assert sorted(manifest["input_diagnostics"]) == sorted(
+        mod.expected_overlays([2024])
+    )
+    assert (
+        manifest["input_diagnostics"]["policyengine_tax_2024.csv.gz"][
+            "early_withdrawals_excluded_weighted_billions"
+        ]
+        == 5.0
+    )
+    copied = art.policyengine_diagnostics({2024: load_cached_overlays(2024)})
+    assert copied["input_diagnostics"] == manifest["input_diagnostics"]
     assert sorted(manifest["participation"]) == [
         "policyengine_transfer_2024.csv.gz",
         "policyengine_transfer_full_takeup_2024.csv.gz",
@@ -611,6 +867,43 @@ def test_merge_adds_participation_and_publish_carries_it(mod, cache):
         == (merged["participation"])
     )
     assert manifest["disclosures"] == DISCLOSURES
+
+
+def test_merge_and_publish_need_input_diagnostics(mod, cache):
+    keys = cache["keys"]
+    tax = binding(mod, 2024, "tax", "reported")
+
+    def partial(part, i):
+        d = chunk_diagnostics(part, i)
+        if i == 1:
+            del d["early_withdrawals_excluded_persons"]
+        return d
+
+    folder = stage(
+        mod, cache["out"], tax, overlay(mod, "tax", keys), 2, diag=partial
+    )
+    with pytest.raises(ValueError, match="lacks input diagnostics"):
+        mod.merge_chunks(folder, stem(mod, tax), 2, keys)
+    shutil.rmtree(folder)
+
+    # A run without input diagnostics merges but cannot be published.
+    stage_2024(mod, cache["out"], keys)
+    shutil.rmtree(mod.stage_dir(cache["out"], mod.run_id(tax)))
+    folder = stage(
+        mod,
+        cache["out"],
+        tax,
+        overlay(mod, "tax", keys),
+        2,
+        diag=lambda part, i: {"chunk": i},
+    )
+    merged, sidecar = mod.merge_chunks(folder, stem(mod, tax), 2, keys)
+    assert sidecar["input_diagnostics"] is None
+    mod.write_merged(folder, merged, sidecar)
+    with pytest.raises(ValueError, match="no input diagnostics"):
+        publish(mod, cache)
+    assert not (cache["root"] / "CURRENT").exists()
+    assert set(INPUT_DIAGNOSTIC_KEYS) == set(input_stand_in(1))
 
 
 def test_merge_and_publish_need_participation_on_transfer_runs(mod, cache):
@@ -649,7 +942,7 @@ def test_merge_and_publish_need_participation_on_transfer_runs(mod, cache):
         tr,
         overlay(mod, "transfer", keys),
         2,
-        diag=lambda part, i: {"chunk": i},
+        diag=lambda part, i: {"chunk": i, **input_stand_in(len(part))},
     )
     merged, sidecar = mod.merge_chunks(folder, stem(mod, tr), 2, keys)
     assert sidecar["participation"] is None
@@ -672,6 +965,9 @@ def test_build_all_artifacts_reads_takeup_from_the_manifest(mod, art, cache):
     assert record["status"] == "published"
     assert record["set_id"] == final.name
     assert record["transfer_takeup"] == mod.TAKEUP_LABELS["reported"]
+    assert record["transfer_mode"] == "reported"
+    assert record["povcalc_dirty"] is False
+    assert record["povcalc_dirty_sha256"] is None
     assert record["transfer_takeup_by_overlay"] == {
         "policyengine_transfer": mod.TAKEUP_LABELS["reported"],
         "policyengine_transfer_full_takeup": mod.TAKEUP_LABELS["full"],
@@ -709,6 +1005,18 @@ def test_build_all_artifacts_refuses_unlisted_or_mismatched_files(
     tax.write_bytes(original)
     good = load_cached_overlays(2024)
     assert art.validate_year_overlays(good, 2024) == []
+
+    # A set whose runs read another CPS ASEC zip than povcalc reads now
+    # (for example after a corrected Census re-release) is refused, even
+    # for a local run.
+    release = art.ASEC_RELEASES[2024]
+    monkeypatch.setitem(
+        art.ASEC_RELEASES, 2024, {**release, "sha256": "f" * 64}
+    )
+    for allow in (False, True):
+        with pytest.raises(ValueError, match="CPS ASEC zip"):
+            art.validate_year_overlays(good, 2024, allow_missing=allow)
+    monkeypatch.setitem(art.ASEC_RELEASES, 2024, release)
 
     # A file the manifest does not list.
     unlisted = CachedOverlays(dict(good), dict(good.policyengine))
@@ -756,18 +1064,111 @@ def test_build_all_artifacts_checks_columns_and_persons(art, mod, cache):
 
 def test_build_all_artifacts_writes_nothing_before_every_year_is_checked():
     """main checks every year's overlays before build_artifacts runs;
-    build_artifacts writes bundles to main's temporary folder and moves
-    them into web/public/data only after the year loop."""
+    build_artifacts writes bundles to main's temporary folder, serializes
+    every payload, and only then puts the outputs in place, summary.json
+    last."""
     text = ARTIFACTS.read_text(encoding="utf-8")
     main = text[text.index("def main()") : text.index("def build_artifacts(")]
     assert main.index("validate_year_overlays") < main.index(
         "build_artifacts("
     )
     assert "overlay_publication(" in main
+    assert "output_paths(allow_missing)" in main
     body = text[text.index("def build_artifacts(") :]
     assert 'WEB_DATA_DIR / f"units_' not in body.split("trend_18_25")[0]
-    assert body.index("shutil.move") < body.index("RECEIPT_OUT.write_text")
+    install = body.index("install_outputs(")
+    for step in (
+        "load_hipm_benchmarks()",
+        "json.dumps(payload, indent=1)",
+        "json.dumps(payload, separators",
+        "json.dumps(web_ref",
+    ):
+        assert body.index(step) < install, step
+    assert "write_text(" not in body and "shutil.move" not in body
+    tail = body[install:]
+    assert tail.index("reference.json") < tail.index('"summary.json"')
     assert "reported receipt (CPS ASEC)" not in text
+
+
+def test_install_outputs_stages_everything_then_replaces_summary_last(
+    art, tmp_path, monkeypatch
+):
+    web, data = tmp_path / "web", tmp_path / "data"
+    web.mkdir()
+    (web / "summary.json").write_text("old summary")
+    (web / "units_2024.json.gz").write_text("old units")
+    bundle = tmp_path / "bundle.gz"
+    bundle.write_text("new units")
+    replaced = []
+    real_replace = os.replace
+
+    def replace(src, dst):
+        replaced.append(Path(dst).name)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(art.os, "replace", replace)
+    art.install_outputs(
+        [(bundle, web / "units_2024.json.gz")],
+        [
+            (data / "receipt.json", "new receipt"),
+            (web / "summary.json", "new summary"),
+        ],
+    )
+    assert replaced == ["units_2024.json.gz", "receipt.json", "summary.json"]
+    assert (web / "summary.json").read_text() == "new summary"
+    assert (web / "units_2024.json.gz").read_text() == "new units"
+    assert (data / "receipt.json").read_text() == "new receipt"
+    assert not list(tmp_path.rglob("*.tmp"))
+
+    # A failure while staging changes no target and leaves no temporary
+    # file behind.
+    bundle.write_text("newer units")
+    blocker = tmp_path / "not_a_folder"
+    blocker.write_text("")
+    with pytest.raises(OSError):
+        art.install_outputs(
+            [(bundle, web / "units_2024.json.gz")],
+            [
+                (web / "summary.json", "newer summary"),
+                (blocker / "receipt.json", "newer receipt"),
+            ],
+        )
+    assert (web / "summary.json").read_text() == "new summary"
+    assert (web / "units_2024.json.gz").read_text() == "new units"
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_unpublished_runs_never_write_the_published_paths(
+    art, cache, monkeypatch
+):
+    """POVCALC_ALLOW_MISSING_OVERLAYS=1 labels the outputs unpublished and
+    writes them under build/unpublished/, not web/public/data or
+    povcalc/data."""
+    paths = art.output_paths(True)
+    for path in paths.values():
+        assert art.UNPUBLISHED_OUT in path.parents
+        assert art.WEB_DATA_DIR not in (path, *path.parents)
+        assert path != art.RECEIPT_OUT
+    assert art.UNPUBLISHED_OUT.parent == art.REPO / "build"
+    assert art.output_paths(False) == {
+        "web_data": art.WEB_DATA_DIR,
+        "receipt": art.RECEIPT_OUT,
+    }
+    gitignore = (art.REPO / ".gitignore").read_text(encoding="utf-8")
+    assert "build/" in gitignore.split()
+
+    seen = {}
+
+    def fake_build(overlays, pe_build, publication, bundle_dir, **kw):
+        seen.update(kw, publication=publication)
+
+    monkeypatch.setattr(art, "build_artifacts", fake_build)
+    monkeypatch.setenv("POVCALC_ALLOW_MISSING_OVERLAYS", "1")
+    art.main()
+    assert seen["web_data_dir"] == paths["web_data"]
+    assert seen["receipt_out"] == paths["receipt"]
+    assert seen["publication"]["status"] == "unpublished"
+    assert "build/unpublished/" in seen["publication"]["note"]
 
 
 # --- _align_and_sum_overlay --------------------------------------------------

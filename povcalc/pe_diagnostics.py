@@ -20,25 +20,35 @@ unit counts once, with the MARSUPWT / 100 of its head (SPM_HEAD == 1). A
 unit without exactly one head uses its first member by (PH_SEQ, P_SEQ),
 and the diagnostics count such units. A unit amount is the sum of the
 overlay column over the unit's members (the overlay puts PolicyEngine
-US's SNAP, TANF and school meals on one member and WIC on each person it
-pays), and a CPS SPM unit column is read once per unit.
+US's SNAP, TANF and school meals on one member), and a CPS SPM unit
+column is read once per unit.
 
 Participation. For SNAP, TANF, WIC and school lunch (SPM units) and SSI
 (persons), the diagnostics give the weighted and unweighted count with
 CPS-reported receipt > 0, with a PolicyEngine US amount > 0, the 2x2
 cross-tab of the two, and weighted dollars both ways: each side's total
-and its dollars in each cell. TANF compares like with like: CPS PAW_VAL
-with PAW_TYP 1 or 3 against PolicyEngine US's TANF alone
+and its dollars in each cell. Counts and cells are by unit, with the unit
+weight. Dollars keep each amount's own weight, so they match the
+program-dollar audit and ``overlay_billions``: a person amount summed
+within a unit (PolicyEngine US's WIC, which it pays to each person, and
+CPS PAW_VAL) weights each member's amount with that member's MARSUPWT /
+100, and a unit amount takes the unit weight
+(``PARTICIPATION_DOLLAR_LEVELS``). TANF compares like with like: CPS
+PAW_VAL with PAW_TYP 1 or 3 against PolicyEngine US's TANF alone
 (``pe_tanf_only``), leaving other assistance (PAW_TYP 2) out of both. WIC
 is compared by SPM unit because CPS reports WIC dollars (SPM_WICVAL) only
 for the unit.
 
-Disclosures (``DISCLOSURES``): SSI is federal only; CPS has no rent
-amount, so the SNAP shelter deduction counts utilities only; school meals
-are lunch only, with Census's remaining scope differences; a PAW_TYP 3
-amount counts wholly as TANF; children under the WIC age limit in a
-WIC-reporting unit are assumed enrolled; designated Roth 401(k) and
-403(b) distributions count as taxable.
+Disclosures (``DISCLOSURES``): SSI is federal only; CPS ASEC has no rent
+or utility amounts, so PolicyEngine US's SNAP shelter deduction is zero
+except for the standard utility allowance in states that always grant it
+(from July 4, 2025 only to units with an elderly or disabled member);
+school meals are lunch only, with Census's remaining scope differences; a
+PAW_TYP 3 amount counts wholly as TANF; other assistance (PAW_TYP 2)
+stays in resources and enters PolicyEngine US as general assistance;
+children under the WIC age limit in a WIC-reporting unit are assumed
+enrolled; designated Roth 401(k) and 403(b) distributions count as
+taxable.
 """
 
 from __future__ import annotations
@@ -57,6 +67,11 @@ SPM_UNIT_WEIGHT_RULE = (
     "the first member by (PH_SEQ, P_SEQ) when a unit has no single head"
 )
 JOIN_RULE = "overlay rows joined to CPS ASEC persons by (PH_SEQ, P_SEQ)"
+PARTICIPATION_DOLLAR_RULE = (
+    "counts and cells by unit with the unit weight; dollars weight person "
+    "amounts with each person's MARSUPWT / 100 and SPM unit amounts with "
+    "the unit weight (each program's dollar_levels)"
+)
 
 # Transfer overlay columns by where PolicyEngine US or CPS puts them: SPM
 # unit amounts sit on one member, person amounts on each person. ``tanf``
@@ -84,6 +99,16 @@ PARTICIPATION_PROGRAMS: Tuple[Tuple[str, str, str, str], ...] = (
     ("wic", "spm_unit", "SPM_WICVAL", "wic"),
     ("school_lunch", "spm_unit", "SPM_SCHLUNCH", "school_lunch"),
 )
+# Whether each side's amount is a person amount (weighted with each
+# person's MARSUPWT / 100) or an SPM unit amount (weighted once per unit
+# with the unit weight) when the diagnostics add up its dollars (D6).
+PARTICIPATION_DOLLAR_LEVELS: Dict[str, Dict[str, str]] = {
+    "snap": {"cps": "spm_unit", "pe": "spm_unit"},
+    "tanf": {"cps": "person", "pe": "spm_unit"},
+    "ssi": {"cps": "person", "pe": "person"},
+    "wic": {"cps": "spm_unit", "pe": "person"},
+    "school_lunch": {"cps": "spm_unit", "pe": "spm_unit"},
+}
 PARTICIPATION_NOTES: Dict[str, Dict[str, str]] = {
     "snap": {
         "cps": "SPM_SNAPSUB > 0 (the unit's SNAP value)",
@@ -92,7 +117,8 @@ PARTICIPATION_NOTES: Dict[str, Dict[str, str]] = {
     "tanf": {
         "cps": (
             "PAW_VAL with PAW_TYP 1 or 3, summed over the unit's members, "
-            "> 0 (other assistance, PAW_TYP 2, left out)"
+            "> 0 (other assistance, PAW_TYP 2, left out); dollars weight "
+            "each member's PAW_VAL with that member's MARSUPWT / 100"
         ),
         "pe": "pe_tanf_only summed over the unit (TANF only)",
     },
@@ -102,7 +128,10 @@ PARTICIPATION_NOTES: Dict[str, Dict[str, str]] = {
     },
     "wic": {
         "cps": "SPM_WICVAL > 0 (CPS gives WIC dollars only by unit)",
-        "pe": "wic summed over the unit's members",
+        "pe": (
+            "wic summed over the unit's members; dollars weight each "
+            "member's wic with that member's MARSUPWT / 100"
+        ),
     },
     "school_lunch": {
         "cps": "SPM_SCHLUNCH > 0 (the unit's school lunch value)",
@@ -117,10 +146,17 @@ DISCLOSURES: Dict[str, str] = {
         "aggregate of SSI with state supplements."
     ),
     "snap_shelter_utilities_only": (
-        "CPS ASEC has no rent amount, and the overlay maps no housing cost "
-        "(rent, mortgage, property tax, insurance or fees), so PolicyEngine "
-        "US's SNAP excess shelter deduction counts only the utility "
-        "allowance."
+        "CPS ASEC has no rent or utility amounts, and the overlay maps no "
+        "housing cost (rent, mortgage, property tax, insurance or fees) and "
+        "no utility expense. So PolicyEngine US's SNAP excess shelter "
+        "deduction counts no housing cost, and it gives the standard "
+        "utility allowance only in states that always grant it "
+        "(gov.usda.snap.income.deductions.utility.always_standard). From "
+        "July 4, 2025 (August 2025 is the first full model month), those "
+        "states grant it only to units with an elderly or disabled member "
+        "(gov.usda.snap.income.deductions.utility."
+        "heat_and_eat_requires_elderly_disabled; P.L. 119-21 section "
+        "10103). Every other unit's shelter deduction is zero."
     ),
     "school_meals_scope": (
         "school_lunch is lunch only: the transfer run sets every School "
@@ -133,7 +169,17 @@ DISCLOSURES: Dict[str, str] = {
     "tanf_paw_typ_3": (
         INPUT_NOTES["tanf_receipt"]
         + " PolicyEngine US's TANF replaces it in the transfer overlay, "
-        "while other assistance only (PAW_TYP 2) stays in SPM resources."
+        "while other assistance only (PAW_TYP 2) stays in SPM resources "
+        "and enters PolicyEngine US as general_assistance."
+    ),
+    "general_assistance": (
+        INPUT_NOTES["general_assistance"]
+        + " Where PolicyEngine US also computes a state or county cash "
+        "grant itself (the grants listed in "
+        "gov.usda.snap.income.sources.unearned_spm_unit, such as DC GAC, "
+        "Massachusetts EAEDC, Washington SFA and California county general "
+        "assistance), SNAP can count a reporter's grant twice when "
+        "PolicyEngine US finds the unit eligible for that grant."
     ),
     "wic_children": INPUT_NOTES["wic_receipt"],
     "designated_roth": INPUT_NOTES["designated_roth"],
@@ -221,6 +267,18 @@ def unit_weights(pp: pd.DataFrame, rows: np.ndarray) -> np.ndarray:
     return person_weights(pp)[rows]
 
 
+def person_weighted_unit_totals(
+    pp: pd.DataFrame, values: np.ndarray, rows: np.ndarray
+) -> np.ndarray:
+    """Each unit's weighted dollars of a person amount, in ``rows``' order.
+
+    Every member's amount takes that member's own weight (MARSUPWT / 100),
+    as ``overlay_billions`` weights person columns.
+    """
+    weighted = np.asarray(values, dtype=np.float64) * person_weights(pp)
+    return unit_totals(pp, weighted, rows)
+
+
 def overlay_billions(
     pp: pd.DataFrame,
     overlay: pd.DataFrame,
@@ -257,12 +315,32 @@ def cps_unit_values(
 
 
 def cross_tab(
-    cps: np.ndarray, pe: np.ndarray, weights: np.ndarray
+    cps: np.ndarray,
+    pe: np.ndarray,
+    weights: np.ndarray,
+    cps_weighted: Optional[np.ndarray] = None,
+    pe_weighted: Optional[np.ndarray] = None,
 ) -> Dict[str, dict]:
-    """Receipt > 0 on each side, the 2x2 cells and dollars both ways."""
+    """Receipt > 0 on each side, the 2x2 cells and dollars both ways.
+
+    Counts take ``weights``. A side's dollars are its values times
+    ``weights``, unless ``cps_weighted`` or ``pe_weighted`` gives each
+    row's dollars already weighted (a person amount summed over a unit
+    with each member's own weight).
+    """
     cps = np.asarray(cps, dtype=np.float64)
     pe = np.asarray(pe, dtype=np.float64)
     weights = np.asarray(weights, dtype=np.float64)
+    cw = (
+        cps * weights
+        if cps_weighted is None
+        else np.asarray(cps_weighted, dtype=np.float64)
+    )
+    pw = (
+        pe * weights
+        if pe_weighted is None
+        else np.asarray(pe_weighted, dtype=np.float64)
+    )
     c, p = cps > 0, pe > 0
     cells = {
         "cps_positive": c,
@@ -276,12 +354,12 @@ def cross_tab(
         "weighted": {k: float(weights[m].sum()) for k, m in cells.items()},
         "unweighted": {k: int(m.sum()) for k, m in cells.items()},
         "dollars_billions": {
-            "cps": float(np.dot(cps, weights) / 1e9),
-            "pe": float(np.dot(pe, weights) / 1e9),
-            "cps_both": float(np.dot(cps * (c & p), weights) / 1e9),
-            "cps_only": float(np.dot(cps * (c & ~p), weights) / 1e9),
-            "pe_both": float(np.dot(pe * (c & p), weights) / 1e9),
-            "pe_only": float(np.dot(pe * (~c & p), weights) / 1e9),
+            "cps": float(cw.sum() / 1e9),
+            "pe": float(pw.sum() / 1e9),
+            "cps_both": float(cw[c & p].sum() / 1e9),
+            "cps_only": float(cw[c & ~p].sum() / 1e9),
+            "pe_both": float(pw[c & p].sum() / 1e9),
+            "pe_only": float(pw[~c & p].sum() / 1e9),
         },
     }
 
@@ -300,27 +378,48 @@ def participation_diagnostics(pp: pd.DataFrame, overlay: pd.DataFrame) -> dict:
     programs: Dict[str, dict] = {}
     for name, level, cps_name, pe_col in PARTICIPATION_PROGRAMS:
         pe = aligned[pe_col].to_numpy()
+        levels = PARTICIPATION_DOLLAR_LEVELS[name]
         entry: dict = {
             "level": level,
             "cps_receipt": PARTICIPATION_NOTES[name]["cps"],
             "pe_amount": PARTICIPATION_NOTES[name]["pe"],
+            "dollar_levels": dict(levels),
         }
         if level == "person":
             cps = pp[cps_name].to_numpy(dtype=np.float64)
             entry.update(cross_tab(cps, pe, pw))
-        elif cps_name == "cps_tanf_assistance":
-            cps = unit_totals(pp, cps_tanf_assistance(pp), rows)
-            entry.update(cross_tab(cps, unit_totals(pp, pe, rows), uw))
+            programs[name] = entry
+            continue
+        if cps_name == "cps_tanf_assistance":
+            cps_person = cps_tanf_assistance(pp)
+            cps = unit_totals(pp, cps_person, rows)
         else:
+            cps_person = None
             cps, differing = cps_unit_values(pp, cps_name, rows)
-            entry.update(cross_tab(cps, unit_totals(pp, pe, rows), uw))
             entry["units_whose_members_differ_on_cps_value"] = differing
+        cps_weighted = pe_weighted = None
+        if levels["cps"] == "person":
+            if cps_person is None:
+                raise ValueError(f"{name}: CPS {cps_name} is a unit column")
+            cps_weighted = person_weighted_unit_totals(pp, cps_person, rows)
+        if levels["pe"] == "person":
+            pe_weighted = person_weighted_unit_totals(pp, pe, rows)
+        entry.update(
+            cross_tab(
+                cps,
+                unit_totals(pp, pe, rows),
+                uw,
+                cps_weighted=cps_weighted,
+                pe_weighted=pe_weighted,
+            )
+        )
         programs[name] = entry
     return {
         "join": JOIN_RULE,
         "weights": {
             "person": PERSON_WEIGHT_RULE,
             "spm_unit": SPM_UNIT_WEIGHT_RULE,
+            "participation": PARTICIPATION_DOLLAR_RULE,
         },
         "persons": int(len(pp)),
         "weighted_persons": float(pw.sum()),

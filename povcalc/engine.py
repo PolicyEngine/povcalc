@@ -94,9 +94,11 @@ PE_BUILD_RECORD = (
 )
 # Flat PolicyEngine US overlays from before the first publish. The overlay
 # script on main before PR 4 gave full take-up and valued school breakfast
-# and lunch. policyengine_us_build.json records the build that made them
-# until ``publish`` rewrites it, after which it names an ``overlay_set``.
+# and lunch. policyengine_us_build.json records the build that made them,
+# and the SHA-256 of each file it made (``legacy_overlays.sha256``), until
+# ``publish`` rewrites it, after which it names an ``overlay_set``.
 LEGACY_TRANSFER_TAKEUP = "full take-up"
+LEGACY_TRANSFER_MODE = "full"
 LEGACY_SCHOOL_MEALS_SCOPE = "school breakfast and lunch"
 
 # Overlay key -> (kind, take-up mode) of the PolicyEngine US overlays.
@@ -141,7 +143,8 @@ class CachedOverlays(dict):
     CURRENT pointer, with ``set_id``, ``set_dir`` and ``manifest``),
     "legacy" (flat files from before the first publish, with ``label``
     and ``build`` while policyengine_us_build.json still describes them
-    and ``recognized`` False once it does not), "explicit" (flat files in
+    and lists each file's SHA-256, and ``recognized`` False otherwise),
+    "explicit" (flat files in
     a ``cache_dir`` the caller named) or "none" (no PolicyEngine US
     overlay). ``policyengine["sha256"]`` maps each PolicyEngine US key to
     the SHA-256 of the bytes read, so a caller can check them against the
@@ -164,12 +167,17 @@ def legacy_overlay_label(build: Mapping) -> str:
     )
 
 
-def legacy_overlay_provenance(build_path: Optional[Path] = None) -> dict:
+def legacy_overlay_provenance(
+    build_path: Optional[Path] = None,
+    files: Optional[Mapping[str, str]] = None,
+) -> dict:
     """Describe flat PolicyEngine US overlays found with no published set.
 
-    ``policyengine_us_build.json`` describes them only until the first
-    ``publish``, which rewrites it with an ``overlay_set``. After that, or
-    if the record cannot be read, their build is unknown and
+    ``files`` maps each flat file name read to the SHA-256 of its bytes.
+    ``policyengine_us_build.json`` describes them only while it names no
+    ``overlay_set`` (the first ``publish`` rewrites it) and lists every one
+    of them under ``legacy_overlays.sha256`` with that SHA-256. Otherwise,
+    or if the record cannot be read, their build is unknown and
     ``recognized`` is False.
     """
     path = PE_BUILD_RECORD if build_path is None else Path(build_path)
@@ -177,24 +185,39 @@ def legacy_overlay_provenance(build_path: Optional[Path] = None) -> dict:
         build = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         build = None
-    if not isinstance(build, dict) or build.get("overlay_set"):
+
+    def unknown(why: str) -> dict:
         return {
             "status": "legacy",
             "recognized": False,
             "label": None,
             "build": build,
-            "note": (
-                f"{path.name} does not describe flat overlays (it is "
-                "unreadable or names a published set), so their build is "
-                "unknown"
-            ),
+            "note": f"{why}, so their build is unknown",
         }
+
+    if not isinstance(build, dict) or build.get("overlay_set"):
+        return unknown(
+            f"{path.name} does not describe flat overlays (it is "
+            "unreadable or names a published set)"
+        )
+    recorded = (build.get("legacy_overlays") or {}).get("sha256") or {}
+    differ = sorted(
+        name
+        for name, digest in (files or {}).items()
+        if recorded.get(name) != digest
+    )
+    if differ:
+        return unknown(
+            f"{differ} do not match the legacy overlays' SHA-256 in "
+            f"{path.name}"
+        )
     return {
         "status": "legacy",
         "recognized": True,
         "label": legacy_overlay_label(build),
         "build": build,
         "transfer_takeup": LEGACY_TRANSFER_TAKEUP,
+        "transfer_mode": LEGACY_TRANSFER_MODE,
         "school_meals_scope": LEGACY_SCHOOL_MEALS_SCOPE,
     }
 
@@ -279,7 +302,9 @@ def load_cached_overlays(
     if explicit:
         prov: dict = {"status": "explicit", "cache_dir": str(base)}
     elif sha:
-        prov = legacy_overlay_provenance()
+        prov = legacy_overlay_provenance(
+            files={names[key]: digest for key, digest in sha.items()}
+        )
     else:
         prov = {"status": "none"}
     return CachedOverlays(frames, {**prov, "sha256": sha})

@@ -50,9 +50,20 @@ amount > 0, the 2x2 cross-tab and weighted dollars both ways
 (PH_SEQ, P_SEQ), never by position. Person amounts use MARSUPWT / 100. An
 SPM unit counts once, with its head's MARSUPWT / 100: engine.py has no
 unit weight of its own, so this follows povcalc's program-dollar audit.
-TANF compares CPS PAW_VAL with PAW_TYP 1 or 3 against ``pe_tanf_only``.
-``merge`` adds the chunks' diagnostics into the year's, and ``publish``
-copies them into the manifest's ``participation``.
+Counts and cells are by unit; dollars keep each amount's own weight, so a
+person amount summed within a unit (PolicyEngine US's WIC, CPS PAW_VAL)
+weights each member with that member's MARSUPWT / 100 and matches the
+program totals. TANF compares CPS PAW_VAL with PAW_TYP 1 or 3 against
+``pe_tanf_only``. ``merge`` adds the chunks' diagnostics into the year's,
+and ``publish`` copies them into the manifest's ``participation``.
+
+Input diagnostics. Every run records the input mapping's counts and
+dollars (``povcalc.pe_inputs.input_diagnostics``): the early withdrawals
+(DST_VAL1_YNG, DST_VAL2_YNG) left out, retirement distributions by DST_SC
+code and public assistance by PAW_TYP. ``merge`` adds them over the
+chunks into the year's ``input_diagnostics``, ``publish`` needs them on
+every run and copies them into the manifest's ``input_diagnostics``, and
+``check`` reports them for the whole year.
 
 Disclosures (``povcalc.pe_diagnostics.DISCLOSURES``, recorded in every
 transfer run's diagnostics and in the manifest's ``disclosures``):
@@ -60,13 +71,19 @@ transfer run's diagnostics and in the manifest's ``disclosures``):
 - SSI is federal only: PolicyEngine US's ``ssi`` leaves out state
   supplementary payments until it adds an aggregate of SSI with state
   supplements.
-- CPS ASEC has no rent amount and the overlay maps no housing cost, so
-  PolicyEngine US's SNAP excess shelter deduction counts only the utility
-  allowance.
+- CPS ASEC has no rent or utility amounts and the overlay maps no housing
+  cost or utility expense, so PolicyEngine US's SNAP excess shelter
+  deduction is zero except for the standard utility allowance in states
+  that always grant it; from July 4, 2025 those states grant it only to
+  units with an elderly or disabled member.
 - School meals are lunch only (breakfast rates set to 0 by reform); Census
   also adds USDA Foods and imputes Summer EBT.
 - A PAW_TYP 3 amount (TANF and other assistance) counts wholly as TANF,
   and PolicyEngine US's TANF replaces it.
+- Other assistance only (PAW_TYP 2) stays in SPM resources and enters
+  PolicyEngine US as ``general_assistance``; where PolicyEngine US also
+  computes a state or county cash grant, SNAP can count a reporter's grant
+  twice.
 - CPS reports WIC receipt only for adult women; a child under the WIC
   child age limit in an SPM unit with SPM_WICVAL > 0 is assumed enrolled.
 - CPS does not identify designated Roth 401(k) or 403(b) accounts, so
@@ -91,10 +108,12 @@ Publication is bound to a complete, verified run:
 - Binding. Each run of one kind (tax or transfer) has a binding: the
   reference year, take-up mode, kind, the CPS ASEC zip's SHA-256, the
   povcalc commit (``run`` stops if povcalc/ or scripts/ has uncommitted
-  changes, unless ``--allow-dirty``, which the binding records), the
-  PolicyEngine US and Core versions, the SOI shares and the school meal
-  scope. Its run id is the first 16 hex digits of the SHA-256 of the
-  binding's canonical JSON.
+  changes, unless ``--allow-dirty``, which the binding records with a
+  SHA-256 of the uncommitted diff and untracked files there, so runs from
+  different uncommitted code get different run ids), the PolicyEngine US
+  and Core versions, the SOI shares and the school meal scope. Its run id
+  is the first 16 hex digits of the SHA-256 of the binding's canonical
+  JSON.
 - Staging. ``run`` writes each chunk's CSV and a sidecar JSON (binding,
   chunk i/K, persons in the year, households and persons in the chunk,
   rows, the CSV's SHA-256, columns, diagnostics) under
@@ -108,11 +127,14 @@ Publication is bound to a complete, verified run:
   sidecar into the same staging folder.
 - ``publish`` needs a merged sidecar for every expected overlay (tax
   2021-2025, transfer 2024-2025 in both take-up modes), all from the same
-  PolicyEngine US, Core and povcalc commit. It copies them into a fresh
+  PolicyEngine US, Core, povcalc commit and uncommitted state, each read
+  from the CPS ASEC zip that ``povcalc.asec.ASEC_RELEASES`` names now, and
+  each with its input diagnostics. It copies them into a fresh
   ``<cache>/sets/<set id>/`` with ``policyengine_overlay_manifest.json``
   (each file's SHA-256, rows, binding and take-up mode, each transfer
-  overlay's participation diagnostics, the disclosures and the runs'
-  diagnostics), then replaces ``<cache>/CURRENT``, which names the set,
+  overlay's participation diagnostics, each run's input diagnostics, the
+  disclosures and the runs' diagnostics), then replaces
+  ``<cache>/CURRENT``, which names the set,
   in one atomic step, and writes ``povcalc/data/policyengine_us_build.json``
   last. ``povcalc.engine.load_cached_overlays`` reads PolicyEngine US
   overlays through that pointer.
@@ -185,6 +207,7 @@ from povcalc.pe_diagnostics import (  # noqa: E402
 )
 from povcalc.pe_inputs import (  # noqa: E402
     HOUSEHOLD_COLS,
+    INPUT_DIAGNOSTIC_KEYS,
     INPUT_NOTES,
     MONTHLY_INPUTS,
     OPTIONAL_PERSON_COLS,
@@ -428,15 +451,55 @@ def _git(*args: str) -> str:
     ).stdout
 
 
+def _git_bytes(*args: str) -> bytes:
+    return subprocess.run(
+        ["git", "-C", str(REPO), *args],
+        capture_output=True,
+        check=True,
+    ).stdout
+
+
+def dirty_state_sha256(
+    git: Callable, git_bytes: Callable, root: Path = REPO
+) -> str:
+    """SHA-256 of the uncommitted code in povcalc/ and scripts/.
+
+    Hashes ``git diff --binary HEAD`` of those folders, then each untracked
+    file there (path and bytes, in path order), so two different dirty
+    states of one commit never share a run id.
+    """
+    h = hashlib.sha256()
+    h.update(git_bytes("diff", "--binary", "HEAD", "--", *POVCALC_CODE_DIRS))
+    listed = git(
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        *POVCALC_CODE_DIRS,
+    )
+    for rel in sorted(p for p in listed.split("\0") if p):
+        h.update(b"\0" + rel.encode("utf-8") + b"\0")
+        with (Path(root) / rel).open("rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                h.update(block)
+    return h.hexdigest()
+
+
 def povcalc_commit(
-    allow_dirty: bool = False, git: Optional[Callable] = None
+    allow_dirty: bool = False,
+    git: Optional[Callable] = None,
+    git_bytes: Optional[Callable] = None,
+    root: Path = REPO,
 ) -> dict:
     """This checkout's HEAD commit and whether its code folders are dirty.
 
     Stops when povcalc/ or scripts/ has uncommitted or untracked changes,
-    unless ``allow_dirty``; the binding then records ``povcalc_dirty``.
+    unless ``allow_dirty``; the binding then records ``povcalc_dirty`` and
+    ``povcalc_dirty_sha256`` (``dirty_state_sha256``).
     """
     git = git or _git
+    git_bytes = git_bytes or _git_bytes
     commit = git("rev-parse", "HEAD").strip()
     if len(commit) != 40:
         raise SystemExit(f"git rev-parse HEAD gave {commit!r}")
@@ -446,7 +509,13 @@ def povcalc_commit(
             "povcalc/ or scripts/ has uncommitted changes; commit them or "
             f"pass --allow-dirty:\n{dirty}"
         )
-    return {"povcalc_commit": commit, "povcalc_dirty": bool(dirty)}
+    return {
+        "povcalc_commit": commit,
+        "povcalc_dirty": bool(dirty),
+        "povcalc_dirty_sha256": (
+            dirty_state_sha256(git, git_bytes, root) if dirty else None
+        ),
+    }
 
 
 def run_binding(
@@ -463,13 +532,20 @@ def run_binding(
         raise ValueError(f"mode must be one of {TAKEUP_MODES}")
     if kind not in ("tax", "transfer"):
         raise ValueError("kind must be tax or transfer")
+    dirty = bool(commit["povcalc_dirty"])
+    dirty_sha = commit.get("povcalc_dirty_sha256")
+    if dirty != bool(dirty_sha):
+        raise ValueError(
+            "A dirty run needs povcalc_dirty_sha256, and a clean run has none"
+        )
     return {
         "reference_year": int(reference_year),
         "mode": mode,
         "kind": kind,
         "asec_zip_sha256": str(asec_zip_sha256),
         "povcalc_commit": commit["povcalc_commit"],
-        "povcalc_dirty": bool(commit["povcalc_dirty"]),
+        "povcalc_dirty": dirty,
+        "povcalc_dirty_sha256": dirty_sha,
         "policyengine_us": versions["policyengine_us"],
         "policyengine_core": versions["policyengine_core"],
         "soi_shares": json.loads(json.dumps(dict(shares))),
@@ -1107,6 +1183,24 @@ def check_overlay_frame(
         raise ValueError(f"{label}: " + "; ".join(problems))
 
 
+def chunk_input_diagnostics(
+    diagnostics: Optional[Mapping], where: str
+) -> Optional[dict]:
+    """A chunk's input diagnostics (``INPUT_DIAGNOSTIC_KEYS``), or None.
+
+    None when the chunk recorded none of them; fails when it recorded only
+    some.
+    """
+    diagnostics = diagnostics or {}
+    have = [k for k in INPUT_DIAGNOSTIC_KEYS if k in diagnostics]
+    if not have:
+        return None
+    if len(have) != len(INPUT_DIAGNOSTIC_KEYS):
+        missing = sorted(set(INPUT_DIAGNOSTIC_KEYS) - set(have))
+        raise ValueError(f"{where}: a chunk lacks input diagnostics {missing}")
+    return {k: diagnostics[k] for k in INPUT_DIAGNOSTIC_KEYS}
+
+
 def merge_chunks(
     folder: Path, stem: str, chunks: int, cps_keys: pd.DataFrame
 ) -> Tuple[pd.DataFrame, dict]:
@@ -1206,6 +1300,16 @@ def merge_chunks(
             for i, s in enumerate(sidecars)
         },
     }
+    # Household chunks partition the year's persons, so the input
+    # mapping's counts and dollars (the excluded early withdrawals among
+    # them) add up to the year's.
+    merged_sidecar["input_diagnostics"] = sum_chunks(
+        [
+            chunk_input_diagnostics(s.get("diagnostics"), stem)
+            for s in sidecars
+        ],
+        f"{stem} input_diagnostics",
+    )
     if binding["kind"] == "transfer":
         # Whole SPM units sit in one chunk, so the year's participation
         # counts and dollars are the chunks' sums.
@@ -1412,6 +1516,18 @@ def publish_set(
     core = _one_value(merged, "policyengine_core")
     commit = _one_value(merged, "povcalc_commit")
     dirty = _one_value(merged, "povcalc_dirty")
+    dirty_sha = _one_value(merged, "povcalc_dirty_sha256")
+    for name, (_, s) in sorted(merged.items()):
+        year = s["binding"]["reference_year"]
+        want = str(ASEC_RELEASES[year]["sha256"])
+        if s["binding"].get("asec_zip_sha256") != want:
+            raise ValueError(
+                f"{name}: its run read CPS ASEC zip "
+                f"{s['binding'].get('asec_zip_sha256')}, but ASEC_RELEASES "
+                f"names {want} for {year}"
+            )
+        if not s.get("input_diagnostics"):
+            raise ValueError(f"{name}: the run has no input diagnostics")
     if (us, core) != (PE_US_PIN, PE_CORE_PIN):
         raise ValueError(
             f"The runs used policyengine-us {us} and policyengine-core "
@@ -1491,12 +1607,17 @@ def publish_set(
             "policyengine_us_build": build,
             "povcalc_commit": commit,
             "povcalc_dirty": dirty,
+            "povcalc_dirty_sha256": dirty_sha,
             "years": sorted({f["reference_year"] for f in files.values()}),
             "takeup_labels": dict(TAKEUP_LABELS),
             "school_meals_scope": scopes[0] if scopes else None,
             "soi_shares_by_year": shares_by_year,
             "files": files,
             "participation": participation,
+            "input_diagnostics": {
+                name: s["input_diagnostics"]
+                for name, (_, s) in sorted(merged.items())
+            },
             "disclosures": disclosures,
             "diagnostics": {
                 name: s.get("diagnostics")
@@ -1514,6 +1635,8 @@ def publish_set(
         "recorded_on": now.date().isoformat(),
         "overlay_set": set_id,
         "povcalc_commit": commit,
+        "povcalc_dirty": dirty,
+        "povcalc_dirty_sha256": dirty_sha,
     }
     atomic_json(merge_recorded_build(record, build_path), build_path)
     return final
@@ -1527,7 +1650,8 @@ def cmd_check(args) -> None:
 
     Checks the year's source structure, checks input names on household
     chunk 0 of 64, builds the reformed parameter tree to confirm breakfast
-    rates read 0 and lunch rates are unchanged, and prints the SOI splits.
+    rates read 0 and lunch rates are unchanged, and prints the SOI splits
+    and the whole year's input diagnostics.
     Stops first unless the PolicyEngine pins hold.
     """
     versions = require_pins()
@@ -1560,6 +1684,7 @@ def cmd_check(args) -> None:
                 "wic_child_age_limit": wic_age,
                 "school_meals_reform": school_meals,
                 "source_structure": structure,
+                "year_inputs": input_diagnostics(pp),
                 "chunk_inputs": input_diagnostics(pp[mask]),
             },
             indent=1,
@@ -1640,10 +1765,22 @@ def cmd_run(args) -> None:
 
 
 def cmd_merge(args) -> None:
-    """Validate a staged run's chunks and write the merged overlay."""
+    """Validate a staged run's chunks and write the merged overlay.
+
+    Stops, as ``run`` does, when the year and take-up mode have no overlay
+    of the part, and when ``--chunks`` is below 1.
+    """
     out, k = Path(args.out_dir), args.chunks
+    if k < 1:
+        raise SystemExit(f"--chunks must be at least 1, not {k}")
+    kinds = kinds_for(args.part, args.year, args.takeup)
+    if not kinds:
+        raise SystemExit(
+            f"No {args.part} {args.takeup} overlay is published for "
+            f"{args.year}"
+        )
     cps_keys = load_cps_keys(args.year)
-    for kind in kinds_for(args.part, args.year, args.takeup):
+    for kind in kinds:
         stem = overlay_stem(kind, args.year, args.takeup)
         folder = find_stage(out, stem, f"{stem}.chunk*of*.json", args.run_id)
         merged, sidecar = merge_chunks(folder, stem, k, cps_keys)

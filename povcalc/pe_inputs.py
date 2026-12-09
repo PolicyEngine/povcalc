@@ -46,7 +46,15 @@ DBTN_VAL, and ``build_input_arrays`` fails otherwise.
 Reported take-up and receipt. An SPM unit receives TANF when a member
 reports PAW_VAL > 0 with PAW_TYP 1 (TANF) or 3 (TANF and other
 assistance). CPS cannot split a PAW_TYP 3 amount, so the whole amount
-counts as TANF. Medicaid enrollment is CAID == 1; MCAID also counts CHIP
+counts as TANF. Other assistance only (PAW_VAL with PAW_TYP 2: general,
+emergency or refugee cash assistance and the like) enters PolicyEngine US
+as reported ``general_assistance`` income in both take-up modes, so its
+SNAP, school meal and WIC income tests count the same income that SPM
+resources keep. Where PolicyEngine US also computes a state or county
+cash grant itself (the grants in
+``gov.usda.snap.income.sources.unearned_spm_unit``), SNAP can count a
+reporter's grant twice when it finds the unit eligible for that grant.
+Medicaid enrollment is CAID == 1; MCAID also counts CHIP
 and other means-tested coverage. CPS reports WIC receipt (WICYN) only for
 adult women, so a child under PolicyEngine US's WIC child age limit
 (``gov.usda.wic.age_limit.child``) in an SPM unit with SPM_WICVAL > 0 is
@@ -246,6 +254,12 @@ INPUT_NOTES: Dict[str, str] = {
         "a PAW_TYP 3 (TANF and other) amount, so the whole amount counts "
         "as TANF."
     ),
+    "general_assistance": (
+        "Other assistance only (PAW_VAL with PAW_TYP 2: general, emergency "
+        "or refugee cash assistance and the like) enters PolicyEngine US as "
+        "reported general_assistance income, so its SNAP, school meal and "
+        "WIC income tests count it, as SPM resources do."
+    ),
     "medicaid_receipt": (
         "Medicaid enrollment is CAID == 1; MCAID also counts CHIP and "
         "other means-tested coverage."
@@ -256,6 +270,18 @@ INPUT_NOTES: Dict[str, str] = {
         "SPM_WICVAL > 0 is assumed enrolled."
     ),
 }
+
+# The fields ``input_diagnostics`` returns. Household chunks partition a
+# year's persons, so every count and dollar total adds across chunks;
+# ``input_notes`` is text that every chunk shares.
+INPUT_DIAGNOSTIC_KEYS: Tuple[str, ...] = (
+    "early_withdrawals_excluded_persons",
+    "early_withdrawals_excluded_weighted_billions",
+    "retirement_distributions_weighted_billions_by_dst_sc",
+    "public_assistance_persons_by_paw_typ",
+    "public_assistance_weighted_billions_by_paw_typ",
+    "input_notes",
+)
 
 # Take-up and receipt inputs PolicyEngine US defines on the SPM unit; the
 # rest are Person inputs.
@@ -886,6 +912,8 @@ def build_input_arrays(
         "child_support_received": f32["CSP_VAL"],
         "child_support_expense": f32["CHSP_VAL"],
         "financial_assistance": f32["FIN_VAL"],
+        # Other assistance only (PAW_TYP 2), which SPM resources keep.
+        "general_assistance": cps_other_assistance(pp).astype(np.float32),
         "educational_assistance": f32["ED_VAL"],
         "alimony_income": np.where(alimony, oi, 0).astype(np.float32),
         "strike_benefits": np.where(strike, oi, 0).astype(np.float32),
