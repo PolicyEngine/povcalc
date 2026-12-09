@@ -39,6 +39,7 @@ import gzip
 import hashlib
 import io
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -479,6 +480,19 @@ def _xlsx_rows(data: bytes, sheet: str | None = None):
         yield [c for c in row]
 
 
+def _num(value) -> float:
+    """Parse a published amount, rejecting NaN and infinities.
+
+    float() accepts the strings "NaN" and "inf", and NaN compares false
+    with everything, so a non-finite cell would slip through every
+    cross-check below.
+    """
+    out = float(value)
+    if not math.isfinite(out):
+        raise SystemExit(f"non-finite amount in a source file: {value!r}")
+    return out
+
+
 def _norm(cell) -> str:
     return (
         " ".join(str(cell).replace("\xa0", " ").split())
@@ -549,7 +563,7 @@ def parse_snap(data: bytes) -> tuple[float, dict[str, float]]:
         io.BytesIO(book), data_only=True, read_only=True
     )
     us = _snap_sheet(wb, "US Summary", 2024)
-    total = float(_only_row(us, "Total")[3])
+    total = _num(_only_row(us, "Total")[3])
     by_area: dict[str, float] = {}
     for sheet in wb.sheetnames:
         if sheet == "US Summary":
@@ -564,7 +578,7 @@ def parse_snap(data: bytes) -> tuple[float, dict[str, float]]:
                 if area != sheet and r[3] != "--":
                     if area in by_area:
                         raise SystemExit(f"SNAP: {area} appears twice")
-                    by_area[area] = float(r[3])
+                    by_area[area] = _num(r[3])
                 area = None
     expected = set(STATES_AND_DC) | set(SNAP_TERRITORIES)
     if set(by_area) != expected:
@@ -607,7 +621,7 @@ def parse_snap_calendar(data: bytes, year: int = 2024) -> float:
             )
             rows = _snap_sheet(wb, "US Summary", fy)
             for m in months:
-                total += float(_only_row(rows, f"{m} {year}")[3])
+                total += _num(_only_row(rows, f"{m} {year}")[3])
     return total
 
 
@@ -618,7 +632,7 @@ def parse_ssa_csv(data: bytes) -> dict[str, float]:
         if r["period"] == "2024":
             if r["variable"] in out:
                 raise SystemExit(f"SSA: {r['variable']} repeated for 2024")
-            out[r["variable"]] = float(r["value"])
+            out[r["variable"]] = _num(r["value"])
     for key in ("ssi_payments", "social_security_benefits"):
         if key not in out:
             raise SystemExit(f"SSA: {key} missing for 2024")
@@ -629,7 +643,7 @@ def parse_tanf(data: bytes, line: str = "Basic Assistance") -> float:
     """FY2024 TANF + MOE spending on one Table A.1 line, all funds."""
     rows = list(_xlsx_rows(data, "A.1 Fed & State by Category"))
     _header_row(rows, {0: "Spending Category", 3: "All Funds"})
-    return float(_only_row(rows, line)[3])
+    return _num(_only_row(rows, line)[3])
 
 
 def parse_wic(data: bytes) -> float:
@@ -638,7 +652,7 @@ def parse_wic(data: bytes) -> float:
     _header_row(
         rows, {0: "Fiscal Year", 2: "Food Costs (Millions of Dollars)"}
     )
-    return float(_only_row(rows, "2024")[2]) * 1e6
+    return _num(_only_row(rows, "2024")[2]) * 1e6
 
 
 def parse_wic_states(
@@ -653,7 +667,7 @@ def parse_wic_states(
     """
     rows = list(_xlsx_rows(data))
     head = _header_row(rows, {0: "State / Indian Tribe", 4: "FY 2024"})
-    total = float(_only_row(rows, "TOTAL")[4])
+    total = _num(_only_row(rows, "TOTAL")[4])
     states: list[list] = []  # [name, value, sum of indented rows or None]
     for r in rows[head + 1 :]:
         if not r or not _norm(r[0]) or _norm(r[0]) == "TOTAL":
@@ -663,9 +677,9 @@ def parse_wic_states(
         if str(r[0])[:1].isspace():
             if not states:
                 raise SystemExit("WIC: indented row before any state row")
-            states[-1][2] = (states[-1][2] or 0.0) + float(r[4])
+            states[-1][2] = (states[-1][2] or 0.0) + _num(r[4])
         else:
-            states.append([_norm(r[0]), float(r[4]), None])
+            states.append([_norm(r[0]), _num(r[4]), None])
     names = [name for name, _, _ in states]
     if len(set(names)) != len(names):
         raise SystemExit("WIC: a state row appears twice")
@@ -711,7 +725,7 @@ def parse_school(data: bytes) -> tuple[float, float, float]:
             "school meals: the units row under the header changed"
         )
     row = _only_row(rows, "2024")
-    return float(row[1]) * 1e6, float(row[2]) * 1e6, float(row[7]) * 1e6
+    return _num(row[1]) * 1e6, _num(row[2]) * 1e6, _num(row[7]) * 1e6
 
 
 def school_meals(school: bytes, nslp: bytes) -> tuple[float, float, float]:
@@ -746,7 +760,7 @@ def parse_nslp(data: bytes) -> tuple[float, float]:
         labels.index("ANNUAL SUMMARY") + 1 : labels.index("MONTHLY DATA")
     ]
     row = _only_row(annual, "FY 2024")
-    return float(row[6]), float(row[7])
+    return _num(row[6]), _num(row[7])
 
 
 def _pdftotext(data: bytes, *args: str) -> str:
@@ -778,7 +792,7 @@ def summer_ebt_note(text: str) -> tuple[float, int]:
     hits = SUMMER_EBT_NOTE.findall(" ".join(text.split()))
     if len(hits) != 1 or hits[0][1] not in NUMBER_WORDS:
         raise SystemExit("P60-287: the Summer EBT endnote changed")
-    return float(hits[0][0]), NUMBER_WORDS[hits[0][1]]
+    return _num(hits[0][0]), NUMBER_WORDS[hits[0][1]]
 
 
 def parse_p60_summer_ebt(data: bytes) -> tuple[float, int]:
@@ -816,7 +830,7 @@ def parse_ssa_5j1(data: bytes) -> dict[str, float]:
     if len(names) != len(set(n.strip() for n in names)):
         raise SystemExit("5.J1: duplicate row names")
     vals = {
-        name.strip(): float(val.replace(",", ""))
+        name.strip(): _num(val.replace(",", ""))
         for name, val in re.findall(
             r'scope="row">([^<]+)</th>\s*<td>([\d,]+)</td>', table
         )
@@ -838,7 +852,7 @@ def _ssa_rows(rows: list, value_col: int) -> dict[str, float]:
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             if label in out:
                 raise SystemExit(f"SSA sheet: row {label!r} repeated")
-            out[label] = float(value)
+            out[label] = _num(value)
     return out
 
 
@@ -908,7 +922,7 @@ def parse_irs(data: bytes) -> tuple[float, float]:
             raise SystemExit(
                 f"IRS AFR: expected one {label!r} row on PDF page 157"
             )
-        return float(hits[0][col].replace(",", "")) * 1e6
+        return _num(hits[0][col].replace(",", "")) * 1e6
 
     return first_number("Earned Income Tax Credit"), first_number(
         "Additional Child Tax Credit"
@@ -930,7 +944,7 @@ def parse_eitc_stats(passage: bytes) -> tuple[float, float]:
         raise SystemExit(
             "IRS EITC statistics: actual-volume footnote not found"
         )
-    return float(hits[0][0]), float(hits[0][1]) * 1e9
+    return _num(hits[0][0]), _num(hits[0][1]) * 1e9
 
 
 def build(cache: Path, live: bool = False, drift: list | None = None) -> dict:
@@ -1234,8 +1248,9 @@ def main() -> None:
         if drift:
             print(
                 f"::warning::Publishers replaced {', '.join(drift)}, but the "
-                "rebuilt benchmark files are identical; refresh the snapshots "
-                "and pins."
+                "rebuilt benchmark files are identical; refresh each source "
+                "where it is stored (Chronicle, or the snapshot in "
+                "data/admin_benchmark_sources) and update its pin_sha256."
             )
             return
         print(

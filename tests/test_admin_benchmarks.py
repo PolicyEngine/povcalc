@@ -796,6 +796,63 @@ def _sheet(name: str, rows: list[list]) -> bytes:
     return out.getvalue()
 
 
+# The 50 states and DC, typed here independently of the builder's list so
+# a state dropped from STATES_AND_DC fails the OASDI tests.
+FIFTY_STATES_AND_DC = (
+    "Alabama",
+    "Alaska",
+    "Arizona",
+    "Arkansas",
+    "California",
+    "Colorado",
+    "Connecticut",
+    "Delaware",
+    "District of Columbia",
+    "Florida",
+    "Georgia",
+    "Hawaii",
+    "Idaho",
+    "Illinois",
+    "Indiana",
+    "Iowa",
+    "Kansas",
+    "Kentucky",
+    "Louisiana",
+    "Maine",
+    "Maryland",
+    "Massachusetts",
+    "Michigan",
+    "Minnesota",
+    "Mississippi",
+    "Missouri",
+    "Montana",
+    "Nebraska",
+    "Nevada",
+    "New Hampshire",
+    "New Jersey",
+    "New Mexico",
+    "New York",
+    "North Carolina",
+    "North Dakota",
+    "Ohio",
+    "Oklahoma",
+    "Oregon",
+    "Pennsylvania",
+    "Rhode Island",
+    "South Carolina",
+    "South Dakota",
+    "Tennessee",
+    "Texas",
+    "Utah",
+    "Vermont",
+    "Virginia",
+    "Washington",
+    "West Virginia",
+    "Wisconsin",
+    "Wyoming",
+)
+
+
 def _j1_workbook(builder, values: dict) -> bytes:
     rows = [
         ["5.J OASDI Current-Pay Benefits: Geographic Data"],
@@ -807,7 +864,7 @@ def _j1_workbook(builder, values: dict) -> bytes:
         ["State or area", None, None, "Total, OASDI", "Retirement"],
         [None, None, "All areas", values["All areas"], 1],
     ]
-    rows += [[s, None, None, values[s], 1] for s in builder.STATES_AND_DC]
+    rows += [[s, None, None, values[s], 1] for s in FIFTY_STATES_AND_DC]
     rows += [["Outlying areas"], ["Guam", None, None, 313, 230]]
     rows += [
         ["Totals do not necessarily equal the sum of rounded components."]
@@ -832,11 +889,12 @@ def test_oasdi_comes_from_the_workbook_and_must_match_the_web_page():
     import pytest
 
     builder = _builder()
-    values = {"All areas": 1_000, **{s: 10 for s in builder.STATES_AND_DC}}
+    assert len(FIFTY_STATES_AND_DC) == 51
+    values = {"All areas": 1_000, **{s: 10 for s in FIFTY_STATES_AND_DC}}
     book = _j1_workbook(builder, values)
     all_areas, states = builder.ssa_5j1(book, _j1_page(builder, values))
     assert all_areas == 1_000e6
-    assert states == 10e6 * len(builder.STATES_AND_DC)
+    assert states == 10e6 * 51
     other = {**values, "Wyoming": 11}
     with pytest.raises(SystemExit, match="disagree on \\['Wyoming'\\]"):
         builder.ssa_5j1(book, _j1_page(builder, other))
@@ -900,3 +958,14 @@ def test_ssi_comes_from_table_7b1_in_thousands():
                 "7.B1", [["x"], [title], head, [None] * 7 + ["Average"], *body]
             )
         )
+
+
+def test_parsed_amounts_reject_nan_and_infinity():
+    import pytest
+
+    builder = _builder()
+    assert builder._num("12.5") == 12.5
+    assert builder._num(3) == 3.0
+    for bad in ("NaN", "nan", "inf", "-Infinity", float("nan")):
+        with pytest.raises(SystemExit):
+            builder._num(bad)
