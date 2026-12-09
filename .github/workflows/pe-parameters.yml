@@ -1,0 +1,28 @@
+name: PE parameters
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pytest
+      - run: python -I -m pytest -q tests/test_pe_parameters.py tests/test_no_policy_literals.py
+
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m venv .pe-parameters-venv
+      - run: .pe-parameters-venv/bin/python -m pip install policyengine-us==2.184.2
+      - run: .pe-parameters-venv/bin/python -I scripts/build_pe_parameters.py --check

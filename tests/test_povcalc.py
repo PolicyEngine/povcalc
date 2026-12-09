@@ -38,6 +38,7 @@ from povcalc import (
 from povcalc.asec import PERSON_INCOME_COLUMNS, default_asec_zip_path
 from povcalc.reference import (
     DATA_DIR,
+    load_pe_parameters,
     lookup_state_aca_silver_annual,
     recover_acs_rent_index,
 )
@@ -581,7 +582,21 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     fpl = lookup_fpl_guidelines(
         np.array([1, 1, 1]), np.array([6, 2, 15]), 2025
     )
-    assert list(fpl) == [15650.0, 19550.0, 17990.0]
+    pe_values = load_pe_parameters()["values"]
+    assert list(fpl) == [
+        pe_values[f"gov.hhs.fpg.first_person.{area}"]["2025"]
+        for area in ("CONTIGUOUS_US", "AK", "HI")
+    ]
+    snap = PRESETS["fpl_130pct_snap"]
+    assert (
+        snap.threshold_multiplier
+        == pe_values["gov.usda.snap.income.limit.gross"]["2025"]
+    )
+    assert snap.equivalence_scale == "hhs_guideline"
+    snap_ce = PovertyMeasure.from_preset(
+        "fpl_130pct_snap", threshold_structure="component_basket"
+    )
+    assert snap_ce.equivalence_scale == "linear_per_person"
     assert (
         len(evaluate_inflation_index_sweep(df, preset="opm", anchor_year=2021))
         == 24
