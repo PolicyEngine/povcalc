@@ -1250,7 +1250,7 @@ def main() -> None:
                 f"::warning::Publishers replaced {', '.join(drift)}, but the "
                 "rebuilt benchmark files are identical; refresh each source "
                 "where it is stored (Chronicle, or the snapshot in "
-                "data/admin_benchmark_sources) and update its pin_sha256."
+                "data/admin_benchmark_sources) and update its checksum pin."
             )
             return
         print(
