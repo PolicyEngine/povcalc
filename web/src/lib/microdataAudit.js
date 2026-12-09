@@ -26,7 +26,7 @@ export function auditTotals(audits, years) {
 export function perlisSentence(perlis) {
   if (!perlis.length) return "";
   const parts = perlis.map(
-    (p) => `${p.persons.toLocaleString("en-US")} of ${p.of.toLocaleString("en-US")} persons in ${p.year}`,
+    (p) => `${p.persons.toLocaleString("en-US")} of ${p.of.toLocaleString("en-US")} persons in reference year ${p.year}`,
   );
   return ` Public-use INT_VAL disclosure rounding makes Census's published PERLIS flag differ from the recomputed OPM status for ${parts.join(" and ")}.`;
 }

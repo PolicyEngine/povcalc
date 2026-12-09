@@ -43,6 +43,7 @@ import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -274,14 +275,14 @@ def _manifest_entry(manifest: str, filename: str) -> dict:
     )
 
     def is_url(u) -> bool:
-        return (
-            isinstance(u, str)
-            and re.fullmatch(
-                r"https?://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d+)?(?:[/?#]\S*)?",
-                u,
-            )
-            is not None
-        )
+        if not isinstance(u, str) or re.search(r"\s", u):
+            return False
+        try:
+            parts = urllib.parse.urlsplit(u)
+            parts.port  # raises ValueError for a malformed port
+        except ValueError:
+            return False
+        return parts.scheme in ("http", "https") and bool(parts.hostname)
 
     doc = yaml.load(manifest, Loader=UniqueKeys)
     files = doc.get("files") if isinstance(doc, dict) else None
@@ -1093,8 +1094,10 @@ def main() -> None:
         "--live",
         action="store_true",
         help=(
-            "with --check, read FNS and IRS sources from the publishers instead of "
-            "the committed snapshots; a changed file whose figures match only warns"
+            "with --check, download the USDA and IRS sources fresh from the "
+            "publishers instead of reading the committed snapshots; fails if any "
+            "rebuilt file differs, and only warns when a source file changed but "
+            "every rebuilt file matches"
         ),
     )
     args = ap.parse_args()

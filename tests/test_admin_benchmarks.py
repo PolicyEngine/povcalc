@@ -309,6 +309,16 @@ files:
     ):
         with pytest.raises(SystemExit):
             builder._manifest_entry(bad, "a.csv")
+    for good in ("https://[2001:db8::1]/a.csv", "https://example.org./a.csv"):
+        entry = builder._manifest_entry(
+            manifest.replace("https://example.org/a.csv", good), "a.csv"
+        )
+        assert entry["publisher_url"] == good
+    with pytest.raises(SystemExit):
+        builder._manifest_entry(
+            manifest.replace("example.org/a.csv", "example.org:99999/a.csv"),
+            "a.csv",
+        )
 
 
 def test_explorer_table_holds_no_benchmark_numbers():
