@@ -11,6 +11,7 @@ import datetime
 import gzip
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -1006,7 +1007,7 @@ def break_set(mod, cache, problem: str) -> Path:
 
 SET_PROBLEMS = {
     "incomplete": "full_takeup_2024.csv.gz is not in the set",
-    "record": "publish did not finish",
+    "record": "publish did not finish, or this checkout's record",
     "pins": "policyengine_us 2.185.0; the pin is 2.184.2",
     "dirty": "uncommitted povcalc code",
     "file": "full_takeup_2024.csv.gz is missing",
@@ -1058,6 +1059,43 @@ def test_every_consumer_refuses_an_incomplete_or_mismatched_set(
     monkeypatch.setattr(art, "build_artifacts", must_not_build)
     with pytest.raises(ValueError, match=match):
         art.main()
+
+
+@pytest.mark.parametrize("problem", sorted(SET_PROBLEMS))
+def test_a_local_run_reads_a_set_that_fails_the_shared_check(
+    mod, art, cache, monkeypatch, problem
+):
+    """D4: POVCALC_ALLOW_MISSING_OVERLAYS=1 still gives a local run when
+    CURRENT names a set that fails the shared check, for example in a
+    checkout whose build record predates a publish from another one. main()
+    reads the set anyway, records the problems, labels the run unpublished
+    and writes under build/unpublished/. Implicit callers still refuse
+    it."""
+    break_set(mod, cache, problem)
+    message = SET_PROBLEMS[problem]
+    read = load_cached_overlays(2024, allow_problems=True)
+    assert any(message in p for p in read.policyengine["problems"])
+    assert "policyengine_tax" in read
+    with pytest.raises(ValueError, match=re.escape(message)):
+        engine.implicit_cached_overlays(2024, len(cache["keys"]))
+    seen = {}
+
+    def fake_build(overlays, pe_build, publication, bundle_dir, **kw):
+        seen.update(kw, publication=publication, overlays=overlays)
+
+    monkeypatch.setattr(art, "build_artifacts", fake_build)
+    monkeypatch.setattr(art, "PE_BUILD_IN", cache["build"])
+    monkeypatch.setenv("POVCALC_ALLOW_MISSING_OVERLAYS", "1")
+    art.main()
+    paths = art.output_paths(True)
+    assert seen["web_data_dir"] == paths["web_data"]
+    assert seen["receipt_out"] == paths["receipt"]
+    assert seen["check_data_version"] is False
+    publication = seen["publication"]
+    assert publication["status"] == "unpublished"
+    assert "build/unpublished/" in publication["note"]
+    assert any(message in p for p in publication["problems"])
+    assert "policyengine_tax" in seen["overlays"][2024]
 
 
 def test_build_all_artifacts_runs_the_shared_check_on_what_it_read(
@@ -1840,6 +1878,9 @@ def test_build_all_artifacts_refuses_unlisted_or_mismatched_files(
         load_cached_overlays(2024)
     with pytest.raises(ValueError, match="manifest SHA-256"):
         engine.implicit_cached_overlays(2024, len(cache["keys"]))
+    # Not even a local run that reads a failing set may use it.
+    with pytest.raises(ValueError, match="manifest SHA-256"):
+        load_cached_overlays(2024, allow_problems=True)
     tax.write_bytes(original)
     good = load_cached_overlays(2024)
     assert art.validate_year_overlays(good, 2024) == []
@@ -2158,6 +2199,24 @@ def test_the_data_version_bump_rule(art):
         art.require_data_version_bump(added, old)
     # Nothing committed: nothing to compare.
     art.require_data_version_bump(changed, None)
+    # A DATA_VERSION other than the committed one must be one App.jsx
+    # never held on any local ref, whether or not the files changed.
+    held = {"v1": ["c1"], "v2": ["c2a", "c2b"]}
+    for new in (
+        {**changed, "data_version": "v2"},
+        {**same, "data_version": "v2"},
+    ):
+        with pytest.raises(SystemExit, match="already held it") as err:
+            art.require_data_version_bump(new, old, held)
+        assert "['c2a', 'c2b']" in str(err.value)
+    art.require_data_version_bump({**changed, "data_version": "v3"}, old, held)
+    # The committed DATA_VERSION is in the history too; it needs unchanged
+    # files, not a new string.
+    art.require_data_version_bump(same, old, held)
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
+        art.require_data_version_bump(changed, old, held)
+    with pytest.raises(SystemExit, match="already held it"):
+        art.require_data_version_bump(changed, None, held)
 
 
 def test_committed_web_data_reads_the_record_or_the_legacy_tree(art):
@@ -2170,6 +2229,8 @@ def test_committed_web_data_reads_the_record_or_the_legacy_tree(art):
     tree = {
         "web/src/App.jsx": app,
         "web/public/data/summary.json": json.dumps({"presets": {}}).encode(),
+        # Not gzip: an unreadable bundle's raw bytes are hashed, so it
+        # counts as changed.
         "web/public/data/units_2024.json.gz": b"old units",
         "web/public/data/reference.json": b"old reference",
     }
@@ -2199,6 +2260,208 @@ def test_committed_web_data_reads_the_record_or_the_legacy_tree(art):
     assert art.committed_web_data(names, tree.get) == record
     art.require_data_version_bump({**new, "data_version": "v4"}, record)
     assert art.committed_web_data(names, {}.get) is None
+
+
+def test_a_data_version_another_branch_released_stops_the_run(art):
+    """D12: the version history covers every local ref. This branch's HEAD
+    holds 2026-12-09-v3 with the legacy summary; origin/main already
+    released 2026-12-09-v4 with other files. Choosing v4 here stops,
+    whatever the files; an unused version goes ahead."""
+    names = ["units_2024.json.gz", "reference.json"]
+    tree = {
+        "web/src/App.jsx": b'const DATA_VERSION = "2026-12-09-v3";\n',
+        "web/public/data/summary.json": b"{}",
+        "web/public/data/units_2024.json.gz": gzip.compress(b"[1]", mtime=0),
+        "web/public/data/reference.json": b"{}",
+    }
+    committed = art.committed_web_data(names, tree.get)
+    log = "\n".join(
+        [
+            "commit 1b0c83c8f3c2d1912c227edb7b452a535e891f1c",
+            '-const DATA_VERSION = "2026-12-09-v3";',
+            '+const DATA_VERSION = "2026-12-09-v4";',
+            "commit e0723fd0335dd1e6cf4dec09d80d52c017f549d9",
+            '-const DATA_VERSION = "2026-12-08-v4";',
+            '+const DATA_VERSION = "2026-12-09-v3";',
+        ]
+    )
+    history = art.data_versions_in_log(log)
+    new = {
+        "data_version": "2026-12-09-v4",
+        "sha256": {"units_2024.json.gz": "e" * 64, "reference.json": "f" * 64},
+    }
+    with pytest.raises(SystemExit, match="1b0c83c8f3c2"):
+        art.require_new_data_version("2026-12-09-v4", committed, history)
+    with pytest.raises(SystemExit, match="1b0c83c8f3c2"):
+        art.require_data_version_bump(new, committed, history)
+    # A reverted release: the string stays in the history, so a retry
+    # cannot reuse it either.
+    with pytest.raises(SystemExit, match="e0723fd0335d"):
+        art.require_new_data_version("2026-12-08-v4", committed, history)
+    art.require_new_data_version("2026-12-10-v1", committed, history)
+    art.require_data_version_bump(
+        {**new, "data_version": "2026-12-10-v1"}, committed, history
+    )
+
+
+def test_data_versions_in_log_reads_every_held_version(art):
+    """Added and removed DATA_VERSION lines, indented or not, each with
+    the commits whose diff shows them; other lines are ignored."""
+    log = "\n".join(
+        [
+            "commit " + "1" * 40,
+            "diff --git a/web/src/App.jsx b/web/src/App.jsx",
+            "--- a/web/src/App.jsx",
+            "+++ b/web/src/App.jsx",
+            "@@ -29 +29 @@",
+            '-const DATA_VERSION = "a";',
+            '+const DATA_VERSION = "b";',
+            "+    fetch(`data/summary.json?v=${DATA_VERSION}`);",
+            "commit " + "2" * 40,
+            '-    const DATA_VERSION = "old-1";',
+            '+const DATA_VERSION = "a";',
+            "commit " + "3" * 40,
+            '+const DATA_VERSION = "b";',
+            ' const DATA_VERSION = "context-only";',
+        ]
+    )
+    assert art.data_versions_in_log(log) == {
+        "a": ["1" * 12, "2" * 12],
+        "b": ["1" * 12, "3" * 12],
+        "old-1": ["2" * 12],
+    }
+    assert art.data_versions_in_log("") == {}
+
+
+def test_git_data_version_history_reads_local_refs(art, monkeypatch):
+    """The history comes from git log over every local branch,
+    remote-tracking branch and tag, and stops when it would be
+    incomplete or unreadable. Only read-only git commands run."""
+    import subprocess
+
+    calls = []
+
+    def fake(shallow=b"false\n", log=b"", code=0):
+        def run_git(*args):
+            calls.append(args)
+            if args[0] == "rev-parse":
+                return subprocess.CompletedProcess(args, 0, shallow, b"")
+            return subprocess.CompletedProcess(args, code, log, b"")
+
+        return run_git
+
+    log = b"commit " + b"9" * 40 + b'\n+const DATA_VERSION = "v9";\n'
+    monkeypatch.setattr(art, "run_git", fake(log=log))
+    assert art.git_data_version_history() == {"v9": ["9" * 12]}
+    args = calls[-1]
+    assert args[0] == "log"
+    for flag in ("--branches", "--remotes", "--tags", "HEAD", "-m", "-p"):
+        assert flag in args, flag
+    assert args[-2:] == ("--", "web/src/App.jsx")
+    monkeypatch.setattr(art, "run_git", fake(shallow=b"true\n"))
+    with pytest.raises(SystemExit, match="shallow"):
+        art.git_data_version_history()
+    monkeypatch.setattr(art, "run_git", fake(code=128))
+    with pytest.raises(SystemExit, match="cannot read the DATA_VERSION"):
+        art.git_data_version_history()
+
+
+def test_git_data_version_history_holds_the_committed_version(art):
+    """On a full checkout, the real history holds HEAD's DATA_VERSION.
+    CI checks out one commit (a shallow clone), so this skips there."""
+    done = art.run_git("rev-parse", "--is-shallow-repository")
+    if done.returncode or done.stdout.strip() != b"false":
+        pytest.skip("shallow or no git checkout")
+    app = art.git_head_bytes("web/src/App.jsx")
+    history = art.git_data_version_history()
+    assert art.read_data_version(app.decode("utf-8")) in history
+
+
+def test_build_artifacts_checks_a_new_data_version_before_computing(
+    art, tmp_path, monkeypatch
+):
+    """A used DATA_VERSION stops a published run before any year is
+    computed; an unused one goes on to the compute."""
+
+    def computing(year):
+        raise AssertionError("computed")
+
+    monkeypatch.setattr(art, "load_asec_microdata", computing)
+    tree = {"web/src/App.jsx": b'const DATA_VERSION = "v3";\n'}
+
+    def build(version, history, check=True):
+        art.build_artifacts(
+            {},
+            {},
+            {},
+            tmp_path,
+            web_data_dir=tmp_path / "web",
+            receipt_out=tmp_path / "receipt.json",
+            check_data_version=check,
+            data_version=version,
+            read_committed=tree.get,
+            read_history=lambda: history,
+        )
+
+    with pytest.raises(SystemExit, match="already held it"):
+        build("v4", {"v4": ["abc"]})
+    for version, history, check in (
+        ("v5", {"v4": ["abc"]}, True),
+        ("v3", {"v3": ["def"]}, True),
+        ("v4", {"v4": ["abc"]}, False),
+    ):
+        with pytest.raises(AssertionError, match="computed"):
+            build(version, history, check)
+    assert not (tmp_path / "web").exists()
+
+
+def test_committed_legacy_bundles_compare_by_content(
+    art, tmp_path, monkeypatch
+):
+    """A committed bundle written before the writer fixed its gzip header
+    (file name and write time in it) compares by content: a rebuild of
+    the same content needs no bump, different content does."""
+    import povcalc.export as export
+
+    raw = json.dumps({"n_cohabiting_units": 3}, separators=(",", ":"))
+    out = io.BytesIO()
+    with gzip.GzipFile(
+        filename="units_2024.json",
+        mode="wb",
+        fileobj=out,
+        compresslevel=6,
+        mtime=1_700_000_000,
+    ) as gz:
+        gz.write(raw.encode())
+    legacy_bytes = out.getvalue()
+    assert legacy_bytes[3] & 0x08
+    names = ["units_2024.json.gz"]
+    tree = {
+        "web/src/App.jsx": b'const DATA_VERSION = "v3";\n',
+        "web/public/data/summary.json": b"{}",
+        "web/public/data/units_2024.json.gz": legacy_bytes,
+    }
+    committed = art.committed_web_data(names, tree.get)
+    rebuilt = export.web_bundle_bytes(raw.encode())
+    assert rebuilt != legacy_bytes
+    digest = hashlib.sha256(rebuilt).hexdigest()
+    assert committed["sha256"] == {"units_2024.json.gz": digest}
+    same = {"data_version": "v3", "sha256": {"units_2024.json.gz": digest}}
+    art.require_data_version_bump(same, committed, {"v3": ["c"]})
+    other = hashlib.sha256(export.web_bundle_bytes(b"[2]")).hexdigest()
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
+        art.require_data_version_bump(
+            {"data_version": "v3", "sha256": {"units_2024.json.gz": other}},
+            committed,
+            {"v3": ["c"]},
+        )
+    # What write_web_unit_bundle writes is web_bundle_bytes of its JSON.
+    path = tmp_path / "units_2024.json.gz"
+    monkeypatch.setattr(
+        export, "build_web_unit_bundle", lambda df, overlays=None: {"n": 3}
+    )
+    export.write_web_unit_bundle(None, path, overlays={})
+    assert path.read_bytes() == export.web_bundle_bytes(b'{"n":3}')
 
 
 def test_web_bundles_are_byte_stable(monkeypatch, tmp_path):

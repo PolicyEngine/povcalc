@@ -627,6 +627,35 @@ def test_exports_and_web_bundle():
     )
 
 
+def test_the_suite_never_reads_the_machines_overlay_cache(
+    monkeypatch, tmp_path
+):
+    """tests/conftest.py points the overlay cache at an empty folder for
+    every test, so implicit reads such as ``build_web_unit_bundle(df)``
+    never see ~/.cache/povcalc/overlays, whose CURRENT set this checkout's
+    policyengine_us_build.json may not name after a publish elsewhere."""
+    from pathlib import Path
+
+    from povcalc.engine import default_overlay_cache_dir
+
+    cache = default_overlay_cache_dir()
+    assert cache != Path.home() / ".cache" / "povcalc" / "overlays"
+    assert cache.is_dir() and not any(cache.iterdir())
+    # A home cache whose CURRENT this checkout cannot use: the isolated
+    # suite never reads it; without the isolation the read would fail.
+    home = tmp_path / "home"
+    machine = home / ".cache" / "povcalc" / "overlays"
+    machine.mkdir(parents=True)
+    (machine / "CURRENT").write_text("20261210T000000Z-0123456789ab\n")
+    monkeypatch.setenv("HOME", str(home))
+    df = _synthetic_asec(2025)
+    assert build_web_unit_bundle(df)["n_cohabiting_units"] == 3
+    monkeypatch.delenv("POVCALC_OVERLAY_CACHE")
+    assert default_overlay_cache_dir() == machine
+    with pytest.raises(FileNotFoundError, match="names set"):
+        build_web_unit_bundle(df)
+
+
 def test_real_asec_2025_if_cached():
     zp = default_asec_zip_path(2025)
     if not zp.exists():

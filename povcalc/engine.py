@@ -194,7 +194,9 @@ def published_set_problems(
     ``build_record`` (policyengine_us_build.json) must name the set, its
     PolicyEngine US version and its povcalc commit: ``publish`` writes it
     before it moves CURRENT, so a record that names another set means
-    publish did not finish. With ``dirty`` (a caller that asked for the
+    publish did not finish, or that the record belongs to another checkout
+    than the one that published (each checkout has its own record, and
+    the cache is shared). With ``dirty`` (a caller that asked for the
     CURRENT-dirty set) uncommitted code is allowed and the record is not
     read, because a dirty publish never writes it. Reads the manifest and
     lists files; the bytes of each file are checked when it is read.
@@ -257,8 +259,10 @@ def published_set_problems(
     ):
         problems.append(
             f"policyengine_us_build.json does not describe published set "
-            f"{set_id} (it names {record.get('overlay_set')!r}); publish "
-            "did not finish"
+            f"{set_id} (it names {record.get('overlay_set')!r}): publish "
+            "did not finish, or this checkout's record is not the one that "
+            "publish wrote (commit or merge it here, or point "
+            "POVCALC_OVERLAY_CACHE at another cache)"
         )
     return problems
 
@@ -294,8 +298,9 @@ class CachedOverlays(dict):
     CURRENT pointer, with ``set_id``, ``set_dir``, ``manifest`` and
     ``pointer``, after ``check_published_set``; ``pointer`` is
     "CURRENT-dirty" and ``dirty`` True only for a caller that asked for the
-    dirty set), "legacy" (flat files from before the first publish, with
-    ``label``
+    dirty set, and ``problems`` only for a caller that passed
+    ``allow_problems``), "legacy" (flat files from before the first
+    publish, with ``label``
     and ``build`` while policyengine_us_build.json still describes them
     and lists each file's SHA-256, and ``recognized`` False otherwise),
     "explicit" (flat files in
@@ -425,6 +430,7 @@ def load_cached_overlays(
     reference_year: int,
     cache_dir: Optional[Path] = None,
     dirty: bool = False,
+    allow_problems: bool = False,
 ) -> CachedOverlays:
     """Load supported precomputed TAXSIM / PolicyEngine overlays for ``reference_year``.
 
@@ -444,6 +450,14 @@ def load_cached_overlays(
     published from uncommitted code), for a local caller that asks for
     it; nothing reads it otherwise. A ``cache_dir`` the caller names is
     read as flat files only, so an old set kept there stays readable.
+
+    ``allow_problems`` is for a local run whose outputs are labelled
+    unpublished (scripts/build_all_artifacts.py under
+    POVCALC_ALLOW_MISSING_OVERLAYS=1): a set that fails
+    ``check_published_set`` is read anyway, its problems go into the
+    provenance as ``problems``, and listed files absent from the set
+    folder are skipped. A file whose SHA-256 differs from its manifest
+    entry still fails. ``implicit_cached_overlays`` never passes it.
     """
     explicit = cache_dir is not None
     if dirty and explicit:
@@ -463,14 +477,17 @@ def load_cached_overlays(
         raise FileNotFoundError(f"{base / pointer} does not exist")
     sha: Dict[str, str] = {}
     if published is not None:
-        check_published_set(
-            published,
-            None if dirty else read_build_record(),
-            dirty=dirty,
-        )
+        record = None if dirty else read_build_record()
+        problems: List[str] = []
+        if allow_problems:
+            problems = published_set_problems(published, record, dirty=dirty)
+        else:
+            check_published_set(published, record, dirty=dirty)
         listed = published["manifest"].get("files") or {}
         folder = Path(published["set_dir"])
         for key, name in names.items():
+            if allow_problems and not (folder / name).is_file():
+                continue
             if name in listed:
                 frames[key], sha[key] = _read_overlay_csv(folder / name)
                 want = (listed[name] or {}).get("sha256")
@@ -480,6 +497,8 @@ def load_cached_overlays(
                         f"SHA-256 (read {sha[key]}, manifest {want})"
                     )
         prov = {**published, "dirty": dirty, "sha256": sha}
+        if allow_problems:
+            prov["problems"] = problems
         return CachedOverlays(frames, prov)
     for key, name in names.items():
         if (base / name).exists():

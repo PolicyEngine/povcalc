@@ -27,9 +27,13 @@ file's SHA-256, and summary.json labels them exactly as legacy.
 ``POVCALC_ALLOW_MISSING_OVERLAYS=1`` lets a local run go ahead without
 some overlays (or with overlays it cannot verify), labels its outputs
 unpublished and writes them under build/unpublished/ (ignored by git),
-never into web/public/data or povcalc/data. ``POVCALC_USE_DIRTY_OVERLAYS=1``
-reads the set that CURRENT-dirty names (published from uncommitted
-povcalc code) and does the same.
+never into web/public/data or povcalc/data. That includes a CURRENT set
+that fails the shared check, for example in a checkout whose
+policyengine_us_build.json predates the publish: the run reads it
+anyway and records the problems in summary.json. A file whose bytes
+differ from its manifest entry still stops the run.
+``POVCALC_USE_DIRTY_OVERLAYS=1`` reads the set that CURRENT-dirty names
+(published from uncommitted povcalc code) and does the same.
 
 Outputs are all-or-nothing as far as files allow: every JSON payload is
 serialized and every output is written to a temporary file in its target
@@ -45,7 +49,15 @@ files are the ones the summary describes. A published run stops before
 writing if any of those files' bytes differ from what the committed tree
 (git HEAD) holds while DATA_VERSION is the committed one: a browser could
 otherwise pair a cached old bundle with a fresh summary. Bump DATA_VERSION
-in web/src/App.jsx and rerun.
+in web/src/App.jsx and rerun. A committed bundle written before the
+writer fixed its gzip header is compared by content (rewritten through
+``povcalc.export.web_bundle_bytes``), so an unchanged rebuild needs no
+bump. A DATA_VERSION other than the committed one must be new: if
+web/src/App.jsx ever held it on a local branch, remote-tracking branch or
+tag (another branch's release, or a release later reverted), browsers may
+hold other files under it, so the run stops before computing anything.
+That check reads local refs only and stops in a shallow checkout; fetch
+first so they are current.
 
 The program-dollar audit (``transfer_aggregates_billions``) joins each
 overlay to CPS persons by (PH_SEQ, P_SEQ). SPM unit and tax unit payments
@@ -64,6 +76,7 @@ Usage:
 from __future__ import annotations
 
 import datetime
+import gzip
 import hashlib
 import json
 import os
@@ -113,6 +126,7 @@ from povcalc.engine import (
     pe_overlay_names,
     published_set_problems,
 )
+from povcalc.export import web_bundle_bytes
 from povcalc.pe_diagnostics import (
     JOIN_RULE,
     PERSON_WEIGHT_RULE,
@@ -211,6 +225,11 @@ APP_JSX = REPO / "web" / "src" / "App.jsx"
 WEB_DATA_KEY = "web_data_files"
 DATA_VERSION_LINE = re.compile(
     r'^const DATA_VERSION = "([^"\n]+)";$', re.MULTILINE
+)
+# A DATA_VERSION line added or removed in ``git log -p`` output; older
+# commits declared it inside a function, indented.
+DATA_VERSION_DIFF_LINE = re.compile(
+    r'^[+-]\s*const DATA_VERSION = "([^"\n]+)";\s*$'
 )
 ALLOW_MISSING_ENV = "POVCALC_ALLOW_MISSING_OVERLAYS"
 # Read the CURRENT-dirty set; the run is then unpublished.
@@ -367,25 +386,24 @@ def web_data_names(years: Sequence[int] = REFERENCE_YEARS) -> List[str]:
     return [f"units_{ry}.json.gz" for ry in years] + ["reference.json"]
 
 
+def run_git(*args: str) -> subprocess.CompletedProcess:
+    """Run a read-only git command in this checkout; output as bytes."""
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True)
+
+
 def git_head_bytes(rel: str) -> Optional[bytes]:
     """The bytes of ``rel`` (relative to the checkout) at git HEAD.
 
     None when HEAD has no such file; stops when git cannot read HEAD.
     """
-
-    def git(*args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            ["git", "-C", str(REPO), *args], capture_output=True
-        )
-
-    if git("rev-parse", "--verify", "-q", "HEAD").returncode:
+    if run_git("rev-parse", "--verify", "-q", "HEAD").returncode:
         raise SystemExit(
             f"git cannot read HEAD in {REPO}, so the committed DATA_VERSION "
             "and web data are unknown"
         )
-    if git("cat-file", "-e", f"HEAD:{rel}").returncode:
+    if run_git("cat-file", "-e", f"HEAD:{rel}").returncode:
         return None
-    done = git("cat-file", "blob", f"HEAD:{rel}")
+    done = run_git("cat-file", "blob", f"HEAD:{rel}")
     if done.returncode:
         raise SystemExit(f"git cannot read HEAD:{rel}")
     return done.stdout
@@ -400,8 +418,11 @@ def committed_web_data(
     The committed summary.json's ``web_data_files`` record when it has
     one. A summary.json written before that record has none; then each
     committed file in ``names`` is hashed, and DATA_VERSION comes from the
-    committed App.jsx, which shipped in the same commit. None when the
-    committed tree has no App.jsx.
+    committed App.jsx, which shipped in the same commit. Those committed
+    unit bundles carry a file name and write time in their gzip headers,
+    so each is hashed as the writer writes its content today
+    (``web_bundle_bytes``): a rebuild of the same content then matches.
+    None when the committed tree has no App.jsx.
     """
     rel = WEB_DATA_DIR.relative_to(REPO).as_posix()
     summary = read_committed(f"{rel}/summary.json")
@@ -415,26 +436,129 @@ def committed_web_data(
     digests = {}
     for name in names:
         data = read_committed(f"{rel}/{name}")
-        if data is not None:
-            digests[name] = hashlib.sha256(data).hexdigest()
+        if data is None:
+            continue
+        if name.endswith(".gz"):
+            try:
+                data = web_bundle_bytes(gzip.decompress(data))
+            except (OSError, EOFError, ValueError):
+                pass  # unreadable: its raw bytes count as changed
+        digests[name] = hashlib.sha256(data).hexdigest()
     return {
         "data_version": read_data_version(app.decode("utf-8")),
         "sha256": digests,
     }
 
 
-def require_data_version_bump(
-    new: Mapping, committed: Optional[Mapping]
-) -> None:
-    """Stop when web data changed but DATA_VERSION did not.
+def data_versions_in_log(text: str) -> Dict[str, List[str]]:
+    """Each DATA_VERSION in ``git log -p`` output, with its commits.
 
-    ``new`` is this run's ``web_data_files`` record and ``committed`` the
-    committed tree's (``committed_web_data``). The browser fetches every
-    file with ``?v=<DATA_VERSION>``, so if any file's SHA-256 differs from
-    the committed one (or the committed tree lacks the file) under the
-    same DATA_VERSION, a cached old file could sit beside the new
-    summary.json.
+    ``text`` comes from ``git_data_version_history``'s command: a
+    ``commit <id>`` line per commit, then its App.jsx diff. A version
+    counts when a commit adds or removes its line.
     """
+    used: Dict[str, List[str]] = {}
+    commit = "unknown commit"
+    for line in text.splitlines():
+        if line.startswith("commit "):
+            commit = line.split()[1][:12]
+            continue
+        found = DATA_VERSION_DIFF_LINE.match(line)
+        if found:
+            commits = used.setdefault(found.group(1), [])
+            if commit not in commits:
+                commits.append(commit)
+    return used
+
+
+def git_data_version_history() -> Dict[str, List[str]]:
+    """Every DATA_VERSION web/src/App.jsx has held on a local ref.
+
+    Reads ``git log -p`` of App.jsx over every local branch,
+    remote-tracking branch and tag, and HEAD (merges against each parent),
+    without the network: fetch first so origin's branches are current.
+    Stops in a shallow checkout, whose history is incomplete, and when git
+    cannot read the history.
+    """
+    shallow = run_git("rev-parse", "--is-shallow-repository")
+    if shallow.returncode or shallow.stdout.strip() != b"false":
+        raise SystemExit(
+            f"{REPO} is a shallow checkout (or git cannot tell), so the "
+            "DATA_VERSION history is incomplete; fetch the full history "
+            "and rerun"
+        )
+    done = run_git(
+        "log",
+        "--branches",
+        "--remotes",
+        "--tags",
+        "HEAD",
+        "-m",
+        "-p",
+        "-U0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--format=commit %H",
+        '-Gconst DATA_VERSION = "',
+        "--",
+        APP_JSX.relative_to(REPO).as_posix(),
+    )
+    if done.returncode:
+        raise SystemExit(
+            "git cannot read the DATA_VERSION history of "
+            f"{APP_JSX.relative_to(REPO).as_posix()}"
+        )
+    return data_versions_in_log(done.stdout.decode("utf-8", "replace"))
+
+
+def require_new_data_version(
+    version: str,
+    committed: Optional[Mapping],
+    history: Optional[Mapping[str, Sequence[str]]],
+) -> None:
+    """Stop when a DATA_VERSION other than the committed one is not new.
+
+    ``committed`` is the committed tree's record (``committed_web_data``)
+    and ``history`` maps each DATA_VERSION App.jsx has held on a local ref
+    to its commits (``git_data_version_history``). Under the committed
+    DATA_VERSION the files are compared by bytes
+    (``require_data_version_bump``). Any other DATA_VERSION names new
+    files, so it must never have named others: another branch, or a
+    release later reverted, may already have used it, and browsers may
+    still hold those files under it.
+    """
+    if committed is not None and version == committed.get("data_version"):
+        return
+    seen = (history or {}).get(version)
+    if seen:
+        raise SystemExit(
+            f"DATA_VERSION {version!r} is not the committed one "
+            f"({(committed or {}).get('data_version')!r}), but "
+            f"web/src/App.jsx already held it at {list(seen)}, so browsers "
+            "may hold other files under it. Choose a DATA_VERSION that no "
+            "local branch, remote-tracking branch or tag has used (fetch "
+            "first) and rerun."
+        )
+
+
+def require_data_version_bump(
+    new: Mapping,
+    committed: Optional[Mapping],
+    history: Optional[Mapping[str, Sequence[str]]] = None,
+) -> None:
+    """Stop when web data changed but DATA_VERSION did not, or when a new
+    DATA_VERSION was already used.
+
+    ``new`` is this run's ``web_data_files`` record, ``committed`` the
+    committed tree's (``committed_web_data``) and ``history`` the
+    DATA_VERSIONs App.jsx has held (``require_new_data_version``). The
+    browser fetches every file with ``?v=<DATA_VERSION>``, so if any file's
+    SHA-256 differs from the committed one (or the committed tree lacks the
+    file) under the same DATA_VERSION, a cached old file could sit beside
+    the new summary.json.
+    """
+    require_new_data_version(new.get("data_version"), committed, history)
     if committed is None:
         return
     old = committed.get("sha256") or {}
@@ -922,13 +1046,19 @@ def main() -> None:
     beside its target before any target changes (``install_outputs``), so
     a failure while checking or computing writes nothing. A
     POVCALC_ALLOW_MISSING_OVERLAYS=1 or POVCALC_USE_DIRTY_OVERLAYS=1 run
+    reads a set that fails the shared check (recording its problems),
     writes under build/unpublished/ and skips the DATA_VERSION check.
     """
     use_dirty = use_dirty_overlays()
     allow_missing = allow_missing_overlays() or use_dirty
-    # load_cached_overlays runs check_published_set on the set it reads.
+    # load_cached_overlays runs check_published_set on the set it reads. A
+    # local unpublished run reads a set that fails it anyway;
+    # overlay_publication then records the problems.
     overlays = {
-        ry: load_cached_overlays(ry, dirty=use_dirty) for ry in REFERENCE_YEARS
+        ry: load_cached_overlays(
+            ry, dirty=use_dirty, allow_problems=allow_missing
+        )
+        for ry in REFERENCE_YEARS
     }
     excused = {
         str(ry): validate_year_overlays(overlays[ry], ry, allow_missing)
@@ -963,16 +1093,28 @@ def build_artifacts(
     check_data_version: bool = True,
     data_version: Optional[str] = None,
     read_committed: Callable[[str], Optional[bytes]] = git_head_bytes,
+    read_history: Callable[
+        [], Mapping[str, Sequence[str]]
+    ] = git_data_version_history,
 ) -> None:
     """Compute every artifact, then install them all, summary.json last.
 
-    ``check_data_version`` (a published run) stops before installing
-    anything when the web data changed but DATA_VERSION did not
+    ``check_data_version`` (a published run) first stops when
+    DATA_VERSION is not the committed one and App.jsx held it before
+    (``require_new_data_version``), then stops before installing anything
+    when the web data changed but DATA_VERSION did not
     (``require_data_version_bump``).
     """
     data_version = (
         read_data_version() if data_version is None else data_version
     )
+    committed: Optional[Mapping] = None
+    history: Mapping[str, Sequence[str]] = {}
+    if check_data_version:
+        committed = committed_web_data(web_data_names(), read_committed)
+        history = read_history()
+        # Before the long compute: a new DATA_VERSION must be unused.
+        require_new_data_version(data_version, committed, history)
     audits = {}
     bridges = {}
     shapleys = {}
@@ -1173,9 +1315,7 @@ def build_artifacts(
         payload, web_ref, bundle_dir, web_data_dir, receipt_out, data_version
     )
     if check_data_version:
-        require_data_version_bump(
-            record, committed_web_data(web_data_names(), read_committed)
-        )
+        require_data_version_bump(record, committed, history)
     install_outputs(moves=moves, texts=texts)
     print(
         f"Verified {total_persons:,} rows across {len(REFERENCE_YEARS)} years (0 core mismatches). "

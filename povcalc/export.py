@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import io
 import json
 from pathlib import Path
 from typing import Dict, Mapping, Optional
@@ -984,6 +985,22 @@ def build_web_unit_bundle(
     }
 
 
+def web_bundle_bytes(raw: bytes) -> bytes:
+    """The gzip bytes ``write_web_unit_bundle`` writes for bundle JSON ``raw``.
+
+    Compression level 6, with no file name and mtime 0 in the header, so
+    the same JSON always gives the same bytes. scripts/build_all_artifacts.py
+    also passes a committed bundle's JSON through this, so it can compare a
+    bundle written before the header was fixed by content.
+    """
+    out = io.BytesIO()
+    with gzip.GzipFile(
+        filename="", mode="wb", fileobj=out, compresslevel=6, mtime=0
+    ) as gz:
+        gz.write(raw)
+    return out.getvalue()
+
+
 def write_web_unit_bundle(
     df: pd.DataFrame,
     out_path: Path,
@@ -993,8 +1010,8 @@ def write_web_unit_bundle(
 
     With no ``overlays`` the bundle reads the overlay cache
     (``implicit_cached_overlays``), whose published set must pass
-    ``povcalc.engine.check_published_set``. The gzip header holds no file
-    name and mtime 0, so the same bundle always gives the same bytes:
+    ``povcalc.engine.check_published_set``. The bytes come from
+    ``web_bundle_bytes``, so the same bundle always gives the same bytes:
     scripts/build_all_artifacts.py records each bundle's SHA-256 in
     summary.json and asks for a new DATA_VERSION when the bytes change.
     """
@@ -1002,11 +1019,5 @@ def write_web_unit_bundle(
     raw = json.dumps(bundle, separators=(",", ":")).encode("utf-8")
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with (
-        out_path.open("wb") as fh,
-        gzip.GzipFile(
-            filename="", mode="wb", fileobj=fh, compresslevel=6, mtime=0
-        ) as gz,
-    ):
-        gz.write(raw)
+    out_path.write_bytes(web_bundle_bytes(raw))
     return out_path.stat().st_size
