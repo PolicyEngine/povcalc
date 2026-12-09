@@ -1,12 +1,10 @@
 # Administrative benchmark sources
 
-Copies of the sources whose publishers replace them in place. `scripts/build_admin_benchmarks.py` reads these files, checks each against the SHA-256 pinned in its `SOURCES` table, and builds Table 7 from them, so a rebuild does not depend on what the publisher serves that day.
+Copies of the sources whose publishers replace them in place and that PolicyEngine Chronicle does not yet hold. The WIC summary and school food cost workbooks now come from Chronicle, which stores the same bytes. `scripts/build_admin_benchmarks.py` reads these files, checks each against the SHA-256 pinned in its `SOURCES` table, and builds Table 7 from them, so a rebuild does not depend on what the publisher serves that day.
 
 | File | Publisher URL | Notes |
 |---|---|---|
-| `wisummary-11.xlsx` | https://www.fns.usda.gov/sites/default/files/resource-files/wisummary-11.xlsx | USDA Food and Nutrition Administration (formerly FNS), WIC Program Participation and Costs, data as of November 13, 2026 |
 | `24wicfood-costs-11.xlsx` | https://www.fns.usda.gov/sites/default/files/resource-files/24wicfood-costs-11.xlsx | USDA Food and Nutrition Administration (formerly FNS), WIC food cost by state agency, data as of November 13, 2026 |
-| `cncost-11.xlsx` | https://www.fns.usda.gov/sites/default/files/resource-files/cncost-11.xlsx | USDA Food and Nutrition Administration (formerly FNS), Federal Cost of School Food Programs, data as of November 13, 2026 |
 | `36slmonthly-11.xlsx` | https://www.fns.usda.gov/sites/default/files/resource-files/36slmonthly-11.xlsx | USDA Food and Nutrition Administration (formerly FNS), National School Lunch Program, data as of November 13, 2026 |
 | `irs_eitc_statistics_passage.txt` | https://www.irs.gov/credits-deductions/individuals/earned-income-tax-credit/earned-income-tax-credit-statistics | The passage of the IRS page the builder parses, as `passage_eitc_stats` extracts it |
 

@@ -1,18 +1,20 @@
 """Build the 2024 administrative benchmarks for Table 7 from pinned sources.
 
 Every value comes from a downloaded source file whose SHA-256 the script checks
-before parsing; nothing is typed in by hand. SNAP, SSI, all-areas OASDI and TANF
-come from PolicyEngine Chronicle at a pinned commit, which stores the agency
-files with their checksums. Chronicle does not yet hold WIC, school meals, SSA's
-by-state OASDI table, the IRS credit figures or Census's Summer EBT rule, so the
-script reads those from the publishers with checksums pinned here: SSA's page
-and Census's P60-287 through fixed Internet Archive copies (ssa.gov refuses
-scripted requests). USDA replaces its workbooks in place each month and IRS
+before parsing; nothing is typed in by hand. SNAP, SSI, OASDI, TANF, WIC and
+school meal totals come from PolicyEngine Chronicle at a pinned commit, which
+stores the agency files with their checksums; each must also match the checksum
+pinned here, so a later Chronicle commit cannot swap a file unnoticed. Chronicle
+does not yet hold FNS's state WIC food costs or monthly school lunch table, the
+IRS credit figures or Census's Summer EBT rule, so the script reads those from
+the publishers with checksums pinned here: Census's P60-287 through a fixed
+Internet Archive copy. USDA replaces its workbooks in place each month and IRS
 edits its pages, so for those the script reads copies committed under
 data/admin_benchmark_sources/ (for an IRS page, the passage it parses), checked
 against the same pins. With --check, --live downloads the publishers' current
-files instead (never from --cache): the check fails if a source cannot be read
-or parsed, or if any value in the rebuilt benchmark files changes, printed in
+files instead (never from --cache), for those copies and for the Chronicle
+files USDA replaces in place: the check fails if a source cannot be read or
+parsed, or if any value in the rebuilt benchmark files changes, printed in
 Table 7 or not; it only warns when a publisher replaced a file but the rebuilt
 files are identical.
 
@@ -37,6 +39,7 @@ import gzip
 import hashlib
 import io
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -55,41 +58,69 @@ TABLE_MD = REPO / "paper" / "_generated" / "table7.md"
 SUMMARY_JSON = REPO / "web" / "public" / "data" / "summary.json"
 SNAPSHOTS = REPO / "data" / "admin_benchmark_sources"
 
-CHRONICLE_COMMIT = "a9c008d87a856549cda25035a9eff6cb489a8dcb"
+CHRONICLE_COMMIT = "b60788720c8fa67209b888ba31e10d4de015ed56"
 CHRONICLE_RAW = f"https://raw.githubusercontent.com/PolicyEngine/chronicle/{CHRONICLE_COMMIT}/"
 
-# Chronicle files take their checksum from Chronicle's own manifest at the
-# pinned commit; the others carry a pinned checksum here.
+# A Chronicle file must match both Chronicle's own manifest at the pinned
+# commit and ``pin_sha256``. ``live`` marks a file USDA replaces in place each
+# month: --live compares the publisher's current copy, at the URL Chronicle's
+# manifest records. The other sources carry a pinned checksum here.
 SOURCES = {
     "chronicle_snap": {
         "chronicle_dir": "db/data/usda_snap/fy69_to_current_fy2025",
         "file": "snap-zip-fy69tocurrent-11.zip",
+        "pin_sha256": "3feaab40ff04c232351fb5cd4f74378cd071c061f87c5e71e4c2e0b1f601a611",
+        "live": True,
     },
+    # Chronicle's hand-extracted SSA file; the build checks the 7.B1 and 5.J1
+    # workbooks against it.
     "chronicle_ssa": {
         "chronicle_dir": "db/data/ssa/annual_statistical_supplement_2025",
         "file": "ssa_oasdi_ssi_2024.csv",
+        "pin_sha256": "ebc5a7327f818e3fe21c51d1cffe6f80f585e468802d3948dc2cfbf7a0cc384b",
+    },
+    "chronicle_ssi_7b1": {
+        "chronicle_dir": "db/data/ssa/ssi_table_7b1_2024",
+        "file": "7b.xlsx",
+        "pin_sha256": "6363d2efb1e9f76a672ef380ad41e6a2426ebe63c86a31d5dd78534a3aa31bd6",
+    },
+    "chronicle_ssa_5j1": {
+        "chronicle_dir": "db/data/ssa/oasdi_table_5j1_2024",
+        "file": "5j.xlsx",
+        "pin_sha256": "d3bf5467192e52505d1442ba203c03ef0c0909d6332320d98f0d9cfad3cbd755",
+    },
+    # The Internet Archive's copy of SSA's 5.J web page, decoded; the build
+    # requires it to agree with the workbook. The gzip bytes the archive served
+    # hash to 17fc4889..., the pin povcalc used before Chronicle held them.
+    "chronicle_ssa_5j1_page": {
+        "chronicle_dir": "db/data/ssa/oasdi_table_5j1_2024",
+        "file": "5j_wayback_20261112032528.html",
+        "pin_sha256": "6a569c4a89cc8cb7c0c5b171acc71252b04d25dc7fbf32357189ece70d48fe85",
     },
     "chronicle_tanf": {
         "chronicle_dir": "db/data/hhs_acf/tanf_financial_2024",
         "file": "fy-2024-tanf-moe-financial-data.xlsx",
+        "pin_sha256": "e14c29171ac508247fb95119caf9af3c1db1ca04865b3b182556c2b48459e2ba",
+    },
+    "chronicle_wic": {
+        "chronicle_dir": "db/data/usda_fns/wic_program_participation_costs",
+        "file": "wisummary-11.xlsx",
+        "pin_sha256": "e18388a810f5dccc1313e5877703e222fe328e5107a9601ed20a97e70e15340f",
+        "live": True,
+    },
+    "chronicle_school": {
+        "chronicle_dir": "db/data/usda_fns/school_food_program_costs",
+        "file": "cncost-11.xlsx",
+        "pin_sha256": "cad9ed982521ecd98e1c9959c49ad22535d80589acb29e72d6830e2c2386da67",
+        "live": True,
     },
     # USDA replaces these workbooks in place each month ("Data as of ..."), so
     # the build reads the copies in data/admin_benchmark_sources/ (``snapshot``)
     # that match the pins; --live compares the publisher's current file.
-    "fns_wic": {
-        "url": "https://www.fns.usda.gov/sites/default/files/resource-files/wisummary-11.xlsx",
-        "sha256": "e18388a810f5dccc1313e5877703e222fe328e5107a9601ed20a97e70e15340f",
-        "snapshot": "wisummary-11.xlsx",
-    },
     "fns_wic_states": {
         "url": "https://www.fns.usda.gov/sites/default/files/resource-files/24wicfood-costs-11.xlsx",
         "sha256": "81d21e29ec5544a2c8da834ba6fbd1eaa287b95120733b3774ce0abe30950990",
         "snapshot": "24wicfood-costs-11.xlsx",
-    },
-    "fns_school": {
-        "url": "https://www.fns.usda.gov/sites/default/files/resource-files/cncost-11.xlsx",
-        "sha256": "cad9ed982521ecd98e1c9959c49ad22535d80589acb29e72d6830e2c2386da67",
-        "snapshot": "cncost-11.xlsx",
     },
     "fns_nslp": {
         "url": "https://www.fns.usda.gov/sites/default/files/resource-files/36slmonthly-11.xlsx",
@@ -104,15 +135,6 @@ SOURCES = {
         "sha256": "b99624bfd024a4f9396594d23a845d5bd581f8094401a3b469aa0a3fb6c799d1",
         "original_url": "https://www2.census.gov/library/publications/2025/demo/p60-287.pdf",
         "via": "Internet Archive copy (fixed bytes)",
-    },
-    "ssa_5j": {
-        "url": (
-            "https://web.archive.org/web/20261112032528id_/"
-            "https://www.ssa.gov/policy/docs/statcomps/supplement/2025/5j.html"
-        ),
-        "sha256": "17fc488935123e27bf00e8a051b2d7fb580bca767c0f7bfb53a81c8f2f6c77cb",
-        "original_url": "https://www.ssa.gov/policy/docs/statcomps/supplement/2025/5j.html",
-        "via": "Internet Archive copy (ssa.gov refuses scripted requests)",
     },
     "irs_afr": {
         "url": "https://www.irs.gov/pub/irs-prior/p5456--112024.pdf",
@@ -320,11 +342,10 @@ def _manifest_entry(manifest: str, filename: str) -> dict:
         raise SystemExit(
             f"Chronicle manifest: source_urls for {filename} is not a list of URLs"
         )
-    tables = sorted({u for x in lists for u in x})
     return {
         "sha256": next(iter(shas)),
         "publisher_url": next(iter(urls)),
-        "publisher_table_urls": tables,
+        "publisher_urls": sorted({u for x in lists for u in x}),
     }
 
 
@@ -374,9 +395,10 @@ def _fetch(
     """Read one source, check its checksum, and return (bytes, provenance).
 
     A source with a ``snapshot`` is read from data/admin_benchmark_sources/
-    unless ``live`` is set. In live mode a publisher file that no longer matches
-    its pin is still parsed, and its name goes on ``drift``, so the caller can
-    tell a changed file from a changed figure.
+    unless ``live`` is set, and a Chronicle source marked ``live`` from
+    Chronicle unless ``live`` is set. In live mode a publisher file that no
+    longer matches its pin is still parsed, and its name goes on ``drift``, so
+    the caller can tell a changed file from a changed figure.
     """
     spec = SOURCES[name]
     if "chronicle_dir" in spec:
@@ -384,24 +406,37 @@ def _fetch(
             CHRONICLE_RAW + spec["chronicle_dir"] + "/manifest.yaml", cache
         ).decode()
         entry = _manifest_entry(manifest, spec["file"])
-        want = entry["sha256"]
-        data = _get(
-            CHRONICLE_RAW + spec["chronicle_dir"] + "/" + spec["file"], cache
-        )
+        want = spec["pin_sha256"]
+        if entry["sha256"] != want:
+            raise SystemExit(
+                f"{name}: Chronicle's manifest gives sha256 {entry['sha256']}, "
+                f"not the pinned {want}"
+            )
+        from_publisher = live and spec.get("live", False)
+        if from_publisher:
+            data = _get(entry["publisher_url"], cache, fresh=True)
+        else:
+            data = _get(
+                CHRONICLE_RAW + spec["chronicle_dir"] + "/" + spec["file"],
+                cache,
+            )
         prov = {
             "via": "PolicyEngine Chronicle",
             "chronicle_commit": CHRONICLE_COMMIT,
             "chronicle_path": spec["chronicle_dir"] + "/" + spec["file"],
             "publisher_url": entry["publisher_url"],
         }
-        if entry["publisher_table_urls"]:
-            prov["publisher_table_urls"] = entry["publisher_table_urls"]
+        if entry["publisher_urls"]:
+            prov["publisher_urls"] = entry["publisher_urls"]
         got = _sha256(data)
         if got != want:
-            raise SystemExit(
-                f"{name}: sha256 {got} does not match pinned {want}"
-            )
-        prov["sha256"] = got
+            if from_publisher and drift is not None:
+                drift.append(name)
+            else:
+                raise SystemExit(
+                    f"{name}: sha256 {got} does not match pinned {want}"
+                )
+        prov["sha256"] = want
         return data, prov
     key = "passage_sha256" if "passage" in spec else "sha256"
     want = spec[key]
@@ -443,6 +478,19 @@ def _xlsx_rows(data: bytes, sheet: str | None = None):
     ws = wb[sheet] if sheet else wb.worksheets[0]
     for row in ws.iter_rows(values_only=True):
         yield [c for c in row]
+
+
+def _num(value) -> float:
+    """Parse a published amount, rejecting NaN and infinities.
+
+    float() accepts the strings "NaN" and "inf", and NaN compares false
+    with everything, so a non-finite cell would slip through every
+    cross-check below.
+    """
+    out = float(value)
+    if not math.isfinite(out):
+        raise SystemExit(f"non-finite amount in a source file: {value!r}")
+    return out
 
 
 def _norm(cell) -> str:
@@ -515,7 +563,7 @@ def parse_snap(data: bytes) -> tuple[float, dict[str, float]]:
         io.BytesIO(book), data_only=True, read_only=True
     )
     us = _snap_sheet(wb, "US Summary", 2024)
-    total = float(_only_row(us, "Total")[3])
+    total = _num(_only_row(us, "Total")[3])
     by_area: dict[str, float] = {}
     for sheet in wb.sheetnames:
         if sheet == "US Summary":
@@ -530,7 +578,7 @@ def parse_snap(data: bytes) -> tuple[float, dict[str, float]]:
                 if area != sheet and r[3] != "--":
                     if area in by_area:
                         raise SystemExit(f"SNAP: {area} appears twice")
-                    by_area[area] = float(r[3])
+                    by_area[area] = _num(r[3])
                 area = None
     expected = set(STATES_AND_DC) | set(SNAP_TERRITORIES)
     if set(by_area) != expected:
@@ -573,7 +621,7 @@ def parse_snap_calendar(data: bytes, year: int = 2024) -> float:
             )
             rows = _snap_sheet(wb, "US Summary", fy)
             for m in months:
-                total += float(_only_row(rows, f"{m} {year}")[3])
+                total += _num(_only_row(rows, f"{m} {year}")[3])
     return total
 
 
@@ -584,7 +632,7 @@ def parse_ssa_csv(data: bytes) -> dict[str, float]:
         if r["period"] == "2024":
             if r["variable"] in out:
                 raise SystemExit(f"SSA: {r['variable']} repeated for 2024")
-            out[r["variable"]] = float(r["value"])
+            out[r["variable"]] = _num(r["value"])
     for key in ("ssi_payments", "social_security_benefits"):
         if key not in out:
             raise SystemExit(f"SSA: {key} missing for 2024")
@@ -595,7 +643,7 @@ def parse_tanf(data: bytes, line: str = "Basic Assistance") -> float:
     """FY2024 TANF + MOE spending on one Table A.1 line, all funds."""
     rows = list(_xlsx_rows(data, "A.1 Fed & State by Category"))
     _header_row(rows, {0: "Spending Category", 3: "All Funds"})
-    return float(_only_row(rows, line)[3])
+    return _num(_only_row(rows, line)[3])
 
 
 def parse_wic(data: bytes) -> float:
@@ -604,7 +652,7 @@ def parse_wic(data: bytes) -> float:
     _header_row(
         rows, {0: "Fiscal Year", 2: "Food Costs (Millions of Dollars)"}
     )
-    return float(_only_row(rows, "2024")[2]) * 1e6
+    return _num(_only_row(rows, "2024")[2]) * 1e6
 
 
 def parse_wic_states(
@@ -619,7 +667,7 @@ def parse_wic_states(
     """
     rows = list(_xlsx_rows(data))
     head = _header_row(rows, {0: "State / Indian Tribe", 4: "FY 2024"})
-    total = float(_only_row(rows, "TOTAL")[4])
+    total = _num(_only_row(rows, "TOTAL")[4])
     states: list[list] = []  # [name, value, sum of indented rows or None]
     for r in rows[head + 1 :]:
         if not r or not _norm(r[0]) or _norm(r[0]) == "TOTAL":
@@ -629,9 +677,9 @@ def parse_wic_states(
         if str(r[0])[:1].isspace():
             if not states:
                 raise SystemExit("WIC: indented row before any state row")
-            states[-1][2] = (states[-1][2] or 0.0) + float(r[4])
+            states[-1][2] = (states[-1][2] or 0.0) + _num(r[4])
         else:
-            states.append([_norm(r[0]), float(r[4]), None])
+            states.append([_norm(r[0]), _num(r[4]), None])
     names = [name for name, _, _ in states]
     if len(set(names)) != len(names):
         raise SystemExit("WIC: a state row appears twice")
@@ -677,7 +725,7 @@ def parse_school(data: bytes) -> tuple[float, float, float]:
             "school meals: the units row under the header changed"
         )
     row = _only_row(rows, "2024")
-    return float(row[1]) * 1e6, float(row[2]) * 1e6, float(row[7]) * 1e6
+    return _num(row[1]) * 1e6, _num(row[2]) * 1e6, _num(row[7]) * 1e6
 
 
 def school_meals(school: bytes, nslp: bytes) -> tuple[float, float, float]:
@@ -712,7 +760,7 @@ def parse_nslp(data: bytes) -> tuple[float, float]:
         labels.index("ANNUAL SUMMARY") + 1 : labels.index("MONTHLY DATA")
     ]
     row = _only_row(annual, "FY 2024")
-    return float(row[6]), float(row[7])
+    return _num(row[6]), _num(row[7])
 
 
 def _pdftotext(data: bytes, *args: str) -> str:
@@ -744,7 +792,7 @@ def summer_ebt_note(text: str) -> tuple[float, int]:
     hits = SUMMER_EBT_NOTE.findall(" ".join(text.split()))
     if len(hits) != 1 or hits[0][1] not in NUMBER_WORDS:
         raise SystemExit("P60-287: the Summer EBT endnote changed")
-    return float(hits[0][0]), NUMBER_WORDS[hits[0][1]]
+    return _num(hits[0][0]), NUMBER_WORDS[hits[0][1]]
 
 
 def parse_p60_summer_ebt(data: bytes) -> tuple[float, int]:
@@ -752,8 +800,8 @@ def parse_p60_summer_ebt(data: bytes) -> tuple[float, int]:
     return summer_ebt_note(_pdftotext(data))
 
 
-def parse_ssa_5j1(data: bytes) -> tuple[float, float]:
-    """Table 5.J1 OASDI benefits, 2024: (all areas, 50 states + DC), millions -> dollars."""
+def parse_ssa_5j1(data: bytes) -> dict[str, float]:
+    """Table 5.J1 Total OASDI by state or area, 2024, in millions, from SSA's web page."""
     try:
         data = gzip.decompress(data)
     except OSError:
@@ -782,15 +830,74 @@ def parse_ssa_5j1(data: bytes) -> tuple[float, float]:
     if len(names) != len(set(n.strip() for n in names)):
         raise SystemExit("5.J1: duplicate row names")
     vals = {
-        name.strip(): float(val.replace(",", ""))
+        name.strip(): _num(val.replace(",", ""))
         for name, val in re.findall(
             r'scope="row">([^<]+)</th>\s*<td>([\d,]+)</td>', table
         )
     }
-    missing = [s for s in STATES_AND_DC if s not in vals]
+    return vals
+
+
+def _ssa_rows(rows: list, value_col: int) -> dict[str, float]:
+    """Numeric cells of one column of an SSA supplement sheet, by row label.
+
+    SSA puts state labels in column A and the "All areas" label in column C.
+    """
+    out: dict[str, float] = {}
+    for r in rows:
+        label = _norm(r[0]) or (_norm(r[2]) if len(r) > 2 else "")
+        if not label or len(r) <= value_col:
+            continue
+        value = r[value_col]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if label in out:
+                raise SystemExit(f"SSA sheet: row {label!r} repeated")
+            out[label] = _num(value)
+    return out
+
+
+def parse_ssa_5j1_xlsx(data: bytes) -> dict[str, float]:
+    """Table 5.J1 Total OASDI by state or area, 2024, in millions, from SSA's workbook."""
+    rows = list(_xlsx_rows(data, "5.J1"))
+    title = _norm(rows[1][0]) if len(rows) > 1 and rows[1] else ""
+    if not title.startswith("Table 5.J1") or not title.endswith(
+        "2024 (in millions of dollars)"
+    ):
+        raise SystemExit(f"5.J1 workbook: unexpected title {title!r}")
+    _header_row(rows, {0: "State or area", 3: "Total, OASDI"})
+    return _ssa_rows(rows, 3)
+
+
+def ssa_5j1(workbook: bytes, page: bytes) -> tuple[float, float]:
+    """OASDI benefits paid in 2024, in dollars: (all areas, 50 states + DC).
+
+    Reads SSA's workbook and requires the archived web page of the same table
+    to agree on the all-areas total and every state row.
+    """
+    book, html = parse_ssa_5j1_xlsx(workbook), parse_ssa_5j1(page)
+    keys = ["All areas", *STATES_AND_DC]
+    missing = [k for k in keys if k not in book or k not in html]
     if missing:
         raise SystemExit(f"5.J1: missing rows {missing}")
-    return vals["All areas"] * 1e6, sum(vals[s] for s in STATES_AND_DC) * 1e6
+    differ = [k for k in keys if book[k] != html[k]]
+    if differ:
+        raise SystemExit(f"5.J1: workbook and web page disagree on {differ}")
+    return book["All areas"] * 1e6, sum(book[s] for s in STATES_AND_DC) * 1e6
+
+
+def parse_ssa_7b1(data: bytes) -> float:
+    """Table 7.B1 federally administered SSI payments, calendar 2024, all areas, in dollars."""
+    rows = list(_xlsx_rows(data, "7.B1"))
+    title = _norm(rows[1][0]) if len(rows) > 1 and rows[1] else ""
+    if not title.startswith("Table 7.B1") or "calendar year 2024" not in title:
+        raise SystemExit(f"7.B1 workbook: unexpected title {title!r}")
+    head = _header_row(
+        rows,
+        {0: "State or area", 7: "Total payments (thousands of dollars) a"},
+    )
+    if _norm(rows[head + 1][7]) != "Total":
+        raise SystemExit("7.B1 workbook: payments column changed")
+    return _ssa_rows(rows[head + 2 :], 7)["All areas"] * 1e3
 
 
 def parse_irs(data: bytes) -> tuple[float, float]:
@@ -815,7 +922,7 @@ def parse_irs(data: bytes) -> tuple[float, float]:
             raise SystemExit(
                 f"IRS AFR: expected one {label!r} row on PDF page 157"
             )
-        return float(hits[0][col].replace(",", "")) * 1e6
+        return _num(hits[0][col].replace(",", "")) * 1e6
 
     return first_number("Earned Income Tax Credit"), first_number(
         "Additional Child Tax Credit"
@@ -837,7 +944,7 @@ def parse_eitc_stats(passage: bytes) -> tuple[float, float]:
         raise SystemExit(
             "IRS EITC statistics: actual-volume footnote not found"
         )
-    return float(hits[0][0]), float(hits[0][1]) * 1e9
+    return _num(hits[0][0]), _num(hits[0][1]) * 1e9
 
 
 def build(cache: Path, live: bool = False, drift: list | None = None) -> dict:
@@ -846,21 +953,29 @@ def build(cache: Path, live: bool = False, drift: list | None = None) -> dict:
 
     snap_b, snap_p = fetch("chronicle_snap")
     ssa_b, ssa_p = fetch("chronicle_ssa")
+    ssi_b, ssi_p = fetch("chronicle_ssi_7b1")
+    j1_b, j1_p = fetch("chronicle_ssa_5j1")
+    j1_page_b, j1_page_p = fetch("chronicle_ssa_5j1_page")
     tanf_b, tanf_p = fetch("chronicle_tanf")
-    wic_b, wic_p = fetch("fns_wic")
+    wic_b, wic_p = fetch("chronicle_wic")
     wic_states_b, wic_states_p = fetch("fns_wic_states")
-    sch_b, sch_p = fetch("fns_school")
+    sch_b, sch_p = fetch("chronicle_school")
     nslp_b, nslp_p = fetch("fns_nslp")
     p60_b, p60_p = fetch("census_p60_287")
-    j1_b, j1_p = fetch("ssa_5j")
     irs_b, irs_p = fetch("irs_afr")
     eitc_stats_b, eitc_stats_p = fetch("irs_eitc_stats")
 
+    # Chronicle's hand-extracted SSA file must agree with SSA's workbooks.
     ssa = parse_ssa_csv(ssa_b)
-    oasdi_all, oasdi_states = parse_ssa_5j1(j1_b)
+    ssi = parse_ssa_7b1(ssi_b)
+    if abs(ssi - ssa["ssi_payments"]) > 1e3:
+        raise SystemExit(
+            "SSA Table 7.B1 SSI total disagrees with Chronicle's CSV"
+        )
+    oasdi_all, oasdi_states = ssa_5j1(j1_b, j1_page_b)
     if abs(oasdi_all - ssa["social_security_benefits"]) > 1e6:
         raise SystemExit(
-            "SSA Table 5.J1 all-areas total disagrees with Chronicle"
+            "SSA Table 5.J1 all-areas total disagrees with Chronicle's CSV"
         )
     snap_total, snap_by_area = parse_snap(snap_b)
     wic_total = parse_wic(wic_b)
@@ -899,12 +1014,12 @@ def build(cache: Path, live: bool = False, drift: list | None = None) -> dict:
             snap_p,
         ),
         "ssi": row(
-            ssa["ssi_payments"],
+            ssi,
             "CY2024",
             "Federally administered SSI payments, all areas (includes federally administered state supplements; excludes state-administered supplements)",
             "Social Security Administration",
             "Annual Statistical Supplement 2025, Table 7.B1",
-            ssa_p,
+            ssi_p,
         ),
         "tanf": row(
             parse_tanf(tanf_b, TANF_EXCLUDING),
@@ -957,7 +1072,7 @@ def build(cache: Path, live: bool = False, drift: list | None = None) -> dict:
             "Social Security Administration",
             "Annual Statistical Supplement 2025, Table 5.J1 (sum of state rows)",
             j1_p,
-            f"All areas, including territories and beneficiaries abroad: ${oasdi_all / 1e9:,.1f}B (Chronicle).",
+            f"All areas, including territories and beneficiaries abroad: ${oasdi_all / 1e9:,.1f}B.",
         ),
     }
     rows["snap"]["calendar_2024_dollars"] = round(
@@ -978,6 +1093,9 @@ def build(cache: Path, live: bool = False, drift: list | None = None) -> dict:
     rows["eitc"]["tax_year_2024_total_dollars"] = round(eitc_ty, 2)
     rows["eitc"]["tax_year_2024_total_source"] = eitc_stats_p
     rows["social_security"]["all_areas_dollars"] = round(oasdi_all, 2)
+    rows["social_security"]["web_page_source"] = j1_page_p
+    rows["ssi"]["checked_against"] = ssa_p
+    rows["social_security"]["checked_against"] = ssa_p
     bench = {
         "generated_by": "scripts/build_admin_benchmarks.py",
         "reference_year": 2024,
@@ -1028,11 +1146,12 @@ def caption(bench: dict) -> str:
         "Lunch Program (lunches and snacks) and the School Breakfast Program, excluding "
         "USDA Foods [@usda2026schoolfood] (National School Lunch Program alone: "
         f"{_money(round(nslp, 1))}); and EITC and ACTC refundable outlays, the payments in "
-        "excess of tax liability [@irs2024afr]. SNAP, SSI, and TANF come from PolicyEngine "
-        "Chronicle [@policyengine2026chronicle]; `scripts/build_admin_benchmarks.py` "
-        "reads each source from Chronicle, the publisher, a fixed Internet Archive copy, "
-        "or a committed copy of a file the publisher replaces in place, checks its "
-        "checksum, and builds this table. No "
+        "excess of tax liability [@irs2024afr]. The SNAP, SSI, TANF, WIC, school meal, "
+        "and OASDI totals come from the agencies' files as PolicyEngine Chronicle stores "
+        "them [@policyengine2026chronicle]; `scripts/build_admin_benchmarks.py` reads "
+        "each source from Chronicle, the publisher, a fixed Internet Archive copy, or a "
+        "committed copy of a file the publisher replaces in place, checks its checksum, "
+        "and builds this table. No "
         "administrative total matches the Census-modeled housing subsidy: Census values it "
         "as market rent minus the total tenant payment and caps it at the housing portion "
         "of the applicable SPM threshold minus that payment [@census2025spmtechdoc], a cap "
@@ -1129,8 +1248,9 @@ def main() -> None:
         if drift:
             print(
                 f"::warning::Publishers replaced {', '.join(drift)}, but the "
-                "rebuilt benchmark files are identical; refresh the snapshots "
-                "and pins."
+                "rebuilt benchmark files are identical; refresh each source "
+                "where it is stored (Chronicle, or the snapshot in "
+                "data/admin_benchmark_sources) and update its checksum pin."
             )
             return
         print(
