@@ -54,10 +54,24 @@ def test_every_benchmark_carries_provenance():
 
 def test_chronicle_rows_name_the_pinned_commit():
     bench = _bench()
-    for key in ("snap", "ssi", "tanf"):
-        src = bench["rows"][key]["source"]
+    builder = _builder()
+    rows = bench["rows"]
+    keys = ("snap", "ssi", "tanf", "wic", "school_lunch", "social_security")
+    sources = [rows[k]["source"] for k in keys] + [
+        rows["social_security"]["web_page_source"],
+        rows["ssi"]["checked_against"],
+    ]
+    for src in sources:
         assert src["via"] == "PolicyEngine Chronicle"
         assert src["chronicle_commit"] == bench["chronicle_commit"]
+        assert src["chronicle_commit"] == builder.CHRONICLE_COMMIT
+        name = next(
+            n
+            for n, s in builder.SOURCES.items()
+            if "chronicle_dir" in s
+            and f"{s['chronicle_dir']}/{s['file']}" == src["chronicle_path"]
+        )
+        assert src["sha256"] == builder.SOURCES[name]["pin_sha256"]
 
 
 def test_paper_table_is_generated_from_the_json():
@@ -264,7 +278,7 @@ files:
     )
     entry = builder._manifest_entry(listed, "a.csv")
     assert entry["publisher_url"] == "https://example.org/a.csv"
-    assert entry["publisher_table_urls"] == ["https://example.org/table.html"]
+    assert entry["publisher_urls"] == ["https://example.org/table.html"]
     other_url = manifest + (
         f"  third:\n    filename: a.csv\n    sha256: {a}\n"
         "    source_url: https://example.org/other.csv\n"
@@ -595,9 +609,7 @@ def test_snapshots_match_their_pins():
         for name, spec in builder.SOURCES.items()
         if "snapshot" in spec
     }
-    assert {"fns_wic", "fns_wic_states", "fns_school", "fns_nslp"} <= set(
-        snapshots
-    )
+    assert set(snapshots) == {"fns_wic_states", "fns_nslp", "irs_eitc_stats"}
     for name, spec in snapshots.items():
         data = (builder.SNAPSHOTS / spec["snapshot"]).read_bytes()
         if "passage" in spec:
@@ -639,7 +651,7 @@ def test_live_check_tells_a_changed_file_from_a_changed_figure(
     import pytest
 
     builder = _builder()
-    spec = builder.SOURCES["fns_wic"]
+    spec = builder.SOURCES["fns_wic_states"]
     snapshot = (builder.SNAPSHOTS / spec["snapshot"]).read_bytes()
     calls = []
 
@@ -651,11 +663,13 @@ def test_live_check_tells_a_changed_file_from_a_changed_figure(
     # A replaced publisher file is parsed and reported in live mode only, and
     # its provenance keeps the pinned checksum.
     drift = []
-    data, prov = builder._fetch("fns_wic", tmp_path, live=True, drift=drift)
-    assert drift == ["fns_wic"] and data == snapshot + b"x"
+    data, prov = builder._fetch(
+        "fns_wic_states", tmp_path, live=True, drift=drift
+    )
+    assert drift == ["fns_wic_states"] and data == snapshot + b"x"
     assert calls == [True]
     assert prov["sha256"] == spec["sha256"]
-    data, _ = builder._fetch("fns_wic", tmp_path)
+    data, _ = builder._fetch("fns_wic_states", tmp_path)
     assert data == snapshot
     # A source without a snapshot must still match its pin, live or not.
     with pytest.raises(SystemExit):
@@ -665,11 +679,11 @@ def test_live_check_tells_a_changed_file_from_a_changed_figure(
 
     def same_figures(cache, live, drift):
         assert live
-        drift.append("fns_wic")
+        drift.append("fns_wic_states")
         return committed
 
     def new_figure(cache, live, drift):
-        drift.append("fns_wic")
+        drift.append("fns_wic_states")
         bench = copy.deepcopy(committed)
         bench["rows"]["wic"]["value_dollars"] += 1e8
         return bench
@@ -678,9 +692,12 @@ def test_live_check_tells_a_changed_file_from_a_changed_figure(
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setattr(builder, "build", same_figures)
     builder.main()
-    assert "::warning::Publishers replaced fns_wic" in capsys.readouterr().out
+    assert (
+        "::warning::Publishers replaced fns_wic_states"
+        in capsys.readouterr().out
+    )
     monkeypatch.setattr(builder, "build", new_figure)
-    with pytest.raises(SystemExit, match="changed sources: fns_wic"):
+    with pytest.raises(SystemExit, match="changed sources: fns_wic_states"):
         builder.main()
     monkeypatch.setattr(sys, "argv", ["build", "--live"])
     with pytest.raises(SystemExit):
@@ -701,3 +718,185 @@ def test_live_reads_skip_the_download_cache(monkeypatch, tmp_path):
     )
     assert builder._get(url, tmp_path) == b"earlier download"
     assert builder._get(url, tmp_path, fresh=True) == b"current"
+
+
+def _manifest(filename: str, sha: str, url: str) -> bytes:
+    return (
+        "files:\n  2025:\n"
+        f"    filename: {filename}\n    sha256: {sha}\n    source_url: {url}\n"
+    ).encode()
+
+
+def test_chronicle_files_must_match_the_pin_and_live_reads_the_publisher(
+    monkeypatch, tmp_path
+):
+    import hashlib
+
+    import pytest
+
+    builder = _builder()
+    spec = builder.SOURCES["chronicle_wic"]
+    publisher = "https://www.fna.usda.gov/wisummary-11.xlsx"
+    pinned = b"the pinned workbook"
+    served = {"chronicle": pinned, "publisher": pinned + b" replaced"}
+    manifest_sha = {"value": spec["pin_sha256"]}
+    calls = []
+
+    def fake_get(url, cache, fresh=False):
+        calls.append((url, fresh))
+        if url.endswith("manifest.yaml"):
+            return _manifest(spec["file"], manifest_sha["value"], publisher)
+        return served["publisher" if url == publisher else "chronicle"]
+
+    monkeypatch.setattr(builder, "_get", fake_get)
+    monkeypatch.setitem(
+        builder.SOURCES,
+        "chronicle_wic",
+        {**spec, "pin_sha256": hashlib.sha256(pinned).hexdigest()},
+    )
+    manifest_sha["value"] = builder.SOURCES["chronicle_wic"]["pin_sha256"]
+    data, prov = builder._fetch("chronicle_wic", tmp_path)
+    assert data == pinned and prov["via"] == "PolicyEngine Chronicle"
+    assert prov["publisher_url"] == publisher
+    # Live: the publisher's current file, read fresh, flagged as drift.
+    drift = []
+    calls.clear()
+    data, prov = builder._fetch(
+        "chronicle_wic", tmp_path, live=True, drift=drift
+    )
+    assert data == served["publisher"] and drift == ["chronicle_wic"]
+    assert (publisher, True) in calls
+    assert prov["sha256"] == builder.SOURCES["chronicle_wic"]["pin_sha256"]
+    # A Chronicle source not marked live ignores --live.
+    assert not builder.SOURCES["chronicle_ssa_5j1"].get("live")
+    # A Chronicle commit whose manifest names another file fails. (An
+    # all-digit value would parse as a YAML integer and fail the format
+    # check first, so use valid hex that differs from the pin.)
+    manifest_sha["value"] = "f" * 64
+    with pytest.raises(SystemExit, match="Chronicle's manifest gives"):
+        builder._fetch("chronicle_wic", tmp_path)
+    # So does a Chronicle file that does not match its own manifest.
+    manifest_sha["value"] = builder.SOURCES["chronicle_wic"]["pin_sha256"]
+    served["chronicle"] = b"swapped"
+    with pytest.raises(SystemExit, match="does not match pinned"):
+        builder._fetch("chronicle_wic", tmp_path)
+
+
+def _sheet(name: str, rows: list[list]) -> bytes:
+    import io
+
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    wb.active.title = name
+    for r in rows:
+        wb.active.append(r)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _j1_workbook(builder, values: dict) -> bytes:
+    rows = [
+        ["5.J OASDI Current-Pay Benefits: Geographic Data"],
+        [
+            "Table 5.J1\u2014Estimated total annual benefits paid, by\xa0type "
+            "of benefit: By\xa0state or other area, 2024 (in millions "
+            "of\xa0dollars)"
+        ],
+        ["State or area", None, None, "Total, OASDI", "Retirement"],
+        [None, None, "All areas", values["All areas"], 1],
+    ]
+    rows += [[s, None, None, values[s], 1] for s in builder.STATES_AND_DC]
+    rows += [["Outlying areas"], ["Guam", None, None, 313, 230]]
+    rows += [
+        ["Totals do not necessarily equal the sum of rounded components."]
+    ]
+    return _sheet("5.J1", rows)
+
+
+def _j1_page(builder, values: dict) -> bytes:
+    cells = "".join(
+        f'<tr><th scope="row">{k}</th><td>{v:,}</td></tr>'
+        for k, v in values.items()
+    )
+    return (
+        "<table><caption>Table 5.J1\u2014Estimated total annual benefits paid, "
+        "by type of benefit: By state or other area, 2024</caption>"
+        '<tr><th scope="col">State or area</th><th scope="col">Total, OASDI</th>'
+        f"</tr>{cells}</table>"
+    ).encode()
+
+
+def test_oasdi_comes_from_the_workbook_and_must_match_the_web_page():
+    import pytest
+
+    builder = _builder()
+    values = {"All areas": 1_000, **{s: 10 for s in builder.STATES_AND_DC}}
+    book = _j1_workbook(builder, values)
+    all_areas, states = builder.ssa_5j1(book, _j1_page(builder, values))
+    assert all_areas == 1_000e6
+    assert states == 10e6 * len(builder.STATES_AND_DC)
+    other = {**values, "Wyoming": 11}
+    with pytest.raises(SystemExit, match="disagree on \\['Wyoming'\\]"):
+        builder.ssa_5j1(book, _j1_page(builder, other))
+    missing = {k: v for k, v in values.items() if k != "Alaska"}
+    with pytest.raises(SystemExit, match="missing rows"):
+        builder.ssa_5j1(
+            _j1_workbook(builder, {**values}), _j1_page(builder, missing)
+        )
+
+
+def test_ssi_comes_from_table_7b1_in_thousands():
+    import pytest
+
+    builder = _builder()
+    title = (
+        "Table 7.B1\u2014Number of recipients of federally administered "
+        "payments, December 2024, and total payment amounts for calendar year "
+        "2024, by eligibility category and state or other area"
+    )
+    head = [
+        "State or area",
+        None,
+        None,
+        "Number",
+        None,
+        None,
+        None,
+        "Total payments (thousands of dollars)\xa0a",
+    ]
+    sub = [None, None, None, "Total", "Aged", "Blind", "Disabled", "Total"]
+    body = [
+        [None, None, "All areas", 7, 1, 1, 5, 63_079_493],
+        ["Alabama", None, None, 1, 0, 0, 1, 1_150_120],
+        [
+            "a.",
+            "Totals do not necessarily equal the sum of rounded components.",
+        ],
+    ]
+    book = _sheet("7.B1", [["7.B SSI: State Data"], [title], head, sub, *body])
+    assert builder.parse_ssa_7b1(book) == 63_079_493_000
+    with pytest.raises(SystemExit, match="unexpected title"):
+        builder.parse_ssa_7b1(
+            _sheet(
+                "7.B1",
+                [
+                    ["x"],
+                    [
+                        title.replace("2024,", "2023,").replace(
+                            "year 2024", "year 2023"
+                        )
+                    ],
+                    head,
+                    sub,
+                    *body,
+                ],
+            )
+        )
+    with pytest.raises(SystemExit):
+        builder.parse_ssa_7b1(
+            _sheet(
+                "7.B1", [["x"], [title], head, [None] * 7 + ["Average"], *body]
+            )
+        )

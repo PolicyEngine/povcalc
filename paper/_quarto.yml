@@ -14,6 +14,12 @@ format:
     linestretch: 1.15
     number-sections: false
     colorlinks: true
+    # Table captions here run past one line, and caption's single-line
+    # check measures each caption as one box, which overflows TeX's
+    # maximum dimension for Table 7's caption. Skip the check.
+    include-in-header:
+      text: |
+        \AtBeginDocument{\ifdefined\captionsetup\captionsetup{singlelinecheck=false}\fi}
 
 execute:
   enabled: false
