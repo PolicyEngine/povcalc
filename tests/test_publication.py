@@ -29,6 +29,7 @@ from povcalc.engine import (
     legacy_overlay_label,
     load_cached_overlays,
 )
+from povcalc.export import build_web_unit_bundle
 from povcalc.pe_diagnostics import DISCLOSURES
 from povcalc.pe_inputs import (
     INPUT_DIAGNOSTIC_KEYS,
@@ -282,6 +283,132 @@ def test_check_and_run_stop_on_pins_before_importing_policyengine(
         mod.main(argv)
     assert "policyengine_us" not in sys.modules
     assert not (tmp_path / "staging").exists()
+
+
+def installed_packages(site: Path) -> dict:
+    """Stand-in policyengine-us and policyengine-core installs in ``site``,
+    as (module, distribution) pairs; nothing imports PolicyEngine."""
+    import types
+    from pathlib import PurePosixPath
+
+    out = {}
+    for package, dist_name in (
+        ("policyengine_us", "policyengine-us"),
+        ("policyengine_core", "policyengine-core"),
+    ):
+        init = site / package / "__init__.py"
+        init.parent.mkdir(parents=True, exist_ok=True)
+        init.write_text("")
+        module = types.ModuleType(package)
+        module.__file__ = str(init)
+        dist = types.SimpleNamespace(
+            files=[PurePosixPath(f"{package}/__init__.py")],
+            locate_file=lambda rel, site=site: site / str(rel),
+        )
+        out[dist_name] = (module, dist)
+    return out
+
+
+def test_require_imported_pins_checks_where_policyengine_was_imported(
+    mod, tmp_path
+):
+    """require_pins reads metadata only; a checkout earlier on sys.path
+    (PYTHONPATH) would run its own code under the pinned version, so the
+    imported files must be the ones the distributions installed."""
+    site = tmp_path / "site-packages"
+    pkgs = installed_packages(site)
+    modules = {m.__name__: m for m, _ in pkgs.values()}
+    dists = {name: d for name, (_, d) in pkgs.items()}
+    folders = mod.require_imported_pins(modules, dists.__getitem__)
+    assert folders == {
+        "policyengine_us": str((site / "policyengine_us").resolve()),
+        "policyengine_core": str((site / "policyengine_core").resolve()),
+    }
+
+    # policyengine_us imported from a checkout on PYTHONPATH.
+    checkout = tmp_path / "checkout" / "policyengine_us" / "__init__.py"
+    checkout.parent.mkdir(parents=True)
+    checkout.write_text("")
+    shadow = type(modules["policyengine_us"])("policyengine_us")
+    shadow.__file__ = str(checkout)
+    with pytest.raises(SystemExit, match="imported from .*checkout"):
+        mod.require_imported_pins(
+            {**modules, "policyengine_us": shadow}, dists.__getitem__
+        )
+
+    # A distribution whose RECORD does not list the package, a package
+    # not imported, and a distribution not installed.
+    bare = dict(dists)
+    bare["policyengine-core"] = type(dists["policyengine-core"])(
+        files=[], locate_file=dists["policyengine-core"].locate_file
+    )
+    with pytest.raises(SystemExit, match="RECORD does not list"):
+        mod.require_imported_pins(modules, bare.__getitem__)
+    with pytest.raises(SystemExit, match="not imported from a file"):
+        mod.require_imported_pins(
+            {"policyengine_us": modules["policyengine_us"]},
+            dists.__getitem__,
+        )
+
+    def missing(name):
+        raise mod.importlib.metadata.PackageNotFoundError(name)
+
+    with pytest.raises(SystemExit, match="not installed"):
+        mod.require_imported_pins(modules, missing)
+
+
+@pytest.mark.parametrize("cmd", ["check", "run", "preflight"])
+def test_commands_stop_when_policyengine_is_imported_from_elsewhere(
+    mod, monkeypatch, tmp_path, cmd
+):
+    """check, run and preflight check the imported files right after the
+    import, before reading SOI shares or CPS ASEC."""
+    import types
+
+    site = tmp_path / "site-packages"
+    pkgs = installed_packages(site)
+    checkout = tmp_path / "checkout" / "policyengine_us" / "__init__.py"
+    checkout.parent.mkdir(parents=True)
+    checkout.write_text("")
+    shadow = types.ModuleType("policyengine_us")
+    shadow.__file__ = str(checkout)
+    system_stub = types.ModuleType("policyengine_us.system")
+    system_stub.system = object()
+    monkeypatch.setitem(sys.modules, "policyengine_us", shadow)
+    monkeypatch.setitem(sys.modules, "policyengine_us.system", system_stub)
+    monkeypatch.setitem(
+        sys.modules, "policyengine_core", pkgs["policyengine-core"][0]
+    )
+    pinned = {
+        "policyengine_us": mod.PE_US_PIN,
+        "policyengine_core": mod.PE_CORE_PIN,
+    }
+    monkeypatch.setattr(mod, "installed_pe_versions", lambda: pinned)
+    monkeypatch.setattr(mod, "_direct_url", lambda dist: None)
+    monkeypatch.setattr(mod, "_distribution", lambda name: pkgs[name][1])
+    monkeypatch.setattr(
+        mod,
+        "povcalc_commit",
+        lambda allow_dirty=False: {
+            "povcalc_commit": COMMIT,
+            "povcalc_dirty": False,
+            "povcalc_dirty_sha256": None,
+        },
+    )
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("read SOI shares before checking imports")
+
+    monkeypatch.setattr(mod, "soi_series", must_not_run)
+    argv = [cmd, "--year", "2024"]
+    if cmd == "run":
+        argv += ["--out-dir", str(tmp_path)]
+    if cmd == "preflight":
+        argv += ["--out", str(tmp_path / "verdict.json")]
+    with pytest.raises(SystemExit, match="not the pinned installs"):
+        mod.main(argv)
+    assert not (tmp_path / "staging").exists()
+    assert not (tmp_path / "verdict.json").exists()
 
 
 def fake_git(clean: bool, diff: bytes = b"", untracked: str = ""):
@@ -757,6 +884,136 @@ def test_legacy_needs_every_flat_file_to_match_its_recorded_sha256(
     assert not load_cached_overlays(2024).policyengine["recognized"]
 
 
+def test_implicit_loads_refuse_flat_overlays_of_unknown_build(mod, cache):
+    """evaluate_measure and build_web_unit_bundle read the cache when they
+    get no overlays. They use recognized legacy files, but refuse flat
+    files of unknown build (for example one an older overlay script wrote
+    into the cache) unless the caller passes them as overlays."""
+    from povcalc.spec import PovertyMeasure
+
+    n = len(cache["keys"])
+    known = engine.implicit_cached_overlays(2024, n)
+    assert {"policyengine_tax", "policyengine_transfer", "taxsim"} <= set(
+        known
+    )
+    # Frames without one row per person are left out, as before.
+    assert engine.implicit_cached_overlays(2024, n + 1) == {}
+
+    write_gz(
+        overlay(mod, "transfer", cache["keys"], scale=5),
+        cache["root"] / "policyengine_transfer_2024.csv.gz",
+    )
+    with pytest.raises(ValueError, match="no known build"):
+        engine.implicit_cached_overlays(2024, n)
+    # A TAXSIM request does not use the PolicyEngine US files.
+    taxsim = engine.implicit_cached_overlays(
+        2024, n, keys=("taxsim_tax", "taxsim")
+    )
+    assert "taxsim" in taxsim
+
+    df = cache["keys"].assign(reference_year=2024)
+    ctx = {
+        k: np.zeros(n) for k in ("ss", "ssi", "tanf", "ui", "wc", "csp_rec")
+    }
+    transfers = PovertyMeasure.from_preset(
+        "spm", transfer_source="policyengine"
+    )
+    taxes = PovertyMeasure.from_preset("spm", tax_model="policyengine")
+    with pytest.raises(ValueError, match="no known build"):
+        engine._resolve_transfer_vectors(df, transfers, ctx, None)
+    with pytest.raises(ValueError, match="no known build"):
+        engine._resolve_tax_vectors(df, taxes, ctx, None)
+    with pytest.raises(ValueError, match="no known build"):
+        build_web_unit_bundle(df)
+
+
+def legacy_year(mod, keys, overlay_keys, recognized: bool):
+    """One year's legacy flat overlays as load_cached_overlays returns
+    them; recognition is per year, as legacy_overlay_provenance gives it."""
+    frames = {
+        k: overlay(mod, "tax" if k == "policyengine_tax" else "transfer", keys)
+        for k in overlay_keys
+    }
+    prov = {
+        "status": "legacy",
+        "recognized": recognized,
+        "sha256": {k: hashlib.sha256(k.encode()).hexdigest() for k in frames},
+    }
+    if recognized:
+        prov.update(
+            label=legacy_overlay_label(LEGACY_BUILD),
+            transfer_takeup=engine.LEGACY_TRANSFER_TAKEUP,
+            transfer_mode=engine.LEGACY_TRANSFER_MODE,
+            school_meals_scope=engine.LEGACY_SCHOOL_MEALS_SCOPE,
+        )
+    else:
+        prov.update(label=None, note="no match, so their build is unknown")
+    return CachedOverlays(frames, prov)
+
+
+def test_unpublished_legacy_record_needs_every_year_recognized(mod, art):
+    """A run over several years labels legacy overlays only when every
+    year's flat files are recognized, and takes take-up and school meals
+    from the years with a transfer overlay, never from the first year
+    (2021 has a tax overlay only)."""
+    keys = cps_keys()
+    tax, both = (
+        ["policyengine_tax"],
+        [
+            "policyengine_tax",
+            "policyengine_transfer",
+        ],
+    )
+    mixed = {
+        2021: legacy_year(mod, keys, tax, True),
+        2024: legacy_year(mod, keys, both, False),
+    }
+    record = art.overlay_publication(mixed, LEGACY_BUILD, allow_missing=True)
+    read = record["overlays_read"]
+    assert read["recognized"] is False and read["label"] is None
+    assert read["unrecognized_years"] == [2024]
+    assert read["transfer_takeup"] is None
+    assert read["transfer_mode"] is None
+    assert read["school_meals_scope"] is None
+    assert "full take-up" not in json.dumps(record)
+    assert any("[2024]" in p for p in record["problems"])
+    with pytest.raises(ValueError, match="build is unknown"):
+        art.overlay_publication(mixed, LEGACY_BUILD)
+
+    # Every year recognized: the legacy label and the transfer years'
+    # take-up and school meals.
+    good = {
+        2021: legacy_year(mod, keys, tax, True),
+        2024: legacy_year(mod, keys, both, True),
+    }
+    record = art.overlay_publication(good, LEGACY_BUILD)
+    assert record["recognized"] is True
+    assert record["label"] == legacy_overlay_label(LEGACY_BUILD)
+    assert record["unrecognized_years"] == []
+    assert record["transfer_mode"] == engine.LEGACY_TRANSFER_MODE
+    assert record["school_meals_scope"] == engine.LEGACY_SCHOOL_MEALS_SCOPE
+
+    # An unrecognized tax-only year leaves the transfer years' labels.
+    record = art.overlay_publication(
+        {
+            2021: legacy_year(mod, keys, tax, False),
+            2024: legacy_year(mod, keys, both, True),
+        },
+        LEGACY_BUILD,
+        allow_missing=True,
+    )["overlays_read"]
+    assert record["recognized"] is False and record["label"] is None
+    assert record["transfer_mode"] == engine.LEGACY_TRANSFER_MODE
+
+    # Tax overlays only: no transfer take-up to state.
+    record = art.overlay_publication(
+        {2021: legacy_year(mod, keys, tax, True)}, LEGACY_BUILD
+    )
+    assert record["recognized"] is True
+    assert record["transfer_mode"] is None
+    assert record["transfer_takeup"] is None
+
+
 def test_the_committed_build_record_lists_the_seven_legacy_files():
     """povcalc/data/policyengine_us_build.json names today's legacy set:
     tax 2021-2025 and transfer 2024-2025, one SHA-256 each."""
@@ -991,20 +1248,35 @@ def test_build_all_artifacts_refuses_unlisted_or_mismatched_files(
     final = publish(mod, cache)
     tax = final / "policyengine_tax_2024.csv.gz"
 
-    # A file whose bytes differ from its manifest SHA-256.
+    # A file whose bytes differ from its manifest SHA-256 fails when read,
+    # so neither build_all_artifacts nor a library caller can use it.
     original = tax.read_bytes()
     frame = pd.read_csv(tax)
     frame.loc[0, "eitc"] += 1
     write_gz(frame, tax)
     with pytest.raises(ValueError, match="manifest SHA-256"):
-        art.validate_year_overlays(load_cached_overlays(2024), 2024)
+        load_cached_overlays(2024)
     with pytest.raises(ValueError, match="manifest SHA-256"):
-        art.validate_year_overlays(
-            load_cached_overlays(2024), 2024, allow_missing=True
-        )
+        engine.implicit_cached_overlays(2024, len(cache["keys"]))
     tax.write_bytes(original)
     good = load_cached_overlays(2024)
     assert art.validate_year_overlays(good, 2024) == []
+    implicit = engine.implicit_cached_overlays(2024, len(cache["keys"]))
+    assert {"policyengine_tax", "policyengine_transfer"} <= set(implicit)
+    # validate_year_overlays still checks the hashes it is handed.
+    forged = CachedOverlays(
+        good,
+        {
+            **good.policyengine,
+            "sha256": {
+                **good.policyengine["sha256"],
+                "policyengine_tax": "0" * 64,
+            },
+        },
+    )
+    for allow in (False, True):
+        with pytest.raises(ValueError, match="manifest SHA-256"):
+            art.validate_year_overlays(forged, 2024, allow_missing=allow)
 
     # A set whose runs read another CPS ASEC zip than povcalc reads now
     # (for example after a corrected Census re-release) is refused, even

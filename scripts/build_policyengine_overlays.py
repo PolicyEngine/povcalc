@@ -81,9 +81,13 @@ transfer run's diagnostics and in the manifest's ``disclosures``):
 - A PAW_TYP 3 amount (TANF and other assistance) counts wholly as TANF,
   and PolicyEngine US's TANF replaces it.
 - Other assistance only (PAW_TYP 2) stays in SPM resources and enters
-  PolicyEngine US as ``general_assistance``; where PolicyEngine US also
-  computes a state or county cash grant, SNAP can count a reporter's grant
-  twice.
+  PolicyEngine US as ``general_assistance``. PolicyEngine US also
+  computes some state and county cash grants itself (the formula grants
+  in ``gov.usda.snap.income.sources.unearned_spm_unit``) for every unit
+  it finds eligible, whatever the unit reported, and counts them in SNAP,
+  but the overlay never adds them to SPM resources. So such a grant can
+  lower SNAP for a unit that reported no other assistance, and SNAP can
+  count a reporter's grant twice.
 - CPS reports WIC receipt only for adult women; a child under the WIC
   child age limit in an SPM unit with SPM_WICVAL > 0 is assumed enrolled.
 - CPS does not identify designated Roth 401(k) or 403(b) accounts, so
@@ -104,7 +108,10 @@ Publication is bound to a complete, verified run:
 - Pins. ``check``, ``run`` and ``preflight`` stop before simulating
   unless the installed policyengine-us and policyengine-core are
   ``PE_US_PIN`` and ``PE_CORE_PIN``, installed from a package index
-  rather than a local or editable checkout.
+  rather than a local or editable checkout (``require_pins``), and,
+  right after the import, unless both packages were imported from those
+  installs rather than from another copy on sys.path, such as a checkout
+  on PYTHONPATH (``require_imported_pins``).
 - Binding. Each run of one kind (tax or transfer) has a binding: the
   reference year, take-up mode, kind, the CPS ASEC zip's SHA-256, the
   povcalc commit (``run`` stops if povcalc/ or scripts/ has uncommitted
@@ -440,6 +447,62 @@ def require_pins(
     if problems:
         raise SystemExit("PolicyEngine pins not met: " + "; ".join(problems))
     return versions
+
+
+def _distribution(name: str):
+    """The installed distribution ``name`` (tests swap in stand-ins)."""
+    return importlib.metadata.distribution(name)
+
+
+def require_imported_pins(
+    modules: Optional[Mapping] = None,
+    distribution_of: Optional[Callable] = None,
+) -> Dict[str, str]:
+    """Stop unless the imported PolicyEngine packages are the pinned installs.
+
+    ``require_pins`` reads package metadata, but ``import`` follows
+    sys.path, so a checkout on PYTHONPATH could run other code (and
+    ``soi_series`` read other YAML) under the pinned version. Call this
+    right after importing PolicyEngine US: each package's ``__init__.py``
+    must be the file its distribution's RECORD lists, at that
+    distribution's location. Returns each package's resolved folder for
+    the caller to print; nothing records it, so run ids stay the same on
+    every machine.
+    """
+    modules = sys.modules if modules is None else modules
+    distribution_of = distribution_of or _distribution
+    problems: List[str] = []
+    folders: Dict[str, str] = {}
+    for package, (dist_name, _) in PE_DISTRIBUTIONS.items():
+        module = modules.get(package)
+        loaded = getattr(module, "__file__", None)
+        if not loaded:
+            problems.append(f"{package} is not imported from a file")
+            continue
+        loaded_path = Path(loaded).resolve()
+        folders[package] = str(loaded_path.parent)
+        try:
+            dist = distribution_of(dist_name)
+        except importlib.metadata.PackageNotFoundError:
+            problems.append(f"{dist_name} is not installed")
+            continue
+        init = f"{package}/__init__.py"
+        listed = {str(f).replace("\\", "/") for f in (dist.files or ())}
+        if init not in listed:
+            problems.append(f"{dist_name}'s RECORD does not list {init}")
+            continue
+        installed = Path(dist.locate_file(init)).resolve()
+        if loaded_path != installed:
+            problems.append(
+                f"{package} was imported from {loaded_path.parent}, not "
+                f"from {dist_name}'s install at {installed.parent}"
+            )
+    if problems:
+        raise SystemExit(
+            "PolicyEngine imports are not the pinned installs: "
+            + "; ".join(problems)
+        )
+    return folders
 
 
 def _git(*args: str) -> str:
@@ -1657,6 +1720,7 @@ def cmd_check(args) -> None:
     versions = require_pins()
     from policyengine_us.system import system
 
+    imported_from = require_imported_pins()
     shares = soi_shares(soi_series(), args.year, source=soi_source())
     wic_age = wic_child_age_limit(system.parameters, args.year)
     school_meals = check_school_breakfast_reform(
@@ -1680,6 +1744,7 @@ def cmd_check(args) -> None:
             {
                 "year": args.year,
                 "pins": versions,
+                "imported_from": imported_from,
                 "soi_shares": shares,
                 "wic_child_age_limit": wic_age,
                 "school_meals_reform": school_meals,
@@ -1703,6 +1768,7 @@ def cmd_run(args) -> None:
     commit = povcalc_commit(allow_dirty=args.allow_dirty)
     from policyengine_us.system import system
 
+    require_imported_pins()
     year, part, takeup = args.year, args.part, args.takeup
     kinds = kinds_for(part, year, takeup)
     if not kinds:
@@ -1967,6 +2033,7 @@ def cmd_preflight(args) -> None:
     require_pins()
     from policyengine_us.system import system
 
+    require_imported_pins()
     t0 = time.time()
     shares = soi_shares(soi_series(), year, source=soi_source())
     wic_age = wic_child_age_limit(system.parameters, year)

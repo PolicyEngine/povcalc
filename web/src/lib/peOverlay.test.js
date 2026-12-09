@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   peOverlayInfo,
+  peSnapShelter,
   peTaxSplits,
   peTransferChipLabel,
   peTransferConcept,
@@ -44,6 +45,7 @@ const allLabels = (versions) => {
     peTransferMethod(info, "2.184.2"),
     peTransferNoteDetail(info),
     peTaxSplits(info),
+    peSnapShelter(info),
   ].join("\n");
 };
 
@@ -56,6 +58,9 @@ test("a reported-receipt published set never reads as full take-up", () => {
   assert.match(text, /PAW_TYP 2/);
   assert.match(text, /IRS SOI shares/);
   assert.doesNotMatch(text, /90\/10/);
+  // The pinned build limits the utility allowance in always-SUA states to
+  // units with an elderly or disabled member from July 4, 2025.
+  assert.match(peSnapShelter(peOverlayInfo(PUBLISHED)), /from July 4, 2025, only to units with an elderly or disabled member/);
 });
 
 test("legacy and pre-record summaries read as full take-up, breakfast and lunch", () => {
@@ -65,6 +70,9 @@ test("legacy and pre-record summaries read as full take-up, breakfast and lunch"
     assert.match(text, /school breakfast and lunch/);
     assert.match(text, /90\/10/);
     assert.doesNotMatch(text, /reported receipt/);
+    // The legacy build predates the elderly or disabled rule.
+    assert.match(peSnapShelter(peOverlayInfo(versions)), /only in states that always grant it$/);
+    assert.doesNotMatch(text, /elderly or disabled/);
   }
 });
 
@@ -89,14 +97,17 @@ test("unpublished and unrecognized overlays claim no mode", () => {
   assert.match(text, /take-up not recorded/);
   assert.match(text, /school meal scope not recorded/);
   assert.match(text, /income splits not recorded/);
-  assert.doesNotMatch(text, /full take-up|reported receipt|90\/10/);
+  assert.match(text, /do not record where PolicyEngine US grants it/);
+  assert.doesNotMatch(text, /full take-up|reported receipt|90\/10|elderly or disabled|always grant it/);
 });
 
-test("components take PolicyEngine US take-up, meal and split text from peOverlay.js", () => {
+test("components take PolicyEngine US take-up, meal, split and shelter text from peOverlay.js", () => {
   for (const rel of ["../App.jsx", "../components/Wizard.jsx"]) {
     const src = readFileSync(new URL(rel, import.meta.url), "utf8");
     assert.doesNotMatch(src, /full take-up/, rel);
     assert.doesNotMatch(src, /90\/10/, rel);
+    assert.doesNotMatch(src, /always-SUA|counts only the utility allowance|utility allowance in/, rel);
     assert.match(src, /peOverlayInfo\(/, rel);
+    assert.match(src, /peSnapShelter\(peInfo\)/, rel);
   }
 });

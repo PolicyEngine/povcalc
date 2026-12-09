@@ -50,10 +50,13 @@ counts as TANF. Other assistance only (PAW_VAL with PAW_TYP 2: general,
 emergency or refugee cash assistance and the like) enters PolicyEngine US
 as reported ``general_assistance`` income in both take-up modes, so its
 SNAP, school meal and WIC income tests count the same income that SPM
-resources keep. Where PolicyEngine US also computes a state or county
-cash grant itself (the grants in
-``gov.usda.snap.income.sources.unearned_spm_unit``), SNAP can count a
-reporter's grant twice when it finds the unit eligible for that grant.
+resources keep. PolicyEngine US also computes some state and county cash
+grants itself (the formula grants in
+``gov.usda.snap.income.sources.unearned_spm_unit``) for every unit it
+finds eligible, whatever the unit reported, and counts them in SNAP; the
+overlay never adds them to SPM resources. So such a grant can lower SNAP
+for a unit that reported no other assistance, and SNAP can count a
+reporter's grant twice.
 Medicaid enrollment is CAID == 1; MCAID also counts CHIP
 and other means-tested coverage. CPS reports WIC receipt (WICYN) only for
 adult women, so a child under PolicyEngine US's WIC child age limit

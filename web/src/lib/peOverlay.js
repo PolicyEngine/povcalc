@@ -1,9 +1,9 @@
 // Labels for the PolicyEngine US overlays, read from summary.json's
 // versions.policyengine_overlays (scripts/build_all_artifacts.py writes it
 // from the published overlay manifest, or from the legacy record before the
-// first publish). The site states the take-up mode, school meal scope and
-// income splits of the overlays its numbers come from, so no component may
-// type them.
+// first publish). The site states the take-up mode, school meal scope,
+// income splits and SNAP shelter rule of the overlays its numbers come from,
+// so no component may type them.
 
 const TAKEUP_SHORT = {
   reported: "reported receipt",
@@ -28,6 +28,21 @@ const SOI_SPLITS =
 
 const PROGRAMS = "SNAP, SSI, TANF, WIC and school meals";
 
+// The SNAP shelter deduction the transfer overlays give. No overlay maps rent
+// or utility costs, so the deduction is at most the standard utility
+// allowance, which PolicyEngine US gives only in states that always grant
+// it. The build a published set pins (policyengine-us 2.184.2) also limits
+// that allowance, from July 4, 2025, to units with an elderly or disabled
+// member (P.L. 119-21 section 10103; the snap_shelter_utilities_only
+// disclosure in povcalc/pe_diagnostics.py). The legacy build
+// (1.822.5 + cae6fc2) predates that rule.
+const LEGACY_SHELTER =
+  "the SNAP shelter deduction counts only the standard utility allowance, which PolicyEngine US gives only in states that always grant it";
+const PUBLISHED_SHELTER =
+  "the SNAP shelter deduction counts only the standard utility allowance, which PolicyEngine US gives only in states that always grant it and, from July 4, 2025, only to units with an elderly or disabled member";
+const UNKNOWN_SHELTER =
+  "the SNAP shelter deduction counts at most the standard utility allowance (these overlays do not record where PolicyEngine US grants it)";
+
 export function peOverlayInfo(versions) {
   const raw = versions?.policyengine_overlays;
   const unpublished = raw?.status === "unpublished";
@@ -45,6 +60,9 @@ export function peOverlayInfo(versions) {
     // Published sets keep CPS other assistance (PAW_TYP 2) in resources;
     // the legacy overlays replaced all of it.
     keepsOtherAssistance: rec.status === "published",
+    // The shelter rule follows the transfer overlays' build, known only
+    // when their take-up mode is recorded.
+    shelter: !mode ? UNKNOWN_SHELTER : rec.status === "published" ? PUBLISHED_SHELTER : rec.status === "legacy" ? LEGACY_SHELTER : UNKNOWN_SHELTER,
   };
 }
 
@@ -106,4 +124,9 @@ export function peTransferNoteDetail(info) {
 // How the PolicyEngine US tax overlay splits CPS income.
 export function peTaxSplits(info) {
   return info.splits;
+}
+
+// "...overlays pass $0 rent and $0 assets, so <this clause>, and..."
+export function peSnapShelter(info) {
+  return info.shelter;
 }

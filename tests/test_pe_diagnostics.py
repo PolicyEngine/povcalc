@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 import povcalc.pe_diagnostics as diag
+import povcalc.pe_inputs as pe_inputs
 from povcalc.engine import CachedOverlays
 from povcalc.pe_diagnostics import (
     DISCLOSURES,
@@ -367,6 +368,11 @@ def test_disclosures_cover_the_d9_list():
     ga = DISCLOSURES["general_assistance"]
     assert "PAW_TYP 2" in ga and "general_assistance" in ga
     assert "sources.unearned_spm_unit" in ga and "twice" in ga
+    # Both directions: a grant PolicyEngine US computes for a unit that
+    # reported none lowers its SNAP, and never reaches resources.
+    assert "never adds them to SPM resources" in ga
+    assert "reported no other assistance" in ga and "lower" in ga
+    assert "both take-up modes" in ga
     assert "general_assistance" in DISCLOSURES["tanf_paw_typ_3"]
     assert (
         "gov.usda.school_meals.amount.sbp"
@@ -387,9 +393,36 @@ def test_disclosures_cover_the_d9_list():
             "PAW_TYP 2",
             "WIC",
             "designated Roth 401(k)",
+            "lower SNAP for a unit that reported",
         ):
             assert phrase in doc, phrase
         assert "counts only the utility allowance" not in doc
+    inputs_doc = " ".join(pe_inputs.__doc__.split())
+    assert "lower SNAP for a unit that reported" in inputs_doc
+    assert "never adds them to SPM resources" in inputs_doc
+
+
+def test_web_snap_shelter_text_follows_the_overlays():
+    """App.jsx and Wizard.jsx take the SNAP shelter clause from
+    peOverlay.js, whose published-set clause states the pinned rule that
+    the snap_shelter_utilities_only disclosure states."""
+    web = REPO / "web" / "src"
+    for path in (web / "App.jsx", web / "components" / "Wizard.jsx"):
+        src = path.read_text(encoding="utf-8")
+        assert "always-SUA" not in src, path
+        assert "counts only the utility allowance" not in src, path
+        assert "peSnapShelter(peInfo)" in src, path
+    lib = (web / "lib" / "peOverlay.js").read_text(encoding="utf-8")
+    published = lib[lib.index("const PUBLISHED_SHELTER") :].split(";")[0]
+    legacy = lib[lib.index("const LEGACY_SHELTER") :].split(";")[0]
+    shelter = DISCLOSURES["snap_shelter_utilities_only"]
+    for phrase in (
+        "always grant it",
+        "July 4, 2025",
+        "elderly or disabled member",
+    ):
+        assert phrase in published and phrase in shelter, phrase
+    assert "always grant it" in legacy and "elderly" not in legacy
 
 
 def test_transfer_checks_record_participation_and_disclosures(mod):

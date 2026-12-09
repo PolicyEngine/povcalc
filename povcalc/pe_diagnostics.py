@@ -45,7 +45,10 @@ except for the standard utility allowance in states that always grant it
 (from July 4, 2025 only to units with an elderly or disabled member);
 school meals are lunch only, with Census's remaining scope differences; a
 PAW_TYP 3 amount counts wholly as TANF; other assistance (PAW_TYP 2)
-stays in resources and enters PolicyEngine US as general assistance;
+stays in resources and enters PolicyEngine US as general assistance,
+while state and county grants that PolicyEngine US computes itself count
+in its SNAP but never reach resources (they can lower SNAP for a unit
+that reported none, or count a reporter's grant twice);
 children under the WIC age limit in a WIC-reporting unit are assumed
 enrolled; designated Roth 401(k) and 403(b) distributions count as
 taxable.
@@ -174,12 +177,19 @@ DISCLOSURES: Dict[str, str] = {
     ),
     "general_assistance": (
         INPUT_NOTES["general_assistance"]
-        + " Where PolicyEngine US also computes a state or county cash "
-        "grant itself (the grants listed in "
-        "gov.usda.snap.income.sources.unearned_spm_unit, such as DC GAC, "
-        "Massachusetts EAEDC, Washington SFA and California county general "
-        "assistance), SNAP can count a reporter's grant twice when "
-        "PolicyEngine US finds the unit eligible for that grant."
+        + " PolicyEngine US also computes some state and county cash "
+        "grants itself: the formula grants listed in "
+        "gov.usda.snap.income.sources.unearned_spm_unit, such as DC GAC "
+        "and POWER, Massachusetts EAEDC, Washington SFA, Los Angeles "
+        "General Relief and other California county general assistance. "
+        "In both take-up modes it pays them to every unit it finds "
+        "eligible, whatever the unit reported, and counts them as SNAP "
+        "unearned income, but the overlay never adds them to SPM "
+        "resources. So for a unit that reported no other assistance, a "
+        "modeled grant can lower PolicyEngine US's SNAP while resources "
+        "hold no grant; for a unit that reported other assistance, SNAP "
+        "can count its grant twice, once as general_assistance and once "
+        "as the modeled grant."
     ),
     "wic_children": INPUT_NOTES["wic_receipt"],
     "designated_roth": INPUT_NOTES["designated_roth"],

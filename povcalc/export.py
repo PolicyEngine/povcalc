@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
-from .engine import _align_and_sum_overlay, load_cached_overlays
+from .engine import _align_and_sum_overlay, implicit_cached_overlays
 from .reference import (
     inflation_factor,
     load_ce_components,
@@ -477,11 +477,9 @@ def build_web_unit_bundle(
     """Pack unit-level columnar arrays (incl. TAXSIM & PolicyEngine overlays)."""
     ref_year = int(df["reference_year"].iloc[0])
     if overlays is None:
-        ov = {
-            k: v
-            for k, v in load_cached_overlays(ref_year).items()
-            if len(v) == len(df)
-        }
+        # Frames with one row per person; PolicyEngine US ones of unknown
+        # build fail (implicit_cached_overlays).
+        ov = implicit_cached_overlays(ref_year, len(df))
     else:
         ov = dict(overlays)
 

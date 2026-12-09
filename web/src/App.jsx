@@ -25,6 +25,7 @@ import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmark
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
 import {
   peOverlayInfo,
+  peSnapShelter,
   peTaxSplits,
   peTransferConcept,
   peTransferMethod,
@@ -1359,7 +1360,7 @@ export default function App() {
                     <InfoTip
                       title="Transfer valuation & take-up source"
                       concept={`Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or ${peTransferConcept(peInfo)}.`}
-                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. ${peTransferMethod(peInfo, versions.policyengine_us)}; it keeps CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
+                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. ${peTransferMethod(peInfo, versions.policyengine_us)}; it keeps CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so ${peSnapShelter(peInfo)}, and every unit passes the SSI resource test.`}
                     />
                   </label>
                   <PeSelect
@@ -1392,9 +1393,8 @@ export default function App() {
                     Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
                     <code>policyengine-us v{versions.policyengine_us}</code>{" "}
                     ({peTransferNoteDetail(peInfo)}; CPS
-                    ASEC omits rent &amp; assets, so the SNAP shelter deduction counts only the
-                    utility allowance in always-SUA states, and every unit passes the SSI resource
-                    test; keeps CPS housing, LIHEAP &amp; ACP).
+                    ASEC omits rent &amp; assets, so {peSnapShelter(peInfo)}, and every unit
+                    passes the SSI resource test; keeps CPS housing, LIHEAP &amp; ACP).
                   </p>
                 )}
                   </>

@@ -275,10 +275,11 @@ def load_cached_overlays(
 
     TAXSIM overlays are flat files in the cache. With no ``cache_dir``,
     PolicyEngine US overlays come from the published set that the cache's
-    CURRENT pointer names, and only the files its manifest lists. With no
-    pointer they come from flat files, labelled legacy (see
-    ``CachedOverlays``). A ``cache_dir`` the caller names is read as flat
-    files only, so an old set kept there stays readable.
+    CURRENT pointer names, and only the files its manifest lists; a file
+    whose SHA-256 differs from its manifest entry fails. With no pointer
+    they come from flat files, labelled legacy (see ``CachedOverlays``).
+    A ``cache_dir`` the caller names is read as flat files only, so an old
+    set kept there stays readable.
     """
     explicit = cache_dir is not None
     base = Path(cache_dir) if explicit else default_overlay_cache_dir()
@@ -295,6 +296,12 @@ def load_cached_overlays(
         for key, name in names.items():
             if name in listed:
                 frames[key], sha[key] = _read_overlay_csv(folder / name)
+                want = (listed[name] or {}).get("sha256")
+                if sha[key] != want:
+                    raise ValueError(
+                        f"{folder / name} does not match its manifest "
+                        f"SHA-256 (read {sha[key]}, manifest {want})"
+                    )
         return CachedOverlays(frames, {**published, "sha256": sha})
     for key, name in names.items():
         if (base / name).exists():
@@ -308,6 +315,39 @@ def load_cached_overlays(
     else:
         prov = {"status": "none"}
     return CachedOverlays(frames, {**prov, "sha256": sha})
+
+
+def implicit_cached_overlays(
+    reference_year: int,
+    n_persons: int,
+    keys: Optional[Sequence[str]] = None,
+) -> Dict[str, pd.DataFrame]:
+    """The cached overlays a caller that passed none may use.
+
+    ``evaluate_measure`` and ``build_web_unit_bundle`` read the cache when
+    they get no ``overlays``. They keep only frames with one row per
+    person (``n_persons``). A kept PolicyEngine US frame among ``keys``
+    (every kept frame when ``keys`` is None) must come from the published
+    set (``load_cached_overlays`` checks its SHA-256) or from legacy flat
+    files that policyengine_us_build.json describes. Flat files of unknown
+    build fail here; a caller can still pass them as ``overlays`` itself.
+    """
+    cached = load_cached_overlays(reference_year)
+    kept = {k: v for k, v in cached.items() if len(v) == n_persons}
+    pe = cached.policyengine
+    known = pe.get("status") == "published" or (
+        pe.get("status") == "legacy" and bool(pe.get("recognized"))
+    )
+    wanted = kept if keys is None else keys
+    used = sorted(k for k in wanted if k in kept and k in PE_OVERLAY_KINDS)
+    if used and not known:
+        why = pe.get("note") or f"their status is {pe.get('status')!r}"
+        raise ValueError(
+            f"RY{reference_year} cached PolicyEngine US overlays {used} in "
+            f"{default_overlay_cache_dir()} have no known build ({why}). "
+            "Pass them as overlays= to use them anyway."
+        )
+    return kept
 
 
 def _weighted_rate(poor: np.ndarray, weights: np.ndarray) -> float:
@@ -619,12 +659,14 @@ def _resolve_tax_vectors(
         if ov_df is None:
             ov_df = overlays.get(spec.tax_model)
     else:
-        cached = load_cached_overlays(int(df["reference_year"].iloc[0]))
-        cand = cached.get(f"{spec.tax_model}_tax")
-        if cand is None:
-            cand = cached.get(spec.tax_model)
-        if cand is not None and len(cand) == len(df):
-            ov_df = cand
+        cached = implicit_cached_overlays(
+            int(df["reference_year"].iloc[0]),
+            len(df),
+            keys=(f"{spec.tax_model}_tax", spec.tax_model),
+        )
+        ov_df = cached.get(f"{spec.tax_model}_tax")
+        if ov_df is None:
+            ov_df = cached.get(spec.tax_model)
     if ov_df is None:
         raise ValueError(
             f"tax_model={spec.tax_model!r} is not bundled in CPS ASEC public-use files. "
@@ -695,10 +737,12 @@ def _resolve_transfer_vectors(
         if ov_df is None:
             ov_df = overlays.get("policyengine")
     else:
-        cached = load_cached_overlays(int(df["reference_year"].iloc[0]))
-        cand = cached.get("policyengine_transfer")
-        if cand is not None and len(cand) == len(df):
-            ov_df = cand
+        cached = implicit_cached_overlays(
+            int(df["reference_year"].iloc[0]),
+            len(df),
+            keys=("policyengine_transfer",),
+        )
+        ov_df = cached.get("policyengine_transfer")
     if ov_df is None:
         raise ValueError(
             "transfer_source='policyengine' is not bundled in CPS ASEC public-use files. "

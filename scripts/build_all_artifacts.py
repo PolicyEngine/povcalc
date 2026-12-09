@@ -425,10 +425,12 @@ def overlay_publication(
 
     A published set gives its id, files and take-up modes from its
     manifest, and policyengine_us_build.json must describe that set; a set
-    published from uncommitted povcalc code is a problem. Recognized legacy
-    flat files carry their exact legacy label. Years may not mix sets or
-    statuses. With ``allow_missing`` the record is labelled unpublished and
-    wraps what was read; otherwise any problem fails.
+    published from uncommitted povcalc code is a problem. Legacy flat files
+    carry their exact legacy label only when every year's files are
+    recognized, and their transfer take-up and school meal scope come from
+    the years with a transfer overlay. Years may not mix sets or statuses.
+    With ``allow_missing`` the record is labelled unpublished and wraps
+    what was read; otherwise any problem fails.
     """
     with_pe = {
         ry: ov.policyengine
@@ -497,6 +499,8 @@ def overlay_publication(
             }
         )
     elif status == "legacy" and len(statuses) == 1:
+        unrecognized: List[int] = []
+        transfer_years: List[int] = []
         for ry, pe in with_pe.items():
             names = pe_overlay_names(ry)
             for key, digest in pe["sha256"].items():
@@ -504,19 +508,45 @@ def overlay_publication(
                     "sha256": digest,
                     "rows": len(overlays[ry][key]),
                 }
-        if first.get("recognized") and first.get(
-            "label"
-        ) != legacy_overlay_label(pe_build):
+            if not pe.get("recognized"):
+                unrecognized.append(ry)
+            if any(PE_OVERLAY_KINDS[k][0] == "transfer" for k in pe["sha256"]):
+                transfer_years.append(ry)
+        # Each year's flat files are recognized on their own, so the set is
+        # recognized only when every year is.
+        recognized = not unrecognized
+        if unrecognized:
+            problems.append(
+                f"flat PolicyEngine US overlays for {unrecognized} do not "
+                "match policyengine_us_build.json, so their build is unknown"
+            )
+        labels = {pe.get("label") for pe in with_pe.values()}
+        if recognized and labels != {legacy_overlay_label(pe_build)}:
             problems.append(
                 "the legacy label differs from policyengine_us_build.json"
             )
+        # Take-up and school meals describe the transfer overlays, so they
+        # come from the years that have one, and are None (not recorded)
+        # when there is none or any of those years is unrecognized.
+        transfer = [with_pe[ry] for ry in transfer_years]
+        if any(not pe.get("recognized") for pe in transfer):
+            transfer = []
+
+        def transfer_field(field: str) -> Optional[str]:
+            values = {pe.get(field) for pe in transfer}
+            if len(values) > 1:
+                problems.append(f"legacy {field} differs by year {values}")
+                return None
+            return values.pop() if values else None
+
         record.update(
             {
-                "label": first.get("label"),
-                "recognized": bool(first.get("recognized")),
-                "transfer_takeup": first.get("transfer_takeup"),
-                "transfer_mode": first.get("transfer_mode"),
-                "school_meals_scope": first.get("school_meals_scope"),
+                "label": first.get("label") if recognized else None,
+                "recognized": recognized,
+                "unrecognized_years": unrecognized,
+                "transfer_takeup": transfer_field("transfer_takeup"),
+                "transfer_mode": transfer_field("transfer_mode"),
+                "school_meals_scope": transfer_field("school_meals_scope"),
                 "files": files,
             }
         )
