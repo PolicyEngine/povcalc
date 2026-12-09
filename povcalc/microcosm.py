@@ -15,8 +15,11 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 
+from .engine import _is_default_bls_ce_basket
 from .reference import (
+    alaska_hawaii_factors,
     inflation_factor,
+    linear_per_person_scale,
     load_ce_components,
     load_fpl_guidelines,
     load_hipm_benchmarks,
@@ -84,17 +87,6 @@ def _betson_three_param(adults: np.ndarray, kids: np.ndarray) -> np.ndarray:
                 ((a + 0.5 * k) ** 0.7) / ref,
             ),
         ),
-    )
-
-
-def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
-    return (
-        spec.ce_include_clothing
-        and spec.ce_include_telephone
-        and spec.ce_include_internet
-        and spec.ce_include_inkind
-        and abs(float(spec.ce_reference_share) - 0.82) < 1e-9
-        and abs(float(spec.other_needs_multiplier) - 1.20) < 1e-9
     )
 
 
@@ -253,7 +245,7 @@ def evaluate_microcosm_measure(
     elif spec.geographic_adjustment == "acs_rent_index":
         geo_mult = geo
     else:
-        geo_mult = np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
+        geo_mult = alaska_hawaii_factors(fips, yr)
 
     if spec.equivalence_scale == "three_parameter":
         eq = (
@@ -267,7 +259,7 @@ def evaluate_microcosm_measure(
         nas_f = float(spec.nas_economy_scale)
         eq = ((ad + nas_p * kids) ** nas_f) / ((2.0 + 2.0 * nas_p) ** nas_f)
     elif spec.equivalence_scale == "linear_per_person":
-        eq = (1.0 + 0.35 * (nper - 1.0)) / (1.0 + 0.35 * 3.0)
+        eq = linear_per_person_scale(nper)
     else:
         eq = (
             np.asarray(u["eq10k"], dtype=np.float64) / 10000.0

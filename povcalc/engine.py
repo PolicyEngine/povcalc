@@ -17,7 +17,11 @@ import numpy as np
 import pandas as pd
 
 from .reference import (
+    CE_OTHER_NEEDS_MULTIPLIER,
+    CE_REFERENCE_SHARE,
+    alaska_hawaii_factors,
     inflation_factor,
+    linear_per_person_scale,
     load_ce_components,
     load_fpl_guidelines,
     load_hipm_benchmarks,
@@ -586,7 +590,7 @@ def compute_resources(
 
 
 def _apply_geo_factor(
-    df: pd.DataFrame, geographic_adjustment: str
+    df: pd.DataFrame, geographic_adjustment: str, reference_year: int
 ) -> np.ndarray:
     if geographic_adjustment == "none":
         return np.ones(len(df), dtype=np.float64)
@@ -594,7 +598,7 @@ def _apply_geo_factor(
         return df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
     if geographic_adjustment == "alaska_hawaii":
         fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
-        return np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
+        return alaska_hawaii_factors(fips, reference_year)
     raise ValueError(
         f"Unknown geographic_adjustment {geographic_adjustment!r}."
     )
@@ -613,7 +617,7 @@ def _equivalence_scale_for_unit(
             spec.nas_economy_scale,
         )
     if spec.equivalence_scale == "linear_per_person":
-        return (1.0 + 0.35 * (ctx["nper"] - 1.0)) / (1.0 + 0.35 * 3.0)
+        return linear_per_person_scale(ctx["nper"])
     return ctx["three_param_eq"]
 
 
@@ -710,8 +714,9 @@ def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
         and spec.ce_include_telephone
         and spec.ce_include_internet
         and spec.ce_include_inkind
-        and abs(float(spec.ce_reference_share) - 0.82) < 1e-9
-        and abs(float(spec.other_needs_multiplier) - 1.20) < 1e-9
+        and abs(float(spec.ce_reference_share) - CE_REFERENCE_SHARE) < 1e-9
+        and abs(float(spec.other_needs_multiplier) - CE_OTHER_NEEDS_MULTIPLIER)
+        < 1e-9
     )
 
 
@@ -749,7 +754,8 @@ def compute_thresholds(
             base = np.round(anc_base * factor)
         if spec.geographic_adjustment != "none":
             base = np.round(
-                base * _apply_geo_factor(df, spec.geographic_adjustment)
+                base
+                * _apply_geo_factor(df, spec.geographic_adjustment, ref_year)
             )
 
     elif spec.threshold_structure == "administrative_guideline":
@@ -775,12 +781,9 @@ def compute_thresholds(
         def _custom_basket_geo(
             housing_share_map: Dict[int, float],
         ) -> np.ndarray:
-            if spec.geographic_adjustment == "none":
-                return np.ones(len(df), dtype=np.float64)
-            if spec.geographic_adjustment == "alaska_hawaii":
-                fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
-                return np.where(
-                    fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0)
+            if spec.geographic_adjustment in ("none", "alaska_hawaii"):
+                return _apply_geo_factor(
+                    df, spec.geographic_adjustment, ref_year
                 )
             mgi = recover_acs_rent_index(
                 df["SPM_GEOADJ"].to_numpy(dtype=np.float64), tenure, ref_year
@@ -849,7 +852,9 @@ def compute_thresholds(
                 base = np.round(t)
             else:
                 eq = _equivalence_scale_for_unit(ctx, spec)
-                geo = _apply_geo_factor(df, spec.geographic_adjustment)
+                geo = _apply_geo_factor(
+                    df, spec.geographic_adjustment, ref_year
+                )
                 base = np.round(ref_base * eq * geo)
     else:
         raise ValueError(
