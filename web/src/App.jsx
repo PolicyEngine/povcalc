@@ -21,10 +21,11 @@ import {
 } from "./components/Wizard.jsx";
 import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
+import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-09-v1";
+const DATA_VERSION = "2026-12-09-v2";
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -288,7 +289,7 @@ export default function App() {
   const [dataset, setDataset] = useState("cps");
   const [year, setYear] = useState(2025);
   const [summary, setSummary] = useState(null);
-  const [adminBench, setAdminBench] = useState(null);
+  const [adminBench, setAdminBench] = useState({ status: "loading" });
   const [refData, setRefData] = useState(null);
   const [bundles, setBundles] = useState({});
   const [mcBundles, setMcBundles] = useState({});
@@ -349,12 +350,9 @@ export default function App() {
         if (!cancelled) setError(String(err));
       });
     // Table 7 benchmarks: built from pinned sources by scripts/build_admin_benchmarks.py.
-    fetch(`${base}data/admin_benchmarks_2024.json?v=${DATA_VERSION}`)
-      .then((r) => r.json())
-      .then((b) => {
-        if (!cancelled) setAdminBench(b);
-      })
-      .catch(() => {});
+    loadBenchmarks(`${base}data/admin_benchmarks_2024.json?v=${DATA_VERSION}`).then((b) => {
+      if (!cancelled) setAdminBench(b);
+    });
     return () => {
       cancelled = true;
     };
@@ -1618,7 +1616,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance need"
                     concept="Adds a basic health insurance benchmark to the poverty threshold."
-                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (65-age CMS + MA/DC/NY/VT curves, statutory 3-child <21 cap) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
+                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (65-age CMS curve with MA and DC curves, per-person NY and VT rates in place of family tiers, statutory 3-child <21 cap) for non-elderly; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
                   />
                 </label>
               </Accordion>
@@ -2454,8 +2452,8 @@ export default function App() {
             </div>
             <p className="pov-pumf-note">
               *<code>povcalc</code>&apos;s public-use HIPM approximation uses 51-jurisdiction
-              state-level ACA age-40 SLCSP benchmarks rated by the 65-age CMS curve (with NY/VT pure
-              community rating and MA/DC state curves), the statutory ACA 3-child (&lt;21) rating
+              state-level ACA age-40 SLCSP benchmarks rated by the 65-age CMS curve (with MA and DC state
+              curves, and per-person NY and VT rates in place of their family tiers), the statutory ACA 3-child (&lt;21) rating
               cap, statutory CMS Medicare Part B + Part D base premiums, actual{" "}
               <code>PHIP_VAL + PEMCPREM</code> premiums, the statutory ACA OOP maximum and the CMS
               Medicare Advantage in-network OOP cap, and a $0 Medicaid/dual-eligible OOP cap. It
@@ -2475,78 +2473,8 @@ export default function App() {
           </div>
 
           {summary.transfer_aggregates_billions?.["2024"] && (
-              <div className="section-gap">
-                <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                  Administrative Benchmark Comparison (CPS ASEC 2024, $ Billions)
-                </h2>
-                <p className="chart-sub">
-                  Aggregate weighted program dollars comparing CPS ASEC reported receipt,
-                  PolicyEngine US computed on CPS ASEC inputs (SNAP, SSI, TANF, WIC &amp; school
-                  meals at full take-up among units PolicyEngine US models as eligible; EITC &amp;
-                  ACTC computed; CPS housing and Social Security passed through), and 2024
-                  administrative totals: USDA FNS (SNAP benefits; WIC food costs net of formula
-                  rebates; school lunch and breakfast cash payments), SSA (SSI payments; OASDI
-                  benefits to residents of the 50 states and DC), HHS ACF (TANF and state MOE basic
-                  assistance) and IRS (EITC and ACTC refundable outlays, FY2024 AFR). SNAP, SSI and
-                  TANF come from PolicyEngine Chronicle. No administrative total matches the
-                  Census-capped housing subsidy. The CPS ASEC values school lunch only, and counts
-                  general assistance with TANF. The CPS ASEC EITC and ACTC are Census Tax Model
-                  estimates of total credits, not survey reports; total EITC for tax year 2024 was
-                  $70.6B (IRS EITC statistics).
-                </p>
-                <div className="table-scroll">
-                  <table className="clean-table">
-                    <thead>
-                      <tr>
-                        <th>Program</th>
-                        <th className="num">CPS ASEC Estimates</th>
-                        <th className="num">PE US Simulated (CPS)</th>
-                        <th className="num">Administrative Benchmark</th>
-                        <th>Period</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(() => {
-                        const cps24 = summary.transfer_aggregates_billions["2024"].cps_reported;
-                        const pe24 = summary.transfer_aggregates_billions["2024"].pe_statutory;
-                        const bench = adminBench?.rows ?? {};
-                        const rows = [
-                          ["SNAP", "snap"],
-                          ["SSI", "ssi"],
-                          ["TANF / Cash PA", "tanf"],
-                          ["WIC", "wic"],
-                          ["School meals", "school_lunch"],
-                          ["Housing subsidies (capped)", "housing"],
-                          ["EITC", "eitc"],
-                          ["Refundable CTC (ACTC)", "actc"],
-                          ["Social Security", "social_security"],
-                        ];
-                        return rows.map(([lbl, k]) => {
-                          const admin = bench[k];
-                          return (
-                            <tr key={k}>
-                              <td>{lbl}</td>
-                              <td className="num">${(cps24[k] ?? 0).toFixed(1)}B</td>
-                              <td className="num">${(pe24[k] ?? 0).toFixed(1)}B</td>
-                              <td
-                                className="num"
-                                style={{ color: "var(--muted-foreground)" }}
-                                title={admin ? `${admin.concept}. ${admin.publisher}, ${admin.table}.` : undefined}
-                              >
-                                {admin ? `$${admin.value_billions.toFixed(1)}B` : adminBench ? "n/a" : "…"}
-                              </td>
-                              <td style={{ color: "var(--muted-foreground)" }}>
-                                {admin ? admin.period : "—"}
-                              </td>
-                            </tr>
-                          );
-                        });
-                      })()}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+            <AdminBenchmarkTable summary={summary} bench={adminBench} />
+          )}
 
           {summary.state_3yr_2023_2025 && (
             <div className="section-gap">

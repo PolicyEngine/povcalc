@@ -561,7 +561,7 @@ def assemble_asec_microdata(
     ).astype(np.int64)
 
     # Health-Inclusive Poverty Measure (HIPM) health-insurance need & benefit
-    # using 51-state ACA SLCSP benchmarks + NY/VT/MA/DC statutory curves + ACA 3-child (<21) cap
+    # using 51-state ACA SLCSP benchmarks + MA/DC age curves + per-person NY/VT rates + ACA 3-child (<21) cap
     # and statutory CMS Medicare Part B + Part D base premiums + CMS MA in-network MOOP caps
     hipm_cfg = load_hipm_benchmarks()
     yr_cfg = hipm_cfg["years"][str(reference_year)]

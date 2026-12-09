@@ -25,6 +25,7 @@ thresholds = [
 ]
 dev = [
     "pytest>=7.0",
+    "pyyaml>=6.0",
     "ruff>=0.15.0",
 ]
 

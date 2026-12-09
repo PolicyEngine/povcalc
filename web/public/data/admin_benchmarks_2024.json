@@ -1,9 +1,8 @@
 {
   "generated_by": "scripts/build_admin_benchmarks.py",
-  "generated_on": "2026-12-08",
   "reference_year": 2024,
   "chronicle_commit": "a9c008d87a856549cda25035a9eff6cb489a8dcb",
-  "housing_note": "No administrative total measures the Census-modeled SPM housing subsidy, which Census caps at the shelter portion of the threshold; HUD outlays are uncapped.",
+  "housing_note": "No administrative total measures the Census-modeled SPM housing subsidy, which Census values as market rent minus the total tenant payment and caps at the housing portion of the applicable SPM threshold minus that payment; HUD outlays do not reflect this cap.",
   "rows": {
     "snap": {
       "value_dollars": 93475887992.0,
@@ -25,7 +24,7 @@
       "value_dollars": 63079493000.0,
       "value_billions": 63.1,
       "period": "CY2024",
-      "concept": "Federally administered SSI payments, all areas (includes federally administered state supplements)",
+      "concept": "Federally administered SSI payments, all areas (includes federally administered state supplements; excludes state-administered supplements)",
       "publisher": "Social Security Administration",
       "table": "Annual Statistical Supplement 2025, Table 7.B1",
       "source": {
@@ -38,10 +37,10 @@
       "note": null
     },
     "tanf": {
-      "value_dollars": 8186013422.99,
-      "value_billions": 8.2,
+      "value_dollars": 7788317474.55,
+      "value_billions": 7.8,
       "period": "FY2024",
-      "concept": "TANF and state MOE expenditures on basic assistance, all funds",
+      "concept": "TANF and state MOE expenditures on basic assistance, excluding relative foster care maintenance payments and adoption and guardianship subsidies, all funds",
       "publisher": "HHS Administration for Children and Families",
       "table": "TANF and MOE Financial Data FY2024, Table A.1",
       "source": {
@@ -51,7 +50,8 @@
         "publisher_url": "https://acf.gov/sites/default/files/documents/ofa/fy-2024-tanf-moe-financial-data.xlsx",
         "sha256": "e14c29171ac508247fb95119caf9af3c1db1ca04865b3b182556c2b48459e2ba"
       },
-      "note": "CPS ASEC public assistance (PAW_VAL) also counts general assistance."
+      "note": "CPS ASEC public assistance (PAW_VAL) also counts general assistance, emergency and diversion payments, and refugee cash assistance; ACF counts emergency and diversion payments outside basic assistance.",
+      "basic_assistance_all_dollars": 8186013422.99
     },
     "wic": {
       "value_dollars": 4912700000.0,
@@ -71,7 +71,7 @@
       "value_dollars": 22035225676.69,
       "value_billions": 22.0,
       "period": "FY2024",
-      "concept": "Federal cash payments for school lunch (NSLP) and breakfast (SBP); excludes commodities",
+      "concept": "Federal cash payments for the National School Lunch Program (lunches and snacks) and the School Breakfast Program; excludes commodities",
       "publisher": "USDA Food and Nutrition Service",
       "table": "Federal Cost of School Food Programs",
       "source": {
@@ -79,8 +79,9 @@
         "url": "https://www.fns.usda.gov/sites/default/files/resource-files/cncost-11.xlsx",
         "sha256": "cad9ed982521ecd98e1c9959c49ad22535d80589acb29e72d6830e2c2386da67"
       },
-      "note": "CPS ASEC values school lunch only (SPM_SCHLUNCH); NSLP cash payments alone were $16.3B.",
-      "nslp_cash_dollars": 16280066093.67
+      "note": "CPS ASEC SPM_SCHLUNCH values lunches at USDA reimbursement plus commodity rates, assigns no value to breakfasts or snacks, and adds Summer EBT for households in participating states that report it but not SNAP.",
+      "nslp_cash_dollars": 16280066093.67,
+      "commodity_dollars": 1563332137.33
     },
     "housing": null,
     "eitc": {
@@ -95,7 +96,13 @@
         "url": "https://www.irs.gov/pub/irs-prior/p5456--112024.pdf",
         "sha256": "d8505f6f22f139fc7bec4461b4019b7785caf1709436ed2bb3cc3c59a2b7706e"
       },
-      "note": null
+      "note": "Total EITC on tax-year 2024 returns (IRS administrative data, EITC statistics page) is in tax_year_2024_total_dollars.",
+      "tax_year_2024_total_dollars": 70600000000.0,
+      "tax_year_2024_total_source": {
+        "via": "publisher",
+        "url": "https://www.irs.gov/credits-deductions/individuals/earned-income-tax-credit/earned-income-tax-credit-statistics",
+        "sha256": "f6f6bcc004ef96f04d881fc21058cae6e48b1b9c63a94776f60bda1f5cc49768"
+      }
     },
     "actc": {
       "value_dollars": 26247000000.0,
@@ -127,5 +134,6 @@
       "note": "All areas, including territories and beneficiaries abroad: $1,471.2B (Chronicle).",
       "all_areas_dollars": 1471195000000.0
     }
-  }
+  },
+  "explorer_note": "2024 aggregate weighted program dollars ($B) in CPS ASEC (reported receipt; EITC and ACTC from the Census Tax Model), PolicyEngine US simulated on CPS ASEC inputs (SNAP, SSI, TANF, WIC, and school meals at full take-up among units PolicyEngine US models as eligible; EITC and ACTC computed; CPS housing subsidies and Social Security passed through unchanged), and administrative totals for the period shown: SNAP benefits; federally administered SSI payments, including federally administered state supplements, and OASDI benefits paid to residents of the 50 states and DC (all areas, including territories and beneficiaries abroad: $1,471.2B); federal TANF and state MOE spending on basic assistance, excluding relative foster care maintenance payments and adoption and guardianship subsidies (including them: $8.2B); WIC food costs net of infant formula rebates; federal cash payments for the National School Lunch Program (lunches and snacks) and the School Breakfast Program, excluding USDA Foods (National School Lunch Program alone: $16.3B); and EITC and ACTC refundable outlays, the payments in excess of tax liability. SNAP, SSI, and TANF come from PolicyEngine Chronicle; scripts/build_admin_benchmarks.py downloads each source, checks its checksum, and builds this table. No administrative total matches the Census-modeled housing subsidy: Census values it as market rent minus the total tenant payment and caps it at the housing portion of the applicable SPM threshold minus that payment, a cap HUD outlays do not reflect. For the CPS ASEC school lunch value, Census gives each child reported as usually eating school lunch the USDA reimbursement rate plus commodity value for every day of the school year, assigns no value to breakfasts or snacks, and adds Summer EBT ($120 per child in 2024) for households in participating states that report it but not SNAP. The CPS ASEC public assistance amount (PAW_VAL) includes general assistance, emergency and diversion payments, and refugee cash assistance along with TANF; ACF counts emergency and diversion payments outside basic assistance. The CPS ASEC's EITC and ACTC values are Census Tax Model estimates of total credits, not survey reports; IRS administrative data count $70.6B of EITC on tax-year 2024 returns, after math-error corrections and before amended returns, examinations, or other adjustments."
 }

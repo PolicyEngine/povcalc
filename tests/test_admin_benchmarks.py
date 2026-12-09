@@ -69,11 +69,46 @@ def test_paper_table_is_generated_from_the_json():
 
 def test_paper_prose_uses_the_generated_figures():
     rows = _bench()["rows"]
-    text = PAPER.read_text()
+    agg = json.loads(SUMMARY.read_text())["transfer_aggregates_billions"][
+        "2024"
+    ]
+    cps = agg["cps_reported"]
+    text = " ".join(PAPER.read_text().split())
+
+    def money(dollars):
+        return f"\\${dollars / 1e9:,.1f}B"
+
     for key in ("snap", "wic", "ssi", "school_lunch", "social_security"):
-        figure = f"\\${rows[key]['value_billions']:,.1f}B"
-        assert figure in text, (key, figure)
+        assert money(rows[key]["value_dollars"]) in text, key
+    lunch = rows["school_lunch"]
+    assert (
+        money(lunch["nslp_cash_dollars"] + lunch["commodity_dollars"]) in text
+    )
+    eitc_total = rows["eitc"]["tax_year_2024_total_dollars"]
+    assert f"{money(eitc_total)} in EITC that IRS counts" in text
+
+    def share(key):
+        return cps[key] * 1e9 / rows[key]["value_dollars"]
+
+    assert share("snap") < 0.5 and "under half of SNAP" in text
+    assert 0.62 <= share("wic") <= 0.71 and "about two-thirds of WIC" in text
+    assert f"{round(share('ssi') * 100)}% of SSI payments" in text
+    assert (
+        f"{round(share('social_security') * 100)}% of Social Security" in text
+    )
+    eitc_share = round(cps["eitc"] * 1e9 / eitc_total * 100)
+    assert f"about {eitc_share}% of the" in text
+    assert cps["school_lunch"] * 1e9 > lunch["value_dollars"], (
+        "school meals direction"
+    )
     assert "~\\$" not in text
+
+
+def test_explorer_note_is_the_plain_caption():
+    builder = _builder()
+    bench = _bench()
+    assert bench["explorer_note"] == builder.plain(builder.caption(bench))
+    assert "[@" not in bench["explorer_note"]
 
 
 def test_paper_tables_carry_labels_not_typed_numbers():
@@ -87,3 +122,74 @@ def test_app_reads_benchmarks_instead_of_literals():
     assert "data/admin_benchmarks_2024.json" in app
     assert not re.search(r'\["SNAP", "snap", \d', app)
     assert "FY2024 Admin Benchmark" not in app
+
+
+COMPONENT = REPO / "web" / "src" / "components" / "AdminBenchmarkTable.jsx"
+
+
+def test_manifest_lookup_reads_only_the_files_mapping():
+    import pytest
+
+    builder = _builder()
+    a, b = "a" * 64, "b" * 64
+    manifest = f"""
+notes: 'an earlier package shipped a.csv; see filename: a.csv below'
+other_sha256: {b}
+files:
+  first:
+    filename: b.csv
+    sha256: {b}
+  second:
+    filename: a.csv
+    sha256: {a}
+    download_url: https://example.org/a.csv
+"""
+    entry = builder._manifest_entry(manifest, "a.csv")
+    assert entry["sha256"] == a
+    assert entry["download_url"] == "https://example.org/a.csv"
+    with pytest.raises(SystemExit):
+        builder._manifest_entry(manifest, "missing.csv")
+    conflicting = (
+        manifest + f"  third:\n    filename: a.csv\n    sha256: {b}\n"
+    )
+    with pytest.raises(SystemExit):
+        builder._manifest_entry(conflicting, "a.csv")
+
+
+def test_explorer_table_holds_no_benchmark_numbers():
+    code = re.sub(r"//[^\n]*|/\*.*?\*/", "", COMPONENT.read_text(), flags=re.S)
+    literals = set(re.findall(r"(?<![\w.$])\d+(?:\.\d+)?", code))
+    # Only layout values and the 2024 key into summary.json may appear.
+    assert literals <= {"0", "1", "4", "1.1", "2024"}, literals
+    app = APP.read_text()
+    assert "value_billions" not in app
+    assert "AdminBenchmarkTable" in app
+
+
+def test_explorer_rows_match_the_builder():
+    pairs = re.findall(r'\["([^"]+)", "([a-z_]+)"\]', COMPONENT.read_text())
+    assert [(k, label) for label, k in pairs] == list(_builder().TABLE_ROWS)
+
+
+def test_benchmarks_have_no_wall_clock_date():
+    assert "generated_on" not in _bench()
+
+
+def test_internet_toggle_label_matches_the_spec():
+    """The toggle removes home internet alone, so its label claims no vintage."""
+    from povcalc.spec import PRESETS
+
+    label = PRESETS["spm_ce_no_internet"].label
+    assert "Pre-2021" not in label
+    for path in (
+        SUMMARY,
+        REPO / "povcalc" / "data" / "receipt_2021_2025.json",
+    ):
+        text = path.read_text()
+        assert "Pre-2021" not in text, path.name
+        labels = set(
+            re.findall(
+                r'"name":\s*"spm_ce_no_internet",\s*"label":\s*"([^"]*)"', text
+            )
+        )
+        assert labels == {label}, (path.name, labels)

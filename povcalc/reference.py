@@ -190,11 +190,14 @@ def lookup_state_aca_silver_annual(
 ) -> np.ndarray:
     """Compute annual non-elderly ACA SLCSP benchmark by state FIPS and age.
 
-    Uses 51-jurisdiction age-40 monthly SLCSP averages (PolicyEngine US / KFF)
-    rated by the exact 65-age statutory CMS 3:1 curve, with state-specific
-    statutory curves for Massachusetts (FIPS 25, 2:1), DC (FIPS 11), New York
-    (FIPS 36: 0.412 under 21, 1.000 ages 21+), and Vermont (FIPS 50: 1.000
-    all ages).
+    Uses 51-jurisdiction age-40 monthly SLCSP averages (unweighted means of
+    PolicyEngine US rating-area premiums, taken to age 40 with each state's own
+    curve where it has one) rated at other ages by the exact 65-age CMS 3:1
+    default curve or the Massachusetts (FIPS 25, 2:1) or DC (FIPS 11) curve.
+    The Alabama, Minnesota, Mississippi, Oregon and Utah curves set only those
+    states' age-40 benchmarks. New York and Vermont rate by family tier, not
+    age; this approximates them per person: New York (FIPS 36) at 0.412 under
+    21 and 1.000 from 21, Vermont (FIPS 50) at 1.000 at all ages.
     """
     cfg = load_hipm_benchmarks()
     yr_str = str(reference_year)
