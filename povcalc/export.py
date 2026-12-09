@@ -477,8 +477,9 @@ def build_web_unit_bundle(
     """Pack unit-level columnar arrays (incl. TAXSIM & PolicyEngine overlays)."""
     ref_year = int(df["reference_year"].iloc[0])
     if overlays is None:
-        # Frames with one row per person; PolicyEngine US ones of unknown
-        # build fail (implicit_cached_overlays).
+        # Frames with one row per person. A published set that fails
+        # check_published_set, and PolicyEngine US flat files of unknown
+        # build, fail (implicit_cached_overlays).
         ov = implicit_cached_overlays(ref_year, len(df))
     else:
         ov = dict(overlays)
@@ -988,10 +989,24 @@ def write_web_unit_bundle(
     out_path: Path,
     overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> int:
-    """Write gzipped compact unit bundle and return compressed byte size."""
+    """Write gzipped compact unit bundle and return compressed byte size.
+
+    With no ``overlays`` the bundle reads the overlay cache
+    (``implicit_cached_overlays``), whose published set must pass
+    ``povcalc.engine.check_published_set``. The gzip header holds no file
+    name and mtime 0, so the same bundle always gives the same bytes:
+    scripts/build_all_artifacts.py records each bundle's SHA-256 in
+    summary.json and asks for a new DATA_VERSION when the bytes change.
+    """
     bundle = build_web_unit_bundle(df, overlays=overlays)
     raw = json.dumps(bundle, separators=(",", ":")).encode("utf-8")
+    out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(out_path, "wb", compresslevel=6) as gz:
+    with (
+        out_path.open("wb") as fh,
+        gzip.GzipFile(
+            filename="", mode="wb", fileobj=fh, compresslevel=6, mtime=0
+        ) as gz,
+    ):
         gz.write(raw)
     return out_path.stat().st_size

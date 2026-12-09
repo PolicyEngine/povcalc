@@ -1255,9 +1255,11 @@ def preflight_year():
     return pp, hh
 
 
-def fake_simulate(chunk_bias=0.0):
+def fake_simulate(chunk_bias=0.0, full_tax_bias=0.0):
     """A simulate stand-in whose outputs depend only on each person (plus
-    ``chunk_bias`` times the run's size, to model a chunking bug)."""
+    ``chunk_bias`` times the run's size in transfers, or
+    ``full_tax_bias`` times it in full take-up taxes, to model a chunking
+    bug)."""
     calls = []
 
     def simulate(pp, hh, year, shares, takeup, kinds, wic_child_age=None):
@@ -1266,7 +1268,8 @@ def fake_simulate(chunk_bias=0.0):
         wages = pp["WSAL_VAL"].to_numpy(dtype=np.float64)
         tax = tr = None
         if "tax" in kinds:
-            tax = key.assign(fedtax_bc=np.round(wages * 0.1, 2))
+            bias = full_tax_bias * len(pp) if takeup == "full" else 0.0
+            tax = key.assign(fedtax_bc=np.round(wages * 0.1 + bias, 2))
         if "transfer" in kinds:
             snap = pp["SPM_SNAPSUB"].to_numpy(dtype=np.float64)
             tr = key.assign(snap=snap + chunk_bias * len(pp))
@@ -1289,19 +1292,21 @@ def test_preflight_passes_when_chunks_match_the_whole_run():
     assert report["chunks"] == {"whole": "0/2", "halves": ["0/4", "1/4"]}
     assert report["households"] == {"whole": 4, "half_0": 2, "half_1": 2}
     assert report["persons"] == {"whole": 12, "half_0": 6, "half_1": 6}
+    # Both kinds in both take-up modes (D5, D16).
     assert [(c["takeup"], c["kind"]) for c in report["comparisons"]] == [
         ("reported", "tax"),
         ("reported", "transfer"),
         ("reported", "takeup_flags"),
+        ("full", "tax"),
         ("full", "transfer"),
     ]
     assert calls == [
         ("reported", ("tax", "transfer"), 12),
         ("reported", ("tax", "transfer"), 6),
         ("reported", ("tax", "transfer"), 6),
-        ("full", ("transfer",), 12),
-        ("full", ("transfer",), 6),
-        ("full", ("transfer",), 6),
+        ("full", ("tax", "transfer"), 12),
+        ("full", ("tax", "transfer"), 6),
+        ("full", ("tax", "transfer"), 6),
     ]
     assert len(report["school_meals_reform"]) == 6
     assert report["dollar_tolerance"] == 0.01
@@ -1322,6 +1327,25 @@ def test_preflight_fails_when_chunking_changes_outputs():
         if not c["identical"]
     }
     assert bad == {("reported", "transfer"), ("full", "transfer")}
+
+
+def test_preflight_fails_when_chunking_changes_full_takeup_taxes():
+    """A chunking bug that shows only in the full take-up tax simulation
+    fails the preflight: it compares the tax overlay in both modes, though
+    run publishes no full take-up tax overlay."""
+    mod = load_script()
+    pp, hh = preflight_year()
+    simulate, _ = fake_simulate(full_tax_bias=0.5)
+    report = mod.run_preflight(
+        pp, hh, 2024, shares_2024(), WIC_CHILD_AGE, simulate, chunks=2
+    )
+    assert report["verdict"] == "fail"
+    bad = {
+        (c["takeup"], c["kind"])
+        for c in report["comparisons"]
+        if not c["identical"]
+    }
+    assert bad == {("full", "tax")}
 
 
 def test_preflight_command_rejects_a_year_without_both_kinds(tmp_path):

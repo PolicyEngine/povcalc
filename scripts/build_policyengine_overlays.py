@@ -99,12 +99,17 @@ process, so peak memory stays bounded; run it under
 ``run`` and ``preflight`` first check the source structure
 (``check_source_structure``): household chunks are independent only if
 every unit stays within one household. ``preflight`` runs one reference
-year's household chunk 0 of 64 whole and as chunks 0 and 1 of 128, in
-both take-up modes, and writes a JSON verdict that fails unless the
-outputs match person by person.
+year's household chunk 0 of 64 whole and as chunks 0 and 1 of 128, with
+both kinds (tax and transfer) in both take-up modes, and writes a JSON
+verdict that fails unless the outputs match person by person.
 
 Publication is bound to a complete, verified run:
 
+- Checkout. The script puts its own checkout first on sys.path
+  (``put_checkout_first``) before importing povcalc, and ``check``,
+  ``run`` and ``preflight`` stop unless every povcalc module it imported
+  resolves under that checkout (``require_povcalc_origin``), so the input
+  mappings that run are the ones the recorded commit holds.
 - Pins. ``check``, ``run`` and ``preflight`` stop before simulating
   unless the installed policyengine-us and policyengine-core are
   ``PE_US_PIN`` and ``PE_CORE_PIN``, installed from a package index
@@ -117,34 +122,49 @@ Publication is bound to a complete, verified run:
   povcalc commit (``run`` stops if povcalc/ or scripts/ has uncommitted
   changes, unless ``--allow-dirty``, which the binding records with a
   SHA-256 of the uncommitted diff and untracked files there, so runs from
-  different uncommitted code get different run ids), the PolicyEngine US
-  and Core versions, the SOI shares and the school meal scope. Its run id
-  is the first 16 hex digits of the SHA-256 of the binding's canonical
-  JSON.
-- Staging. ``run`` writes each chunk's CSV and a sidecar JSON (binding,
-  chunk i/K, persons in the year, households and persons in the chunk,
-  rows, the CSV's SHA-256, columns, diagnostics) under
-  ``<out-dir>/staging/<run id>/``; a run without ``--chunk`` is chunk
-  0/1. Nothing reaches the published cache from ``run``.
-- ``merge`` checks that all K sidecars exist and share one binding, that
-  every chunk CSV matches its SHA-256, that the chunks agree on persons
-  in the year, that the union of keys equals the year's CPS person keys
-  (PH_SEQ, P_SEQ) exactly, that the required columns are present and that
-  every value is finite. It then writes the merged CSV and a merged
-  sidecar into the same staging folder.
+  different uncommitted code get different run ids), the povcalc folder
+  the run imported, the PolicyEngine US and Core versions, the SOI shares
+  and the school meal scope. Its run id is the first 16 hex digits of the
+  SHA-256 of the binding's canonical JSON.
+- Staging. ``run`` writes each chunk under ``<out-dir>/staging/<run
+  id>/`` as one write attempt: a CSV file named for the chunk and a fresh
+  attempt id, which no other attempt writes, hashed from the bytes in
+  memory, then the chunk's sidecar JSON (binding, chunk i/K, persons in
+  the year, households and persons in the chunk, rows, the attempt's CSV
+  name and SHA-256, columns, diagnostics). A retry writes a new attempt
+  file and replaces the sidecar. A run without ``--chunk`` is chunk 0/1.
+  Nothing reaches the published cache from ``run``.
+- ``merge`` checks that all K sidecars exist and share one binding, reads
+  the attempt file each sidecar names once, checks the SHA-256 of those
+  bytes and parses the same bytes, so a file replaced after its attempt
+  hashed it fails and no other attempt's file is read. It checks that the
+  chunks agree on persons in the year, that every key is a whole number
+  before any key is cast, that the keys equal the year's CPS person keys
+  (PH_SEQ, P_SEQ) exactly with one row per person, that the required
+  columns are present and that every value is finite. It then writes the
+  merged CSV and a merged sidecar into the same staging folder.
 - ``publish`` needs a merged sidecar for every expected overlay (tax
   2021-2025, transfer 2024-2025 in both take-up modes), all from the same
-  PolicyEngine US, Core, povcalc commit and uncommitted state, each read
-  from the CPS ASEC zip that ``povcalc.asec.ASEC_RELEASES`` names now, and
-  each with its input diagnostics. It copies them into a fresh
-  ``<cache>/sets/<set id>/`` with ``policyengine_overlay_manifest.json``
-  (each file's SHA-256, rows, binding and take-up mode, each transfer
-  overlay's participation diagnostics, each run's input diagnostics, the
-  disclosures and the runs' diagnostics), then replaces
-  ``<cache>/CURRENT``, which names the set,
-  in one atomic step, and writes ``povcalc/data/policyengine_us_build.json``
-  last. ``povcalc.engine.load_cached_overlays`` reads PolicyEngine US
-  overlays through that pointer.
+  PolicyEngine US, Core, povcalc commit, povcalc folder and uncommitted
+  state, each read from the CPS ASEC zip that
+  ``povcalc.asec.ASEC_RELEASES`` names now, and each with its input
+  diagnostics. It copies them into a fresh ``<cache>/sets/<set id>/``
+  with ``policyengine_overlay_manifest.json`` (each file's SHA-256, rows,
+  binding and take-up mode, each transfer overlay's participation
+  diagnostics, each run's input diagnostics, the disclosures and the
+  runs' diagnostics) and checks the set as consumers will
+  (``povcalc.engine.check_published_set``). It then writes
+  ``povcalc/data/policyengine_us_build.json`` and replaces
+  ``<cache>/CURRENT``, which names the set, last, in one atomic step, so
+  an interrupted publish leaves CURRENT on the previous set.
+  ``povcalc.engine.load_cached_overlays`` reads PolicyEngine US overlays
+  through that pointer, after the same check.
+- A publish of runs from uncommitted code (``publish --allow-dirty``)
+  writes its set but never moves CURRENT or the build record: it points
+  ``<cache>/CURRENT-dirty`` at the set. Only a caller that asks for it
+  reads that set (``load_cached_overlays(dirty=True)``, or
+  ``POVCALC_USE_DIRTY_OVERLAYS=1`` in scripts/build_all_artifacts.py,
+  which then writes under build/unpublished/).
 
 TAXSIM overlays (``taxsim_<year>.csv.gz``) keep their flat files in the
 cache; none of this applies to them.
@@ -170,8 +190,11 @@ import datetime
 import gc
 import hashlib
 import importlib.metadata
+import io
 import json
 import os
+import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -185,8 +208,22 @@ import numpy as np
 import pandas as pd
 
 REPO = Path(__file__).resolve().parent.parent
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
+
+
+def put_checkout_first(path: List[str], repo: Path = REPO) -> List[str]:
+    """Make ``repo`` the first entry of ``path`` (sys.path).
+
+    Inserts it at 0 even when it appears later in ``path``, so ``import
+    povcalc`` finds this checkout before any other copy on sys.path.
+    ``require_povcalc_origin`` then checks where povcalc came from, which
+    also catches a povcalc imported before this script ran.
+    """
+    if not path or path[0] != str(repo):
+        path.insert(0, str(repo))
+    return path
+
+
+put_checkout_first(sys.path)
 
 from povcalc.asec import (  # noqa: E402
     ASEC_RELEASES,
@@ -194,11 +231,16 @@ from povcalc.asec import (  # noqa: E402
     find_zip_member,
 )
 from povcalc.engine import (  # noqa: E402
+    PE_CORE_PIN,
+    PE_OVERLAY_DIRTY_POINTER,
     PE_OVERLAY_MANIFEST,
     PE_OVERLAY_POINTER,
     PE_OVERLAY_SETS_DIR,
     PE_TAX_OVERLAY_YEARS,
     PE_TRANSFER_OVERLAY_YEARS,
+    PE_US_PIN,
+    check_published_set,
+    expected_pe_overlays,
     pe_overlay_filename,
 )
 from povcalc.pe_diagnostics import (  # noqa: E402
@@ -240,19 +282,28 @@ OVERLAY_CACHE_DIR = Path(
 )
 PE_BUILD_OUT = REPO / "povcalc" / "data" / "policyengine_us_build.json"
 MANIFEST_NAME = PE_OVERLAY_MANIFEST
-# The PolicyEngine builds a publishable run must use (module docstring).
-PE_US_PIN = "2.184.2"
-PE_CORE_PIN = "3.43.0"
+# The PolicyEngine builds a publishable run must use (module docstring):
+# ``PE_US_PIN`` and ``PE_CORE_PIN``, from povcalc.engine, whose
+# ``check_published_set`` holds every consumer to the same pins.
 PE_DISTRIBUTIONS = {
     "policyengine_us": ("policyengine-us", PE_US_PIN),
     "policyengine_core": ("policyengine-core", PE_CORE_PIN),
 }
 STAGING_DIR = "staging"
-SIDECAR_SCHEMA = 1
-MANIFEST_SCHEMA = 1
+SIDECAR_SCHEMA = 2
+MANIFEST_SCHEMA = 2
 # The povcalc folders whose uncommitted changes would make a run's code
 # differ from its recorded commit.
 POVCALC_CODE_DIRS = ("povcalc", "scripts")
+# The povcalc modules this script imports; each must come from this
+# checkout (``require_povcalc_origin``).
+POVCALC_MODULES = (
+    "povcalc",
+    "povcalc.asec",
+    "povcalc.engine",
+    "povcalc.pe_diagnostics",
+    "povcalc.pe_inputs",
+)
 # Take-up mode labels; the manifest carries them so build_all_artifacts.py
 # reads each overlay's mode instead of assuming one.
 TAKEUP_LABELS: Dict[str, str] = {
@@ -304,6 +355,8 @@ SCHOOL_MEALS_NOTES: Dict[str, str] = {
 # runs may differ by at most one cent.
 PREFLIGHT_CHUNKS = 64
 PREFLIGHT_DOLLAR_TOLERANCE = 0.01
+# Preflight compares both kinds in both take-up modes (D5).
+PREFLIGHT_KINDS = ("tax", "transfer")
 FILESTAT_TO_PE = {
     1: "JOINT",
     2: "JOINT",
@@ -505,6 +558,37 @@ def require_imported_pins(
     return folders
 
 
+def require_povcalc_origin(
+    modules: Optional[Mapping] = None, repo: Path = REPO
+) -> str:
+    """Stop unless the povcalc this script imported is this checkout's.
+
+    ``povcalc_commit`` records this checkout's commit, so the input
+    mappings that run must be this checkout's too: each module in
+    ``POVCALC_MODULES`` must resolve under ``<repo>/povcalc``. A povcalc
+    that another sys.path entry, an installed copy or an earlier import
+    supplied fails. Returns that folder, which the binding records as
+    ``povcalc_origin``. Reads module paths only.
+    """
+    modules = sys.modules if modules is None else modules
+    want = (Path(repo) / "povcalc").resolve()
+    problems: List[str] = []
+    for name in POVCALC_MODULES:
+        loaded = getattr(modules.get(name), "__file__", None)
+        if not loaded:
+            problems.append(f"{name} is not imported from a file")
+            continue
+        path = Path(loaded).resolve()
+        if want not in path.parents:
+            problems.append(f"{name} was imported from {path}")
+    if problems:
+        raise SystemExit(
+            f"povcalc is not imported from this checkout ({want}): "
+            + "; ".join(problems)
+        )
+    return str(want)
+
+
 def _git(*args: str) -> str:
     return subprocess.run(
         ["git", "-C", str(REPO), *args],
@@ -589,8 +673,14 @@ def run_binding(
     commit: Mapping,
     versions: Mapping[str, str],
     shares: Mapping,
+    povcalc_origin: str,
 ) -> dict:
-    """Everything that fixes what one run of one overlay kind produces."""
+    """Everything that fixes what one run of one overlay kind produces.
+
+    ``povcalc_origin`` is the povcalc folder the run imported
+    (``require_povcalc_origin``), so runs from two checkouts of one commit
+    get different run ids.
+    """
     if mode not in TAKEUP_MODES:
         raise ValueError(f"mode must be one of {TAKEUP_MODES}")
     if kind not in ("tax", "transfer"):
@@ -609,6 +699,7 @@ def run_binding(
         "povcalc_commit": commit["povcalc_commit"],
         "povcalc_dirty": dirty,
         "povcalc_dirty_sha256": dirty_sha,
+        "povcalc_origin": str(povcalc_origin),
         "policyengine_us": versions["policyengine_us"],
         "policyengine_core": versions["policyengine_core"],
         "soi_shares": json.loads(json.dumps(dict(shares))),
@@ -1096,18 +1187,45 @@ def overlay_stem(kind: str, year: int, takeup: str = "reported") -> str:
     return pe_overlay_filename(kind, year, takeup)[: -len(".csv.gz")]
 
 
-def atomic_csv(df: pd.DataFrame, path: Path) -> None:
+def csv_gz_bytes(df: pd.DataFrame) -> bytes:
+    """``df`` as gzipped CSV bytes, with gzip mtime 0 so equal frames give
+    equal bytes."""
+    buf = io.BytesIO()
+    df.to_csv(buf, index=False, compression={"method": "gzip", "mtime": 0})
+    return buf.getvalue()
+
+
+def _tmp_beside(path: Path) -> Path:
+    """A temporary file name beside ``path`` that no other writer uses."""
+    tag = f"{os.getpid()}.{secrets.token_hex(4)}"
+    return path.with_name(f".{path.name}.{tag}.tmp")
+
+
+def atomic_bytes(data: bytes, path: Path) -> str:
+    """Write ``data`` to ``path`` through a temporary file of its own.
+
+    Returns the SHA-256 of ``data``, the bytes this call wrote; it never
+    re-reads ``path``, which another writer could replace.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    df.to_csv(tmp, index=False, compression={"method": "gzip", "mtime": 0})
-    os.replace(tmp, path)
+    tmp = _tmp_beside(path)
+    try:
+        with tmp.open("xb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return hashlib.sha256(data).hexdigest()
+
+
+def atomic_csv(df: pd.DataFrame, path: Path) -> str:
+    """Write ``df`` as gzipped CSV; return the SHA-256 of the bytes."""
+    return atomic_bytes(csv_gz_bytes(df), path)
 
 
 def atomic_json(obj, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=1) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_bytes((json.dumps(obj, indent=1) + "\n").encode("utf-8"), path)
 
 
 def sha256(path: Path) -> str:
@@ -1160,6 +1278,20 @@ def chunk_stem(stem: str, chunk: Tuple[int, int]) -> str:
     return f"{stem}.chunk{chunk[0]}of{chunk[1]}"
 
 
+# Each chunk write attempt has its own id, and its CSV its own file.
+ATTEMPT_ID = re.compile(r"[0-9a-f]{16}")
+
+
+def new_attempt_id() -> str:
+    """A fresh id for one chunk write attempt (16 hex digits)."""
+    return secrets.token_hex(8)
+
+
+def attempt_csv_name(chunk_name: str, attempt: str) -> str:
+    """The CSV file one write attempt of chunk ``chunk_name`` writes."""
+    return f"{chunk_name}.{attempt}.csv.gz"
+
+
 def write_chunk(
     out: Path,
     binding: Mapping,
@@ -1168,11 +1300,19 @@ def write_chunk(
     persons_in_year: int,
     diagnostics: Optional[Mapping] = None,
     build: Optional[Mapping] = None,
+    attempt: Optional[str] = None,
 ) -> Path:
-    """Write one chunk's CSV and sidecar into the run's staging folder.
+    """Write one attempt of one chunk into the run's staging folder.
 
-    The CSV goes first, so a sidecar exists only for a complete CSV.
-    Returns the sidecar's path.
+    Each call is a write attempt with its own id. Its CSV goes to a new
+    file, ``<stem>.chunk<i>of<K>.<attempt id>.csv.gz``, that no other
+    attempt writes, and its SHA-256 is of the bytes this attempt wrote,
+    hashed in memory before the file is put in place. Then the chunk's
+    sidecar, ``<stem>.chunk<i>of<K>.json``, records that file name and
+    SHA-256 beside the chunk's diagnostics. A retry writes a new attempt
+    file and replaces the sidecar, so the sidecar always pairs one
+    attempt's file, hash and diagnostics; ``merge_chunks`` reads only the
+    file the sidecar names. Returns the sidecar's path.
     """
     rid = run_id(binding)
     folder = stage_dir(out, rid)
@@ -1180,8 +1320,13 @@ def write_chunk(
         binding["kind"], binding["reference_year"], binding["mode"]
     )
     name = chunk_stem(stem, chunk)
-    csv = folder / f"{name}.csv.gz"
-    atomic_csv(df, csv)
+    attempt = attempt or new_attempt_id()
+    if not ATTEMPT_ID.fullmatch(attempt):
+        raise ValueError(f"attempt id {attempt!r} is not 16 hex digits")
+    csv = folder / attempt_csv_name(name, attempt)
+    if csv.exists():
+        raise FileExistsError(f"{csv} exists; each attempt needs a new id")
+    digest = atomic_csv(df, csv)
     sidecar = {
         "schema": SIDECAR_SCHEMA,
         "run_id": rid,
@@ -1192,8 +1337,9 @@ def write_chunk(
         "households_in_chunk": int(df["PH_SEQ"].nunique()),
         "persons_in_chunk": int(len(df)),
         "rows": int(len(df)),
+        "attempt": attempt,
         "csv": csv.name,
-        "csv_sha256": sha256(csv),
+        "csv_sha256": digest,
         "columns": [str(c) for c in df.columns],
         "policyengine_us_build": dict(build or {}),
         "diagnostics": dict(diagnostics or {}),
@@ -1201,6 +1347,26 @@ def write_chunk(
     path = folder / f"{name}.json"
     atomic_json(sidecar, path)
     return path
+
+
+def _whole_number_problems(keys: pd.DataFrame, where: str) -> List[str]:
+    """Key columns that are not numeric whole numbers, as problems."""
+    problems = []
+    for col in OVERLAY_KEY:
+        values = keys[col]
+        if not pd.api.types.is_numeric_dtype(
+            values
+        ) or pd.api.types.is_bool_dtype(values):
+            problems.append(f"{where} key {col} is not numeric")
+            continue
+        arr = values.to_numpy(np.float64)
+        bad = ~np.isfinite(arr) | (arr != np.floor(arr))
+        if bad.any():
+            problems.append(
+                f"{int(bad.sum())} {where} {col} keys are not whole numbers "
+                f"(first: {arr[bad][:3].tolist()})"
+            )
+    return problems
 
 
 def check_overlay_frame(
@@ -1211,6 +1377,11 @@ def check_overlay_frame(
 ) -> None:
     """Fail unless ``frame`` holds ``columns``, finite values and the
     year's CPS person keys exactly: none missing, none extra, none twice.
+
+    Before any key is cast to an integer, every key (the frame's and the
+    CPS's) must be a whole number, so a fractional key such as (1, 1.5)
+    never stands in for (1, 1). Then the key sets must be equal and the
+    frame must have one row per CPS person.
     """
     problems = []
     absent = [c for c in columns if c not in frame.columns]
@@ -1225,23 +1396,33 @@ def check_overlay_frame(
             problems.append(f"column {col} has {bad} non-finite values")
     key = list(OVERLAY_KEY)
     if set(key) <= set(frame.columns):
-        dup = int(frame.duplicated(key).sum())
-        if dup:
-            problems.append(f"{dup} duplicate person keys")
-        got = pd.MultiIndex.from_frame(frame[key].astype(np.int64))
-        want = pd.MultiIndex.from_frame(cps_keys[key].astype(np.int64))
-        if want.duplicated().any():
-            problems.append("the CPS person keys are not unique")
-        missing, extra = want.difference(got), got.difference(want)
-        if len(missing):
+        if len(frame) != len(cps_keys):
             problems.append(
-                f"{len(missing)} CPS persons missing (first: "
-                f"{list(missing[:3])})"
+                f"{len(frame)} rows for {len(cps_keys)} CPS persons"
             )
-        if len(extra):
-            problems.append(
-                f"{len(extra)} persons not in CPS (first: {list(extra[:3])})"
-            )
+        not_whole = _whole_number_problems(
+            frame, "overlay"
+        ) + _whole_number_problems(cps_keys, "CPS")
+        problems += not_whole
+        if not not_whole:
+            got = pd.MultiIndex.from_frame(frame[key].astype(np.int64))
+            want = pd.MultiIndex.from_frame(cps_keys[key].astype(np.int64))
+            dup = int(got.duplicated().sum())
+            if dup:
+                problems.append(f"{dup} duplicate person keys")
+            if want.duplicated().any():
+                problems.append("the CPS person keys are not unique")
+            missing, extra = want.difference(got), got.difference(want)
+            if len(missing):
+                problems.append(
+                    f"{len(missing)} CPS persons missing (first: "
+                    f"{list(missing[:3])})"
+                )
+            if len(extra):
+                problems.append(
+                    f"{len(extra)} persons not in CPS (first: "
+                    f"{list(extra[:3])})"
+                )
     if problems:
         raise ValueError(f"{label}: " + "; ".join(problems))
 
@@ -1270,10 +1451,15 @@ def merge_chunks(
     """Validate one run's K chunks in its staging folder and concatenate.
 
     Every sidecar must exist and hold the binding whose run id names the
-    folder; every CSV must match its SHA-256, row count and columns; the
-    chunks must agree on persons in the year, which must equal the CPS
-    person count. Returns the merged frame and the merged sidecar (written
-    by ``write_merged``).
+    folder. Each sidecar names one write attempt's CSV
+    (``attempt_csv_name``); merge reads that file's bytes once, checks
+    their SHA-256 against the sidecar and parses those same bytes, so a
+    file replaced at any point after its attempt hashed it fails, and
+    other attempts' files are never read. Each chunk must match its row
+    count and columns; the chunks must agree on persons in the year,
+    which must equal the CPS person count; and the merged frame must hold
+    the CPS person keys exactly (``check_overlay_frame``). Returns the
+    merged frame and the merged sidecar (written by ``write_merged``).
     """
     folder = Path(folder)
     rid = folder.name
@@ -1285,8 +1471,9 @@ def merge_chunks(
             raise FileNotFoundError(
                 f"{stem}: chunk {i}/{chunks} has no {path}"
             )
-        sidecar = json.loads(path.read_text(encoding="utf-8"))
-        sidecar["_sidecar_sha256"] = sha256(path)
+        raw = path.read_bytes()
+        sidecar = json.loads(raw.decode("utf-8"))
+        sidecar["_sidecar_sha256"] = hashlib.sha256(raw).hexdigest()
         sidecars.append(sidecar)
     binding = sidecars[0]["binding"]
     if run_id(binding) != rid:
@@ -1306,14 +1493,21 @@ def merge_chunks(
             raise ValueError(f"{where}: its binding differs from chunk 0's")
         if sidecar.get("chunk") != [i, chunks] or sidecar.get("stem") != stem:
             raise ValueError(f"{where}: its sidecar names another chunk")
-        if sidecar.get("csv") != f"{name}.csv.gz":
+        attempt = sidecar.get("attempt")
+        if not (
+            isinstance(attempt, str) and ATTEMPT_ID.fullmatch(attempt)
+        ) or sidecar.get("csv") != attempt_csv_name(name, attempt):
             raise ValueError(
-                f"{where}: its sidecar names {sidecar.get('csv')}"
+                f"{where}: its sidecar names {sidecar.get('csv')}, not a "
+                "write attempt of this chunk"
             )
         csv = folder / sidecar["csv"]
-        if sha256(csv) != sidecar.get("csv_sha256"):
+        if not csv.is_file():
+            raise FileNotFoundError(f"{where}: {csv} is missing")
+        raw = csv.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != sidecar.get("csv_sha256"):
             raise ValueError(f"{where}: {csv.name} does not match its SHA-256")
-        frame = pd.read_csv(csv)
+        frame = pd.read_csv(io.BytesIO(raw), compression="gzip")
         if len(frame) != sidecar.get("rows"):
             raise ValueError(
                 f"{where}: {len(frame)} rows, sidecar says "
@@ -1357,6 +1551,13 @@ def merge_chunks(
             chunk_stem(stem, (i, chunks)): s["_sidecar_sha256"]
             for i, s in enumerate(sidecars)
         },
+        "chunk_csv": {
+            chunk_stem(stem, (i, chunks)): {
+                "csv": s["csv"],
+                "sha256": s["csv_sha256"],
+            }
+            for i, s in enumerate(sidecars)
+        },
         "policyengine_us_build": sidecars[0].get("policyengine_us_build"),
         "diagnostics": {
             f"{i}/{chunks}": s.get("diagnostics")
@@ -1387,14 +1588,17 @@ def merge_chunks(
 def write_merged(
     folder: Path, merged: pd.DataFrame, merged_sidecar: Mapping
 ) -> Path:
-    """Write the merged CSV, then its sidecar with the CSV's SHA-256."""
+    """Write the merged CSV, then its sidecar with the SHA-256 of the
+    bytes written (hashed in memory, never re-read from the path)."""
     stem = merged_sidecar["stem"]
+    if len(merged) != merged_sidecar["rows"]:
+        raise ValueError(f"{stem}: the merged frame is not the one checked")
     csv = Path(folder) / f"{stem}.csv.gz"
-    atomic_csv(merged, csv)
+    digest = atomic_csv(merged, csv)
     sidecar = {
         **merged_sidecar,
         "csv": csv.name,
-        "csv_sha256": sha256(csv),
+        "csv_sha256": digest,
     }
     path = Path(folder) / f"{stem}.json"
     atomic_json(sidecar, path)
@@ -1444,19 +1648,9 @@ def load_cps_keys(year: int) -> pd.DataFrame:
 def expected_publication(
     years: Optional[Iterable[int]] = None,
 ) -> List[Tuple[int, str, str]]:
-    """(year, kind, mode) of every overlay a published set must hold."""
-    if years is None:
-        years = sorted(
-            set(PE_TAX_OVERLAY_YEARS) | set(PE_TRANSFER_OVERLAY_YEARS)
-        )
-    out = []
-    for y in years:
-        if y in PE_TAX_OVERLAY_YEARS:
-            out.append((y, "tax", "reported"))
-        if y in PE_TRANSFER_OVERLAY_YEARS:
-            out.append((y, "transfer", "reported"))
-            out.append((y, "transfer", "full"))
-    return out
+    """(year, kind, mode) of every overlay a published set must hold
+    (``povcalc.engine.expected_pe_overlays``, which consumers check)."""
+    return expected_pe_overlays(None if years is None else list(years))
 
 
 def expected_overlays(years: Iterable[int]) -> List[str]:
@@ -1542,15 +1736,22 @@ def transfer_diagnostics(
     return participation, json.loads(disclosures.pop()) if disclosures else {}
 
 
-def write_pointer(cache: Path, set_id: str) -> None:
-    """Point ``<cache>/CURRENT`` at ``set_id`` in one atomic replace."""
-    pointer = Path(cache) / PE_OVERLAY_POINTER
-    tmp = pointer.with_name(f".{pointer.name}.{os.getpid()}.tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        f.write(set_id + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, pointer)
+def write_pointer(
+    cache: Path, set_id: str, name: str = PE_OVERLAY_POINTER
+) -> None:
+    """Point ``<cache>/<name>`` (CURRENT by default) at ``set_id`` in one
+    atomic replace."""
+    pointer = Path(cache) / name
+    tmp = _tmp_beside(pointer)
+    try:
+        with tmp.open("x", encoding="utf-8") as f:
+            f.write(set_id + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, pointer)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def publish_set(
@@ -1565,13 +1766,19 @@ def publish_set(
     """Publish the merged overlays as a fresh set and point CURRENT at it.
 
     Every expected overlay needs a merged sidecar, all from the same
-    PolicyEngine US and Core (the pins) and povcalc commit; a run from a
-    dirty checkout needs ``allow_dirty``. Files are copied into
-    ``<cache>/sets/.incoming-<set id>/`` and checked, the manifest is
-    written beside them, and the folder is renamed to
-    ``<cache>/sets/<set id>/``. Then ``<cache>/CURRENT`` is replaced in one
-    step, and ``build_path`` (policyengine_us_build.json) is written last.
-    Returns the set's folder.
+    PolicyEngine US and Core (the pins), povcalc commit and povcalc
+    folder; a run from a dirty checkout needs ``allow_dirty``. Files are
+    copied into ``<cache>/sets/.incoming-<set id>/`` and checked, the
+    manifest is written beside them, and the folder is renamed to
+    ``<cache>/sets/<set id>/``. The set then must pass the check every
+    consumer runs (``povcalc.engine.check_published_set``) with the build
+    record about to be written. ``build_path`` (policyengine_us_build.json)
+    is written next, and ``<cache>/CURRENT`` is replaced last, in one
+    step, so an interrupted publish leaves CURRENT on the previous set.
+    A set from dirty runs never moves CURRENT or the build record: it is
+    pointed to by ``<cache>/CURRENT-dirty``, which only a caller that asks
+    for it reads, and whatever is built from it is unpublished. Returns
+    the set's folder.
     """
     expected = list(expected or expected_publication())
     merged = collect_merged(out, expected, run_ids)
@@ -1580,6 +1787,7 @@ def publish_set(
     commit = _one_value(merged, "povcalc_commit")
     dirty = _one_value(merged, "povcalc_dirty")
     dirty_sha = _one_value(merged, "povcalc_dirty_sha256")
+    origin = _one_value(merged, "povcalc_origin")
     for name, (_, s) in sorted(merged.items()):
         year = s["binding"]["reference_year"]
         want = str(ASEC_RELEASES[year]["sha256"])
@@ -1671,6 +1879,7 @@ def publish_set(
             "povcalc_commit": commit,
             "povcalc_dirty": dirty,
             "povcalc_dirty_sha256": dirty_sha,
+            "povcalc_origin": origin,
             "years": sorted({f["reference_year"] for f in files.values()}),
             "takeup_labels": dict(TAKEUP_LABELS),
             "school_meals_scope": scopes[0] if scopes else None,
@@ -1692,16 +1901,28 @@ def publish_set(
     except BaseException:
         shutil.rmtree(incoming, ignore_errors=True)
         raise
+    published = {"set_id": set_id, "set_dir": str(final), "manifest": manifest}
+    if dirty:
+        check_published_set(published, None, expected=expected, dirty=True)
+        write_pointer(cache, set_id, PE_OVERLAY_DIRTY_POINTER)
+        return final
+    record = merge_recorded_build(
+        {
+            **build,
+            "recorded_on": now.date().isoformat(),
+            "overlay_set": set_id,
+            "povcalc_commit": commit,
+            "povcalc_dirty": dirty,
+            "povcalc_dirty_sha256": dirty_sha,
+        },
+        build_path,
+    )
+    check_published_set(published, record, expected=expected)
+    # Record first, pointer last: a failure between them leaves CURRENT on
+    # the previous set, which consumers then refuse because the record no
+    # longer names it, until a publish finishes.
+    atomic_json(record, build_path)
     write_pointer(cache, set_id)
-    record = {
-        **build,
-        "recorded_on": now.date().isoformat(),
-        "overlay_set": set_id,
-        "povcalc_commit": commit,
-        "povcalc_dirty": dirty,
-        "povcalc_dirty_sha256": dirty_sha,
-    }
-    atomic_json(merge_recorded_build(record, build_path), build_path)
     return final
 
 
@@ -1715,8 +1936,10 @@ def cmd_check(args) -> None:
     chunk 0 of 64, builds the reformed parameter tree to confirm breakfast
     rates read 0 and lunch rates are unchanged, and prints the SOI splits
     and the whole year's input diagnostics.
-    Stops first unless the PolicyEngine pins hold.
+    Stops first unless povcalc comes from this checkout and the
+    PolicyEngine pins hold.
     """
+    origin = require_povcalc_origin()
     versions = require_pins()
     from policyengine_us.system import system
 
@@ -1744,6 +1967,7 @@ def cmd_check(args) -> None:
             {
                 "year": args.year,
                 "pins": versions,
+                "povcalc_origin": origin,
                 "imported_from": imported_from,
                 "soi_shares": shares,
                 "wic_child_age_limit": wic_age,
@@ -1761,9 +1985,11 @@ def cmd_check(args) -> None:
 def cmd_run(args) -> None:
     """Simulate one year (or chunk) and stage each kind under its run id.
 
-    Stops before simulating unless the PolicyEngine pins hold and the
-    povcalc checkout is clean (or ``--allow-dirty``).
+    Stops before simulating unless povcalc comes from this checkout
+    (``require_povcalc_origin``, recorded in the binding), the PolicyEngine
+    pins hold and the povcalc checkout is clean (or ``--allow-dirty``).
     """
+    origin = require_povcalc_origin()
     versions = require_pins()
     commit = povcalc_commit(allow_dirty=args.allow_dirty)
     from policyengine_us.system import system
@@ -1786,7 +2012,7 @@ def cmd_run(args) -> None:
     zip_sha = str(ASEC_RELEASES[year]["sha256"])
     bindings = {
         kind: run_binding(
-            year, takeup, kind, zip_sha, commit, versions, shares
+            year, takeup, kind, zip_sha, commit, versions, shares, origin
         )
         for kind in kinds
     }
@@ -1865,8 +2091,16 @@ def cmd_publish(args) -> None:
         run_ids=args.run_id,
         allow_dirty=args.allow_dirty,
     )
-    print(f"published {final}; {PE_OVERLAY_POINTER} names {final.name}")
+    manifest = json.loads((final / MANIFEST_NAME).read_text("utf-8"))
+    if manifest.get("povcalc_dirty"):
+        print(
+            f"published {final} from uncommitted code; "
+            f"{PE_OVERLAY_DIRTY_POINTER} names it and {PE_OVERLAY_POINTER} "
+            "is unchanged"
+        )
+        return
     print(f"wrote {PE_BUILD_OUT}")
+    print(f"published {final}; {PE_OVERLAY_POINTER} names {final.name}")
 
 
 # --- preflight ----------------------------------------------------------------
@@ -1939,11 +2173,14 @@ def run_preflight(
 
     Runs household chunk 0 of ``chunks`` whole, then chunks 0 and 1 of
     ``2 * chunks`` (which together hold the same households), in each
-    take-up mode with the overlay kinds ``run`` produces for it. Compares
-    each overlay, and in reported mode each person's take-up and receipt
-    inputs, by (PH_SEQ, P_SEQ) with ``compare_by_key``.
+    take-up mode with both overlay kinds, tax and transfer. ``run`` never
+    publishes a full take-up tax overlay, but the full take-up inputs
+    reach the tax simulation too, so preflight compares it as well.
+    Compares each overlay, and in reported mode each person's take-up and
+    receipt inputs, by (PH_SEQ, P_SEQ) with ``compare_by_key``.
     """
     simulate_fn = simulate_fn or simulate
+    kinds = list(PREFLIGHT_KINDS)
     ph = pp["PH_SEQ"].to_numpy()
     whole = household_chunk(ph, 0, chunks)
     halves = [household_chunk(ph, i, 2 * chunks) for i in (0, 1)]
@@ -1954,7 +2191,6 @@ def run_preflight(
     runs = {"whole": whole, "half_0": halves[0], "half_1": halves[1]}
     comparisons, school_meals = [], []
     for takeup in TAKEUP_MODES:
-        kinds = kinds_for("all", year, takeup)
         age = wic_child_age if takeup == "reported" else None
         frames: Dict[str, Dict[str, pd.DataFrame]] = {}
         for label, mask in runs.items():
@@ -2016,20 +2252,22 @@ def run_preflight(
 def cmd_preflight(args) -> None:
     """Gate a full rerun on chunked runs matching a whole run.
 
-    Needs PolicyEngine US. Runs nine small simulations one after the other
-    in this one process, freeing each before the next, so run_capped can
-    cap its memory. Full take-up has no tax overlay (``kinds_for``), so
-    that mode compares the transfer overlay only. Writes the JSON verdict
-    to ``--out`` and exits 1 unless every comparison passes. Stops first
-    unless the PolicyEngine pins hold.
+    Needs PolicyEngine US. Runs twelve small simulations (a tax and a
+    transfer simulation for each of the three runs in each take-up mode)
+    one after the other in this one process, freeing each before the
+    next, so run_capped can cap its memory. Writes the JSON verdict to
+    ``--out`` and exits 1 unless every comparison passes. Stops first
+    unless povcalc comes from this checkout and the PolicyEngine pins
+    hold.
     """
     year = args.year
-    if "tax" not in kinds_for("all", year, "reported") or (
+    if kinds_for("all", year, "reported") != list(PREFLIGHT_KINDS) or (
         "transfer" not in kinds_for("all", year, "full")
     ):
         raise SystemExit(
             f"Preflight needs a year with tax and transfer overlays, not {year}"
         )
+    origin = require_povcalc_origin()
     require_pins()
     from policyengine_us.system import system
 
@@ -2044,6 +2282,7 @@ def cmd_preflight(args) -> None:
         "year": year,
         **report,
         "source_structure": structure,
+        "povcalc_origin": origin,
         "policyengine_us": importlib.metadata.version("policyengine-us"),
         "policyengine_core": importlib.metadata.version("policyengine-core"),
         "seconds": round(time.time() - t0, 1),

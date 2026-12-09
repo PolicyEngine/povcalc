@@ -12,24 +12,40 @@ Runs across CPS ASEC reference years 2021-2025 (survey years 2022-2026):
 
 PolicyEngine US overlays come from the published set that the overlay
 cache's CURRENT pointer names (``scripts/build_policyengine_overlays.py
-publish``). Every year's overlays are loaded and checked before anything
-is written: each file must have a manifest entry whose SHA-256 and row
-count match the bytes read and whose run read the CPS ASEC zip that
-``ASEC_RELEASES`` names now, hold its required columns with finite values,
-and cover every CPS person. A set published from uncommitted povcalc code
-is refused. The take-up mode in summary.json comes from the manifest.
-Before the first publish there is no pointer; the legacy flat files are
-then accepted only while policyengine_us_build.json still describes them
-and lists each file's SHA-256, and summary.json labels them exactly as
-legacy. ``POVCALC_ALLOW_MISSING_OVERLAYS=1`` lets a local run go ahead
-without some overlays (or with overlays it cannot verify), labels its
-outputs unpublished and writes them under build/unpublished/ (ignored by
-git), never into web/public/data or povcalc/data.
+publish``). The whole set must pass ``povcalc.engine.check_published_set``,
+the check every consumer runs: every year and kind present, the pinned
+PolicyEngine US and Core, committed povcalc code, and a
+policyengine_us_build.json that names the set. Every year's overlays are
+loaded and checked before anything is written: each file must have a
+manifest entry whose SHA-256 and row count match the bytes read and whose
+run read the CPS ASEC zip that ``ASEC_RELEASES`` names now, hold its
+required columns with finite values, and cover every CPS person. The
+take-up mode in summary.json comes from the manifest. Before the first
+publish there is no pointer; the legacy flat files are then accepted only
+while policyengine_us_build.json still describes them and lists each
+file's SHA-256, and summary.json labels them exactly as legacy.
+``POVCALC_ALLOW_MISSING_OVERLAYS=1`` lets a local run go ahead without
+some overlays (or with overlays it cannot verify), labels its outputs
+unpublished and writes them under build/unpublished/ (ignored by git),
+never into web/public/data or povcalc/data. ``POVCALC_USE_DIRTY_OVERLAYS=1``
+reads the set that CURRENT-dirty names (published from uncommitted
+povcalc code) and does the same.
 
 Outputs are all-or-nothing as far as files allow: every JSON payload is
 serialized and every output is written to a temporary file in its target
 folder before any target changes; then each replaces its target in turn,
 with summary.json last.
+
+Web data versions. The browser fetches summary.json, reference.json and
+each unit bundle separately, each with ``?v=<DATA_VERSION>`` from
+web/src/App.jsx. summary.json and the receipt record, under
+``web_data_files``, that DATA_VERSION and the SHA-256 of every unit bundle
+and of reference.json as written, so a test can check that the committed
+files are the ones the summary describes. A published run stops before
+writing if any of those files' bytes differ from what the committed tree
+(git HEAD) holds while DATA_VERSION is the committed one: a browser could
+otherwise pair a cached old bundle with a fresh summary. Bump DATA_VERSION
+in web/src/App.jsx and rerun.
 
 The program-dollar audit (``transfer_aggregates_billions``) joins each
 overlay to CPS persons by (PH_SEQ, P_SEQ). SPM unit and tax unit payments
@@ -48,12 +64,15 @@ Usage:
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
+import re
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -92,6 +111,7 @@ from povcalc.engine import (
     legacy_overlay_label,
     load_cached_overlays,
     pe_overlay_names,
+    published_set_problems,
 )
 from povcalc.pe_diagnostics import (
     JOIN_RULE,
@@ -186,13 +206,26 @@ def policyengine_us_label(build: dict) -> str:
 
 
 WEB_DATA_DIR = REPO / "web" / "public" / "data"
+APP_JSX = REPO / "web" / "src" / "App.jsx"
+# summary.json's record of the web data files and DATA_VERSION.
+WEB_DATA_KEY = "web_data_files"
+DATA_VERSION_LINE = re.compile(
+    r'^const DATA_VERSION = "([^"\n]+)";$', re.MULTILINE
+)
 ALLOW_MISSING_ENV = "POVCALC_ALLOW_MISSING_OVERLAYS"
+# Read the CURRENT-dirty set; the run is then unpublished.
+USE_DIRTY_ENV = "POVCALC_USE_DIRTY_OVERLAYS"
 # Where a POVCALC_ALLOW_MISSING_OVERLAYS=1 run writes (build/ is ignored by
 # git), so unverified overlays never reach the tracked, published files.
 UNPUBLISHED_OUT = REPO / "build" / "unpublished"
 UNPUBLISHED_NOTE = (
     "POVCALC_ALLOW_MISSING_OVERLAYS=1: a local run, written under "
     "build/unpublished/; do not publish these outputs"
+)
+DIRTY_NOTE = (
+    "POVCALC_USE_DIRTY_OVERLAYS=1: a local run from the CURRENT-dirty "
+    "set (uncommitted povcalc code), written under build/unpublished/; do "
+    "not publish these outputs"
 )
 OVERLAY_KEY = ("PH_SEQ", "P_SEQ")
 # Columns each PolicyEngine US overlay must hold for the measures and the
@@ -255,6 +288,11 @@ def allow_missing_overlays() -> bool:
     return os.environ.get(ALLOW_MISSING_ENV) == "1"
 
 
+def use_dirty_overlays() -> bool:
+    """Whether this local run reads the CURRENT-dirty set (unpublished)."""
+    return os.environ.get(USE_DIRTY_ENV) == "1"
+
+
 def output_paths(allow_missing: bool) -> Dict[str, Path]:
     """Where a run writes: the published paths, or build/unpublished/.
 
@@ -302,6 +340,160 @@ def install_outputs(
         raise
     for tmp, dst in staged:
         os.replace(tmp, dst)
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def read_data_version(text: Optional[str] = None) -> str:
+    """DATA_VERSION from web/src/App.jsx (or from its ``text``)."""
+    if text is None:
+        text = APP_JSX.read_text(encoding="utf-8")
+    found = DATA_VERSION_LINE.findall(text)
+    if len(found) != 1:
+        raise ValueError(
+            f"App.jsx must hold one DATA_VERSION line; found {len(found)}"
+        )
+    return found[0]
+
+
+def web_data_names(years: Sequence[int] = REFERENCE_YEARS) -> List[str]:
+    """The web data files summary.json describes, besides itself."""
+    return [f"units_{ry}.json.gz" for ry in years] + ["reference.json"]
+
+
+def git_head_bytes(rel: str) -> Optional[bytes]:
+    """The bytes of ``rel`` (relative to the checkout) at git HEAD.
+
+    None when HEAD has no such file; stops when git cannot read HEAD.
+    """
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["git", "-C", str(REPO), *args], capture_output=True
+        )
+
+    if git("rev-parse", "--verify", "-q", "HEAD").returncode:
+        raise SystemExit(
+            f"git cannot read HEAD in {REPO}, so the committed DATA_VERSION "
+            "and web data are unknown"
+        )
+    if git("cat-file", "-e", f"HEAD:{rel}").returncode:
+        return None
+    done = git("cat-file", "blob", f"HEAD:{rel}")
+    if done.returncode:
+        raise SystemExit(f"git cannot read HEAD:{rel}")
+    return done.stdout
+
+
+def committed_web_data(
+    names: Sequence[str],
+    read_committed: Callable[[str], Optional[bytes]] = git_head_bytes,
+) -> Optional[dict]:
+    """DATA_VERSION and each web data file's SHA-256 in the committed tree.
+
+    The committed summary.json's ``web_data_files`` record when it has
+    one. A summary.json written before that record has none; then each
+    committed file in ``names`` is hashed, and DATA_VERSION comes from the
+    committed App.jsx, which shipped in the same commit. None when the
+    committed tree has no App.jsx.
+    """
+    rel = WEB_DATA_DIR.relative_to(REPO).as_posix()
+    summary = read_committed(f"{rel}/summary.json")
+    if summary is not None:
+        record = json.loads(summary.decode("utf-8")).get(WEB_DATA_KEY)
+        if record:
+            return record
+    app = read_committed(APP_JSX.relative_to(REPO).as_posix())
+    if app is None:
+        return None
+    digests = {}
+    for name in names:
+        data = read_committed(f"{rel}/{name}")
+        if data is not None:
+            digests[name] = hashlib.sha256(data).hexdigest()
+    return {
+        "data_version": read_data_version(app.decode("utf-8")),
+        "sha256": digests,
+    }
+
+
+def require_data_version_bump(
+    new: Mapping, committed: Optional[Mapping]
+) -> None:
+    """Stop when web data changed but DATA_VERSION did not.
+
+    ``new`` is this run's ``web_data_files`` record and ``committed`` the
+    committed tree's (``committed_web_data``). The browser fetches every
+    file with ``?v=<DATA_VERSION>``, so if any file's SHA-256 differs from
+    the committed one (or the committed tree lacks the file) under the
+    same DATA_VERSION, a cached old file could sit beside the new
+    summary.json.
+    """
+    if committed is None:
+        return
+    old = committed.get("sha256") or {}
+    changed = sorted(
+        name
+        for name, digest in (new.get("sha256") or {}).items()
+        if old.get(name) != digest
+    )
+    if changed and new.get("data_version") == committed.get("data_version"):
+        raise SystemExit(
+            f"{changed} differ from the committed files, but DATA_VERSION "
+            f"is still {new.get('data_version')!r}. Bump DATA_VERSION in "
+            "web/src/App.jsx and rerun, so browsers fetch the new files."
+        )
+
+
+def stage_outputs(
+    payload: Mapping,
+    web_ref: Mapping,
+    bundle_dir: Path,
+    web_data_dir: Path,
+    receipt_out: Path,
+    data_version: str,
+    years: Sequence[int] = REFERENCE_YEARS,
+) -> Tuple[List[tuple], List[tuple], dict]:
+    """Serialize every output and list what ``install_outputs`` installs.
+
+    Adds to the payload (summary.json and the receipt) the
+    ``web_data_files`` record: ``data_version`` and the SHA-256 of each
+    unit bundle as written in ``bundle_dir`` and of reference.json's text.
+    Returns the bundle moves, the texts (summary.json last) and the
+    record.
+    """
+    reference_text = json.dumps(web_ref, separators=(",", ":"))
+    bundles = [
+        (f"units_{ry}.json.gz", Path(bundle_dir) / f"units_{ry}.json.gz")
+        for ry in years
+    ]
+    digests = {name: file_sha256(path) for name, path in bundles}
+    digests["reference.json"] = hashlib.sha256(
+        reference_text.encode("utf-8")
+    ).hexdigest()
+    record = {
+        "data_version": data_version,
+        "data_version_source": APP_JSX.relative_to(REPO).as_posix(),
+        "sha256": digests,
+    }
+    full = {**payload, WEB_DATA_KEY: record}
+    receipt_text = json.dumps(full, indent=1) + "\n"
+    summary_text = json.dumps(full, separators=(",", ":"))
+    web_data_dir = Path(web_data_dir)
+    moves = [(path, web_data_dir / name) for name, path in bundles]
+    texts = [
+        (Path(receipt_out), receipt_text),
+        (web_data_dir / "reference.json", reference_text),
+        # Last: summary.json labels the overlays the rest came from.
+        (web_data_dir / "summary.json", summary_text),
+    ]
+    return moves, texts, record
 
 
 def needed_overlays(ry: int, status: str | None) -> List[str]:
@@ -424,8 +616,10 @@ def overlay_publication(
     """Where the PolicyEngine US overlays came from, for summary.json.
 
     A published set gives its id, files and take-up modes from its
-    manifest, and policyengine_us_build.json must describe that set; a set
-    published from uncommitted povcalc code is a problem. Legacy flat files
+    manifest, and must pass ``povcalc.engine.published_set_problems``
+    with ``pe_build``: every year and kind present, the pins, committed
+    povcalc code (so a CURRENT-dirty set is always a problem) and a build
+    record that names the set. Legacy flat files
     carry their exact legacy label only when every year's files are
     recognized, and their transfer take-up and school meal scope come from
     the years with a transfer overlay. Years may not mix sets or statuses.
@@ -474,18 +668,12 @@ def overlay_publication(
                     "mode"
                 ):
                     problems.append(f"{key} take-up modes differ by year")
-        if man.get("povcalc_dirty") is not False:
-            problems.append(
-                f"published set {first['set_id']} came from uncommitted "
-                "povcalc code (or does not say)"
-            )
-        if pe_build.get("overlay_set") != first["set_id"] or pe_build.get(
-            "version"
-        ) != man.get("policyengine_us"):
-            problems.append(
-                "policyengine_us_build.json does not describe published set "
-                f"{first['set_id']}; publish did not finish"
-            )
+        # The check every consumer runs, against the build record this
+        # run embeds in summary.json; a CURRENT-dirty set always fails it.
+        problems += [
+            f"published set {first['set_id']}: {problem}"
+            for problem in published_set_problems(first, pe_build)
+        ]
         record.update(
             {
                 "set_id": first["set_id"],
@@ -733,10 +921,15 @@ def main() -> None:
     Unit bundles go to a temporary folder, and every output is staged
     beside its target before any target changes (``install_outputs``), so
     a failure while checking or computing writes nothing. A
-    POVCALC_ALLOW_MISSING_OVERLAYS=1 run writes under build/unpublished/.
+    POVCALC_ALLOW_MISSING_OVERLAYS=1 or POVCALC_USE_DIRTY_OVERLAYS=1 run
+    writes under build/unpublished/ and skips the DATA_VERSION check.
     """
-    allow_missing = allow_missing_overlays()
-    overlays = {ry: load_cached_overlays(ry) for ry in REFERENCE_YEARS}
+    use_dirty = use_dirty_overlays()
+    allow_missing = allow_missing_overlays() or use_dirty
+    # load_cached_overlays runs check_published_set on the set it reads.
+    overlays = {
+        ry: load_cached_overlays(ry, dirty=use_dirty) for ry in REFERENCE_YEARS
+    }
     excused = {
         str(ry): validate_year_overlays(overlays[ry], ry, allow_missing)
         for ry in REFERENCE_YEARS
@@ -745,6 +938,8 @@ def main() -> None:
     publication = overlay_publication(overlays, pe_build, allow_missing)
     if allow_missing:
         publication["excused"] = {ry: p for ry, p in excused.items() if p}
+    if use_dirty:
+        publication["note"] = DIRTY_NOTE
     paths = output_paths(allow_missing)
     with tempfile.TemporaryDirectory(prefix="povcalc-units-") as tmp:
         build_artifacts(
@@ -754,6 +949,7 @@ def main() -> None:
             Path(tmp),
             web_data_dir=paths["web_data"],
             receipt_out=paths["receipt"],
+            check_data_version=not allow_missing,
         )
 
 
@@ -764,7 +960,19 @@ def build_artifacts(
     bundle_dir: Path,
     web_data_dir: Path = WEB_DATA_DIR,
     receipt_out: Path = RECEIPT_OUT,
+    check_data_version: bool = True,
+    data_version: Optional[str] = None,
+    read_committed: Callable[[str], Optional[bytes]] = git_head_bytes,
 ) -> None:
+    """Compute every artifact, then install them all, summary.json last.
+
+    ``check_data_version`` (a published run) stops before installing
+    anything when the web data changed but DATA_VERSION did not
+    (``require_data_version_bump``).
+    """
+    data_version = (
+        read_data_version() if data_version is None else data_version
+    )
     audits = {}
     bridges = {}
     shapleys = {}
@@ -960,25 +1168,15 @@ def build_artifacts(
         "hipm_benchmarks": load_hipm_benchmarks(),
         "ce_components": load_ce_components(),
     }
-    receipt_text = json.dumps(payload, indent=1) + "\n"
-    summary_text = json.dumps(payload, separators=(",", ":"))
-    reference_text = json.dumps(web_ref, separators=(",", ":"))
     web_data_dir = Path(web_data_dir)
-    install_outputs(
-        moves=[
-            (
-                bundle_dir / f"units_{ry}.json.gz",
-                web_data_dir / f"units_{ry}.json.gz",
-            )
-            for ry in REFERENCE_YEARS
-        ],
-        texts=[
-            (Path(receipt_out), receipt_text),
-            (web_data_dir / "reference.json", reference_text),
-            # Last: summary.json labels the overlays the rest came from.
-            (web_data_dir / "summary.json", summary_text),
-        ],
+    moves, texts, record = stage_outputs(
+        payload, web_ref, bundle_dir, web_data_dir, receipt_out, data_version
     )
+    if check_data_version:
+        require_data_version_bump(
+            record, committed_web_data(web_data_names(), read_committed)
+        )
+    install_outputs(moves=moves, texts=texts)
     print(
         f"Verified {total_persons:,} rows across {len(REFERENCE_YEARS)} years (0 core mismatches). "
         f"Total gzipped unit bundles: {sum(bundle_sizes.values()) / 1e6:.2f} MB."

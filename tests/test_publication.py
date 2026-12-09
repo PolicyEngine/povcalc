@@ -45,6 +45,8 @@ COMMIT = "a" * 40
 OTHER_COMMIT = "b" * 40
 DIRTY_SHA = "d" * 64
 LEGACY_BUILD = {"version": "1.822.5", "commit": "cae6fc2", "editable": True}
+# The povcalc folder a run imported (require_povcalc_origin).
+ORIGIN = str((REPO / "povcalc").resolve())
 SHARES = {"interest": {"value": 0.5, "soi_tax_year": 2020}}
 START = datetime.datetime(2026, 12, 9, 16, 0, tzinfo=datetime.timezone.utc)
 
@@ -106,9 +108,10 @@ def binding(mod, year=2024, kind="tax", mode="reported", **over):
         "policyengine_core": over.pop("core", mod.PE_CORE_PIN),
     }
     zip_digest = over.pop("zip", zip_sha(year))
+    origin = over.pop("origin", ORIGIN)
     assert not over, over
     return mod.run_binding(
-        year, mode, kind, zip_digest, commit, versions, SHARES
+        year, mode, kind, zip_digest, commit, versions, SHARES, origin
     )
 
 
@@ -230,7 +233,13 @@ def cache(tmp_path, monkeypatch, mod):
     build.write_text(json.dumps(legacy_build_for(root)), encoding="utf-8")
     monkeypatch.setenv("POVCALC_OVERLAY_CACHE", str(root))
     monkeypatch.setattr(engine, "PE_BUILD_RECORD", build)
+    # Consumers check a published set against the overlays every year
+    # needs; these tests publish 2024's only.
+    monkeypatch.setattr(
+        engine, "expected_pe_overlays", lambda years=None: list(EXPECTED_2024)
+    )
     monkeypatch.delenv("POVCALC_ALLOW_MISSING_OVERLAYS", raising=False)
+    monkeypatch.delenv("POVCALC_USE_DIRTY_OVERLAYS", raising=False)
     return {
         "root": root,
         "build": build,
@@ -496,11 +505,13 @@ def test_run_id_hashes_the_canonical_binding(mod):
         "povcalc_commit",
         "povcalc_dirty",
         "povcalc_dirty_sha256",
+        "povcalc_origin",
         "policyengine_us",
         "policyengine_core",
         "soi_shares",
         "school_meals_scope",
     }
+    assert a["povcalc_origin"] == ORIGIN
     assert a["school_meals_scope"] == mod.TAX_SCHOOL_MEALS_SCOPE
     tr = binding(mod, kind="transfer")
     assert tr["school_meals_scope"] == mod.SCHOOL_MEALS_SCOPE
@@ -512,6 +523,7 @@ def test_run_id_hashes_the_canonical_binding(mod):
         binding(mod, kind="transfer", mode="full"),
         binding(mod, year=2025),
         binding(mod, us="2.185.0"),
+        binding(mod, origin="/elsewhere/povcalc"),
     ]
     assert len({rid, *(mod.run_id(b) for b in others)}) == 1 + len(others)
 
@@ -555,10 +567,9 @@ def test_merge_fails_on_mixed_bindings(mod, tmp_path):
     folder_a = stage(mod, tmp_path, a, frame)
     folder_b = stage(mod, tmp_path, b, frame)
     name = f"{stem(mod, a)}.chunk1of2"
-    for suffix in (".json", ".csv.gz"):
-        shutil.copyfile(
-            folder_b / f"{name}{suffix}", folder_a / f"{name}{suffix}"
-        )
+    attempt = json.loads((folder_b / f"{name}.json").read_text())["csv"]
+    for file in (f"{name}.json", attempt):
+        shutil.copyfile(folder_b / file, folder_a / file)
     with pytest.raises(ValueError, match="binding differs"):
         mod.merge_chunks(folder_a, stem(mod, a), 2, keys)
     # Two staged runs of one overlay are ambiguous until --run-id picks one.
@@ -579,7 +590,10 @@ def test_merge_fails_when_a_chunk_does_not_match_its_hash(mod, tmp_path):
     keys = cps_keys()
     bind = binding(mod)
     folder = stage(mod, tmp_path, bind, overlay(mod, "tax", keys))
-    csv = folder / f"{stem(mod, bind)}.chunk1of2.csv.gz"
+    side = json.loads(
+        (folder / f"{stem(mod, bind)}.chunk1of2.json").read_text()
+    )
+    csv = folder / side["csv"]
     tampered = pd.read_csv(csv)
     tampered.loc[0, "eitc"] += 1
     tampered.to_csv(csv, index=False, compression="gzip")
@@ -638,6 +652,172 @@ def test_merge_checks_counts_columns_and_values(mod, tmp_path):
         mod.merge_chunks(folder, stem(mod, bind), 2, keys)
 
 
+def recorded_csv(folder: Path, chunk_name: str) -> Path:
+    """The attempt file a chunk's sidecar records."""
+    side = json.loads((folder / f"{chunk_name}.json").read_text())
+    return folder / side["csv"]
+
+
+def test_merge_refuses_a_chunk_replaced_after_its_attempt_hashed_it(
+    mod, tmp_path, monkeypatch
+):
+    """D10: the attempt hashes the bytes it wrote, not whatever the path
+    holds later. Another writer replaces the chunk's file right after the
+    attempt puts it in place (before the sidecar is written) and again
+    after the sidecar is written; merge fails both times."""
+    keys = cps_keys()
+    bind = binding(mod)
+    good, other = overlay(mod, "tax", keys), overlay(mod, "tax", keys, 9)
+    name = f"{stem(mod, bind)}.chunk1of2"
+    real_replace = os.replace
+    swapped = []
+
+    def replace(src, dst):
+        real_replace(src, dst)
+        if Path(dst).name.startswith(name) and str(dst).endswith(".csv.gz"):
+            # Another writer's bytes land on the same file.
+            part = other[household_chunk(other["PH_SEQ"].to_numpy(), 1, 2)]
+            part.reset_index(drop=True).to_csv(
+                dst, index=False, compression="gzip"
+            )
+            swapped.append(Path(dst).name)
+
+    monkeypatch.setattr(mod.os, "replace", replace)
+    folder = stage(mod, tmp_path / "a", bind, good)
+    monkeypatch.setattr(mod.os, "replace", real_replace)
+    assert swapped
+    with pytest.raises(ValueError, match="SHA-256"):
+        mod.merge_chunks(folder, stem(mod, bind), 2, keys)
+
+    # Replaced after the sidecar recorded it.
+    folder = stage(mod, tmp_path / "b", bind, good)
+    write_gz(overlay(mod, "tax", keys, 9).iloc[4:], recorded_csv(folder, name))
+    with pytest.raises(ValueError, match="SHA-256"):
+        mod.merge_chunks(folder, stem(mod, bind), 2, keys)
+
+
+def test_merge_parses_the_bytes_it_verified(mod, tmp_path, monkeypatch):
+    """D10: merge reads each recorded file once and parses the bytes it
+    hashed. A retry that replaces the file after the hash check, before
+    the parse, cannot change what is merged."""
+    keys = cps_keys()
+    bind = binding(mod)
+    good = overlay(mod, "tax", keys)
+    folder = stage(mod, tmp_path, bind, good)
+    files = [
+        recorded_csv(folder, f"{stem(mod, bind)}.chunk{i}of2") for i in (0, 1)
+    ]
+    other = overlay(mod, "tax", keys, 9)
+    real_read_csv = pd.read_csv
+    calls = []
+
+    def read_csv(source, *args, **kwargs):
+        # Merge reads chunk k's file, checks it, then parses: a retry
+        # replaces chunk k's file with other values right then.
+        k = len(calls)
+        calls.append(k)
+        if k < len(files):
+            ph = other["PH_SEQ"].to_numpy()
+            part = other[household_chunk(ph, k, 2)].reset_index(drop=True)
+            write_gz(part, files[k])
+        return real_read_csv(source, *args, **kwargs)
+
+    monkeypatch.setattr(pd, "read_csv", read_csv)
+    merged, _ = mod.merge_chunks(folder, stem(mod, bind), 2, keys)
+    monkeypatch.setattr(pd, "read_csv", real_read_csv)
+    pd.testing.assert_frame_equal(merged, good)
+
+
+def test_two_attempts_for_one_chunk_merge_only_the_recorded_one(mod, tmp_path):
+    """D10: each attempt writes its own immutable file. Two attempts at
+    chunk 1 race, and the first attempt's sidecar lands last: merge reads
+    the file that sidecar records, with its diagnostics, never the other
+    attempt's file. A sidecar naming a file that is not an attempt of its
+    chunk fails."""
+    keys = cps_keys()
+    bind = binding(mod)
+    first, second = overlay(mod, "tax", keys), overlay(mod, "tax", keys, 5)
+    folder = stage(mod, tmp_path, bind, first)
+    name = f"{stem(mod, bind)}.chunk1of2"
+    side = folder / f"{name}.json"
+    first_sidecar = side.read_bytes()
+    ph = second["PH_SEQ"].to_numpy()
+    part = second[household_chunk(ph, 1, 2)].reset_index(drop=True)
+    mod.write_chunk(
+        tmp_path,
+        bind,
+        part,
+        (1, 2),
+        len(keys),
+        {**chunk_diagnostics(part, 1), "attempt": "second"},
+        pe_build(mod),
+    )
+    attempts = sorted(folder.glob(f"{name}.*.csv.gz"))
+    assert len(attempts) == 2
+    # The second attempt's sidecar names its own file; merge uses it.
+    merged, merged_side = mod.merge_chunks(folder, stem(mod, bind), 2, keys)
+    assert merged_side["diagnostics"]["1/2"]["attempt"] == "second"
+    assert merged["eitc"].tolist()[4:] == part["eitc"].tolist()
+    # The first attempt's sidecar lands last: its own file, its own data.
+    side.write_bytes(first_sidecar)
+    merged, merged_side = mod.merge_chunks(folder, stem(mod, bind), 2, keys)
+    pd.testing.assert_frame_equal(merged, first)
+    recorded = json.loads(first_sidecar)
+    assert merged_side["chunk_csv"][name] == {
+        "csv": recorded["csv"],
+        "sha256": recorded["csv_sha256"],
+    }
+    assert "attempt" not in merged_side["diagnostics"]["1/2"]
+    # A sidecar that names another chunk's attempt, or a file that is not
+    # an attempt, fails.
+    chunk0 = json.loads(
+        (folder / f"{stem(mod, bind)}.chunk0of2.json").read_text()
+    )
+    for foreign in (chunk0["csv"], f"{name}.csv.gz", "other.csv.gz"):
+        side.write_text(json.dumps({**recorded, "csv": foreign}))
+        with pytest.raises(ValueError, match="not a write attempt"):
+            mod.merge_chunks(folder, stem(mod, bind), 2, keys)
+
+
+def test_merge_refuses_a_fractional_key(mod, tmp_path):
+    """D14: a fractional key fails before any key is cast. Here an extra
+    row (2, 1.5) would cast to (2, 1), a person the chunk already has, so
+    the key sets would still match although the merge has one row too
+    many."""
+    keys = cps_keys()
+    bind = binding(mod)
+    frame = overlay(mod, "tax", keys)
+    extra = frame.iloc[[2]].assign(P_SEQ=1.5)
+    frame = pd.concat([frame, extra], ignore_index=True)
+    folder = stage(mod, tmp_path, bind, frame, persons_in_year=len(keys))
+    with pytest.raises(ValueError, match="not whole numbers") as err:
+        mod.merge_chunks(folder, stem(mod, bind), 2, keys)
+    assert "9 rows for 8 CPS persons" in str(err.value)
+
+
+def test_merge_refuses_a_missing_row(mod, tmp_path):
+    """D14: CPS person (1, 1) has no row; a row keyed (1, 1.25) stands in
+    its place, which a cast to integers would turn into (1, 1). Merge
+    fails rather than write the merged overlay."""
+    keys = cps_keys()
+    bind = binding(mod)
+    frame = overlay(mod, "tax", keys)
+    frame["P_SEQ"] = frame["P_SEQ"].astype(np.float64)
+    frame.loc[0, "P_SEQ"] = 1.25
+    folder = stage(mod, tmp_path, bind, frame, persons_in_year=len(keys))
+    with pytest.raises(ValueError, match="not whole numbers"):
+        mod.merge_chunks(folder, stem(mod, bind), 2, keys)
+    assert not (folder / f"{stem(mod, bind)}.csv.gz").exists()
+    # The same check with whole-number keys names the missing person.
+    with pytest.raises(ValueError, match=r"1 CPS persons missing.*\(1, 1\)"):
+        mod.check_overlay_frame(
+            overlay(mod, "tax", keys).iloc[1:],
+            mod.overlay_columns("tax"),
+            keys,
+            "x",
+        )
+
+
 # --- publish and load --------------------------------------------------------
 
 
@@ -660,9 +840,10 @@ def test_publish_flips_the_pointer_atomically_and_load_reads_through_it(
     monkeypatch.setattr(mod.os, "replace", replace)
     first = publish(mod, cache)
     assert (root / "CURRENT").read_text().strip() == first.name
-    # The pointer flips in one replace; the build record is written last.
+    # The pointer flips in one replace, last; the build record comes just
+    # before it (record first, pointer last).
     assert replaced.count("CURRENT") == 1
-    assert replaced[-1] == cache["build"].name
+    assert replaced[-2:] == [cache["build"].name, "CURRENT"]
     assert sorted(p.name for p in first.iterdir()) == sorted(
         [mod.MANIFEST_NAME, *mod.expected_overlays([2024])]
     )
@@ -691,7 +872,7 @@ def test_publish_flips_the_pointer_atomically_and_load_reads_through_it(
         name = engine.pe_overlay_names(2024)[key]
         assert manifest["files"][name]["sha256"] == digest
 
-    # policyengine_us_build.json is written last and names the set.
+    # policyengine_us_build.json names the set.
     build = json.loads(cache["build"].read_text())
     assert build["overlay_set"] == first.name
     assert build["version"] == mod.PE_US_PIN
@@ -727,6 +908,174 @@ def test_failed_publish_leaves_the_pointer_alone(mod, cache):
     assert (cache["root"] / "CURRENT").read_text().strip() == first.name
     assert [p.name for p in (cache["root"] / "sets").iterdir()] == [first.name]
     assert cache["build"].read_text() == build_before
+
+
+def test_an_interrupted_record_write_leaves_current_on_the_previous_set(
+    mod, cache, monkeypatch
+):
+    """D11: publish writes the build record before it moves CURRENT. A
+    record write that fails leaves CURRENT, the record and what consumers
+    read on the previous set. A failure after the record but before the
+    pointer leaves CURRENT on the previous set too, and consumers refuse
+    it, because the record no longer names it, until a publish finishes."""
+    root, keys = cache["root"], cache["keys"]
+    stage_2024(mod, cache["out"], keys)
+    first = publish(mod, cache)
+    record_before = cache["build"].read_text()
+    shutil.rmtree(cache["out"])
+    stage_2024(mod, cache["out"], keys, scale=3)
+    real_atomic_json = mod.atomic_json
+
+    def interrupted(obj, path):
+        if Path(path) == cache["build"]:
+            raise KeyboardInterrupt("interrupted while writing the record")
+        return real_atomic_json(obj, path)
+
+    monkeypatch.setattr(mod, "atomic_json", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        publish(mod, cache, now=START + datetime.timedelta(hours=1))
+    monkeypatch.setattr(mod, "atomic_json", real_atomic_json)
+    assert (root / "CURRENT").read_text().strip() == first.name
+    assert cache["build"].read_text() == record_before
+    assert load_cached_overlays(2024)["policyengine_tax"]["eitc"].iloc[0] == 2
+
+    real_write_pointer = mod.write_pointer
+
+    def no_pointer(*args, **kwargs):
+        raise KeyboardInterrupt("interrupted before the pointer moved")
+
+    monkeypatch.setattr(mod, "write_pointer", no_pointer)
+    with pytest.raises(KeyboardInterrupt):
+        publish(mod, cache, now=START + datetime.timedelta(hours=2))
+    monkeypatch.setattr(mod, "write_pointer", real_write_pointer)
+    assert (root / "CURRENT").read_text().strip() == first.name
+    assert json.loads(cache["build"].read_text())["overlay_set"] != first.name
+    with pytest.raises(ValueError, match="publish did not finish"):
+        load_cached_overlays(2024)
+    # A publish that finishes puts every consumer back on one set.
+    third = publish(mod, cache, now=START + datetime.timedelta(hours=3))
+    assert load_cached_overlays(2024).policyengine["set_id"] == third.name
+
+
+def break_set(mod, cache, problem: str) -> Path:
+    """Publish 2024's set and leave it in the state ``problem`` names."""
+    root, keys, out = cache["root"], cache["keys"], cache["out"]
+    if problem == "dirty":
+        # A dirty set that a stale or foreign CURRENT names.
+        stage_2024(mod, out, keys, dirty=True)
+        final = publish(mod, cache, allow_dirty=True)
+        (root / "CURRENT").write_text(final.name + "\n")
+        return final
+    stage_2024(mod, out, keys)
+    if problem == "incomplete":
+        # Published without the full take-up overlay.
+        return mod.publish_set(
+            out,
+            root,
+            expected=EXPECTED_2024[:2],
+            build_path=cache["build"],
+            now=START,
+        )
+    final = publish(mod, cache)
+    if problem == "record":
+        # A build record that names another set.
+        record = json.loads(cache["build"].read_text())
+        record["overlay_set"] = "20261209T150000Z-000000000000"
+        cache["build"].write_text(json.dumps(record))
+    elif problem == "pins":
+        # A set recorded at another PolicyEngine US build.
+        path = final / mod.MANIFEST_NAME
+        manifest = json.loads(path.read_text())
+        manifest["policyengine_us"] = "2.185.0"
+        for entry in manifest["files"].values():
+            entry["binding"]["policyengine_us"] = "2.185.0"
+        path.write_text(json.dumps(manifest))
+    elif problem == "file":
+        # A listed file gone from the set's folder.
+        (final / "policyengine_transfer_full_takeup_2024.csv.gz").unlink()
+    else:
+        raise ValueError(problem)
+    return final
+
+
+SET_PROBLEMS = {
+    "incomplete": "full_takeup_2024.csv.gz is not in the set",
+    "record": "publish did not finish",
+    "pins": "policyengine_us 2.185.0; the pin is 2.184.2",
+    "dirty": "uncommitted povcalc code",
+    "file": "full_takeup_2024.csv.gz is missing",
+}
+
+
+@pytest.mark.parametrize("problem", sorted(SET_PROBLEMS))
+def test_every_consumer_refuses_an_incomplete_or_mismatched_set(
+    mod, art, cache, monkeypatch, tmp_path, problem
+):
+    """D11: load_cached_overlays, evaluate_measure's and the web bundle's
+    implicit overlays, and build_all_artifacts all run the one shared
+    check, so none of them reads a set that lacks an overlay, records
+    other pins, came from uncommitted code or that the build record does
+    not name."""
+    from povcalc.export import write_web_unit_bundle
+    from povcalc.spec import PovertyMeasure
+
+    break_set(mod, cache, problem)
+    match = re.escape(SET_PROBLEMS[problem])
+    keys = cache["keys"]
+    n = len(keys)
+    df = keys.assign(reference_year=2024)
+    ctx = {
+        k: np.zeros(n) for k in ("ss", "ssi", "tanf", "ui", "wc", "csp_rec")
+    }
+    spec = PovertyMeasure.from_preset("spm", transfer_source="policyengine")
+    consumers = {
+        "load_cached_overlays": lambda: load_cached_overlays(2024),
+        "implicit_cached_overlays": lambda: engine.implicit_cached_overlays(
+            2024, n
+        ),
+        "evaluate_measure": lambda: engine._resolve_transfer_vectors(
+            df, spec, ctx, None
+        ),
+        "write_web_unit_bundle": lambda: write_web_unit_bundle(
+            df, tmp_path / "units.json.gz"
+        ),
+    }
+    for name, consume in consumers.items():
+        with pytest.raises(ValueError, match=match):
+            consume()
+    assert not (tmp_path / "units.json.gz").exists()
+
+    # build_all_artifacts stops before writing anything.
+    def must_not_build(*args, **kwargs):
+        raise AssertionError("build_artifacts ran")
+
+    monkeypatch.setattr(art, "build_artifacts", must_not_build)
+    with pytest.raises(ValueError, match=match):
+        art.main()
+
+
+def test_build_all_artifacts_runs_the_shared_check_on_what_it_read(
+    mod, art, cache
+):
+    """D11: overlay_publication checks the set it labels with the shared
+    check too, so overlays read before a set changed (or handed in) are
+    refused for other pins or a missing overlay as well."""
+    stage_2024(mod, cache["out"], cache["keys"])
+    publish(mod, cache)
+    ov = load_cached_overlays(2024)
+    build = json.loads(cache["build"].read_text())
+    assert art.overlay_publication({2024: ov}, build)["status"] == "published"
+    manifest = json.loads(json.dumps(ov.policyengine["manifest"]))
+    manifest["policyengine_core"] = "3.44.0"
+    other = CachedOverlays(dict(ov), {**ov.policyengine, "manifest": manifest})
+    with pytest.raises(ValueError, match="policyengine_core 3.44.0"):
+        art.overlay_publication({2024: other}, build)
+    record = art.overlay_publication({2024: other}, build, allow_missing=True)
+    assert record["status"] == "unpublished"
+    del manifest["files"]["policyengine_transfer_full_takeup_2024.csv.gz"]
+    manifest["policyengine_core"] = mod.PE_CORE_PIN
+    with pytest.raises(ValueError, match="is not in the set"):
+        art.overlay_publication({2024: other}, build)
 
 
 def test_publish_needs_every_overlay_one_commit_and_the_pins(mod, cache):
@@ -781,22 +1130,72 @@ def test_publish_needs_every_overlay_one_commit_and_the_pins(mod, cache):
     assert manifest["povcalc_dirty_sha256"] == DIRTY_SHA
 
 
-def test_build_all_artifacts_refuses_a_dirty_set(mod, art, cache):
-    """A set published from uncommitted code reaches summary.json only as
-    an unpublished local run, with the dirty flag in both records."""
-    stage_2024(mod, cache["out"], cache["keys"], dirty=True)
-    publish(mod, cache, allow_dirty=True)
-    build = json.loads(cache["build"].read_text())
-    assert build["povcalc_dirty"] is True
-    assert build["povcalc_dirty_sha256"] == DIRTY_SHA
+def test_a_dirty_publish_never_moves_current(mod, art, cache, monkeypatch):
+    """A set published from uncommitted code (publish --allow-dirty) gets
+    CURRENT-dirty, never CURRENT or the build record, so no implicit
+    consumer reads it. A caller that asks for it gets it, and
+    build_all_artifacts built from it writes under build/unpublished/."""
+    root, keys = cache["root"], cache["keys"]
+    stage_2024(mod, cache["out"], keys)
+    clean = publish(mod, cache)
+    build_before = cache["build"].read_text()
+    shutil.rmtree(cache["out"])
+    stage_2024(mod, cache["out"], keys, scale=3, dirty=True)
+    dirty = publish(
+        mod, cache, now=START + datetime.timedelta(hours=1), allow_dirty=True
+    )
+    manifest = json.loads((dirty / mod.MANIFEST_NAME).read_text())
+    assert manifest["povcalc_dirty"] is True
+    assert manifest["povcalc_dirty_sha256"] == DIRTY_SHA
+    assert (root / "CURRENT").read_text().strip() == clean.name
+    assert (root / "CURRENT-dirty").read_text().strip() == dirty.name
+    assert cache["build"].read_text() == build_before
+
+    # Every implicit consumer still reads the clean set.
     ov = load_cached_overlays(2024)
-    assert art.validate_year_overlays(ov, 2024) == []
+    assert ov.policyengine["set_id"] == clean.name
+    assert ov["policyengine_tax"]["eitc"].iloc[0] == 2
+    implicit = engine.implicit_cached_overlays(2024, len(keys))
+    assert implicit["policyengine_tax"]["eitc"].iloc[0] == 2
+
+    # A caller that asks for the dirty set gets it, marked as such.
+    asked = load_cached_overlays(2024, dirty=True)
+    assert asked.policyengine["set_id"] == dirty.name
+    assert asked.policyengine["pointer"] == "CURRENT-dirty"
+    assert asked.policyengine["dirty"] is True
+    assert asked["policyengine_tax"]["eitc"].iloc[0] == 6
+    with pytest.raises(ValueError, match="pass no cache_dir"):
+        load_cached_overlays(2024, cache_dir=root, dirty=True)
+
+    # build_all_artifacts never labels it published.
+    build = json.loads(cache["build"].read_text())
     with pytest.raises(ValueError, match="uncommitted povcalc code"):
-        art.overlay_publication({2024: ov}, build)
-    record = art.overlay_publication({2024: ov}, build, allow_missing=True)
+        art.overlay_publication({2024: asked}, build)
+    record = art.overlay_publication({2024: asked}, build, allow_missing=True)
     assert record["status"] == "unpublished"
     assert record["overlays_read"]["povcalc_dirty"] is True
     assert record["overlays_read"]["povcalc_dirty_sha256"] == DIRTY_SHA
+
+    seen = {}
+
+    def fake_build(overlays, pe_build, publication, bundle_dir, **kw):
+        seen.update(kw, publication=publication, overlays=overlays)
+
+    monkeypatch.setattr(art, "build_artifacts", fake_build)
+    monkeypatch.setenv("POVCALC_USE_DIRTY_OVERLAYS", "1")
+    art.main()
+    paths = art.output_paths(True)
+    assert seen["web_data_dir"] == paths["web_data"]
+    assert seen["receipt_out"] == paths["receipt"]
+    assert seen["check_data_version"] is False
+    assert seen["publication"]["status"] == "unpublished"
+    assert seen["publication"]["note"] == art.DIRTY_NOTE
+    assert seen["overlays"][2024].policyengine["set_id"] == dirty.name
+
+    # With no dirty set, asking for one fails.
+    (root / "CURRENT-dirty").unlink()
+    with pytest.raises(FileNotFoundError, match="CURRENT-dirty"):
+        load_cached_overlays(2024, dirty=True)
 
 
 @pytest.mark.parametrize(
@@ -1417,17 +1816,25 @@ def test_build_all_artifacts_refuses_unlisted_or_mismatched_files(
     with pytest.raises(ValueError, match="has no manifest entry"):
         art.validate_year_overlays(unlisted, 2024)
 
-    # load never reads an unlisted file, so the year then lacks it.
+    # A manifest that no longer lists a needed file is an incomplete set:
+    # load refuses the set instead of reading the year without the file.
     path = final / mod.MANIFEST_NAME
     path.write_text(json.dumps({**manifest, "set_id": final.name}))
-    ov = load_cached_overlays(2024)
-    assert "policyengine_tax" not in ov
+    with pytest.raises(ValueError, match="2024.csv.gz is not in the set"):
+        load_cached_overlays(2024)
+    # validate_year_overlays still reports a year it is handed without an
+    # overlay; a local run may go ahead without it, labelled unpublished.
+    lacking = CachedOverlays(
+        {k: v for k, v in good.items() if k != "policyengine_tax"},
+        dict(good.policyengine),
+    )
     with pytest.raises(ValueError, match="missing"):
-        art.validate_year_overlays(ov, 2024)
-    # A local run may go ahead without it, labelled unpublished.
-    assert art.validate_year_overlays(ov, 2024, allow_missing=True)
+        art.validate_year_overlays(lacking, 2024)
+    assert art.validate_year_overlays(lacking, 2024, allow_missing=True)
     build = json.loads(cache["build"].read_text())
-    record = art.overlay_publication({2024: ov}, build, allow_missing=True)
+    record = art.overlay_publication(
+        {2024: lacking}, build, allow_missing=True
+    )
     assert record["status"] == "unpublished"
     assert "POVCALC_ALLOW_MISSING_OVERLAYS=1" in record["note"]
 
@@ -1470,14 +1877,23 @@ def test_build_all_artifacts_writes_nothing_before_every_year_is_checked():
     install = body.index("install_outputs(")
     for step in (
         "load_hipm_benchmarks()",
-        "json.dumps(payload, indent=1)",
-        "json.dumps(payload, separators",
-        "json.dumps(web_ref",
+        "stage_outputs(",
+        "require_data_version_bump(",
     ):
         assert body.index(step) < install, step
     assert "write_text(" not in body and "shutil.move" not in body
-    tail = body[install:]
-    assert tail.index("reference.json") < tail.index('"summary.json"')
+    # stage_outputs serializes every payload and lists summary.json last.
+    stage = text[
+        text.index("def stage_outputs(") : text.index("def needed_overlays(")
+    ]
+    for step in (
+        "json.dumps(full, indent=1)",
+        "json.dumps(full, separators",
+        "json.dumps(web_ref",
+    ):
+        assert step in stage, step
+    texts = stage[stage.index("texts = [") :]
+    assert texts.index("reference.json") < texts.index('"summary.json"')
     assert "reported receipt (CPS ASEC)" not in text
 
 
@@ -1560,6 +1976,285 @@ def test_unpublished_runs_never_write_the_published_paths(
     assert seen["receipt_out"] == paths["receipt"]
     assert seen["publication"]["status"] == "unpublished"
     assert "build/unpublished/" in seen["publication"]["note"]
+
+
+# --- web data record and DATA_VERSION (D12) ----------------------------------
+
+
+WEB_DATA = REPO / "web" / "public" / "data"
+APP_JSX = REPO / "web" / "src" / "App.jsx"
+
+
+def synthetic_outputs(art, tmp_path, data_version="2027-01-01-v1"):
+    """stage_outputs on two synthetic bundles; returns what it staged."""
+    bundle_dir = tmp_path / "bundles"
+    bundle_dir.mkdir()
+    for ry in (2024, 2025):
+        (bundle_dir / f"units_{ry}.json.gz").write_bytes(
+            gzip.compress(f"bundle {ry}".encode(), mtime=0)
+        )
+    web, receipt = tmp_path / "web", tmp_path / "receipt.json"
+    payload = {"generated_by": "test", "presets": {"2024": {}}}
+    web_ref = {"reference_years": [2024, 2025]}
+    moves, texts, record = art.stage_outputs(
+        payload, web_ref, bundle_dir, web, receipt, data_version, (2024, 2025)
+    )
+    return bundle_dir, web, receipt, moves, texts, record
+
+
+def check_writer_records_every_web_file(art, tmp_path) -> None:
+    bundle_dir, web, receipt, moves, texts, record = synthetic_outputs(
+        art, tmp_path
+    )
+    assert moves == [
+        (bundle_dir / "units_2024.json.gz", web / "units_2024.json.gz"),
+        (bundle_dir / "units_2025.json.gz", web / "units_2025.json.gz"),
+    ]
+    assert [t[0] for t in texts] == [
+        receipt,
+        web / "reference.json",
+        web / "summary.json",
+    ]
+    by_target = dict(texts)
+    summary = json.loads(by_target[web / "summary.json"])
+    assert summary[art.WEB_DATA_KEY] == record
+    assert json.loads(by_target[receipt])[art.WEB_DATA_KEY] == record
+    assert summary["presets"] == {"2024": {}}
+    assert record["data_version"] == "2027-01-01-v1"
+    assert record["data_version_source"] == "web/src/App.jsx"
+    assert record["sha256"] == {
+        "units_2024.json.gz": hashlib.sha256(
+            (bundle_dir / "units_2024.json.gz").read_bytes()
+        ).hexdigest(),
+        "units_2025.json.gz": hashlib.sha256(
+            (bundle_dir / "units_2025.json.gz").read_bytes()
+        ).hexdigest(),
+        "reference.json": hashlib.sha256(
+            by_target[web / "reference.json"].encode("utf-8")
+        ).hexdigest(),
+    }
+    # What install_outputs puts in place has the recorded bytes.
+    art.install_outputs(moves, texts)
+    for name, digest in record["sha256"].items():
+        assert art.file_sha256(web / name) == digest
+
+
+def test_build_all_artifacts_records_every_web_file_and_data_version(
+    art, tmp_path
+):
+    check_writer_records_every_web_file(art, tmp_path)
+
+
+def test_committed_web_data_matches_the_summary_record(art, tmp_path):
+    """D12: the committed unit bundles and reference.json are the files
+    the committed summary.json describes, and App.jsx's DATA_VERSION is
+    the one it records. While the committed summary.json is the legacy
+    one, written before the record existed, this checks the writer on a
+    synthetic set instead."""
+    summary = json.loads((WEB_DATA / "summary.json").read_text("utf-8"))
+    record = summary.get(art.WEB_DATA_KEY)
+    if record is None:
+        check_writer_records_every_web_file(art, tmp_path)
+        return
+    assert sorted(record["sha256"]) == sorted(art.web_data_names())
+    for name, digest in record["sha256"].items():
+        assert art.file_sha256(WEB_DATA / name) == digest, name
+    assert art.read_data_version() == record["data_version"]
+
+
+def test_read_data_version_reads_app_jsx(art):
+    assert art.APP_JSX == APP_JSX
+    version = art.read_data_version()
+    assert f'const DATA_VERSION = "{version}";' in APP_JSX.read_text()
+    assert art.read_data_version('const DATA_VERSION = "x-1";\n') == "x-1"
+    for bad in ("", 'const DATA_VERSION = "a";\nconst DATA_VERSION = "b";'):
+        with pytest.raises(ValueError, match="one DATA_VERSION"):
+            art.read_data_version(bad)
+
+
+def test_the_data_version_bump_rule(art):
+    """D12: new web data under an unchanged DATA_VERSION stops the run."""
+    old = {
+        "data_version": "v1",
+        "sha256": {"units_2024.json.gz": "a" * 64, "reference.json": "b" * 64},
+    }
+    same = {"data_version": "v1", "sha256": dict(old["sha256"])}
+    art.require_data_version_bump(same, old)
+    changed = {
+        "data_version": "v1",
+        "sha256": {**old["sha256"], "units_2024.json.gz": "c" * 64},
+    }
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
+        art.require_data_version_bump(changed, old)
+    assert "units_2024.json.gz" in str(err.value)
+    art.require_data_version_bump({**changed, "data_version": "v2"}, old)
+    # A file the committed tree does not hold counts as changed.
+    added = {"data_version": "v1", "sha256": {**old["sha256"], "x": "d"}}
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
+        art.require_data_version_bump(added, old)
+    # Nothing committed: nothing to compare.
+    art.require_data_version_bump(changed, None)
+
+
+def test_committed_web_data_reads_the_record_or_the_legacy_tree(art):
+    """D12: the committed side of the bump rule is the committed
+    summary.json's record; for the legacy summary.json, which has none,
+    the committed files' SHA-256 and the committed App.jsx's
+    DATA_VERSION (they shipped in one commit)."""
+    names = ["units_2024.json.gz", "reference.json"]
+    app = b'const X = 1;\nconst DATA_VERSION = "2026-12-09-v3";\n'
+    tree = {
+        "web/src/App.jsx": app,
+        "web/public/data/summary.json": json.dumps({"presets": {}}).encode(),
+        "web/public/data/units_2024.json.gz": b"old units",
+        "web/public/data/reference.json": b"old reference",
+    }
+    legacy = art.committed_web_data(names, tree.get)
+    assert legacy == {
+        "data_version": "2026-12-09-v3",
+        "sha256": {
+            "units_2024.json.gz": hashlib.sha256(b"old units").hexdigest(),
+            "reference.json": hashlib.sha256(b"old reference").hexdigest(),
+        },
+    }
+    new = {
+        "data_version": "2026-12-09-v3",
+        "sha256": {
+            "units_2024.json.gz": hashlib.sha256(b"new units").hexdigest(),
+            "reference.json": legacy["sha256"]["reference.json"],
+        },
+    }
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
+        art.require_data_version_bump(new, legacy)
+    art.require_data_version_bump({**new, "data_version": "v4"}, legacy)
+    # Once the committed summary.json has the record, that record rules.
+    record = {"data_version": "v4", "sha256": dict(new["sha256"])}
+    tree["web/public/data/summary.json"] = json.dumps(
+        {art.WEB_DATA_KEY: record}
+    ).encode()
+    assert art.committed_web_data(names, tree.get) == record
+    art.require_data_version_bump({**new, "data_version": "v4"}, record)
+    assert art.committed_web_data(names, {}.get) is None
+
+
+def test_web_bundles_are_byte_stable(monkeypatch, tmp_path):
+    """The unit bundle gzip holds no file name and mtime 0, so a rebuild
+    of the same data gives the same bytes and the bump rule fires only on
+    real changes."""
+    import povcalc.export as export
+
+    monkeypatch.setattr(
+        export, "build_web_unit_bundle", lambda df, overlays=None: {"a": [1]}
+    )
+    a, b = tmp_path / "units_2024.json.gz", tmp_path / "x" / "other.json.gz"
+    export.write_web_unit_bundle(None, a, overlays={})
+    export.write_web_unit_bundle(None, b, overlays={})
+    assert a.read_bytes() == b.read_bytes()
+    header = a.read_bytes()[:10]
+    assert header[3] & 0x08 == 0  # no FNAME field
+    assert header[4:8] == b"\x00\x00\x00\x00"  # mtime 0
+    assert json.loads(gzip.decompress(a.read_bytes())) == {"a": [1]}
+
+
+# --- the povcalc checkout a run imports (D13) ------------------------------
+
+
+def test_put_checkout_first_inserts_even_when_the_checkout_is_later(mod):
+    repo = Path("/checkout")
+    later = ["/other", "/site-packages", "/checkout"]
+    assert mod.put_checkout_first(later, repo) == [
+        "/checkout",
+        "/other",
+        "/site-packages",
+        "/checkout",
+    ]
+    first = ["/checkout", "/other"]
+    assert mod.put_checkout_first(first, repo) == ["/checkout", "/other"]
+    assert mod.put_checkout_first([], repo) == ["/checkout"]
+
+
+def fake_povcalc(mod, root: Path) -> dict:
+    """Stand-in povcalc modules whose files sit under ``root``."""
+    import types
+
+    out = {}
+    for name in mod.POVCALC_MODULES:
+        rel = name.replace(".", "/")
+        rel = rel + "/__init__.py" if name == "povcalc" else rel + ".py"
+        module = types.ModuleType(name)
+        module.__file__ = str(root / rel)
+        out[name] = module
+    return out
+
+
+def test_require_povcalc_origin_checks_where_povcalc_came_from(mod, tmp_path):
+    """D13: every povcalc module the script imports must resolve under its
+    own checkout; the folder is what the binding records."""
+    checkout = tmp_path / "checkout"
+    modules = fake_povcalc(mod, checkout)
+    origin = mod.require_povcalc_origin(modules, checkout)
+    assert origin == str((checkout / "povcalc").resolve())
+    # Another checkout earlier on sys.path supplied the input mappings.
+    other = fake_povcalc(mod, tmp_path / "other")
+    mixed = {**modules, "povcalc.pe_inputs": other["povcalc.pe_inputs"]}
+    with pytest.raises(SystemExit, match="povcalc.pe_inputs was imported"):
+        mod.require_povcalc_origin(mixed, checkout)
+    # A path that only starts like the checkout's does not count.
+    near = fake_povcalc(mod, tmp_path / "checkout-old")
+    with pytest.raises(SystemExit, match="not imported from this checkout"):
+        mod.require_povcalc_origin(near, checkout)
+    missing = {k: v for k, v in modules.items() if k != "povcalc.engine"}
+    with pytest.raises(SystemExit, match="povcalc.engine is not imported"):
+        mod.require_povcalc_origin(missing, checkout)
+    # This test process imported povcalc from this checkout.
+    assert mod.require_povcalc_origin() == ORIGIN
+
+
+@pytest.mark.parametrize("cmd", ["check", "run", "preflight"])
+def test_commands_stop_when_povcalc_is_imported_from_elsewhere(
+    mod, monkeypatch, tmp_path, cmd
+):
+    """D13: check, run and preflight stop on a povcalc from elsewhere
+    before the pin check, before importing PolicyEngine and before
+    writing anything."""
+    stray = fake_povcalc(mod, tmp_path / "other")["povcalc.pe_inputs"]
+    monkeypatch.setitem(sys.modules, "povcalc.pe_inputs", stray)
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("checked pins before the povcalc origin")
+
+    monkeypatch.setattr(mod, "require_pins", must_not_run)
+    argv = [cmd, "--year", "2024"]
+    if cmd == "run":
+        argv += ["--out-dir", str(tmp_path)]
+    if cmd == "preflight":
+        argv += ["--out", str(tmp_path / "verdict.json")]
+    with pytest.raises(SystemExit, match="not imported from this checkout"):
+        mod.main(argv)
+    assert "policyengine_us" not in sys.modules
+    assert not (tmp_path / "staging").exists()
+    assert not (tmp_path / "verdict.json").exists()
+
+
+def test_publish_needs_one_povcalc_origin(mod, cache):
+    """D13: runs that imported povcalc from two checkouts of one commit
+    never publish together, and the manifest records the one folder."""
+    keys, out = cache["keys"], cache["out"]
+    stage_and_merge(mod, out, binding(mod, 2024, "tax"), keys)
+    stage_and_merge(mod, out, binding(mod, 2024, "transfer"), keys)
+    stage_and_merge(
+        mod,
+        out,
+        binding(mod, 2024, "transfer", "full", origin="/elsewhere/povcalc"),
+        keys,
+    )
+    with pytest.raises(ValueError, match="povcalc_origin"):
+        publish(mod, cache)
+    shutil.rmtree(out)
+    stage_2024(mod, out, keys)
+    final = publish(mod, cache)
+    manifest = json.loads((final / mod.MANIFEST_NAME).read_text())
+    assert manifest["povcalc_origin"] == ORIGIN
 
 
 # --- _align_and_sum_overlay --------------------------------------------------
