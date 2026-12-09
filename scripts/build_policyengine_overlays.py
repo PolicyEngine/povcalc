@@ -50,11 +50,44 @@ process, so peak memory stays bounded; run it under
 every unit stays within one household. ``preflight`` runs one reference
 year's household chunk 0 of 64 whole and as chunks 0 and 1 of 128, in
 both take-up modes, and writes a JSON verdict that fails unless the
-outputs match person by person. Outputs are written atomically.
-``manifest`` runs last: it fails unless every expected overlay exists,
-then records checksums, the PolicyEngine US build and the SOI splits in
-``policyengine_overlay_manifest.json`` and
-``povcalc/data/policyengine_us_build.json``.
+outputs match person by person.
+
+Publication is bound to a complete, verified run:
+
+- Pins. ``check``, ``run`` and ``preflight`` stop before simulating
+  unless the installed policyengine-us and policyengine-core are
+  ``PE_US_PIN`` and ``PE_CORE_PIN``, installed from a package index
+  rather than a local or editable checkout.
+- Binding. Each run of one kind (tax or transfer) has a binding: the
+  reference year, take-up mode, kind, the CPS ASEC zip's SHA-256, the
+  povcalc commit (``run`` stops if povcalc/ or scripts/ has uncommitted
+  changes, unless ``--allow-dirty``, which the binding records), the
+  PolicyEngine US and Core versions, the SOI shares and the school meal
+  scope. Its run id is the first 16 hex digits of the SHA-256 of the
+  binding's canonical JSON.
+- Staging. ``run`` writes each chunk's CSV and a sidecar JSON (binding,
+  chunk i/K, persons in the year, households and persons in the chunk,
+  rows, the CSV's SHA-256, columns, diagnostics) under
+  ``<out-dir>/staging/<run id>/``; a run without ``--chunk`` is chunk
+  0/1. Nothing reaches the published cache from ``run``.
+- ``merge`` checks that all K sidecars exist and share one binding, that
+  every chunk CSV matches its SHA-256, that the chunks agree on persons
+  in the year, that the union of keys equals the year's CPS person keys
+  (PH_SEQ, P_SEQ) exactly, that the required columns are present and that
+  every value is finite. It then writes the merged CSV and a merged
+  sidecar into the same staging folder.
+- ``publish`` needs a merged sidecar for every expected overlay (tax
+  2021-2025, transfer 2024-2025 in both take-up modes), all from the same
+  PolicyEngine US, Core and povcalc commit. It copies them into a fresh
+  ``<cache>/sets/<set id>/`` with ``policyengine_overlay_manifest.json``
+  (each file's SHA-256, rows, binding and take-up mode, plus the runs'
+  diagnostics), then replaces ``<cache>/CURRENT``, which names the set,
+  in one atomic step, and writes ``povcalc/data/policyengine_us_build.json``
+  last. ``povcalc.engine.load_cached_overlays`` reads PolicyEngine US
+  overlays through that pointer.
+
+TAXSIM overlays (``taxsim_<year>.csv.gz``) keep their flat files in the
+cache; none of this applies to them.
 
 Usage (in a virtual environment holding the pinned policyengine-us):
     python scripts/build_policyengine_overlays.py check --year 2024
@@ -66,7 +99,8 @@ Usage (in a virtual environment holding the pinned policyengine-us):
         --part transfer --takeup full --out-dir DIR
     python scripts/build_policyengine_overlays.py merge --year 2024 \\
         --part all --chunks 16 --out-dir DIR
-    python scripts/build_policyengine_overlays.py manifest --out-dir DIR
+    python scripts/build_policyengine_overlays.py publish --out-dir DIR \\
+        [--cache-dir CACHE]
 """
 
 from __future__ import annotations
@@ -78,13 +112,14 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import zipfile
 from pathlib import Path
-from typing import Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -99,8 +134,12 @@ from povcalc.asec import (  # noqa: E402
     find_zip_member,
 )
 from povcalc.engine import (  # noqa: E402
+    PE_OVERLAY_MANIFEST,
+    PE_OVERLAY_POINTER,
+    PE_OVERLAY_SETS_DIR,
     PE_TAX_OVERLAY_YEARS,
     PE_TRANSFER_OVERLAY_YEARS,
+    pe_overlay_filename,
 )
 from povcalc.pe_inputs import (  # noqa: E402
     HOUSEHOLD_COLS,
@@ -128,7 +167,26 @@ OVERLAY_CACHE_DIR = Path(
     )
 )
 PE_BUILD_OUT = REPO / "povcalc" / "data" / "policyengine_us_build.json"
-MANIFEST_NAME = "policyengine_overlay_manifest.json"
+MANIFEST_NAME = PE_OVERLAY_MANIFEST
+# The PolicyEngine builds a publishable run must use (module docstring).
+PE_US_PIN = "2.184.2"
+PE_CORE_PIN = "3.43.0"
+PE_DISTRIBUTIONS = {
+    "policyengine_us": ("policyengine-us", PE_US_PIN),
+    "policyengine_core": ("policyengine-core", PE_CORE_PIN),
+}
+STAGING_DIR = "staging"
+SIDECAR_SCHEMA = 1
+MANIFEST_SCHEMA = 1
+# The povcalc folders whose uncommitted changes would make a run's code
+# differ from its recorded commit.
+POVCALC_CODE_DIRS = ("povcalc", "scripts")
+# Take-up mode labels; the manifest carries them so build_all_artifacts.py
+# reads each overlay's mode instead of assuming one.
+TAKEUP_LABELS: Dict[str, str] = {
+    "reported": "reported receipt (CPS ASEC)",
+    "full": "full take-up (PolicyEngine US default)",
+}
 PARTS = ("tax", "transfer", "all")
 TAX_COLUMNS = ("fedtax_bc", "eitc", "actc", "other_credits", "sttax", "fica")
 # ``tanf`` = ``pe_tanf_only`` + ``cps_other_assistance`` (see the module
@@ -153,6 +211,8 @@ SCHOOL_BREAKFAST_PARAMETER = "gov.usda.school_meals.amount.sbp"
 SCHOOL_LUNCH_PARAMETER = "gov.usda.school_meals.amount.nslp"
 SCHOOL_MEALS_REFORM_NAME = "povcalc school lunch only"
 SCHOOL_MEALS_SCOPE = "NSLP lunch only (SBP rates set to 0 by reform)"
+# The tax overlay comes from current law and reads no school meals.
+TAX_SCHOOL_MEALS_SCOPE = "not read (current-law tax simulation)"
 SCHOOL_MEALS_NOTES: Dict[str, str] = {
     "scope": (
         "school_lunch is PolicyEngine US's free plus reduced-price school "
@@ -260,6 +320,135 @@ def merge_recorded_build(prov: dict, path: Path = PE_BUILD_OUT) -> dict:
     merged = dict(old)
     merged.update(prov)
     return merged
+
+
+def installed_pe_versions() -> Dict[str, Optional[str]]:
+    """Installed policyengine-us and policyengine-core versions.
+
+    Reads package metadata only; nothing imports PolicyEngine. A package
+    that is not installed reads None.
+    """
+    out: Dict[str, Optional[str]] = {}
+    for key, (dist, _) in PE_DISTRIBUTIONS.items():
+        try:
+            out[key] = importlib.metadata.version(dist)
+        except importlib.metadata.PackageNotFoundError:
+            out[key] = None
+    return out
+
+
+def _direct_url(dist: str) -> Optional[str]:
+    """The URL a distribution was installed from, if not a package index."""
+    try:
+        meta = importlib.metadata.distribution(dist)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    text = meta.read_text("direct_url.json")
+    if not text:
+        return None
+    return json.loads(text).get("url") or "an unnamed direct URL"
+
+
+def require_pins(
+    versions: Optional[Mapping[str, str]] = None,
+    direct_url_of: Optional[Callable] = None,
+) -> Dict[str, str]:
+    """Stop unless PolicyEngine US and Core are the pinned releases.
+
+    A local, editable or direct-URL install fails too, because its version
+    string does not identify the code. Returns the versions. Reads
+    package metadata only, so it can run before any PolicyEngine import.
+    """
+    versions = dict(versions or installed_pe_versions())
+    direct_url_of = direct_url_of or _direct_url
+    problems = []
+    for key, (dist, pin) in PE_DISTRIBUTIONS.items():
+        if versions.get(key) != pin:
+            problems.append(
+                f"{dist} {versions.get(key)} is installed; the pin is {pin}"
+            )
+        url = direct_url_of(dist)
+        if url:
+            problems.append(
+                f"{dist} is installed from {url}, not a package index"
+            )
+    if problems:
+        raise SystemExit("PolicyEngine pins not met: " + "; ".join(problems))
+    return versions
+
+
+def _git(*args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(REPO), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+def povcalc_commit(
+    allow_dirty: bool = False, git: Optional[Callable] = None
+) -> dict:
+    """This checkout's HEAD commit and whether its code folders are dirty.
+
+    Stops when povcalc/ or scripts/ has uncommitted or untracked changes,
+    unless ``allow_dirty``; the binding then records ``povcalc_dirty``.
+    """
+    git = git or _git
+    commit = git("rev-parse", "HEAD").strip()
+    if len(commit) != 40:
+        raise SystemExit(f"git rev-parse HEAD gave {commit!r}")
+    dirty = git("status", "--porcelain", "--", *POVCALC_CODE_DIRS).strip()
+    if dirty and not allow_dirty:
+        raise SystemExit(
+            "povcalc/ or scripts/ has uncommitted changes; commit them or "
+            f"pass --allow-dirty:\n{dirty}"
+        )
+    return {"povcalc_commit": commit, "povcalc_dirty": bool(dirty)}
+
+
+def run_binding(
+    reference_year: int,
+    mode: str,
+    kind: str,
+    asec_zip_sha256: str,
+    commit: Mapping,
+    versions: Mapping[str, str],
+    shares: Mapping,
+) -> dict:
+    """Everything that fixes what one run of one overlay kind produces."""
+    if mode not in TAKEUP_MODES:
+        raise ValueError(f"mode must be one of {TAKEUP_MODES}")
+    if kind not in ("tax", "transfer"):
+        raise ValueError("kind must be tax or transfer")
+    return {
+        "reference_year": int(reference_year),
+        "mode": mode,
+        "kind": kind,
+        "asec_zip_sha256": str(asec_zip_sha256),
+        "povcalc_commit": commit["povcalc_commit"],
+        "povcalc_dirty": bool(commit["povcalc_dirty"]),
+        "policyengine_us": versions["policyengine_us"],
+        "policyengine_core": versions["policyengine_core"],
+        "soi_shares": json.loads(json.dumps(dict(shares))),
+        "school_meals_scope": (
+            SCHOOL_MEALS_SCOPE
+            if kind == "transfer"
+            else TAX_SCHOOL_MEALS_SCOPE
+        ),
+    }
+
+
+def canonical_json(obj) -> str:
+    return json.dumps(
+        obj, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
+
+
+def run_id(binding: Mapping) -> str:
+    """First 16 hex digits of the SHA-256 of the binding's canonical JSON."""
+    digest = hashlib.sha256(canonical_json(binding).encode("utf-8"))
+    return digest.hexdigest()[:16]
 
 
 # --- inputs -----------------------------------------------------------------
@@ -706,17 +895,14 @@ def transfer_checks(pp: pd.DataFrame, tr_df: pd.DataFrame) -> dict:
 
 
 def overlay_stem(kind: str, year: int, takeup: str = "reported") -> str:
-    if kind == "tax":
-        return f"policyengine_tax_{year}"
-    if takeup == "full":
-        return f"policyengine_transfer_full_takeup_{year}"
-    return f"policyengine_transfer_{year}"
+    """Overlay file name without ``.csv.gz`` (``povcalc.engine`` names it)."""
+    return pe_overlay_filename(kind, year, takeup)[: -len(".csv.gz")]
 
 
 def atomic_csv(df: pd.DataFrame, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    df.to_csv(tmp, index=False, compression="gzip")
+    df.to_csv(tmp, index=False, compression={"method": "gzip", "mtime": 0})
     os.replace(tmp, path)
 
 
@@ -758,8 +944,485 @@ def kinds_for(part: str, year: int, takeup: str = "reported") -> List[str]:
     return kinds
 
 
-def run_stem(year: int, part: str, takeup: str, suffix: str = "") -> str:
-    return f"run_{year}_{part}_{takeup}{suffix}"
+# --- staging, merge and publish ---------------------------------------------
+
+
+OVERLAY_KEY = ("PH_SEQ", "P_SEQ")
+
+
+def overlay_columns(kind: str) -> Tuple[str, ...]:
+    """Every column an overlay of ``kind`` must hold, keys first."""
+    return OVERLAY_KEY + (TAX_COLUMNS if kind == "tax" else TRANSFER_COLUMNS)
+
+
+def stage_dir(out: Path, rid: str) -> Path:
+    return Path(out) / STAGING_DIR / rid
+
+
+def chunk_stem(stem: str, chunk: Tuple[int, int]) -> str:
+    return f"{stem}.chunk{chunk[0]}of{chunk[1]}"
+
+
+def write_chunk(
+    out: Path,
+    binding: Mapping,
+    df: pd.DataFrame,
+    chunk: Tuple[int, int],
+    persons_in_year: int,
+    diagnostics: Optional[Mapping] = None,
+    build: Optional[Mapping] = None,
+) -> Path:
+    """Write one chunk's CSV and sidecar into the run's staging folder.
+
+    The CSV goes first, so a sidecar exists only for a complete CSV.
+    Returns the sidecar's path.
+    """
+    rid = run_id(binding)
+    folder = stage_dir(out, rid)
+    stem = overlay_stem(
+        binding["kind"], binding["reference_year"], binding["mode"]
+    )
+    name = chunk_stem(stem, chunk)
+    csv = folder / f"{name}.csv.gz"
+    atomic_csv(df, csv)
+    sidecar = {
+        "schema": SIDECAR_SCHEMA,
+        "run_id": rid,
+        "binding": dict(binding),
+        "stem": stem,
+        "chunk": [int(chunk[0]), int(chunk[1])],
+        "persons_in_year": int(persons_in_year),
+        "households_in_chunk": int(df["PH_SEQ"].nunique()),
+        "persons_in_chunk": int(len(df)),
+        "rows": int(len(df)),
+        "csv": csv.name,
+        "csv_sha256": sha256(csv),
+        "columns": [str(c) for c in df.columns],
+        "policyengine_us_build": dict(build or {}),
+        "diagnostics": dict(diagnostics or {}),
+    }
+    path = folder / f"{name}.json"
+    atomic_json(sidecar, path)
+    return path
+
+
+def check_overlay_frame(
+    frame: pd.DataFrame,
+    columns: Iterable[str],
+    cps_keys: pd.DataFrame,
+    label: str,
+) -> None:
+    """Fail unless ``frame`` holds ``columns``, finite values and the
+    year's CPS person keys exactly: none missing, none extra, none twice.
+    """
+    problems = []
+    absent = [c for c in columns if c not in frame.columns]
+    if absent:
+        problems.append(f"missing columns {absent}")
+    for col in frame.columns:
+        if not pd.api.types.is_numeric_dtype(frame[col]):
+            problems.append(f"column {col} is not numeric")
+            continue
+        bad = int((~np.isfinite(frame[col].to_numpy(np.float64))).sum())
+        if bad:
+            problems.append(f"column {col} has {bad} non-finite values")
+    key = list(OVERLAY_KEY)
+    if set(key) <= set(frame.columns):
+        dup = int(frame.duplicated(key).sum())
+        if dup:
+            problems.append(f"{dup} duplicate person keys")
+        got = pd.MultiIndex.from_frame(frame[key].astype(np.int64))
+        want = pd.MultiIndex.from_frame(cps_keys[key].astype(np.int64))
+        if want.duplicated().any():
+            problems.append("the CPS person keys are not unique")
+        missing, extra = want.difference(got), got.difference(want)
+        if len(missing):
+            problems.append(
+                f"{len(missing)} CPS persons missing (first: "
+                f"{list(missing[:3])})"
+            )
+        if len(extra):
+            problems.append(
+                f"{len(extra)} persons not in CPS (first: {list(extra[:3])})"
+            )
+    if problems:
+        raise ValueError(f"{label}: " + "; ".join(problems))
+
+
+def merge_chunks(
+    folder: Path, stem: str, chunks: int, cps_keys: pd.DataFrame
+) -> Tuple[pd.DataFrame, dict]:
+    """Validate one run's K chunks in its staging folder and concatenate.
+
+    Every sidecar must exist and hold the binding whose run id names the
+    folder; every CSV must match its SHA-256, row count and columns; the
+    chunks must agree on persons in the year, which must equal the CPS
+    person count. Returns the merged frame and the merged sidecar (written
+    by ``write_merged``).
+    """
+    folder = Path(folder)
+    rid = folder.name
+    sidecars = []
+    for i in range(chunks):
+        name = chunk_stem(stem, (i, chunks))
+        path = folder / f"{name}.json"
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"{stem}: chunk {i}/{chunks} has no {path}"
+            )
+        sidecar = json.loads(path.read_text(encoding="utf-8"))
+        sidecar["_sidecar_sha256"] = sha256(path)
+        sidecars.append(sidecar)
+    binding = sidecars[0]["binding"]
+    if run_id(binding) != rid:
+        raise ValueError(f"{stem}: the binding's run id is not {rid}")
+    if (
+        overlay_stem(
+            binding["kind"], binding["reference_year"], binding["mode"]
+        )
+        != stem
+    ):
+        raise ValueError(f"{stem}: the binding is for another overlay")
+    frames = []
+    for i, sidecar in enumerate(sidecars):
+        name = chunk_stem(stem, (i, chunks))
+        where = f"{stem} chunk {i}/{chunks}"
+        if sidecar.get("binding") != binding or sidecar.get("run_id") != rid:
+            raise ValueError(f"{where}: its binding differs from chunk 0's")
+        if sidecar.get("chunk") != [i, chunks] or sidecar.get("stem") != stem:
+            raise ValueError(f"{where}: its sidecar names another chunk")
+        if sidecar.get("csv") != f"{name}.csv.gz":
+            raise ValueError(
+                f"{where}: its sidecar names {sidecar.get('csv')}"
+            )
+        csv = folder / sidecar["csv"]
+        if sha256(csv) != sidecar.get("csv_sha256"):
+            raise ValueError(f"{where}: {csv.name} does not match its SHA-256")
+        frame = pd.read_csv(csv)
+        if len(frame) != sidecar.get("rows"):
+            raise ValueError(
+                f"{where}: {len(frame)} rows, sidecar says "
+                f"{sidecar.get('rows')}"
+            )
+        if list(frame.columns) != sidecar.get("columns"):
+            raise ValueError(f"{where}: its columns differ from its sidecar")
+        frames.append(frame)
+    builds = {
+        canonical_json(_build_without_date(s.get("policyengine_us_build")))
+        for s in sidecars
+    }
+    if len(builds) != 1:
+        raise ValueError(f"{stem}: chunks recorded different PE builds")
+    persons = {int(s["persons_in_year"]) for s in sidecars}
+    if len(persons) != 1:
+        raise ValueError(
+            f"{stem}: chunks disagree on persons in the year {sorted(persons)}"
+        )
+    persons_in_year = persons.pop()
+    if persons_in_year != len(cps_keys):
+        raise ValueError(
+            f"{stem}: chunks count {persons_in_year} persons in the year; "
+            f"CPS ASEC has {len(cps_keys)}"
+        )
+    merged = pd.concat(frames, ignore_index=True)
+    check_overlay_frame(
+        merged, overlay_columns(binding["kind"]), cps_keys, stem
+    )
+    merged_sidecar = {
+        "schema": SIDECAR_SCHEMA,
+        "merged": True,
+        "run_id": rid,
+        "binding": binding,
+        "stem": stem,
+        "chunks": chunks,
+        "persons_in_year": persons_in_year,
+        "rows": int(len(merged)),
+        "columns": [str(c) for c in merged.columns],
+        "chunk_sidecar_sha256": {
+            chunk_stem(stem, (i, chunks)): s["_sidecar_sha256"]
+            for i, s in enumerate(sidecars)
+        },
+        "policyengine_us_build": sidecars[0].get("policyengine_us_build"),
+        "diagnostics": {
+            f"{i}/{chunks}": s.get("diagnostics")
+            for i, s in enumerate(sidecars)
+        },
+    }
+    return merged, merged_sidecar
+
+
+def write_merged(
+    folder: Path, merged: pd.DataFrame, merged_sidecar: Mapping
+) -> Path:
+    """Write the merged CSV, then its sidecar with the CSV's SHA-256."""
+    stem = merged_sidecar["stem"]
+    csv = Path(folder) / f"{stem}.csv.gz"
+    atomic_csv(merged, csv)
+    sidecar = {
+        **merged_sidecar,
+        "csv": csv.name,
+        "csv_sha256": sha256(csv),
+    }
+    path = Path(folder) / f"{stem}.json"
+    atomic_json(sidecar, path)
+    return path
+
+
+def find_stage(
+    out: Path,
+    stem: str,
+    marker: str,
+    run_ids: Optional[Iterable[str]] = None,
+) -> Path:
+    """The one staging folder holding ``marker`` files for ``stem``.
+
+    ``marker`` is a glob relative to the folder, such as
+    ``<stem>.chunk*of*.json`` or ``<stem>.json``. When several folders
+    qualify, ``run_ids`` must name exactly one of them.
+    """
+    root = Path(out) / STAGING_DIR
+    found = sorted(
+        d
+        for d in (root.iterdir() if root.is_dir() else [])
+        if d.is_dir() and not d.name.startswith(".") and any(d.glob(marker))
+    )
+    picked = [d for d in found if d.name in set(run_ids or ())]
+    if picked:
+        found = picked
+    if len(found) != 1:
+        names = [d.name for d in found]
+        raise SystemExit(
+            f"{stem}: expected one staging run under {root}, found {names}; "
+            "pass --run-id to choose"
+        )
+    return found[0]
+
+
+def load_cps_keys(year: int) -> pd.DataFrame:
+    """The year's CPS ASEC person keys, from the SHA-256-checked zip."""
+    path = ensure_asec_zip(year)
+    sy = int(ASEC_RELEASES[year]["survey_year"])
+    with zipfile.ZipFile(path) as archive:
+        member = find_zip_member(archive, f"pppub{sy % 100:02d}.csv")
+        with archive.open(member) as f:
+            return pd.read_csv(f, usecols=list(OVERLAY_KEY))
+
+
+def expected_publication(
+    years: Optional[Iterable[int]] = None,
+) -> List[Tuple[int, str, str]]:
+    """(year, kind, mode) of every overlay a published set must hold."""
+    if years is None:
+        years = sorted(
+            set(PE_TAX_OVERLAY_YEARS) | set(PE_TRANSFER_OVERLAY_YEARS)
+        )
+    out = []
+    for y in years:
+        if y in PE_TAX_OVERLAY_YEARS:
+            out.append((y, "tax", "reported"))
+        if y in PE_TRANSFER_OVERLAY_YEARS:
+            out.append((y, "transfer", "reported"))
+            out.append((y, "transfer", "full"))
+    return out
+
+
+def expected_overlays(years: Iterable[int]) -> List[str]:
+    return [
+        pe_overlay_filename(kind, y, mode)
+        for y, kind, mode in expected_publication(years)
+    ]
+
+
+def collect_merged(
+    out: Path,
+    expected: Iterable[Tuple[int, str, str]],
+    run_ids: Optional[Iterable[str]] = None,
+) -> Dict[str, Tuple[Path, dict]]:
+    """Each expected overlay's staging folder and merged sidecar, by file.
+
+    Each merged sidecar must describe the overlay it is filed under, its
+    binding must hash to its folder's run id, and its CSV must still match
+    its SHA-256.
+    """
+    found: Dict[str, Tuple[Path, dict]] = {}
+    for year, kind, mode in expected:
+        stem = overlay_stem(kind, year, mode)
+        folder = find_stage(out, stem, f"{stem}.json", run_ids)
+        sidecar = json.loads((folder / f"{stem}.json").read_text("utf-8"))
+        binding = sidecar.get("binding") or {}
+        if not sidecar.get("merged") or (
+            binding.get("reference_year"),
+            binding.get("kind"),
+            binding.get("mode"),
+        ) != (year, kind, mode):
+            raise ValueError(f"{folder / stem}.json is not {stem}'s merge")
+        if (
+            run_id(binding) != folder.name
+            or sidecar.get("run_id") != folder.name
+        ):
+            raise ValueError(f"{stem}: binding does not match {folder.name}")
+        csv = folder / f"{stem}.csv.gz"
+        if sidecar.get("csv") != csv.name or sha256(csv) != sidecar.get(
+            "csv_sha256"
+        ):
+            raise ValueError(f"{stem}: {csv} does not match its SHA-256")
+        found[csv.name] = (folder, sidecar)
+    return found
+
+
+def _one_value(merged: Mapping[str, Tuple[Path, dict]], field: str):
+    values = {
+        json.dumps(s["binding"].get(field), sort_keys=True)
+        for _, s in merged.values()
+    }
+    if len(values) != 1:
+        raise ValueError(f"The runs differ in {field}: {sorted(values)}")
+    return json.loads(values.pop())
+
+
+def _build_without_date(build: Optional[Mapping]) -> dict:
+    return {k: v for k, v in (build or {}).items() if k != "recorded_on"}
+
+
+def write_pointer(cache: Path, set_id: str) -> None:
+    """Point ``<cache>/CURRENT`` at ``set_id`` in one atomic replace."""
+    pointer = Path(cache) / PE_OVERLAY_POINTER
+    tmp = pointer.with_name(f".{pointer.name}.{os.getpid()}.tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        f.write(set_id + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, pointer)
+
+
+def publish_set(
+    out: Path,
+    cache: Path,
+    expected: Optional[Iterable[Tuple[int, str, str]]] = None,
+    run_ids: Optional[Iterable[str]] = None,
+    allow_dirty: bool = False,
+    build_path: Path = PE_BUILD_OUT,
+    now: Optional[datetime.datetime] = None,
+) -> Path:
+    """Publish the merged overlays as a fresh set and point CURRENT at it.
+
+    Every expected overlay needs a merged sidecar, all from the same
+    PolicyEngine US and Core (the pins) and povcalc commit; a run from a
+    dirty checkout needs ``allow_dirty``. Files are copied into
+    ``<cache>/sets/.incoming-<set id>/`` and checked, the manifest is
+    written beside them, and the folder is renamed to
+    ``<cache>/sets/<set id>/``. Then ``<cache>/CURRENT`` is replaced in one
+    step, and ``build_path`` (policyengine_us_build.json) is written last.
+    Returns the set's folder.
+    """
+    expected = list(expected or expected_publication())
+    merged = collect_merged(out, expected, run_ids)
+    us = _one_value(merged, "policyengine_us")
+    core = _one_value(merged, "policyengine_core")
+    commit = _one_value(merged, "povcalc_commit")
+    dirty = _one_value(merged, "povcalc_dirty")
+    if (us, core) != (PE_US_PIN, PE_CORE_PIN):
+        raise ValueError(
+            f"The runs used policyengine-us {us} and policyengine-core "
+            f"{core}; the pins are {PE_US_PIN} and {PE_CORE_PIN}"
+        )
+    if dirty and not allow_dirty:
+        raise ValueError(
+            "The runs came from a dirty povcalc checkout; pass --allow-dirty"
+        )
+    builds = {
+        canonical_json(_build_without_date(s.get("policyengine_us_build")))
+        for _, s in merged.values()
+    }
+    if len(builds) != 1:
+        raise ValueError("The runs recorded different PolicyEngine US builds")
+    build = json.loads(builds.pop())
+    if build.get("version") != us:
+        raise ValueError(
+            f"The runs' recorded build is {build.get('version')}, not {us}"
+        )
+    scopes = sorted(
+        {
+            s["binding"]["school_meals_scope"]
+            for _, s in merged.values()
+            if s["binding"]["kind"] == "transfer"
+        }
+    )
+    if len(scopes) > 1:
+        raise ValueError(f"The transfer runs differ in school meals {scopes}")
+    shares_by_year: Dict[str, dict] = {}
+    for _, s in merged.values():
+        year = str(s["binding"]["reference_year"])
+        shares = s["binding"]["soi_shares"]
+        if shares_by_year.setdefault(year, shares) != shares:
+            raise ValueError(f"RY{year} runs read different SOI shares")
+    files = {
+        name: {
+            "sha256": s["csv_sha256"],
+            "rows": s["rows"],
+            "columns": s["columns"],
+            "reference_year": s["binding"]["reference_year"],
+            "kind": s["binding"]["kind"],
+            "mode": s["binding"]["mode"],
+            "takeup": TAKEUP_LABELS[s["binding"]["mode"]],
+            "school_meals_scope": s["binding"]["school_meals_scope"],
+            "run_id": s["run_id"],
+            "chunks": s["chunks"],
+            "binding": s["binding"],
+        }
+        for name, (_, s) in sorted(merged.items())
+    }
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    content = canonical_json({n: f["sha256"] for n, f in files.items()})
+    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:12]
+    set_id = f"{now.strftime('%Y%m%dT%H%M%SZ')}-{digest}"
+    sets = Path(cache) / PE_OVERLAY_SETS_DIR
+    final, incoming = sets / set_id, sets / f".incoming-{set_id}"
+    if final.exists() or incoming.exists():
+        raise FileExistsError(f"{final} or {incoming} already exists")
+    incoming.mkdir(parents=True)
+    try:
+        for name, (folder, _) in sorted(merged.items()):
+            shutil.copyfile(folder / name, incoming / name)
+            if sha256(incoming / name) != files[name]["sha256"]:
+                raise ValueError(f"{name} changed while it was copied")
+        manifest = {
+            "schema": MANIFEST_SCHEMA,
+            "set_id": set_id,
+            "published_at": now.isoformat(timespec="seconds"),
+            "policyengine_us": us,
+            "policyengine_core": core,
+            "pins": {
+                "policyengine_us": PE_US_PIN,
+                "policyengine_core": PE_CORE_PIN,
+            },
+            "policyengine_us_build": build,
+            "povcalc_commit": commit,
+            "povcalc_dirty": dirty,
+            "years": sorted({f["reference_year"] for f in files.values()}),
+            "takeup_labels": dict(TAKEUP_LABELS),
+            "school_meals_scope": scopes[0] if scopes else None,
+            "soi_shares_by_year": shares_by_year,
+            "files": files,
+            "diagnostics": {
+                name: s.get("diagnostics")
+                for name, (_, s) in sorted(merged.items())
+            },
+        }
+        atomic_json(manifest, incoming / MANIFEST_NAME)
+        os.rename(incoming, final)
+    except BaseException:
+        shutil.rmtree(incoming, ignore_errors=True)
+        raise
+    write_pointer(cache, set_id)
+    record = {
+        **build,
+        "recorded_on": now.date().isoformat(),
+        "overlay_set": set_id,
+        "povcalc_commit": commit,
+    }
+    atomic_json(merge_recorded_build(record, build_path), build_path)
+    return final
 
 
 # --- commands ---------------------------------------------------------------
@@ -771,7 +1434,9 @@ def cmd_check(args) -> None:
     Checks the year's source structure, checks input names on household
     chunk 0 of 64, builds the reformed parameter tree to confirm breakfast
     rates read 0 and lunch rates are unchanged, and prints the SOI splits.
+    Stops first unless the PolicyEngine pins hold.
     """
+    versions = require_pins()
     from policyengine_us.system import system
 
     shares = soi_shares(soi_series(), args.year, source=soi_source())
@@ -796,6 +1461,7 @@ def cmd_check(args) -> None:
         json.dumps(
             {
                 "year": args.year,
+                "pins": versions,
                 "soi_shares": shares,
                 "wic_child_age_limit": wic_age,
                 "school_meals_reform": school_meals,
@@ -809,12 +1475,20 @@ def cmd_check(args) -> None:
 
 
 def cmd_run(args) -> None:
+    """Simulate one year (or chunk) and stage each kind under its run id.
+
+    Stops before simulating unless the PolicyEngine pins hold and the
+    povcalc checkout is clean (or ``--allow-dirty``).
+    """
+    versions = require_pins()
+    commit = povcalc_commit(allow_dirty=args.allow_dirty)
     from policyengine_us.system import system
 
     year, part, takeup = args.year, args.part, args.takeup
     kinds = kinds_for(part, year, takeup)
     if not kinds:
         raise SystemExit(f"No {part} {takeup} overlay is published for {year}")
+    chunk = parse_chunk(args.chunk) or (0, 1)
     shares = soi_shares(soi_series(), year, source=soi_source())
     wic_age = (
         wic_child_age_limit(system.parameters, year)
@@ -822,124 +1496,83 @@ def cmd_run(args) -> None:
         else None
     )
     t0 = time.time()
+    # load_asec_tables checks the zip against its recorded SHA-256.
     pp, hh = load_asec_tables(year)
+    zip_sha = str(ASEC_RELEASES[year]["sha256"])
+    bindings = {
+        kind: run_binding(
+            year, takeup, kind, zip_sha, commit, versions, shares
+        )
+        for kind in kinds
+    }
+    for kind, binding in bindings.items():
+        print(f"RY{year} {kind} {takeup}: run id {run_id(binding)}")
     structure = check_source_structure(pp, hh)
     persons_in_year = len(pp)
-    chunk = parse_chunk(args.chunk)
-    if chunk:
-        pp = pp[household_chunk(pp["PH_SEQ"].to_numpy(), *chunk)]
-        pp = pp.reset_index(drop=True)
+    pp = pp[household_chunk(pp["PH_SEQ"].to_numpy(), *chunk)]
+    pp = pp.reset_index(drop=True)
     tax_df, tr_df, checks = simulate(
         pp, hh, year, shares, takeup, kinds, wic_child_age=wic_age
     )
+    if "transfer" in kinds and (
+        checks.get("school_meals_scope")
+        != bindings["transfer"]["school_meals_scope"]
+    ):
+        raise AssertionError("The transfer run's school meal scope changed")
+    diagnostics = {
+        **checks,
+        "year": year,
+        "part": part,
+        "kinds": kinds,
+        "chunk": list(chunk),
+        "persons_in_year": persons_in_year,
+        "source_structure": structure,
+        "seconds": round(time.time() - t0, 1),
+    }
+    build = policyengine_us_provenance()
     out = Path(args.out_dir)
-    suffix = f".chunk{chunk[0]}of{chunk[1]}" if chunk else ""
-    where = out / "parts" if chunk else out
     for kind, df in (("tax", tax_df), ("transfer", tr_df)):
-        if df is not None:
-            stem = overlay_stem(kind, year, takeup)
-            atomic_csv(df, where / f"{stem}{suffix}.csv.gz")
-    atomic_json(
-        {
-            **checks,
-            "year": year,
-            "part": part,
-            "kinds": kinds,
-            "chunk": list(chunk) if chunk else None,
-            "persons_in_year": persons_in_year,
-            "source_structure": structure,
-            "soi_shares": shares,
-            "seconds": round(time.time() - t0, 1),
-        },
-        out / "diagnostics" / f"{run_stem(year, part, takeup, suffix)}.json",
-    )
-    print(f"RY{year} {part} {takeup}{suffix}: {len(pp):,} persons")
+        if kind not in kinds:
+            continue
+        if df is None:
+            raise AssertionError(f"RY{year} {kind}: the run gave no output")
+        path = write_chunk(
+            out, bindings[kind], df, chunk, persons_in_year, diagnostics, build
+        )
+        print(
+            f"RY{year} {kind} {takeup} chunk {chunk[0]}/{chunk[1]}: "
+            f"{len(df):,} persons staged at {path}"
+        )
 
 
 def cmd_merge(args) -> None:
-    """Concatenate household chunks in order, after checking all exist."""
+    """Validate a staged run's chunks and write the merged overlay."""
     out, k = Path(args.out_dir), args.chunks
+    cps_keys = load_cps_keys(args.year)
     for kind in kinds_for(args.part, args.year, args.takeup):
         stem = overlay_stem(kind, args.year, args.takeup)
-        frames, persons_in_year = [], None
-        for i in range(k):
-            suffix = f".chunk{i}of{k}"
-            diag = (
-                out
-                / "diagnostics"
-                / (
-                    run_stem(args.year, args.part, args.takeup, suffix)
-                    + ".json"
-                )
-            )
-            persons_in_year = json.loads(diag.read_text())["persons_in_year"]
-            frames.append(
-                pd.read_csv(out / "parts" / f"{stem}{suffix}.csv.gz")
-            )
-        merged = pd.concat(frames, ignore_index=True)
-        if len(merged) != persons_in_year:
-            raise AssertionError(
-                f"{stem}: {len(merged)} rows, expected {persons_in_year}"
-            )
-        if merged.duplicated(["PH_SEQ", "P_SEQ"]).any():
-            raise AssertionError(f"{stem}: duplicate persons across chunks")
-        atomic_csv(merged, out / f"{stem}.csv.gz")
-        print(f"merged {k} chunks into {stem}.csv.gz ({len(merged):,} rows)")
+        folder = find_stage(out, stem, f"{stem}.chunk*of*.json", args.run_id)
+        merged, sidecar = merge_chunks(folder, stem, k, cps_keys)
+        zip_sha = str(ASEC_RELEASES[args.year]["sha256"])
+        if sidecar["binding"]["asec_zip_sha256"] != zip_sha:
+            raise ValueError(f"{stem}: its run read another CPS ASEC zip")
+        path = write_merged(folder, merged, sidecar)
+        print(f"merged {k} chunks into {path} ({len(merged):,} rows)")
 
 
-def expected_overlays(years: Iterable[int]) -> List[str]:
-    names = []
-    for y in years:
-        if y in PE_TAX_OVERLAY_YEARS:
-            names.append(overlay_stem("tax", y))
-        if y in PE_TRANSFER_OVERLAY_YEARS:
-            names.append(overlay_stem("transfer", y, "reported"))
-            names.append(overlay_stem("transfer", y, "full"))
-    return [f"{n}.csv.gz" for n in names]
-
-
-def cmd_manifest(args) -> None:
-    """Record checksums and provenance once every overlay exists."""
-    out = Path(args.out_dir)
-    years = args.years or sorted(
-        set(PE_TAX_OVERLAY_YEARS) | set(PE_TRANSFER_OVERLAY_YEARS)
+def cmd_publish(args) -> None:
+    """Publish every expected merged overlay as one set (``publish_set``)."""
+    final = publish_set(
+        Path(args.out_dir),
+        Path(args.cache_dir),
+        run_ids=args.run_id,
+        allow_dirty=args.allow_dirty,
     )
-    names = expected_overlays(years)
-    missing = [n for n in names if not (out / n).exists()]
-    if missing:
-        raise SystemExit(f"Missing overlays in {out}: {missing}")
-    files = {
-        n: {
-            "sha256": sha256(out / n),
-            "rows": len(pd.read_csv(out / n, usecols=["PH_SEQ"])),
-        }
-        for n in names
-    }
-    diagnostics = {
-        p.name: json.loads(p.read_text())
-        for p in sorted((out / "diagnostics").glob("*.json"))
-    }
-    prov = policyengine_us_provenance()
-    atomic_json(
-        {
-            "policyengine_us": prov,
-            "years": years,
-            "files": files,
-            "diagnostics": diagnostics,
-            "recorded_at": datetime.datetime.now(
-                datetime.timezone.utc
-            ).isoformat(timespec="seconds"),
-        },
-        out / MANIFEST_NAME,
-    )
-    atomic_json(merge_recorded_build(prov), PE_BUILD_OUT)
-    print(f"wrote {out / MANIFEST_NAME} and {PE_BUILD_OUT}")
+    print(f"published {final}; {PE_OVERLAY_POINTER} names {final.name}")
+    print(f"wrote {PE_BUILD_OUT}")
 
 
 # --- preflight ----------------------------------------------------------------
-
-
-OVERLAY_KEY = ("PH_SEQ", "P_SEQ")
 
 
 def compare_by_key(
@@ -1090,7 +1723,8 @@ def cmd_preflight(args) -> None:
     in this one process, freeing each before the next, so run_capped can
     cap its memory. Full take-up has no tax overlay (``kinds_for``), so
     that mode compares the transfer overlay only. Writes the JSON verdict
-    to ``--out`` and exits 1 unless every comparison passes.
+    to ``--out`` and exits 1 unless every comparison passes. Stops first
+    unless the PolicyEngine pins hold.
     """
     year = args.year
     if "tax" not in kinds_for("all", year, "reported") or (
@@ -1099,6 +1733,7 @@ def cmd_preflight(args) -> None:
         raise SystemExit(
             f"Preflight needs a year with tax and transfer overlays, not {year}"
         )
+    require_pins()
     from policyengine_us.system import system
 
     t0 = time.time()
@@ -1132,26 +1767,43 @@ def main(argv: Optional[List[str]] = None) -> None:
     pf = sub.add_parser("preflight")
     pf.add_argument("--year", type=int, required=True)
     pf.add_argument("--out", required=True, help="JSON verdict path")
+    run_id_help = "staging run id to use when several runs qualify"
     for name in ("run", "merge"):
         r = sub.add_parser(name)
         r.add_argument("--year", type=int, required=True)
         r.add_argument("--part", choices=PARTS, default="all")
         r.add_argument("--takeup", choices=TAKEUP_MODES, default="reported")
-        r.add_argument("--out-dir", default=str(OVERLAY_CACHE_DIR))
+        r.add_argument(
+            "--out-dir",
+            default=str(OVERLAY_CACHE_DIR),
+            help="work folder; runs are staged under <out-dir>/staging/",
+        )
         if name == "run":
             r.add_argument("--chunk", help="household chunk i/K")
+            r.add_argument(
+                "--allow-dirty",
+                action="store_true",
+                help="run from uncommitted povcalc code (recorded)",
+            )
         else:
             r.add_argument("--chunks", type=int, required=True)
-    m = sub.add_parser("manifest")
-    m.add_argument("--out-dir", default=str(OVERLAY_CACHE_DIR))
-    m.add_argument("--years", type=int, nargs="*")
+            r.add_argument("--run-id", nargs="*", help=run_id_help)
+    p = sub.add_parser("publish")
+    p.add_argument("--out-dir", default=str(OVERLAY_CACHE_DIR))
+    p.add_argument("--cache-dir", default=str(OVERLAY_CACHE_DIR))
+    p.add_argument("--run-id", nargs="*", help=run_id_help)
+    p.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="publish runs made from uncommitted povcalc code",
+    )
     args = ap.parse_args(argv)
     {
         "check": cmd_check,
         "preflight": cmd_preflight,
         "run": cmd_run,
         "merge": cmd_merge,
-        "manifest": cmd_manifest,
+        "publish": cmd_publish,
     }[args.cmd](args)
 
 

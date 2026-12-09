@@ -10,6 +10,18 @@ Runs across CPS ASEC reference years 2021-2025 (survey years 2022-2026):
 - Writes ``web/public/data/summary.json``, ``web/public/data/reference.json``,
   and compact gzipped unit bundles ``web/public/data/units_YYYY.json.gz``
 
+PolicyEngine US overlays come from the published set that the overlay
+cache's CURRENT pointer names (``scripts/build_policyengine_overlays.py
+publish``). Every year's overlays are loaded and checked before anything
+is written: each file must have a manifest entry whose SHA-256 and row
+count match the bytes read, hold its required columns with finite values,
+and cover every CPS person. The take-up mode in summary.json comes from
+the manifest. Before the first publish there is no pointer; the legacy
+flat files are then accepted only while policyengine_us_build.json still
+describes them, and summary.json labels them exactly as legacy.
+``POVCALC_ALLOW_MISSING_OVERLAYS=1`` lets a local run go ahead without
+some overlays and labels its outputs unpublished.
+
 Usage:
     python scripts/build_all_artifacts.py
 """
@@ -19,7 +31,13 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import shutil
+import tempfile
 from pathlib import Path
+from typing import Dict, List, Mapping
+
+import numpy as np
+import pandas as pd
 
 from povcalc import (
     ASEC_RELEASES,
@@ -43,13 +61,18 @@ from povcalc import (
     write_web_unit_bundle,
 )
 from povcalc.engine import (
+    PE_OVERLAY_KINDS,
     PE_TAX_OVERLAY_YEARS,
     PE_TRANSFER_OVERLAY_YEARS,
+    TAX_OVERLAY_COLUMNS,
+    CachedOverlays,
     _unit_context,
     compute_resources,
     compute_thresholds,
     default_overlay_cache_dir,
+    legacy_overlay_label,
     load_cached_overlays,
+    pe_overlay_names,
 )
 
 FIPS_TO_STATE = {
@@ -134,49 +157,269 @@ def policyengine_us_label(build: dict) -> str:
 
 
 WEB_DATA_DIR = REPO / "web" / "public" / "data"
-OVERLAY_MANIFEST = "policyengine_overlay_manifest.json"
+ALLOW_MISSING_ENV = "POVCALC_ALLOW_MISSING_OVERLAYS"
+UNPUBLISHED_NOTE = (
+    "POVCALC_ALLOW_MISSING_OVERLAYS=1: a local run; do not publish these "
+    "outputs"
+)
+OVERLAY_KEY = ("PH_SEQ", "P_SEQ")
+# Columns each PolicyEngine US overlay must hold for the measures and the
+# web bundle (scripts/build_policyengine_overlays.py writes more).
+PE_TRANSFER_REQUIRED = (
+    "ssi",
+    "tanf",
+    "snap",
+    "housing",
+    "school_lunch",
+    "liheap",
+    "wic",
+    "broadband",
+)
+PE_REQUIRED_COLUMNS: Dict[str, tuple] = {
+    "policyengine_tax": OVERLAY_KEY + TAX_OVERLAY_COLUMNS,
+    "policyengine_transfer": OVERLAY_KEY + PE_TRANSFER_REQUIRED,
+    "policyengine_transfer_full_takeup": OVERLAY_KEY + PE_TRANSFER_REQUIRED,
+}
 
 
-def require_overlays(ov: dict, ry: int) -> None:
-    """Fail when an overlay the published tables need is missing.
+def allow_missing_overlays() -> bool:
+    """Whether this is a local run that may lack overlays (unpublished)."""
+    return os.environ.get(ALLOW_MISSING_ENV) == "1"
 
-    A missing file used to drop its model-comparison row without a word.
-    Set POVCALC_ALLOW_MISSING_OVERLAYS=1 only for local runs that do not
-    publish.
+
+def needed_overlays(ry: int, status: str | None) -> List[str]:
+    """Overlays the published tables need for ``ry``.
+
+    A published set also holds the full take-up transfer overlay.
     """
     need = ["taxsim"]
     if ry in PE_TAX_OVERLAY_YEARS:
         need.append("policyengine_tax")
     if ry in PE_TRANSFER_OVERLAY_YEARS:
         need.append("policyengine_transfer")
-    missing = [k for k in need if k not in ov]
-    if missing and os.environ.get("POVCALC_ALLOW_MISSING_OVERLAYS") != "1":
-        raise FileNotFoundError(
-            f"RY{ry} overlays missing from {default_overlay_cache_dir()}: "
-            f"{missing}"
+        if status == "published":
+            need.append("policyengine_transfer_full_takeup")
+    return need
+
+
+def validate_year_overlays(
+    ov: CachedOverlays, ry: int, allow_missing: bool = False
+) -> List[str]:
+    """Check one year's overlays before anything is written.
+
+    A file read from a published set must have a manifest entry for this
+    year, kind and mode whose SHA-256 and row count match what was read.
+    Every PolicyEngine US overlay must hold its required columns with
+    finite values. A missing overlay, or legacy flat files whose build
+    policyengine_us_build.json no longer describes, fails unless
+    ``allow_missing``; those problems are returned so the run can list
+    them. Anything else always fails.
+    """
+    pe = ov.policyengine
+    status = pe.get("status")
+    names = pe_overlay_names(ry)
+    pe_keys = [key for key in names if key in ov]
+    fatal: List[str] = []
+    excusable: List[str] = []
+    missing = [k for k in needed_overlays(ry, status) if k not in ov]
+    if missing:
+        excusable.append(f"missing {missing}")
+    if status == "published":
+        listed = pe["manifest"].get("files") or {}
+        for key in pe_keys:
+            name = names[key]
+            entry = listed.get(name)
+            if entry is None:
+                fatal.append(f"{name} has no manifest entry")
+                continue
+            if entry.get("sha256") != pe["sha256"].get(key):
+                fatal.append(f"{name} does not match its manifest SHA-256")
+            if entry.get("rows") != len(ov[key]):
+                fatal.append(
+                    f"{name} has {len(ov[key])} rows; the manifest says "
+                    f"{entry.get('rows')}"
+                )
+            kind, mode = PE_OVERLAY_KINDS[key]
+            if (
+                entry.get("reference_year"),
+                entry.get("kind"),
+                entry.get("mode"),
+            ) != (ry, kind, mode):
+                fatal.append(f"{name}'s manifest entry is for another run")
+    elif status == "legacy" and not pe.get("recognized"):
+        excusable.append(
+            f"flat PolicyEngine US overlays {sorted(pe['sha256'])}: "
+            f"{pe.get('note')}"
         )
+    elif status not in ("legacy", "none"):
+        fatal.append(f"PolicyEngine US overlays have status {status!r}")
+    for key in pe_keys:
+        frame = ov[key]
+        absent = [c for c in PE_REQUIRED_COLUMNS[key] if c not in frame]
+        if absent:
+            fatal.append(f"{names[key]} lacks columns {absent}")
+        for col in PE_REQUIRED_COLUMNS[key]:
+            if col not in frame:
+                continue
+            if not pd.api.types.is_numeric_dtype(frame[col]):
+                fatal.append(f"{names[key]} column {col} is not numeric")
+            elif not np.isfinite(frame[col].to_numpy(np.float64)).all():
+                fatal.append(f"{names[key]} column {col} has missing values")
+    if fatal or (excusable and not allow_missing):
+        raise ValueError(
+            f"RY{ry} overlays in {default_overlay_cache_dir()}: "
+            + "; ".join(fatal + excusable)
+        )
+    return excusable
 
 
-def overlay_manifest_summary() -> dict | None:
-    """Checksums and SOI splits from the PolicyEngine overlay manifest."""
-    path = default_overlay_cache_dir() / OVERLAY_MANIFEST
-    if not path.exists():
-        return None
-    man = json.loads(path.read_text(encoding="utf-8"))
-    # Every run of a year reads the same SOI splits.
-    shares = {
-        str(d["year"]): d.get("soi_shares")
-        for d in man.get("diagnostics", {}).values()
+def check_overlay_persons(df: pd.DataFrame, ov: Mapping, ry: int) -> None:
+    """Fail unless every keyed overlay holds every person in ``df``."""
+    want = pd.MultiIndex.from_frame(df[list(OVERLAY_KEY)].astype(np.int64))
+    for key, frame in ov.items():
+        if not set(OVERLAY_KEY) <= set(frame.columns):
+            continue
+        got = pd.MultiIndex.from_frame(
+            frame[list(OVERLAY_KEY)].astype(np.int64)
+        )
+        absent = want.difference(got)
+        if len(absent):
+            raise ValueError(
+                f"RY{ry} {key} overlay lacks {len(absent)} CPS persons "
+                f"(first: {list(absent[:3])})"
+            )
+
+
+def overlay_publication(
+    overlays: Mapping[int, CachedOverlays],
+    pe_build: Mapping,
+    allow_missing: bool = False,
+) -> dict:
+    """Where the PolicyEngine US overlays came from, for summary.json.
+
+    A published set gives its id, files and take-up modes from its
+    manifest, and policyengine_us_build.json must describe that set.
+    Recognized legacy flat files carry their exact legacy label. Years may
+    not mix sets or statuses. With ``allow_missing`` the record is
+    labelled unpublished and wraps what was read; otherwise any problem
+    fails.
+    """
+    with_pe = {
+        ry: ov.policyengine
+        for ry, ov in overlays.items()
+        if ov.policyengine.get("sha256")
     }
-    return {
-        "recorded_at": man.get("recorded_at"),
-        "files": man.get("files"),
-        "soi_shares_by_year": shares,
-        "transfer_takeup": "reported receipt (CPS ASEC)",
-    }
+    statuses = sorted({pe.get("status") for pe in with_pe.values()})
+    problems: List[str] = []
+    if len(statuses) > 1:
+        problems.append(f"years mix PolicyEngine US overlays {statuses}")
+    status = statuses[0] if len(statuses) == 1 else "none"
+    first = next(iter(with_pe.values()), {})
+    record: dict = {"status": status if len(statuses) <= 1 else "mixed"}
+    files: Dict[str, dict] = {}
+    if status == "published" and len(statuses) == 1:
+        set_ids = sorted({pe["set_id"] for pe in with_pe.values()})
+        if len(set_ids) > 1:
+            problems.append(f"years read different published sets {set_ids}")
+        man = first["manifest"]
+        takeup: Dict[str, str] = {}
+        for ry, pe in with_pe.items():
+            names = pe_overlay_names(ry)
+            for key in pe["sha256"]:
+                entry = pe["manifest"]["files"].get(names[key]) or {}
+                files[names[key]] = {
+                    k: entry.get(k)
+                    for k in ("sha256", "rows", "mode", "takeup", "run_id")
+                }
+                if takeup.setdefault(key, entry.get("takeup")) != entry.get(
+                    "takeup"
+                ):
+                    problems.append(f"{key} take-up modes differ by year")
+        if pe_build.get("overlay_set") != first["set_id"] or pe_build.get(
+            "version"
+        ) != man.get("policyengine_us"):
+            problems.append(
+                "policyengine_us_build.json does not describe published set "
+                f"{first['set_id']}; publish did not finish"
+            )
+        record.update(
+            {
+                "set_id": first["set_id"],
+                "published_at": man.get("published_at"),
+                "manifest_sha256": first.get("manifest_sha256"),
+                "policyengine_us": man.get("policyengine_us"),
+                "policyengine_core": man.get("policyengine_core"),
+                "povcalc_commit": man.get("povcalc_commit"),
+                "transfer_takeup": takeup.get("policyengine_transfer"),
+                "transfer_takeup_by_overlay": {
+                    k: v for k, v in takeup.items() if k != "policyengine_tax"
+                },
+                "school_meals_scope": man.get("school_meals_scope"),
+                "soi_shares_by_year": man.get("soi_shares_by_year"),
+                "files": files,
+            }
+        )
+    elif status == "legacy" and len(statuses) == 1:
+        for ry, pe in with_pe.items():
+            names = pe_overlay_names(ry)
+            for key, digest in pe["sha256"].items():
+                files[names[key]] = {
+                    "sha256": digest,
+                    "rows": len(overlays[ry][key]),
+                }
+        if first.get("recognized") and first.get(
+            "label"
+        ) != legacy_overlay_label(pe_build):
+            problems.append(
+                "the legacy label differs from policyengine_us_build.json"
+            )
+        record.update(
+            {
+                "label": first.get("label"),
+                "recognized": bool(first.get("recognized")),
+                "transfer_takeup": first.get("transfer_takeup"),
+                "school_meals_scope": first.get("school_meals_scope"),
+                "files": files,
+            }
+        )
+    if allow_missing:
+        return {
+            "status": "unpublished",
+            "note": UNPUBLISHED_NOTE,
+            "problems": problems,
+            "overlays_read": record,
+        }
+    if problems:
+        raise ValueError("PolicyEngine US overlays: " + "; ".join(problems))
+    return record
 
 
 def main() -> None:
+    """Load and check every year's overlays, then build all artifacts.
+
+    Unit bundles go to a temporary folder and move into place only after
+    every year has been computed, so a failure writes nothing.
+    """
+    allow_missing = allow_missing_overlays()
+    overlays = {ry: load_cached_overlays(ry) for ry in REFERENCE_YEARS}
+    excused = {
+        str(ry): validate_year_overlays(overlays[ry], ry, allow_missing)
+        for ry in REFERENCE_YEARS
+    }
+    pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
+    publication = overlay_publication(overlays, pe_build, allow_missing)
+    if allow_missing:
+        publication["excused"] = {ry: p for ry, p in excused.items() if p}
+    with tempfile.TemporaryDirectory(prefix="povcalc-units-") as tmp:
+        build_artifacts(overlays, pe_build, publication, Path(tmp))
+
+
+def build_artifacts(
+    overlays: Mapping[int, CachedOverlays],
+    pe_build: dict,
+    publication: dict,
+    bundle_dir: Path,
+) -> None:
     audits = {}
     bridges = {}
     shapleys = {}
@@ -209,8 +452,8 @@ def main() -> None:
         presets_by_year[str(ry)] = {
             name: evaluate_measure(df, spec) for name, spec in PRESETS.items()
         }
-        ov = load_cached_overlays(ry)
-        require_overlays(ov, ry)
+        ov = overlays[ry]
+        check_overlay_persons(df, ov, ry)
         mc: dict[str, object] = {}
         if "taxsim" in ov:
             mc["spm_taxsim"] = evaluate_measure(
@@ -261,8 +504,6 @@ def main() -> None:
 
         # 3-year pooled state poverty accumulator (2023-2025)
         if ry in (2023, 2024, 2025):
-            import numpy as np
-
             w_arr = df["weight"].to_numpy(dtype=np.float64)
             fips_arr = df["GESTFIPS"].to_numpy(dtype=np.int64)
             for m_key in ("opm", "spm", "hipm"):
@@ -286,8 +527,6 @@ def main() -> None:
 
         # Aggregate weighted transfer dollars ($B) for 2024-2025 calibration audit
         if ry in (2024, 2025):
-            import numpy as np
-
             u_first = ~df["SPM_ID"].duplicated(keep="first")
             u_df = df.loc[u_first]
             # Census uses SPM unit head weight (MARSUPWT/100 of SPM_HEAD==1, fallback first person)
@@ -347,9 +586,15 @@ def main() -> None:
                 "pe_statutory": pe_b,
             }
 
-        # Write compact gzipped browser unit bundle
-        b_path = WEB_DATA_DIR / f"units_{ry}.json.gz"
-        b_bytes = write_web_unit_bundle(df, b_path)
+        # Compact gzipped browser unit bundle, moved into place once every
+        # year is done. Pass the checked overlays, keeping only frames with
+        # one row per person as build_web_unit_bundle does for cached ones.
+        b_path = bundle_dir / f"units_{ry}.json.gz"
+        b_bytes = write_web_unit_bundle(
+            df,
+            b_path,
+            overlays={k: v for k, v in ov.items() if len(v) == len(df)},
+        )
         bundle_sizes[str(ry)] = b_bytes
 
         p = presets_by_year[str(ry)]
@@ -368,7 +613,6 @@ def main() -> None:
     trend_22_25 = compute_trend_divergence(shapleys["2022"], shapleys["2025"])
 
     total_persons = sum(audits[str(ry)]["n_persons"] for ry in REFERENCE_YEARS)
-    pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
     payload = {
         "generated_by": "scripts/build_all_artifacts.py",
         "generated_on": datetime.date.today().isoformat(),
@@ -376,7 +620,7 @@ def main() -> None:
             "povcalc": "0.1.0",
             "policyengine_us": policyengine_us_label(pe_build),
             "policyengine_us_build": pe_build,
-            "policyengine_overlays": overlay_manifest_summary(),
+            "policyengine_overlays": publication,
             "taxsim_repo": "PolicyEngine/taxsim",
             "taxsim_commit": "550e194",
             "taxsim_compile_date": "2026120313",
@@ -435,6 +679,10 @@ def main() -> None:
         "transfer_aggregates_billions": cps_transfer_billions,
     }
 
+    WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    for ry in REFERENCE_YEARS:
+        name = f"units_{ry}.json.gz"
+        shutil.move(str(bundle_dir / name), str(WEB_DATA_DIR / name))
     RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
     RECEIPT_OUT.write_text(
         json.dumps(payload, indent=1) + "\n", encoding="utf-8"

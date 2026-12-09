@@ -9,6 +9,9 @@ combinations).
 
 from __future__ import annotations
 
+import hashlib
+import io
+import json
 import os
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
@@ -78,40 +81,208 @@ def default_overlay_cache_dir() -> Path:
 PE_TAX_OVERLAY_YEARS: Tuple[int, ...] = (2021, 2022, 2023, 2024, 2025)
 PE_TRANSFER_OVERLAY_YEARS: Tuple[int, ...] = (2024, 2025)
 
+# Published PolicyEngine US overlay sets. ``publish`` in
+# scripts/build_policyengine_overlays.py writes each set into a fresh
+# <cache>/sets/<set_id>/ folder with its manifest, then replaces
+# <cache>/CURRENT, a one-line file naming the set, in one atomic step.
+# TAXSIM overlays stay flat files in <cache>.
+PE_OVERLAY_POINTER = "CURRENT"
+PE_OVERLAY_SETS_DIR = "sets"
+PE_OVERLAY_MANIFEST = "policyengine_overlay_manifest.json"
+PE_BUILD_RECORD = (
+    Path(__file__).resolve().parent / "data" / "policyengine_us_build.json"
+)
+# Flat PolicyEngine US overlays from before the first publish. The overlay
+# script on main before PR 4 gave full take-up and valued school breakfast
+# and lunch. policyengine_us_build.json records the build that made them
+# until ``publish`` rewrites it, after which it names an ``overlay_set``.
+LEGACY_TRANSFER_TAKEUP = "full take-up"
+LEGACY_SCHOOL_MEALS_SCOPE = "school breakfast and lunch"
+
+# Overlay key -> (kind, take-up mode) of the PolicyEngine US overlays.
+PE_OVERLAY_KINDS: Dict[str, Tuple[str, str]] = {
+    "policyengine_tax": ("tax", "reported"),
+    "policyengine_transfer": ("transfer", "reported"),
+    "policyengine_transfer_full_takeup": ("transfer", "full"),
+}
+
+
+def pe_overlay_filename(
+    kind: str, reference_year: int, takeup: str = "reported"
+) -> str:
+    """File name of a PolicyEngine US overlay (the tax kind has one mode)."""
+    if kind == "tax":
+        return f"policyengine_tax_{reference_year}.csv.gz"
+    if kind != "transfer":
+        raise ValueError(f"Unknown overlay kind {kind!r}")
+    if takeup == "full":
+        return f"policyengine_transfer_full_takeup_{reference_year}.csv.gz"
+    return f"policyengine_transfer_{reference_year}.csv.gz"
+
+
+def pe_overlay_names(reference_year: int) -> Dict[str, str]:
+    """The PolicyEngine US overlay files a reference year can have, by key."""
+    out: Dict[str, str] = {}
+    for key, (kind, takeup) in PE_OVERLAY_KINDS.items():
+        years = (
+            PE_TAX_OVERLAY_YEARS
+            if kind == "tax"
+            else PE_TRANSFER_OVERLAY_YEARS
+        )
+        if reference_year in years:
+            out[key] = pe_overlay_filename(kind, reference_year, takeup)
+    return out
+
+
+class CachedOverlays(dict):
+    """Overlay frames by key, with where the PolicyEngine US ones came from.
+
+    ``policyengine["status"]`` is "published" (read through the cache's
+    CURRENT pointer, with ``set_id``, ``set_dir`` and ``manifest``),
+    "legacy" (flat files from before the first publish, with ``label``
+    and ``build`` while policyengine_us_build.json still describes them
+    and ``recognized`` False once it does not), "explicit" (flat files in
+    a ``cache_dir`` the caller named) or "none" (no PolicyEngine US
+    overlay). ``policyengine["sha256"]`` maps each PolicyEngine US key to
+    the SHA-256 of the bytes read, so a caller can check them against the
+    manifest.
+    """
+
+    def __init__(self, frames=(), policyengine: Optional[dict] = None):
+        super().__init__(frames)
+        self.policyengine: dict = dict(policyengine or {"status": "none"})
+
+
+def legacy_overlay_label(build: Mapping) -> str:
+    """The exact label of the flat overlays ``build`` made before publish."""
+    built = f"policyengine-us {build.get('version')}"
+    if build.get("commit"):
+        built += f" + {build['commit']}"
+    return (
+        f"legacy overlays (no published set): {built}, "
+        f"{LEGACY_TRANSFER_TAKEUP}, {LEGACY_SCHOOL_MEALS_SCOPE}"
+    )
+
+
+def legacy_overlay_provenance(build_path: Optional[Path] = None) -> dict:
+    """Describe flat PolicyEngine US overlays found with no published set.
+
+    ``policyengine_us_build.json`` describes them only until the first
+    ``publish``, which rewrites it with an ``overlay_set``. After that, or
+    if the record cannot be read, their build is unknown and
+    ``recognized`` is False.
+    """
+    path = PE_BUILD_RECORD if build_path is None else Path(build_path)
+    try:
+        build = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        build = None
+    if not isinstance(build, dict) or build.get("overlay_set"):
+        return {
+            "status": "legacy",
+            "recognized": False,
+            "label": None,
+            "build": build,
+            "note": (
+                f"{path.name} does not describe flat overlays (it is "
+                "unreadable or names a published set), so their build is "
+                "unknown"
+            ),
+        }
+    return {
+        "status": "legacy",
+        "recognized": True,
+        "label": legacy_overlay_label(build),
+        "build": build,
+        "transfer_takeup": LEGACY_TRANSFER_TAKEUP,
+        "school_meals_scope": LEGACY_SCHOOL_MEALS_SCOPE,
+    }
+
+
+def published_overlay_set(base: Path) -> Optional[dict]:
+    """The published set that ``base``'s CURRENT pointer names, or None.
+
+    A pointer that names a missing set or manifest fails; it never falls
+    back to flat files.
+    """
+    pointer = Path(base) / PE_OVERLAY_POINTER
+    if not pointer.exists():
+        return None
+    set_id = pointer.read_text(encoding="utf-8").strip()
+    if not set_id or "/" in set_id or "\\" in set_id or set_id[0] == ".":
+        raise ValueError(f"{pointer} holds no valid set id: {set_id!r}")
+    set_dir = Path(base) / PE_OVERLAY_SETS_DIR / set_id
+    manifest_path = set_dir / PE_OVERLAY_MANIFEST
+    if not manifest_path.is_file():
+        raise FileNotFoundError(
+            f"{pointer} names set {set_id}, but {manifest_path} is missing"
+        )
+    raw = manifest_path.read_bytes()
+    manifest = json.loads(raw.decode("utf-8"))
+    if manifest.get("set_id") != set_id:
+        raise ValueError(
+            f"{manifest_path} is for set {manifest.get('set_id')!r}, "
+            f"not {set_id!r}"
+        )
+    return {
+        "status": "published",
+        "set_id": set_id,
+        "set_dir": str(set_dir),
+        "manifest": manifest,
+        "manifest_sha256": hashlib.sha256(raw).hexdigest(),
+    }
+
+
+def _read_overlay_csv(path: Path) -> Tuple[pd.DataFrame, str]:
+    """Read a gzipped overlay CSV and the SHA-256 of the bytes read."""
+    raw = Path(path).read_bytes()
+    frame = pd.read_csv(io.BytesIO(raw), compression="gzip")
+    return frame, hashlib.sha256(raw).hexdigest()
+
 
 def load_cached_overlays(
     reference_year: int,
     cache_dir: Optional[Path] = None,
-) -> Dict[str, pd.DataFrame]:
+) -> CachedOverlays:
     """Load supported precomputed TAXSIM / PolicyEngine overlays for ``reference_year``.
 
     TAXSIM 35 covers 2018-2025, PolicyEngine US tax overlays are gated to
     2021-2025 (50-state tax coverage verified via policyengine-taxsim), and
     PolicyEngine US transfer overlays are gated to 2024-2025.
+
+    TAXSIM overlays are flat files in the cache. With no ``cache_dir``,
+    PolicyEngine US overlays come from the published set that the cache's
+    CURRENT pointer names, and only the files its manifest lists. With no
+    pointer they come from flat files, labelled legacy (see
+    ``CachedOverlays``). A ``cache_dir`` the caller names is read as flat
+    files only, so an old set kept there stays readable.
     """
-    base = (
-        default_overlay_cache_dir() if cache_dir is None else Path(cache_dir)
-    )
-    out: Dict[str, pd.DataFrame] = {}
-    candidates = [("taxsim", base / f"taxsim_{reference_year}.csv.gz")]
-    if reference_year in PE_TAX_OVERLAY_YEARS:
-        candidates.append(
-            (
-                "policyengine_tax",
-                base / f"policyengine_tax_{reference_year}.csv.gz",
-            )
-        )
-    if reference_year in PE_TRANSFER_OVERLAY_YEARS:
-        candidates.append(
-            (
-                "policyengine_transfer",
-                base / f"policyengine_transfer_{reference_year}.csv.gz",
-            )
-        )
-    for key, path in candidates:
-        if path.exists():
-            out[key] = pd.read_csv(path)
-    return out
+    explicit = cache_dir is not None
+    base = Path(cache_dir) if explicit else default_overlay_cache_dir()
+    frames: Dict[str, pd.DataFrame] = {}
+    taxsim = base / f"taxsim_{reference_year}.csv.gz"
+    if taxsim.exists():
+        frames["taxsim"] = pd.read_csv(taxsim)
+    names = pe_overlay_names(reference_year)
+    published = None if explicit else published_overlay_set(base)
+    sha: Dict[str, str] = {}
+    if published is not None:
+        listed = published["manifest"].get("files") or {}
+        folder = Path(published["set_dir"])
+        for key, name in names.items():
+            if name in listed:
+                frames[key], sha[key] = _read_overlay_csv(folder / name)
+        return CachedOverlays(frames, {**published, "sha256": sha})
+    for key, name in names.items():
+        if (base / name).exists():
+            frames[key], sha[key] = _read_overlay_csv(base / name)
+    if explicit:
+        prov: dict = {"status": "explicit", "cache_dir": str(base)}
+    elif sha:
+        prov = legacy_overlay_provenance()
+    else:
+        prov = {"status": "none"}
+    return CachedOverlays(frames, {**prov, "sha256": sha})
 
 
 def _weighted_rate(poor: np.ndarray, weights: np.ndarray) -> float:
@@ -347,11 +518,31 @@ def _align_and_sum_overlay(
     unit_id: pd.Series,
     columns: Sequence[str],
 ) -> Dict[str, np.ndarray]:
-    """Align a person-level overlay DataFrame to ``df`` and sum by ``unit_id``."""
-    if {"PH_SEQ", "P_SEQ"}.issubset(overlay.columns):
-        merged = df[["PH_SEQ", "P_SEQ"]].merge(
-            overlay, on=["PH_SEQ", "P_SEQ"], how="left", validate="one_to_one"
+    """Align a person-level overlay DataFrame to ``df`` and sum by ``unit_id``.
+
+    An overlay keyed by (PH_SEQ, P_SEQ) must hold every person in ``df``:
+    a missing person fails rather than count as zero. Extra overlay rows
+    are allowed, because callers pass part of a year with a full-year
+    overlay (export.py packs POV_UNIV persons only). An overlay without
+    keys must match ``df`` row for row; only in-memory callers pass one.
+    A requested column with a missing or non-finite value fails.
+    """
+    key = ["PH_SEQ", "P_SEQ"]
+    if set(key).issubset(overlay.columns):
+        merged = df[key].merge(
+            overlay,
+            on=key,
+            how="left",
+            validate="one_to_one",
+            indicator="_povcalc_overlay_row",
         )
+        missing = (merged["_povcalc_overlay_row"] != "both").to_numpy()
+        if missing.any():
+            first = merged.loc[missing, key].head(3).to_dict("records")
+            raise ValueError(
+                f"The overlay has no row for {int(missing.sum())} of "
+                f"{len(df)} persons (first: {first})."
+            )
     elif len(overlay) == len(df):
         merged = overlay.reset_index(drop=True)
     else:
@@ -362,7 +553,13 @@ def _align_and_sum_overlay(
     out: Dict[str, np.ndarray] = {}
     for col in columns:
         if col in merged.columns:
-            vals = merged[col].fillna(0.0).to_numpy(dtype=np.float64)
+            vals = merged[col].to_numpy(dtype=np.float64)
+            bad = ~np.isfinite(vals)
+            if bad.any():
+                raise ValueError(
+                    f"Overlay column {col!r} has {int(bad.sum())} missing or "
+                    "non-finite values."
+                )
             out[col] = (
                 pd.Series(vals, index=df.index)
                 .groupby(unit_id)
