@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 from pathlib import Path
 
 from povcalc import (
@@ -42,9 +43,12 @@ from povcalc import (
     write_web_unit_bundle,
 )
 from povcalc.engine import (
+    PE_TAX_OVERLAY_YEARS,
+    PE_TRANSFER_OVERLAY_YEARS,
     _unit_context,
     compute_resources,
     compute_thresholds,
+    default_overlay_cache_dir,
     load_cached_overlays,
 )
 
@@ -130,6 +134,46 @@ def policyengine_us_label(build: dict) -> str:
 
 
 WEB_DATA_DIR = REPO / "web" / "public" / "data"
+OVERLAY_MANIFEST = "policyengine_overlay_manifest.json"
+
+
+def require_overlays(ov: dict, ry: int) -> None:
+    """Fail when an overlay the published tables need is missing.
+
+    A missing file used to drop its model-comparison row without a word.
+    Set POVCALC_ALLOW_MISSING_OVERLAYS=1 only for local runs that do not
+    publish.
+    """
+    need = ["taxsim"]
+    if ry in PE_TAX_OVERLAY_YEARS:
+        need.append("policyengine_tax")
+    if ry in PE_TRANSFER_OVERLAY_YEARS:
+        need.append("policyengine_transfer")
+    missing = [k for k in need if k not in ov]
+    if missing and os.environ.get("POVCALC_ALLOW_MISSING_OVERLAYS") != "1":
+        raise FileNotFoundError(
+            f"RY{ry} overlays missing from {default_overlay_cache_dir()}: "
+            f"{missing}"
+        )
+
+
+def overlay_manifest_summary() -> dict | None:
+    """Checksums and SOI splits from the PolicyEngine overlay manifest."""
+    path = default_overlay_cache_dir() / OVERLAY_MANIFEST
+    if not path.exists():
+        return None
+    man = json.loads(path.read_text(encoding="utf-8"))
+    # Every run of a year reads the same SOI splits.
+    shares = {
+        str(d["year"]): d.get("soi_shares")
+        for d in man.get("diagnostics", {}).values()
+    }
+    return {
+        "recorded_at": man.get("recorded_at"),
+        "files": man.get("files"),
+        "soi_shares_by_year": shares,
+        "transfer_takeup": "reported receipt (CPS ASEC)",
+    }
 
 
 def main() -> None:
@@ -166,6 +210,7 @@ def main() -> None:
             name: evaluate_measure(df, spec) for name, spec in PRESETS.items()
         }
         ov = load_cached_overlays(ry)
+        require_overlays(ov, ry)
         mc: dict[str, object] = {}
         if "taxsim" in ov:
             mc["spm_taxsim"] = evaluate_measure(
@@ -331,6 +376,7 @@ def main() -> None:
             "povcalc": "0.1.0",
             "policyengine_us": policyengine_us_label(pe_build),
             "policyengine_us_build": pe_build,
+            "policyengine_overlays": overlay_manifest_summary(),
             "taxsim_repo": "PolicyEngine/taxsim",
             "taxsim_commit": "550e194",
             "taxsim_compile_date": "2026120313",
