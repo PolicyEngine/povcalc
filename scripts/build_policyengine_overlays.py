@@ -179,7 +179,9 @@ Publication is bound to a complete, verified run:
   PolicyEngine US, Core, povcalc commit, povcalc folder and uncommitted
   state, each read from the CPS ASEC zip that
   ``povcalc.asec.ASEC_RELEASES`` names now, and each with its input
-  diagnostics. It copies them into a fresh ``<cache>/sets/<set id>/``
+  diagnostics. Each merge must match the chunks' currently selected
+  attempts; retrying a chunk requires merging again. It copies the
+  merged overlays into a fresh ``<cache>/sets/<set id>/``
   with ``policyengine_overlay_manifest.json`` (each file's SHA-256, rows,
   binding and take-up mode, each transfer overlay's participation
   diagnostics, each run's input diagnostics, the disclosures and the
@@ -1888,8 +1890,8 @@ def find_stage(
     """The one staging folder holding ``marker`` files for ``stem``.
 
     ``marker`` is a glob relative to the folder, such as
-    ``<stem>.chunk*of*.json`` or ``<stem>.json``. When several folders
-    qualify, ``run_ids`` must name exactly one of them.
+    ``<stem>.chunk*of*.json`` or ``<stem>.json``. When given,
+    ``run_ids`` must name exactly one of the qualifying folders.
     """
     root = Path(out) / STAGING_DIR
     found = sorted(
@@ -1897,9 +1899,14 @@ def find_stage(
         for d in (root.iterdir() if root.is_dir() else [])
         if d.is_dir() and not d.name.startswith(".") and any(d.glob(marker))
     )
-    picked = [d for d in found if d.name in set(run_ids or ())]
-    if picked:
-        found = picked
+    requested = set(run_ids or ())
+    if requested:
+        found = [d for d in found if d.name in requested]
+        if not found:
+            raise SystemExit(
+                f"{stem}: no staging run matches --run-id "
+                f"{sorted(requested)} under {root}"
+            )
     if len(found) != 1:
         names = [d.name for d in found]
         raise SystemExit(
@@ -1934,6 +1941,35 @@ def expected_overlays(years: Iterable[int]) -> List[str]:
     ]
 
 
+def check_selected_chunks(folder: Path, stem: str, merged: Mapping) -> None:
+    """Require the merge to match the chunks' selected attempts now.
+
+    A retry replaces the chunk's sidecar, even if its CSV has identical
+    bytes. Compare the attempt's CSV name (which includes its id) and
+    SHA-256, as well as the sidecar's own hash, which binds its
+    diagnostics and other metadata.
+    """
+    for i in range(merged["chunks"]):
+        name = chunk_stem(stem, (i, merged["chunks"]))
+        path = folder / f"{name}.json"
+        if not path.is_file():
+            raise ValueError(
+                f"{name}: the selected chunk sidecar is missing; merge again"
+            )
+        raw = path.read_bytes()
+        selected = json.loads(raw)
+        if merged.get("chunk_sidecar_sha256", {}).get(name) != hashlib.sha256(
+            raw
+        ).hexdigest() or merged.get("chunk_csv", {}).get(name) != {
+            "csv": selected.get("csv"),
+            "sha256": selected.get("csv_sha256"),
+        }:
+            raise ValueError(
+                f"{name}: the selected chunk attempt changed since merge; "
+                "merge again"
+            )
+
+
 def collect_merged(
     out: Path,
     expected: Iterable[Tuple[int, str, str]],
@@ -1943,9 +1979,10 @@ def collect_merged(
 
     Each merged sidecar must describe the overlay it is filed under, its
     binding must hash to its folder's run id, and its CSV must still match
-    its SHA-256.
+    its SHA-256. The merge must also match the currently selected chunks.
     """
     found: Dict[str, Tuple[Path, dict]] = {}
+    run_ids = tuple(run_ids or ())
     for year, kind, mode in expected:
         stem = overlay_stem(kind, year, mode)
         folder = find_stage(out, stem, f"{stem}.json", run_ids)
@@ -1967,6 +2004,7 @@ def collect_merged(
             "csv_sha256"
         ):
             raise ValueError(f"{stem}: {csv} does not match its SHA-256")
+        check_selected_chunks(folder, stem, sidecar)
         found[csv.name] = (folder, sidecar)
     return found
 
@@ -2683,7 +2721,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     pf = sub.add_parser("preflight")
     pf.add_argument("--year", type=int, required=True)
     pf.add_argument("--out", required=True, help="JSON verdict path")
-    run_id_help = "staging run id to use when several runs qualify"
+    run_id_help = "staging run ids to use (one per overlay when supplied)"
     for name in ("run", "merge"):
         r = sub.add_parser(name)
         r.add_argument("--year", type=int, required=True)

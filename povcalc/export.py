@@ -990,9 +990,8 @@ def web_bundle_bytes(raw: bytes) -> bytes:
     """The gzip bytes ``write_web_unit_bundle`` writes for bundle JSON ``raw``.
 
     Compression level 6, with no file name and mtime 0 in the header, so
-    the same JSON always gives the same bytes. scripts/build_all_artifacts.py
-    also passes a committed bundle's JSON through this, so it can compare a
-    bundle written before the header was fixed by content.
+    the same JSON always gives the same bytes. The web data version
+    checks compare the exact gzip bytes, including the header.
     """
     out = io.BytesIO()
     with gzip.GzipFile(

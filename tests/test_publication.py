@@ -917,6 +917,76 @@ def test_failed_publish_leaves_the_pointer_alone(mod, cache):
     assert cache["build"].read_text() == build_before
 
 
+@pytest.mark.parametrize("scale", [1, 5])
+def test_publish_requires_a_new_merge_after_a_chunk_retry(mod, cache, scale):
+    """D18: even a retry with identical values supersedes the old merge."""
+    root, out, keys = cache["root"], cache["out"], cache["keys"]
+    stage_2024(mod, out, keys)
+    first = publish(mod, cache)
+    build_before = cache["build"].read_text()
+
+    # A retry selects a fresh attempt for chunk 1; the merged files
+    # still exist and agree with each other, but use the earlier attempt.
+    bind = binding(mod)
+    folder = mod.stage_dir(out, mod.run_id(bind))
+    frame = overlay(mod, "tax", keys, scale)
+    part = frame[household_chunk(frame["PH_SEQ"].to_numpy(), 1, 2)]
+    part = part.reset_index(drop=True)
+    mod.write_chunk(
+        out,
+        bind,
+        part,
+        (1, 2),
+        len(keys),
+        chunk_diagnostics(part, 1),
+        pe_build(mod),
+    )
+    later = START + datetime.timedelta(hours=1)
+    with pytest.raises(ValueError, match="attempt changed since merge"):
+        publish(mod, cache, now=later)
+    assert (root / "CURRENT").read_text().strip() == first.name
+    assert cache["build"].read_text() == build_before
+
+    # Re-merging the newly selected attempts permits publication.
+    merged, sidecar = mod.merge_chunks(folder, stem(mod, bind), 2, keys)
+    mod.write_merged(folder, merged, sidecar)
+    final = publish(mod, cache, now=later)
+    assert (root / "CURRENT").read_text().strip() == final.name
+    got = pd.read_csv(final / "policyengine_tax_2024.csv.gz")
+    pd.testing.assert_frame_equal(got, merged)
+    assert got["eitc"].tolist()[4:] == part["eitc"].tolist()
+
+
+def test_publish_requires_every_selected_chunk_sidecar(mod, cache):
+    stage_2024(mod, cache["out"], cache["keys"])
+    bind = binding(mod)
+    folder = mod.stage_dir(cache["out"], mod.run_id(bind))
+    (folder / f"{stem(mod, bind)}.chunk1of2.json").unlink()
+    with pytest.raises(ValueError, match="selected chunk sidecar is missing"):
+        publish(mod, cache)
+    assert not (cache["root"] / "CURRENT").exists()
+
+
+def test_publish_does_not_fall_back_to_an_unselected_run(mod, cache):
+    """D18: a selected run without a merge cannot use a sole older one."""
+    out, keys = cache["out"], cache["keys"]
+    stage_2024(mod, out, keys)
+    newer = binding(mod, commit=OTHER_COMMIT)
+    stage(mod, out, newer, overlay(mod, "tax", keys, scale=5))
+    selected = mod.run_id(newer)
+    run_ids = [selected] + [
+        mod.run_id(binding(mod, y, k, m)) for y, k, m in EXPECTED_2024[1:]
+    ]
+    with pytest.raises(SystemExit, match=rf"--run-id.*{selected}"):
+        publish(mod, cache, run_ids=run_ids)
+    assert not (cache["root"] / "CURRENT").exists()
+
+    # Selecting all the actual merged runs still works.
+    run_ids[0] = mod.run_id(binding(mod))
+    final = publish(mod, cache, run_ids=run_ids)
+    assert (cache["root"] / "CURRENT").read_text().strip() == final.name
+
+
 def test_an_interrupted_record_write_leaves_current_on_the_previous_set(
     mod, cache, monkeypatch
 ):
@@ -2053,7 +2123,6 @@ def test_build_all_artifacts_writes_nothing_before_every_year_is_checked():
     for step in (
         "load_hipm_benchmarks()",
         "stage_outputs(",
-        "require_data_version_bump(",
     ):
         assert body.index(step) < install, step
     assert "write_text(" not in body and "shutil.move" not in body
@@ -2062,6 +2131,7 @@ def test_build_all_artifacts_writes_nothing_before_every_year_is_checked():
         text.index("def stage_outputs(") : text.index("def needed_overlays(")
     ]
     for step in (
+        "update_web_data_record(",
         "json.dumps(full, indent=1)",
         "json.dumps(full, separators",
         "json.dumps(web_ref",
@@ -2153,11 +2223,16 @@ def test_unpublished_runs_never_write_the_published_paths(
     assert "build/unpublished/" in seen["publication"]["note"]
 
 
-# --- web data record and DATA_VERSION (D12) ----------------------------------
+# --- Web data record and DATA_VERSION (D12, D19-D21) -------------------------
 
 
 WEB_DATA = REPO / "web" / "public" / "data"
 APP_JSX = REPO / "web" / "src" / "App.jsx"
+
+
+@pytest.fixture(scope="module")
+def web_record():
+    return load(REPO / "scripts" / "record_web_data.py", "web_record_tests")
 
 
 def synthetic_outputs(art, tmp_path, data_version="2027-01-01-v1"):
@@ -2169,6 +2244,12 @@ def synthetic_outputs(art, tmp_path, data_version="2027-01-01-v1"):
             gzip.compress(f"bundle {ry}".encode(), mtime=0)
         )
     web, receipt = tmp_path / "web", tmp_path / "receipt.json"
+    web.mkdir()
+    (web / "admin_benchmarks_2024.json").write_text('{"benchmarks":[]}')
+    for ry in (2024, 2025):
+        (web / f"units_microcosm_{ry}.json.gz").write_bytes(
+            gzip.compress(f"Microcosm {ry}".encode(), mtime=0)
+        )
     payload = {"generated_by": "test", "presets": {"2024": {}}}
     web_ref = {"reference_years": [2024, 2025]}
     moves, texts, record = art.stage_outputs(
@@ -2177,7 +2258,7 @@ def synthetic_outputs(art, tmp_path, data_version="2027-01-01-v1"):
     return bundle_dir, web, receipt, moves, texts, record
 
 
-def check_writer_records_every_web_file(art, tmp_path) -> None:
+def check_writer_records_every_web_file(art, web_record, tmp_path) -> None:
     bundle_dir, web, receipt, moves, texts, record = synthetic_outputs(
         art, tmp_path
     )
@@ -2207,68 +2288,280 @@ def check_writer_records_every_web_file(art, tmp_path) -> None:
         "reference.json": hashlib.sha256(
             by_target[web / "reference.json"].encode("utf-8")
         ).hexdigest(),
+        **{
+            name: hashlib.sha256((web / name).read_bytes()).hexdigest()
+            for name in (
+                "admin_benchmarks_2024.json",
+                "units_microcosm_2024.json.gz",
+                "units_microcosm_2025.json.gz",
+            )
+        },
     }
     # What install_outputs puts in place has the recorded bytes.
     art.install_outputs(moves, texts)
     for name, digest in record["sha256"].items():
-        assert art.file_sha256(web / name) == digest
+        assert web_record.file_sha256(web / name) == digest
 
 
 def test_build_all_artifacts_records_every_web_file_and_data_version(
-    art, tmp_path
+    art, web_record, tmp_path
 ):
-    check_writer_records_every_web_file(art, tmp_path)
+    check_writer_records_every_web_file(art, web_record, tmp_path)
 
 
-def test_committed_web_data_matches_the_summary_record(art, tmp_path):
-    """D12: the committed unit bundles and reference.json are the files
-    the committed summary.json describes, and App.jsx's DATA_VERSION is
-    the one it records. While the committed summary.json is the legacy
-    one, written before the record existed, this checks the writer on a
-    synthetic set instead."""
+def test_committed_web_data_matches_the_summary_record(web_record):
+    """Check all shipped web data against the record or the legacy pin."""
     summary = json.loads((WEB_DATA / "summary.json").read_text("utf-8"))
-    record = summary.get(art.WEB_DATA_KEY)
-    if record is None:
-        check_writer_records_every_web_file(art, tmp_path)
-        return
-    assert sorted(record["sha256"]) == sorted(art.web_data_names())
-    for name, digest in record["sha256"].items():
-        assert art.file_sha256(WEB_DATA / name) == digest, name
-    assert art.read_data_version() == record["data_version"]
+    web_record.check_web_data_record(
+        summary, WEB_DATA, web_record.read_data_version()
+    )
 
 
-def test_read_data_version_reads_app_jsx(art):
-    assert art.APP_JSX == APP_JSX
-    version = art.read_data_version()
+@pytest.fixture
+def synthetic_legacy(web_record, tmp_path):
+    """Legacy bytes with absent, optional Microcosm bundles."""
+    names = web_record.web_data_names((2024, 2025))
+    hashes = {}
+    for name in names:
+        if name.startswith("units_microcosm_"):
+            hashes[name] = None
+        else:
+            data = f"legacy {name}".encode()
+            (tmp_path / name).write_bytes(data)
+            hashes[name] = hashlib.sha256(data).hexdigest()
+    return {"data_version": "v3", "sha256": hashes}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "units_2024.json.gz",
+        "units_microcosm_2024.json.gz",
+        "reference.json",
+        "admin_benchmarks_2024.json",
+    ],
+)
+def test_changed_web_data_requires_record_with_legacy_summary(
+    web_record, tmp_path, synthetic_legacy, name
+):
+    kwargs = {"years": (2024, 2025), "legacy": synthetic_legacy}
+    web_record.check_web_data_record({}, tmp_path, "v3", **kwargs)
+    (tmp_path / name).write_bytes(b"new bytes next to legacy summary")
+    with pytest.raises(
+        ValueError, match=r"python scripts/record_web_data\.py"
+    ):
+        web_record.check_web_data_record({}, tmp_path, "v3", **kwargs)
+
+
+def test_changed_web_data_with_record_requires_legacy_version_bump(
+    web_record, tmp_path, synthetic_legacy
+):
+    kwargs = {"years": (2024, 2025), "legacy": synthetic_legacy}
+    path = tmp_path / "admin_benchmarks_2024.json"
+    path.write_bytes(b"new benchmarks")
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
+        web_record.update_web_data_record(
+            {},
+            tmp_path,
+            "v3",
+            years=(2024, 2025),
+            committed=synthetic_legacy,
+        )
+    summary = web_record.update_web_data_record(
+        {},
+        tmp_path,
+        "v4",
+        years=(2024, 2025),
+        committed=synthetic_legacy,
+    )
+    web_record.check_web_data_record(summary, tmp_path, "v4", **kwargs)
+    record = summary[web_record.WEB_DATA_KEY]
+    assert (
+        record["sha256"][path.name]
+        == hashlib.sha256(b"new benchmarks").hexdigest()
+    )
+    assert record["sha256"]["units_microcosm_2024.json.gz"] is None
+
+    # A complete and correct hash record cannot excuse the legacy version.
+    record["data_version"] = "v3"
+    with pytest.raises(ValueError, match="DATA_VERSION"):
+        web_record.check_web_data_record(summary, tmp_path, "v3", **kwargs)
+
+    # The app and summary must agree on the version.
+    record["data_version"] = "v4"
+    with pytest.raises(ValueError, match="DATA_VERSION"):
+        web_record.check_web_data_record(summary, tmp_path, "v5", **kwargs)
+
+    # Nor can a complete record excuse changed or omitted file hashes.
+    path.write_bytes(b"newer benchmarks")
+    with pytest.raises(
+        ValueError, match=r"python scripts/record_web_data\.py"
+    ):
+        web_record.check_web_data_record(summary, tmp_path, "v4", **kwargs)
+    path.write_bytes(b"new benchmarks")
+    del record["sha256"][path.name]
+    with pytest.raises(
+        ValueError, match=r"python scripts/record_web_data\.py"
+    ):
+        web_record.check_web_data_record(summary, tmp_path, "v4", **kwargs)
+
+
+@pytest.mark.parametrize("name", ["units_2024.json.gz", "reference.json"])
+def test_standalone_record_refuses_partly_installed_cps_data(
+    web_record, tmp_path, synthetic_legacy, name
+):
+    # Rebuilding just benchmark or Microcosm data may update the record.
+    (tmp_path / "admin_benchmarks_2024.json").write_bytes(b"new benchmarks")
+    (tmp_path / "units_microcosm_2024.json.gz").write_bytes(b"new Microcosm")
+    for summary in ({}, {web_record.WEB_DATA_KEY: synthetic_legacy}):
+        updated = web_record.update_web_data_record(
+            summary, tmp_path, "v4", years=(2024, 2025)
+        )
+        web_record.require_cps_summary_match(
+            summary, updated[web_record.WEB_DATA_KEY], legacy=synthetic_legacy
+        )
+
+    # The standalone recorder cannot fix a summary left beside new CPS
+    # bundles or reference tables by an interrupted all-artifacts build.
+    (tmp_path / name).write_bytes(b"new partially installed CPS data")
+    for summary in ({}, {web_record.WEB_DATA_KEY: synthetic_legacy}):
+        updated = web_record.update_web_data_record(
+            summary, tmp_path, "v4", years=(2024, 2025)
+        )
+        with pytest.raises(ValueError, match="build_all_artifacts.py"):
+            web_record.require_cps_summary_match(
+                summary,
+                updated[web_record.WEB_DATA_KEY],
+                legacy=synthetic_legacy,
+            )
+
+
+def test_standalone_recorder_keeps_summary_on_cps_mismatch(
+    web_record, tmp_path, synthetic_legacy, monkeypatch
+):
+    summary = tmp_path / "summary.json"
+    before = json.dumps({web_record.WEB_DATA_KEY: synthetic_legacy})
+    summary.write_text(before)
+    names = web_record.web_data_names((2024, 2025))
+    monkeypatch.setattr(web_record, "WEB_DATA_DIR", tmp_path)
+    monkeypatch.setattr(web_record, "web_data_names", lambda years=None: names)
+    monkeypatch.setattr(web_record, "read_data_version", lambda: "v4")
+    monkeypatch.setattr(web_record, "git_data_version_history", lambda: {})
+    monkeypatch.setattr(
+        web_record, "committed_web_data", lambda names: synthetic_legacy
+    )
+    units = tmp_path / "units_2024.json.gz"
+    units.write_bytes(b"new units")
+    with pytest.raises(ValueError, match="build_all_artifacts.py"):
+        web_record.main()
+    assert summary.read_text() == before
+
+    # With the original CPS file and new independent data, the CLI updates
+    # the summary record, which then passes the same check as CI.
+    units.write_bytes(b"legacy units_2024.json.gz")
+    (tmp_path / "admin_benchmarks_2024.json").write_bytes(b"new benchmarks")
+    web_record.main()
+    web_record.check_web_data_record(
+        json.loads(summary.read_text()),
+        tmp_path,
+        "v4",
+        years=(2024, 2025),
+        legacy=synthetic_legacy,
+    )
+
+
+def test_record_covers_every_versioned_browser_data_fetch(web_record):
+    """Expand versioned data URLs in every browser source module."""
+    app = APP_JSX.read_text(encoding="utf-8")
+
+    def years(name):
+        match = re.search(rf"const {name} = \[([^\]]+)\]", app)
+        assert match, name
+        return [int(value) for value in match[1].split(",") if value.strip()]
+
+    variables = {
+        "units_${yr}.json.gz": years("YEARS"),
+        "units_microcosm_${yr}.json.gz": years("MICROCOSM_YEARS"),
+    }
+    fetched = set()
+    pattern = re.compile(r"`([^`]*?)[?&]v=\$\{DATA_VERSION\}[^`]*`")
+    for path in APP_JSX.parent.rglob("*"):
+        if path.suffix not in {".js", ".jsx", ".ts", ".tsx", ".mjs"}:
+            continue
+        source = path.read_text(encoding="utf-8")
+        urls = pattern.findall(source)
+        assert len(urls) == len(
+            re.findall(r"[?&]v=\$\{DATA_VERSION\}", source)
+        )
+        for url in urls:
+            if url in {
+                "${base}papers/web/index.html",
+                "${base}papers/us-poverty-measurement.pdf",
+            }:
+                continue  # Working paper links, not data fetches.
+            assert "data/" in url, f"Unrecognized versioned URL: {url}"
+            name = url.split("data/", 1)[1]
+            if name in variables:
+                fetched.update(
+                    name.replace("${yr}", str(yr)) for yr in variables[name]
+                )
+            else:
+                assert "${" not in name, f"Unhandled URL template: {name}"
+                fetched.add(name)
+
+    # summary.json carries the record, so it cannot hash itself.
+    fetched.remove("summary.json")
+    assert fetched == set(web_record.web_data_names())
+
+
+def test_read_data_version_reads_app_jsx(web_record):
+    assert web_record.APP_JSX == APP_JSX
+    version = web_record.read_data_version()
     assert f'const DATA_VERSION = "{version}";' in APP_JSX.read_text()
-    assert art.read_data_version('const DATA_VERSION = "x-1";\n') == "x-1"
+    assert (
+        web_record.read_data_version('const DATA_VERSION = "x-1";\n') == "x-1"
+    )
     for bad in ("", 'const DATA_VERSION = "a";\nconst DATA_VERSION = "b";'):
         with pytest.raises(ValueError, match="one DATA_VERSION"):
-            art.read_data_version(bad)
+            web_record.read_data_version(bad)
 
 
-def test_the_data_version_bump_rule(art):
+@pytest.mark.parametrize("version", ["2026-12-09-v3#rerun", "v4?x=1"])
+def test_data_version_must_be_a_url_safe_token(web_record, version):
+    with pytest.raises(ValueError, match="URL-safe"):
+        web_record.read_data_version(f'const DATA_VERSION = "{version}";\n')
+    old = {"data_version": "v1", "sha256": {"reference.json": "a" * 64}}
+    new = {"data_version": version, "sha256": {"reference.json": "b" * 64}}
+    with pytest.raises(ValueError, match="URL-safe"):
+        web_record.require_data_version_bump(new, old)
+    with pytest.raises(ValueError, match="URL-safe"):
+        web_record.require_data_version_bump(new, None)
+
+
+def test_the_data_version_bump_rule(web_record):
     """D12: new web data under an unchanged DATA_VERSION stops the run."""
     old = {
         "data_version": "v1",
         "sha256": {"units_2024.json.gz": "a" * 64, "reference.json": "b" * 64},
     }
     same = {"data_version": "v1", "sha256": dict(old["sha256"])}
-    art.require_data_version_bump(same, old)
+    web_record.require_data_version_bump(same, old)
     changed = {
         "data_version": "v1",
         "sha256": {**old["sha256"], "units_2024.json.gz": "c" * 64},
     }
     with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
-        art.require_data_version_bump(changed, old)
+        web_record.require_data_version_bump(changed, old)
     assert "units_2024.json.gz" in str(err.value)
-    art.require_data_version_bump({**changed, "data_version": "v2"}, old)
+    web_record.require_data_version_bump(
+        {**changed, "data_version": "v2"}, old
+    )
     # A file the committed tree does not hold counts as changed.
     added = {"data_version": "v1", "sha256": {**old["sha256"], "x": "d"}}
     with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
-        art.require_data_version_bump(added, old)
+        web_record.require_data_version_bump(added, old)
     # Nothing committed: nothing to compare.
-    art.require_data_version_bump(changed, None)
+    web_record.require_data_version_bump(changed, None)
     # A DATA_VERSION other than the committed one must be one App.jsx
     # never held on any local ref, whether or not the files changed.
     held = {"v1": ["c1"], "v2": ["c2a", "c2b"]}
@@ -2277,19 +2570,21 @@ def test_the_data_version_bump_rule(art):
         {**same, "data_version": "v2"},
     ):
         with pytest.raises(SystemExit, match="already held it") as err:
-            art.require_data_version_bump(new, old, held)
+            web_record.require_data_version_bump(new, old, held)
         assert "['c2a', 'c2b']" in str(err.value)
-    art.require_data_version_bump({**changed, "data_version": "v3"}, old, held)
+    web_record.require_data_version_bump(
+        {**changed, "data_version": "v3"}, old, held
+    )
     # The committed DATA_VERSION is in the history too; it needs unchanged
     # files, not a new string.
-    art.require_data_version_bump(same, old, held)
+    web_record.require_data_version_bump(same, old, held)
     with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
-        art.require_data_version_bump(changed, old, held)
+        web_record.require_data_version_bump(changed, old, held)
     with pytest.raises(SystemExit, match="already held it"):
-        art.require_data_version_bump(changed, None, held)
+        web_record.require_data_version_bump(changed, None, held)
 
 
-def test_committed_web_data_reads_the_record_or_the_legacy_tree(art):
+def test_committed_web_data_reads_the_record_or_the_legacy_tree(web_record):
     """D12: the committed side of the bump rule is the committed
     summary.json's record; for the legacy summary.json, which has none,
     the committed files' SHA-256 and the committed App.jsx's
@@ -2304,7 +2599,7 @@ def test_committed_web_data_reads_the_record_or_the_legacy_tree(art):
         "web/public/data/units_2024.json.gz": b"old units",
         "web/public/data/reference.json": b"old reference",
     }
-    legacy = art.committed_web_data(names, tree.get)
+    legacy = web_record.committed_web_data(names, tree.get)
     assert legacy == {
         "data_version": "2026-12-09-v3",
         "sha256": {
@@ -2320,19 +2615,19 @@ def test_committed_web_data_reads_the_record_or_the_legacy_tree(art):
         },
     }
     with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
-        art.require_data_version_bump(new, legacy)
-    art.require_data_version_bump({**new, "data_version": "v4"}, legacy)
+        web_record.require_data_version_bump(new, legacy)
+    web_record.require_data_version_bump({**new, "data_version": "v4"}, legacy)
     # Once the committed summary.json has the record, that record rules.
     record = {"data_version": "v4", "sha256": dict(new["sha256"])}
     tree["web/public/data/summary.json"] = json.dumps(
-        {art.WEB_DATA_KEY: record}
+        {web_record.WEB_DATA_KEY: record}
     ).encode()
-    assert art.committed_web_data(names, tree.get) == record
-    art.require_data_version_bump({**new, "data_version": "v4"}, record)
-    assert art.committed_web_data(names, {}.get) is None
+    assert web_record.committed_web_data(names, tree.get) == record
+    web_record.require_data_version_bump({**new, "data_version": "v4"}, record)
+    assert web_record.committed_web_data(names, {}.get) is None
 
 
-def test_a_data_version_another_branch_released_stops_the_run(art):
+def test_a_data_version_another_branch_released_stops_the_run(web_record):
     """D12: the version history covers every local ref. This branch's HEAD
     holds 2026-12-09-v3 with the legacy summary; origin/main already
     released 2026-12-09-v4 with other files. Choosing v4 here stops,
@@ -2344,7 +2639,7 @@ def test_a_data_version_another_branch_released_stops_the_run(art):
         "web/public/data/units_2024.json.gz": gzip.compress(b"[1]", mtime=0),
         "web/public/data/reference.json": b"{}",
     }
-    committed = art.committed_web_data(names, tree.get)
+    committed = web_record.committed_web_data(names, tree.get)
     log = "\n".join(
         [
             "commit 1b0c83c8f3c2d1912c227edb7b452a535e891f1c",
@@ -2355,26 +2650,30 @@ def test_a_data_version_another_branch_released_stops_the_run(art):
             '+const DATA_VERSION = "2026-12-09-v3";',
         ]
     )
-    history = art.data_versions_in_log(log)
+    history = web_record.data_versions_in_log(log)
     new = {
         "data_version": "2026-12-09-v4",
         "sha256": {"units_2024.json.gz": "e" * 64, "reference.json": "f" * 64},
     }
     with pytest.raises(SystemExit, match="1b0c83c8f3c2"):
-        art.require_new_data_version("2026-12-09-v4", committed, history)
+        web_record.require_new_data_version(
+            "2026-12-09-v4", committed, history
+        )
     with pytest.raises(SystemExit, match="1b0c83c8f3c2"):
-        art.require_data_version_bump(new, committed, history)
+        web_record.require_data_version_bump(new, committed, history)
     # A reverted release: the string stays in the history, so a retry
     # cannot reuse it either.
     with pytest.raises(SystemExit, match="e0723fd0335d"):
-        art.require_new_data_version("2026-12-08-v4", committed, history)
-    art.require_new_data_version("2026-12-10-v1", committed, history)
-    art.require_data_version_bump(
+        web_record.require_new_data_version(
+            "2026-12-08-v4", committed, history
+        )
+    web_record.require_new_data_version("2026-12-10-v1", committed, history)
+    web_record.require_data_version_bump(
         {**new, "data_version": "2026-12-10-v1"}, committed, history
     )
 
 
-def test_data_versions_in_log_reads_every_held_version(art):
+def test_data_versions_in_log_reads_every_held_version(web_record):
     """Added and removed DATA_VERSION lines, indented or not, each with
     the commits whose diff shows them; other lines are ignored."""
     log = "\n".join(
@@ -2395,15 +2694,15 @@ def test_data_versions_in_log_reads_every_held_version(art):
             ' const DATA_VERSION = "context-only";',
         ]
     )
-    assert art.data_versions_in_log(log) == {
+    assert web_record.data_versions_in_log(log) == {
         "a": ["1" * 12, "2" * 12],
         "b": ["1" * 12, "3" * 12],
         "old-1": ["2" * 12],
     }
-    assert art.data_versions_in_log("") == {}
+    assert web_record.data_versions_in_log("") == {}
 
 
-def test_git_data_version_history_reads_local_refs(art, monkeypatch):
+def test_git_data_version_history_reads_local_refs(web_record, monkeypatch):
     """The history comes from git log over every local branch,
     remote-tracking branch and tag, and stops when it would be
     incomplete or unreadable. Only read-only git commands run."""
@@ -2421,30 +2720,30 @@ def test_git_data_version_history_reads_local_refs(art, monkeypatch):
         return run_git
 
     log = b"commit " + b"9" * 40 + b'\n+const DATA_VERSION = "v9";\n'
-    monkeypatch.setattr(art, "run_git", fake(log=log))
-    assert art.git_data_version_history() == {"v9": ["9" * 12]}
+    monkeypatch.setattr(web_record, "run_git", fake(log=log))
+    assert web_record.git_data_version_history() == {"v9": ["9" * 12]}
     args = calls[-1]
     assert args[0] == "log"
     for flag in ("--branches", "--remotes", "--tags", "HEAD", "-m", "-p"):
         assert flag in args, flag
     assert args[-2:] == ("--", "web/src/App.jsx")
-    monkeypatch.setattr(art, "run_git", fake(shallow=b"true\n"))
+    monkeypatch.setattr(web_record, "run_git", fake(shallow=b"true\n"))
     with pytest.raises(SystemExit, match="shallow"):
-        art.git_data_version_history()
-    monkeypatch.setattr(art, "run_git", fake(code=128))
+        web_record.git_data_version_history()
+    monkeypatch.setattr(web_record, "run_git", fake(code=128))
     with pytest.raises(SystemExit, match="cannot read the DATA_VERSION"):
-        art.git_data_version_history()
+        web_record.git_data_version_history()
 
 
-def test_git_data_version_history_holds_the_committed_version(art):
+def test_git_data_version_history_holds_the_committed_version(web_record):
     """On a full checkout, the real history holds HEAD's DATA_VERSION.
     CI checks out one commit (a shallow clone), so this skips there."""
-    done = art.run_git("rev-parse", "--is-shallow-repository")
+    done = web_record.run_git("rev-parse", "--is-shallow-repository")
     if done.returncode or done.stdout.strip() != b"false":
         pytest.skip("shallow or no git checkout")
-    app = art.git_head_bytes("web/src/App.jsx")
-    history = art.git_data_version_history()
-    assert art.read_data_version(app.decode("utf-8")) in history
+    app = web_record.git_head_bytes("web/src/App.jsx")
+    history = web_record.git_data_version_history()
+    assert web_record.read_data_version(app.decode("utf-8")) in history
 
 
 def test_build_artifacts_checks_a_new_data_version_before_computing(
@@ -2485,12 +2784,11 @@ def test_build_artifacts_checks_a_new_data_version_before_computing(
     assert not (tmp_path / "web").exists()
 
 
-def test_committed_legacy_bundles_compare_by_content(
-    art, tmp_path, monkeypatch
+def test_committed_legacy_bundles_compare_by_bytes(
+    web_record, tmp_path, monkeypatch
 ):
-    """A committed bundle written before the writer fixed its gzip header
-    (file name and write time in it) compares by content: a rebuild of
-    the same content needs no bump, different content does."""
+    """Even a byte-identical JSON payload with a new gzip header needs
+    a version bump because the legacy pin covers the exact shipped bytes."""
     import povcalc.export as export
 
     raw = json.dumps({"n_cohabiting_units": 3}, separators=(",", ":"))
@@ -2511,20 +2809,20 @@ def test_committed_legacy_bundles_compare_by_content(
         "web/public/data/summary.json": b"{}",
         "web/public/data/units_2024.json.gz": legacy_bytes,
     }
-    committed = art.committed_web_data(names, tree.get)
+    committed = web_record.committed_web_data(names, tree.get)
     rebuilt = export.web_bundle_bytes(raw.encode())
     assert rebuilt != legacy_bytes
     digest = hashlib.sha256(rebuilt).hexdigest()
-    assert committed["sha256"] == {"units_2024.json.gz": digest}
-    same = {"data_version": "v3", "sha256": {"units_2024.json.gz": digest}}
-    art.require_data_version_bump(same, committed, {"v3": ["c"]})
-    other = hashlib.sha256(export.web_bundle_bytes(b"[2]")).hexdigest()
+    assert committed["sha256"] == {
+        "units_2024.json.gz": hashlib.sha256(legacy_bytes).hexdigest()
+    }
+    web_record.require_data_version_bump(committed, committed, {"v3": ["c"]})
+    new = {"data_version": "v3", "sha256": {"units_2024.json.gz": digest}}
     with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
-        art.require_data_version_bump(
-            {"data_version": "v3", "sha256": {"units_2024.json.gz": other}},
-            committed,
-            {"v3": ["c"]},
-        )
+        web_record.require_data_version_bump(new, committed, {"v3": ["c"]})
+    web_record.require_data_version_bump(
+        {**new, "data_version": "v4"}, committed, {"v3": ["c"]}
+    )
     # What write_web_unit_bundle writes is web_bundle_bytes of its JSON.
     path = tmp_path / "units_2024.json.gz"
     monkeypatch.setattr(

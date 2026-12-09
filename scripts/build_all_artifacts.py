@@ -40,19 +40,17 @@ serialized and every output is written to a temporary file in its target
 folder before any target changes; then each replaces its target in turn,
 with summary.json last.
 
-Web data versions. The browser fetches summary.json, reference.json and
-each unit bundle separately, each with ``?v=<DATA_VERSION>`` from
-web/src/App.jsx. summary.json and the receipt record, under
-``web_data_files``, that DATA_VERSION and the SHA-256 of every unit bundle
-and of reference.json as written, so a test can check that the committed
-files are the ones the summary describes. A published run stops before
-writing if any of those files' bytes differ from what the committed tree
-(git HEAD) holds while DATA_VERSION is the committed one: a browser could
-otherwise pair a cached old bundle with a fresh summary. Bump DATA_VERSION
-in web/src/App.jsx and rerun. A committed bundle written before the
-writer fixed its gzip header is compared by content (rewritten through
-``povcalc.export.web_bundle_bytes``), so an unchanged rebuild needs no
-bump. A DATA_VERSION other than the committed one must be new: if
+Web data versions. The browser fetches every data file with
+``?v=<DATA_VERSION>`` from web/src/App.jsx. summary.json and the receipt
+record that version and the SHA-256 of every covered file under
+``web_data_files``, including CPS and Microcosm unit bundles, reference.json
+and administrative benchmarks. A published run stops before writing if
+any covered bytes differ from the committed ones (gzip headers included)
+while DATA_VERSION is unchanged. Bump DATA_VERSION in web/src/App.jsx
+and rerun. The same record writer, scripts/record_web_data.py, checks
+and records the files standalone after an administrative benchmark or
+Microcosm build. CI pins the exact legacy files when the summary has no
+record. A DATA_VERSION other than the committed one must be new: if
 web/src/App.jsx ever held it on a local branch, remote-tracking branch or
 tag (another branch's release, or a release later reverted), browsers may
 hold other files under it, so the run stops before computing anything.
@@ -76,16 +74,15 @@ Usage:
 from __future__ import annotations
 
 import datetime
-import gzip
-import hashlib
 import json
 import os
-import re
 import shutil
-import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 import pandas as pd
@@ -126,7 +123,6 @@ from povcalc.engine import (
     pe_overlay_names,
     published_set_problems,
 )
-from povcalc.export import web_bundle_bytes
 from povcalc.pe_diagnostics import (
     JOIN_RULE,
     PERSON_WEIGHT_RULE,
@@ -136,6 +132,17 @@ from povcalc.pe_diagnostics import (
     person_weights,
     spm_unit_rows,
     unit_weights,
+)
+from scripts.record_web_data import (
+    WEB_DATA_DIR,
+    WEB_DATA_KEY,
+    committed_web_data,
+    git_data_version_history,
+    git_head_bytes,
+    read_data_version,
+    require_new_data_version,
+    update_web_data_record,
+    web_data_names,
 )
 
 FIPS_TO_STATE = {
@@ -219,18 +226,6 @@ def policyengine_us_label(build: dict) -> str:
     return version
 
 
-WEB_DATA_DIR = REPO / "web" / "public" / "data"
-APP_JSX = REPO / "web" / "src" / "App.jsx"
-# summary.json's record of the web data files and DATA_VERSION.
-WEB_DATA_KEY = "web_data_files"
-DATA_VERSION_LINE = re.compile(
-    r'^const DATA_VERSION = "([^"\n]+)";$', re.MULTILINE
-)
-# A DATA_VERSION line added or removed in ``git log -p`` output; older
-# commits declared it inside a function, indented.
-DATA_VERSION_DIFF_LINE = re.compile(
-    r'^[+-]\s*const DATA_VERSION = "([^"\n]+)";\s*$'
-)
 ALLOW_MISSING_ENV = "POVCALC_ALLOW_MISSING_OVERLAYS"
 # Read the CURRENT-dirty set; the run is then unpublished.
 USE_DIRTY_ENV = "POVCALC_USE_DIRTY_OVERLAYS"
@@ -361,220 +356,6 @@ def install_outputs(
         os.replace(tmp, dst)
 
 
-def file_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with Path(path).open("rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
-
-
-def read_data_version(text: Optional[str] = None) -> str:
-    """DATA_VERSION from web/src/App.jsx (or from its ``text``)."""
-    if text is None:
-        text = APP_JSX.read_text(encoding="utf-8")
-    found = DATA_VERSION_LINE.findall(text)
-    if len(found) != 1:
-        raise ValueError(
-            f"App.jsx must hold one DATA_VERSION line; found {len(found)}"
-        )
-    return found[0]
-
-
-def web_data_names(years: Sequence[int] = REFERENCE_YEARS) -> List[str]:
-    """The web data files summary.json describes, besides itself."""
-    return [f"units_{ry}.json.gz" for ry in years] + ["reference.json"]
-
-
-def run_git(*args: str) -> subprocess.CompletedProcess:
-    """Run a read-only git command in this checkout; output as bytes."""
-    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True)
-
-
-def git_head_bytes(rel: str) -> Optional[bytes]:
-    """The bytes of ``rel`` (relative to the checkout) at git HEAD.
-
-    None when HEAD has no such file; stops when git cannot read HEAD.
-    """
-    if run_git("rev-parse", "--verify", "-q", "HEAD").returncode:
-        raise SystemExit(
-            f"git cannot read HEAD in {REPO}, so the committed DATA_VERSION "
-            "and web data are unknown"
-        )
-    if run_git("cat-file", "-e", f"HEAD:{rel}").returncode:
-        return None
-    done = run_git("cat-file", "blob", f"HEAD:{rel}")
-    if done.returncode:
-        raise SystemExit(f"git cannot read HEAD:{rel}")
-    return done.stdout
-
-
-def committed_web_data(
-    names: Sequence[str],
-    read_committed: Callable[[str], Optional[bytes]] = git_head_bytes,
-) -> Optional[dict]:
-    """DATA_VERSION and each web data file's SHA-256 in the committed tree.
-
-    The committed summary.json's ``web_data_files`` record when it has
-    one. A summary.json written before that record has none; then each
-    committed file in ``names`` is hashed, and DATA_VERSION comes from the
-    committed App.jsx, which shipped in the same commit. Those committed
-    unit bundles carry a file name and write time in their gzip headers,
-    so each is hashed as the writer writes its content today
-    (``web_bundle_bytes``): a rebuild of the same content then matches.
-    None when the committed tree has no App.jsx.
-    """
-    rel = WEB_DATA_DIR.relative_to(REPO).as_posix()
-    summary = read_committed(f"{rel}/summary.json")
-    if summary is not None:
-        record = json.loads(summary.decode("utf-8")).get(WEB_DATA_KEY)
-        if record:
-            return record
-    app = read_committed(APP_JSX.relative_to(REPO).as_posix())
-    if app is None:
-        return None
-    digests = {}
-    for name in names:
-        data = read_committed(f"{rel}/{name}")
-        if data is None:
-            continue
-        if name.endswith(".gz"):
-            try:
-                data = web_bundle_bytes(gzip.decompress(data))
-            except (OSError, EOFError, ValueError):
-                pass  # unreadable: its raw bytes count as changed
-        digests[name] = hashlib.sha256(data).hexdigest()
-    return {
-        "data_version": read_data_version(app.decode("utf-8")),
-        "sha256": digests,
-    }
-
-
-def data_versions_in_log(text: str) -> Dict[str, List[str]]:
-    """Each DATA_VERSION in ``git log -p`` output, with its commits.
-
-    ``text`` comes from ``git_data_version_history``'s command: a
-    ``commit <id>`` line per commit, then its App.jsx diff. A version
-    counts when a commit adds or removes its line.
-    """
-    used: Dict[str, List[str]] = {}
-    commit = "unknown commit"
-    for line in text.splitlines():
-        if line.startswith("commit "):
-            commit = line.split()[1][:12]
-            continue
-        found = DATA_VERSION_DIFF_LINE.match(line)
-        if found:
-            commits = used.setdefault(found.group(1), [])
-            if commit not in commits:
-                commits.append(commit)
-    return used
-
-
-def git_data_version_history() -> Dict[str, List[str]]:
-    """Every DATA_VERSION web/src/App.jsx has held on a local ref.
-
-    Reads ``git log -p`` of App.jsx over every local branch,
-    remote-tracking branch and tag, and HEAD (merges against each parent),
-    without the network: fetch first so origin's branches are current.
-    Stops in a shallow checkout, whose history is incomplete, and when git
-    cannot read the history.
-    """
-    shallow = run_git("rev-parse", "--is-shallow-repository")
-    if shallow.returncode or shallow.stdout.strip() != b"false":
-        raise SystemExit(
-            f"{REPO} is a shallow checkout (or git cannot tell), so the "
-            "DATA_VERSION history is incomplete; fetch the full history "
-            "and rerun"
-        )
-    done = run_git(
-        "log",
-        "--branches",
-        "--remotes",
-        "--tags",
-        "HEAD",
-        "-m",
-        "-p",
-        "-U0",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--format=commit %H",
-        '-Gconst DATA_VERSION = "',
-        "--",
-        APP_JSX.relative_to(REPO).as_posix(),
-    )
-    if done.returncode:
-        raise SystemExit(
-            "git cannot read the DATA_VERSION history of "
-            f"{APP_JSX.relative_to(REPO).as_posix()}"
-        )
-    return data_versions_in_log(done.stdout.decode("utf-8", "replace"))
-
-
-def require_new_data_version(
-    version: str,
-    committed: Optional[Mapping],
-    history: Optional[Mapping[str, Sequence[str]]],
-) -> None:
-    """Stop when a DATA_VERSION other than the committed one is not new.
-
-    ``committed`` is the committed tree's record (``committed_web_data``)
-    and ``history`` maps each DATA_VERSION App.jsx has held on a local ref
-    to its commits (``git_data_version_history``). Under the committed
-    DATA_VERSION the files are compared by bytes
-    (``require_data_version_bump``). Any other DATA_VERSION names new
-    files, so it must never have named others: another branch, or a
-    release later reverted, may already have used it, and browsers may
-    still hold those files under it.
-    """
-    if committed is not None and version == committed.get("data_version"):
-        return
-    seen = (history or {}).get(version)
-    if seen:
-        raise SystemExit(
-            f"DATA_VERSION {version!r} is not the committed one "
-            f"({(committed or {}).get('data_version')!r}), but "
-            f"web/src/App.jsx already held it at {list(seen)}, so browsers "
-            "may hold other files under it. Choose a DATA_VERSION that no "
-            "local branch, remote-tracking branch or tag has used (fetch "
-            "first) and rerun."
-        )
-
-
-def require_data_version_bump(
-    new: Mapping,
-    committed: Optional[Mapping],
-    history: Optional[Mapping[str, Sequence[str]]] = None,
-) -> None:
-    """Stop when web data changed but DATA_VERSION did not, or when a new
-    DATA_VERSION was already used.
-
-    ``new`` is this run's ``web_data_files`` record, ``committed`` the
-    committed tree's (``committed_web_data``) and ``history`` the
-    DATA_VERSIONs App.jsx has held (``require_new_data_version``). The
-    browser fetches every file with ``?v=<DATA_VERSION>``, so if any file's
-    SHA-256 differs from the committed one (or the committed tree lacks the
-    file) under the same DATA_VERSION, a cached old file could sit beside
-    the new summary.json.
-    """
-    require_new_data_version(new.get("data_version"), committed, history)
-    if committed is None:
-        return
-    old = committed.get("sha256") or {}
-    changed = sorted(
-        name
-        for name, digest in (new.get("sha256") or {}).items()
-        if old.get(name) != digest
-    )
-    if changed and new.get("data_version") == committed.get("data_version"):
-        raise SystemExit(
-            f"{changed} differ from the committed files, but DATA_VERSION "
-            f"is still {new.get('data_version')!r}. Bump DATA_VERSION in "
-            "web/src/App.jsx and rerun, so browsers fetch the new files."
-        )
-
-
 def stage_outputs(
     payload: Mapping,
     web_ref: Mapping,
@@ -583,30 +364,36 @@ def stage_outputs(
     receipt_out: Path,
     data_version: str,
     years: Sequence[int] = REFERENCE_YEARS,
+    *,
+    committed: Optional[Mapping] = None,
+    history: Optional[Mapping[str, Sequence[str]]] = None,
+    check_data_version: bool = True,
 ) -> Tuple[List[tuple], List[tuple], dict]:
     """Serialize every output and list what ``install_outputs`` installs.
 
     Adds to the payload (summary.json and the receipt) the
-    ``web_data_files`` record: ``data_version`` and the SHA-256 of each
-    unit bundle as written in ``bundle_dir`` and of reference.json's text.
-    Returns the bundle moves, the texts (summary.json last) and the
-    record.
+    ``web_data_files`` record of staged replacements and other covered
+    web data files, using the same writer and bump check as the standalone
+    recording script. Returns the bundle moves, the texts (summary.json
+    last) and the record.
     """
     reference_text = json.dumps(web_ref, separators=(",", ":"))
     bundles = [
         (f"units_{ry}.json.gz", Path(bundle_dir) / f"units_{ry}.json.gz")
         for ry in years
     ]
-    digests = {name: file_sha256(path) for name, path in bundles}
-    digests["reference.json"] = hashlib.sha256(
-        reference_text.encode("utf-8")
-    ).hexdigest()
-    record = {
-        "data_version": data_version,
-        "data_version_source": APP_JSX.relative_to(REPO).as_posix(),
-        "sha256": digests,
-    }
-    full = {**payload, WEB_DATA_KEY: record}
+    full = update_web_data_record(
+        payload,
+        web_data_dir,
+        data_version,
+        staged_files=dict(bundles),
+        staged_texts={"reference.json": reference_text},
+        years=years,
+        committed=committed,
+        history=history,
+        check_data_version=check_data_version,
+    )
+    record = full[WEB_DATA_KEY]
     receipt_text = json.dumps(full, indent=1) + "\n"
     summary_text = json.dumps(full, separators=(",", ":"))
     web_data_dir = Path(web_data_dir)
@@ -1311,11 +1098,17 @@ def build_artifacts(
         "ce_components": load_ce_components(),
     }
     web_data_dir = Path(web_data_dir)
-    moves, texts, record = stage_outputs(
-        payload, web_ref, bundle_dir, web_data_dir, receipt_out, data_version
+    moves, texts, _ = stage_outputs(
+        payload,
+        web_ref,
+        bundle_dir,
+        web_data_dir,
+        receipt_out,
+        data_version,
+        committed=committed,
+        history=history,
+        check_data_version=check_data_version,
     )
-    if check_data_version:
-        require_data_version_bump(record, committed, history)
     install_outputs(moves=moves, texts=texts)
     print(
         f"Verified {total_persons:,} rows across {len(REFERENCE_YEARS)} years (0 core mismatches). "
