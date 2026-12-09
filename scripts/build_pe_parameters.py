@@ -118,7 +118,7 @@ def build(values):
                 "Annual Federal Poverty Guidelines (Federal Register notices)"
             ),
             "formula": (
-                "guideline(size, jurisdiction) = base_1 + "
+                "guideline(size, jurisdiction) = base_1_person + "
                 "increment_per_additional_person * (size - 1)"
             ),
             "jurisdiction_fips": {"alaska": 2, "hawaii": 15},
