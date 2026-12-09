@@ -4,7 +4,8 @@ PolicyEngine US's vectorized ``Microsimulation`` runs directly on CPS ASEC
 public-use microdata, keeping its ``TAX_ID`` tax units, ``SPM_ID`` SPM units
 and ``PH_SEQ`` households. ``povcalc/pe_inputs.py`` maps CPS columns to
 PolicyEngine US inputs; this script reads the IRS SOI income splits from the
-pinned PolicyEngine US parameter tree, checks every input name against the
+raw YAML files of the pinned PolicyEngine US package (observed years only,
+never the uprated parameter tree), checks every input name against the
 pinned system, simulates, and writes person-level overlays:
 
 - ``policyengine_tax_<year>.csv.gz``: ``fedtax_bc``, ``eitc``, ``actc``,
@@ -16,6 +17,16 @@ pinned system, simulates, and writes person-level overlays:
 - ``policyengine_transfer_full_takeup_<year>.csv.gz``: the same with
   PolicyEngine US's default full take-up, a labelled sensitivity that no
   published preset reads.
+
+The transfer overlays' ``tanf`` column replaces only the TANF part of CPS
+public assistance (PAW_VAL). It is PolicyEngine US's TANF (on the SPM
+unit's first member) plus the person's CPS PAW_VAL when PAW_TYP is 2
+(other assistance only: general, emergency or refugee cash assistance and
+the like), so that assistance stays in SPM resources when a measure swaps
+CPS PAW_VAL for the overlay. A PAW_TYP 3 amount (TANF and other assistance)
+cannot be split, so it counts wholly as TANF and PolicyEngine US's TANF
+replaces it. The diagnostic columns ``pe_tanf_only`` and
+``cps_other_assistance`` hold the two parts; no measure reads them.
 
 Each run simulates one year (optionally one household chunk) in its own
 process, so peak memory stays bounded; run it under
@@ -71,13 +82,18 @@ from povcalc.engine import (  # noqa: E402
 )
 from povcalc.pe_inputs import (  # noqa: E402
     HOUSEHOLD_COLS,
+    INPUT_NOTES,
     MONTHLY_INPUTS,
     OPTIONAL_PERSON_COLS,
+    PAW_TYP_TANF,
     PERSON_COLS,
-    SOI_SPLITS,
+    SOI_YAML_DIR,
     TAKEUP_MODES,
     build_input_arrays,
+    cps_other_assistance,
     household_chunk,
+    input_diagnostics,
+    read_soi_series,
     soi_shares,
 )
 
@@ -91,6 +107,8 @@ PE_BUILD_OUT = REPO / "povcalc" / "data" / "policyengine_us_build.json"
 MANIFEST_NAME = "policyengine_overlay_manifest.json"
 PARTS = ("tax", "transfer", "all")
 TAX_COLUMNS = ("fedtax_bc", "eitc", "actc", "other_credits", "sttax", "fica")
+# ``tanf`` = ``pe_tanf_only`` + ``cps_other_assistance`` (see the module
+# docstring); the last two are diagnostics that no measure reads.
 TRANSFER_COLUMNS = (
     "ssi",
     "tanf",
@@ -100,7 +118,10 @@ TRANSFER_COLUMNS = (
     "liheap",
     "wic",
     "broadband",
+    "pe_tanf_only",
+    "cps_other_assistance",
 )
+WIC_CHILD_AGE_PARAMETER = "gov.usda.wic.age_limit.child"
 FILESTAT_TO_PE = {
     1: "JOINT",
     2: "JOINT",
@@ -217,19 +238,36 @@ def load_asec_tables(
     return pp, hh
 
 
-def soi_series(parameters) -> Dict[str, Dict[int, float]]:
-    """Each SOI split parameter's values by tax year, from PolicyEngine US."""
-    node = parameters.calibration.gov.irs.soi
-    out: Dict[str, Dict[int, float]] = {}
-    for pair in SOI_SPLITS.values():
-        for name in pair:
-            param = getattr(node, name)
-            out[name] = {
-                int(p.instant_str[:4]): float(p.value)
-                for p in param.values_list
-                if p.value is not None
-            }
-    return out
+def soi_series(root=None) -> Dict[str, Dict[int, float]]:
+    """Each SOI split series' observed values by tax year.
+
+    Reads the raw YAML files in the installed policyengine-us package
+    (``SOI_YAML_DIR``), never the processed parameter tree: PolicyEngine US
+    uprates these series, which appends projected years to the tree. Pass
+    ``root`` to read another folder (tests use fixtures).
+    """
+    if root is None:
+        from importlib.resources import files
+
+        root = files("policyengine_us").joinpath(*SOI_YAML_DIR.split("/"))
+    return read_soi_series(root)
+
+
+def soi_source() -> str:
+    """Where ``soi_series`` read the SOI values, for the shares' record."""
+    version = importlib.metadata.version("policyengine-us")
+    return f"raw YAML at policyengine-us {version}"
+
+
+def wic_child_age_limit(parameters, year: int) -> float:
+    """PolicyEngine US's WIC child age limit for ``year``."""
+    node = parameters
+    for part in WIC_CHILD_AGE_PARAMETER.split("."):
+        node = getattr(node, part)
+    value = float(node(f"{year}-01-01"))
+    if not value > 0:
+        raise ValueError(f"{WIC_CHILD_AGE_PARAMETER} is {value} in {year}")
+    return value
 
 
 def check_input_names(variables: Mapping, names: Iterable[str]) -> None:
@@ -237,19 +275,27 @@ def check_input_names(variables: Mapping, names: Iterable[str]) -> None:
 
     PolicyEngine Core drops unknown dataset variables without a warning, so
     a renamed or removed variable would silently leave an input unset.
+    ``write_h5`` writes ``MONTHLY_INPUTS`` for each month and every other
+    input for the year, so each variable's definition period must match:
+    month for the monthly inputs, year or eternity for the rest.
     """
     names = list(names)
     unknown = sorted(n for n in names if n not in variables)
     if unknown:
         raise KeyError(f"PolicyEngine US does not define {unknown}")
+    period = {n: str(variables[n].definition_period) for n in names}
     wrong_period = sorted(
-        n
-        for n in names
-        if n in MONTHLY_INPUTS
-        and str(variables[n].definition_period) != "month"
+        n for n in names if n in MONTHLY_INPUTS and period[n] != "month"
     )
     if wrong_period:
         raise ValueError(f"Expected monthly variables: {wrong_period}")
+    not_annual = sorted(
+        n
+        for n in names
+        if n not in MONTHLY_INPUTS and period[n] not in ("year", "eternity")
+    )
+    if not_annual:
+        raise ValueError(f"Expected annual variables: {not_annual}")
 
 
 def write_h5(arrays: Mapping[str, np.ndarray], year: int, path: Path) -> None:
@@ -287,6 +333,7 @@ def simulate(
     shares: Mapping,
     takeup: str,
     kinds: List[str],
+    wic_child_age: Optional[float] = None,
 ) -> Tuple[Optional[pd.DataFrame], Optional[pd.DataFrame], dict]:
     """Run PolicyEngine US on these persons; return overlays and checks."""
     from policyengine_core.data import Dataset
@@ -304,9 +351,20 @@ def simulate(
         def generate(self) -> None:
             pass
 
-    arrays = build_input_arrays(pp, hh, shares, takeup=takeup)
+    arrays = build_input_arrays(
+        pp, hh, shares, takeup=takeup, wic_child_age_limit=wic_child_age
+    )
     tax_df = tr_df = None
-    checks: dict = {"persons": len(pp), "takeup": takeup}
+    checks: dict = {
+        "persons": len(pp),
+        "takeup": takeup,
+        "wic_child_age_limit": {
+            "value": wic_child_age,
+            "parameter": WIC_CHILD_AGE_PARAMETER,
+        },
+        "retirement_inputs_conserved": True,
+        **input_diagnostics(pp),
+    }
     with tempfile.TemporaryDirectory() as tmp:
         h5 = Path(tmp) / f"cps_{year}.h5"
         write_h5(arrays, year, h5)
@@ -391,10 +449,14 @@ def transfer_overlay(sim, pp, year: int, key: dict, n: int) -> pd.DataFrame:
     lunch = spm["free_school_meals"] + spm["reduced_price_school_meals"]
     for col, series in (
         ("snap", spm["snap"]),
-        ("tanf", spm["tanf"]),
+        ("pe_tanf_only", spm["tanf"]),
         ("school_lunch", lunch),
     ):
         df.loc[rows, col] = np.round(series.loc[ids].to_numpy(), 2)
+    # PolicyEngine US's TANF replaces only CPS's TANF; other assistance
+    # (PAW_TYP 2) stays (module docstring).
+    df["cps_other_assistance"] = np.round(cps_other_assistance(pp), 2)
+    df["tanf"] = np.round(df["pe_tanf_only"] + df["cps_other_assistance"], 2)
     # PolicyEngine US does not model these here; keep CPS ASEC values.
     for col, cps in (
         ("housing", "SPM_CAPHOUSESUB"),
@@ -433,10 +495,27 @@ def transfer_checks(pp: pd.DataFrame, tr_df: pd.DataFrame) -> dict:
     """Weighted program totals and recipient counts for the audit."""
     w = pp["MARSUPWT"].to_numpy(dtype=np.float64) / 100.0
     out: dict = {}
-    for col in ("ssi", "tanf", "snap", "school_lunch", "wic"):
+    for col in (
+        "ssi",
+        "tanf",
+        "pe_tanf_only",
+        "cps_other_assistance",
+        "snap",
+        "school_lunch",
+        "wic",
+    ):
         v = tr_df[col].to_numpy(dtype=np.float64)
         out[f"{col}_positive_rows"] = int((v > 0).sum())
         out[f"{col}_weighted_billions"] = float((v * w).sum() / 1e9)
+    replaced = np.isin(pp["PAW_TYP"].to_numpy(dtype=np.int64), PAW_TYP_TANF)
+    paw = pp["PAW_VAL"].to_numpy(dtype=np.float64)
+    out["cps_tanf_replaced_weighted_billions"] = float(
+        np.dot(np.where(replaced, paw, 0), w) / 1e9
+    )
+    out["tanf_column"] = (
+        "PolicyEngine US TANF plus CPS PAW_VAL of persons with PAW_TYP 2 "
+        "(other assistance only). " + INPUT_NOTES["tanf_receipt"]
+    )
     return out
 
 
@@ -507,12 +586,29 @@ def cmd_check(args) -> None:
     """Check input names on a 1/64 household chunk and print SOI splits."""
     from policyengine_us.system import system
 
-    shares = soi_shares(soi_series(system.parameters), args.year)
+    shares = soi_shares(soi_series(), args.year, source=soi_source())
+    wic_age = wic_child_age_limit(system.parameters, args.year)
     pp, hh = load_asec_tables(args.year)
     mask = household_chunk(pp["PH_SEQ"].to_numpy(), 0, 64)
-    arrays = build_input_arrays(pp[mask], hh, shares, takeup="reported")
+    arrays = build_input_arrays(
+        pp[mask],
+        hh,
+        shares,
+        takeup="reported",
+        wic_child_age_limit=wic_age,
+    )
     check_input_names(system.variables, arrays)
-    print(json.dumps({"year": args.year, "soi_shares": shares}, indent=1))
+    print(
+        json.dumps(
+            {
+                "year": args.year,
+                "soi_shares": shares,
+                "wic_child_age_limit": wic_age,
+                "chunk_inputs": input_diagnostics(pp[mask]),
+            },
+            indent=1,
+        )
+    )
     print(f"{len(arrays)} input names exist in PolicyEngine US")
 
 
@@ -523,7 +619,12 @@ def cmd_run(args) -> None:
     kinds = kinds_for(part, year, takeup)
     if not kinds:
         raise SystemExit(f"No {part} {takeup} overlay is published for {year}")
-    shares = soi_shares(soi_series(system.parameters), year)
+    shares = soi_shares(soi_series(), year, source=soi_source())
+    wic_age = (
+        wic_child_age_limit(system.parameters, year)
+        if takeup == "reported"
+        else None
+    )
     t0 = time.time()
     pp, hh = load_asec_tables(year)
     persons_in_year = len(pp)
@@ -531,7 +632,9 @@ def cmd_run(args) -> None:
     if chunk:
         pp = pp[household_chunk(pp["PH_SEQ"].to_numpy(), *chunk)]
         pp = pp.reset_index(drop=True)
-    tax_df, tr_df, checks = simulate(pp, hh, year, shares, takeup, kinds)
+    tax_df, tr_df, checks = simulate(
+        pp, hh, year, shares, takeup, kinds, wic_child_age=wic_age
+    )
     out = Path(args.out_dir)
     suffix = f".chunk{chunk[0]}of{chunk[1]}" if chunk else ""
     where = out / "parts" if chunk else out

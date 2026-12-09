@@ -2,20 +2,61 @@
 
 This module has no PolicyEngine import, so the mapping can be tested
 offline. ``scripts/build_policyengine_overlays.py`` reads the IRS SOI
-splits from the pinned PolicyEngine US parameter tree, builds the input
-arrays here, checks every name against the pinned system and only then
-runs the simulation.
+series from the raw YAML files of the pinned PolicyEngine US package,
+builds the input arrays here, checks every name against the pinned system
+and only then runs the simulation.
 
 CPS codes follow the Census CPS ASEC public-use data dictionary, as used in
 policyengine-us-data's ``datasets/cps/cps.py`` (archived 2026-07-02): RESNSS
 reason codes 1 retired, 2 disabled, 3 widowed, 4 spouse, 5 surviving child,
 6 dependent child, 7 on behalf of children, 8 other; OI_OFF 12 strike
-benefits, 20 alimony.
+benefits, 20 alimony; PAW_TYP 1 TANF, 2 other public assistance, 3 both;
+DST_SC 1 401(k), 2 403(b), 3 Roth IRA, 4 regular IRA, 5 Keogh, 6 SEP,
+7 other retirement account.
+
+SOI splits. Each share comes from the observed values in PolicyEngine US's
+raw SOI calibration YAML files, never from the processed parameter tree,
+whose uprating appends projected years. A share uses the latest tax year
+at or before the reference year that both its numerator and denominator
+observe, so the capital gains share uses TY2022 (short-term gains end
+there) even though long-term gains run to TY2023.
+
+Pensions and retirement distributions. PNSN_VAL + ANN_VAL is split into
+taxable and tax-exempt private pension income by the SOI pension share.
+That split is an imputation: the SOI denominator (gross pensions and
+annuities) includes nontaxable rollovers, which pull the ratio below the
+taxable share of pensions paid out as income. Retirement account
+distributions map by DST_SC code over the (DST_SC1, DST_VAL1) and
+(DST_SC2, DST_VAL2) pairs, which make up DBTN_VAL: regular IRA, 401(k),
+403(b), SEP and Keogh distributions are taxable and Roth IRA distributions
+are tax-exempt, the statutory defaults (IRC 402(a), 403(b)(1) and
+408(d)(1) include distributions from traditional accounts in income;
+408A(d)(1) excludes qualified Roth IRA distributions, and every Roth IRA
+distribution is treated as qualified). CPS does not identify designated
+Roth 401(k) or 403(b) accounts, so their distributions count as taxable.
+Distributions from "other" accounts (code 7) count in full as taxable
+private pension income.
+The early-withdrawal pairs (DST_SC1_YNG, DST_VAL1_YNG and DST_SC2_YNG,
+DST_VAL2_YNG) stay out: Census leaves them out of money income, so leaving
+them out keeps PolicyEngine US's tax base on the income basis of SPM
+resources. The archived policyengine-us-data builder included them. Every
+person's pension and distribution inputs must sum to PNSN_VAL + ANN_VAL +
+DBTN_VAL, and ``build_input_arrays`` fails otherwise.
+
+Reported take-up and receipt. An SPM unit receives TANF when a member
+reports PAW_VAL > 0 with PAW_TYP 1 (TANF) or 3 (TANF and other
+assistance). CPS cannot split a PAW_TYP 3 amount, so the whole amount
+counts as TANF. Medicaid enrollment is CAID == 1; MCAID also counts CHIP
+and other means-tested coverage. CPS reports WIC receipt (WICYN) only for
+adult women, so a child under PolicyEngine US's WIC child age limit
+(``gov.usda.wic.age_limit.child``) in an SPM unit with SPM_WICVAL > 0 is
+assumed enrolled.
 """
 
 from __future__ import annotations
 
-from typing import Dict, Mapping, Sequence, Tuple
+import math
+from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -50,11 +91,18 @@ PERSON_COLS: Tuple[str, ...] = (
     "PNSN_VAL",
     "ANN_VAL",
     "DBTN_VAL",
+    "DST_SC1",
+    "DST_VAL1",
+    "DST_SC2",
+    "DST_VAL2",
+    "DST_VAL1_YNG",
+    "DST_VAL2_YNG",
     "SS_VAL",
     "RESNSS1",
     "RESNSS2",
     "SSI_VAL",
     "PAW_VAL",
+    "PAW_TYP",
     "UC_VAL",
     "WC_VAL",
     "VET_VAL",
@@ -66,7 +114,8 @@ PERSON_COLS: Tuple[str, ...] = (
     "ED_VAL",
     "OI_VAL",
     "OI_OFF",
-    "MCAID",
+    "CAID",
+    "WICYN",
     "PHIP_VAL",
     "PMED_VAL",
     "POTC_VAL",
@@ -85,7 +134,8 @@ HOUSEHOLD_COLS: Tuple[str, ...] = ("H_SEQ", "GESTFIPS", "HSUP_WGT", "GTCO")
 TAKEUP_MODES: Tuple[str, ...] = ("reported", "full")
 
 # Each share is numerator / (numerator + denominator) of two
-# calibration.gov.irs.soi parameters (IRS SOI Publication 1304, Table 1.4).
+# calibration.gov.irs.soi series (IRS SOI Publication 1304, Tables 1.4 and
+# 1.4A), read from their raw YAML files under SOI_YAML_DIR.
 SOI_SPLITS: Dict[str, Tuple[str, str]] = {
     "taxable_interest_share": (
         "taxable_interest_income",
@@ -104,7 +154,15 @@ SOI_SPLITS: Dict[str, Tuple[str, str]] = {
         "short_term_capital_gains",
     ),
 }
-SOI_PARAMETER_PREFIX = "calibration.gov.irs.soi"
+# Package-relative folder of the raw SOI calibration YAML files.
+SOI_YAML_DIR = "parameters/calibration/gov/irs/soi"
+PENSION_SPLIT_NOTE = (
+    "Imputation: PNSN_VAL + ANN_VAL is split by the IRS SOI ratio of "
+    "taxable to total pensions and annuities. The SOI total includes "
+    "nontaxable rollovers, which pull the ratio below the taxable share "
+    "of pensions paid out as income."
+)
+SOI_SHARE_NOTES: Dict[str, str] = {"taxable_pension_share": PENSION_SPLIT_NOTE}
 
 # Variables PolicyEngine US defines by month. The overlay writes them for
 # all twelve months of the reference year.
@@ -113,9 +171,78 @@ MONTHLY_INPUTS = frozenset(
         "receives_snap",
         "receives_tanf",
         "receives_ssi",
+        "receives_wic",
         "takes_up_wic_if_eligible",
     }
 )
+
+# CPS ASEC PAW_TYP: 1 TANF, 2 other public assistance only, 3 both.
+PAW_TYP_CODES: Tuple[int, ...] = (1, 2, 3)
+PAW_TYP_TANF: Tuple[int, ...] = (1, 3)
+PAW_TYP_OTHER_ONLY = 2
+
+# Retirement income. PNSN_VAL + ANN_VAL is split by the SOI pension share;
+# DST_VAL1 and DST_VAL2 (which make up DBTN_VAL) map by their DST_SC codes.
+PENSION_COLS: Tuple[str, ...] = ("PNSN_VAL", "ANN_VAL")
+DISTRIBUTION_PAIRS: Tuple[Tuple[str, str], ...] = (
+    ("DST_SC1", "DST_VAL1"),
+    ("DST_SC2", "DST_VAL2"),
+)
+# Early withdrawals, which Census leaves out of money income.
+EARLY_WITHDRAWAL_COLS: Tuple[str, ...] = ("DST_VAL1_YNG", "DST_VAL2_YNG")
+DST_CODE_INPUTS: Dict[int, str] = {
+    1: "taxable_401k_distributions",
+    2: "taxable_403b_distributions",
+    3: "tax_exempt_ira_distributions",
+    4: "taxable_ira_distributions",
+    5: "keogh_distributions",
+    6: "taxable_sep_distributions",
+    7: "taxable_private_pension_income",
+}
+RETIREMENT_INPUTS: Tuple[str, ...] = (
+    "taxable_private_pension_income",
+    "tax_exempt_private_pension_income",
+    "taxable_ira_distributions",
+    "tax_exempt_ira_distributions",
+    "taxable_401k_distributions",
+    "taxable_403b_distributions",
+    "taxable_sep_distributions",
+    "keogh_distributions",
+)
+
+INPUT_NOTES: Dict[str, str] = {
+    "pension_split": PENSION_SPLIT_NOTE,
+    "retirement_distributions": (
+        "DST_VAL1 and DST_VAL2 map by DST_SC code: regular IRA, 401(k), "
+        "403(b), SEP and Keogh distributions are taxable (IRC 402(a), "
+        "403(b)(1), 408(d)(1)), Roth IRA distributions are tax-exempt and "
+        "treated as qualified (408A(d)(1)), and other accounts count as "
+        "taxable private pension income."
+    ),
+    "designated_roth": (
+        "CPS does not identify designated Roth 401(k) or 403(b) accounts, "
+        "so their distributions count as taxable."
+    ),
+    "early_withdrawals": (
+        "DST_VAL1_YNG and DST_VAL2_YNG are left out because Census leaves "
+        "them out of money income; the archived policyengine-us-data "
+        "builder included them."
+    ),
+    "tanf_receipt": (
+        "TANF receipt is PAW_VAL > 0 with PAW_TYP 1 or 3. CPS cannot split "
+        "a PAW_TYP 3 (TANF and other) amount, so the whole amount counts "
+        "as TANF."
+    ),
+    "medicaid_receipt": (
+        "Medicaid enrollment is CAID == 1; MCAID also counts CHIP and "
+        "other means-tested coverage."
+    ),
+    "wic_receipt": (
+        "CPS reports WIC receipt (WICYN) only for adult women; a child "
+        "under PolicyEngine US's WIC child age limit in an SPM unit with "
+        "SPM_WICVAL > 0 is assumed enrolled."
+    ),
+}
 
 RESNSS_RETIRED = (1,)
 RESNSS_DISABLED = (2,)
@@ -127,15 +254,65 @@ SS_FALLBACK_RETIREMENT_AGE = 62
 SSI_DISABILITY_AGE_LIMIT = 65
 
 
+def soi_values_from_yaml(text: str, name: str) -> Dict[int, float]:
+    """Observed values by tax year in one raw SOI calibration YAML file.
+
+    Only the ``values`` mapping is read. PolicyEngine US's uprating, named
+    under ``metadata``, runs when the parameter tree is processed, so the
+    projected years it appends never enter. Every date must be January 1
+    of a tax year and every value a finite positive number.
+    """
+    import yaml
+
+    doc = yaml.safe_load(text)
+    values = doc.get("values") if isinstance(doc, dict) else None
+    if not isinstance(values, dict) or not values:
+        raise ValueError(f"{name}: the raw YAML has no values")
+    out: Dict[int, float] = {}
+    for key, raw in values.items():
+        when = str(key)
+        if not (
+            len(when) == 10 and when[:4].isdigit() and when[4:] == "-01-01"
+        ):
+            raise ValueError(f"{name}: {when} is not January 1 of a tax year")
+        if isinstance(raw, dict):
+            raw = raw.get("value")
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ValueError(f"{name}: {when} has non-numeric value {raw!r}")
+        value = float(raw)
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name}: {when} has value {value}")
+        out[int(when[:4])] = value
+    return out
+
+
+def read_soi_series(root) -> Dict[str, Dict[int, float]]:
+    """Each SOI split series' observed values by tax year.
+
+    ``root`` is the folder (a ``pathlib.Path`` or an ``importlib.resources``
+    traversable) holding ``<name>.yaml`` for every name in ``SOI_SPLITS``.
+    """
+    out: Dict[str, Dict[int, float]] = {}
+    for pair in SOI_SPLITS.values():
+        for name in pair:
+            text = (root / f"{name}.yaml").read_text(encoding="utf-8")
+            out[name] = soi_values_from_yaml(text, name)
+    return out
+
+
 def soi_shares(
-    series: Mapping[str, Mapping[int, float]], tax_year: int
+    series: Mapping[str, Mapping[int, float]],
+    tax_year: int,
+    *,
+    source: str,
 ) -> Dict[str, dict]:
     """Compute the SOI income splits for ``tax_year``.
 
-    ``series`` maps each parameter name in ``SOI_SPLITS`` to its values by
-    tax year, as read from the pinned PolicyEngine US parameter tree. Each
-    share uses the latest tax year at or before ``tax_year`` that both
-    parameters cover, and records which year it used.
+    ``series`` maps each name in ``SOI_SPLITS`` to its observed values by
+    tax year (``read_soi_series``). Each share uses the latest tax year at
+    or before ``tax_year`` that both its numerator and denominator observe,
+    and records that year, both YAML paths and ``source`` (for example
+    "raw YAML at policyengine-us 2.184.2").
     """
     out: Dict[str, dict] = {}
     for share, (num_name, den_name) in SOI_SPLITS.items():
@@ -143,18 +320,22 @@ def soi_shares(
         years = sorted(y for y in set(num) & set(den) if y <= tax_year)
         if not years:
             raise ValueError(
-                f"No IRS SOI year at or before {tax_year} for {share}"
+                f"No IRS SOI year at or before {tax_year} observes both "
+                f"{num_name} and {den_name}"
             )
         y = years[-1]
-        total = float(num[y]) + float(den[y])
-        if total <= 0:
-            raise ValueError(f"Non-positive SOI total for {share} in {y}")
+        n, d = float(num[y]), float(den[y])
+        if not (math.isfinite(n) and math.isfinite(d) and n > 0 and d > 0):
+            raise ValueError(f"Non-positive SOI value for {share} in {y}")
         out[share] = {
-            "value": float(num[y]) / total,
+            "value": n / (n + d),
             "soi_tax_year": y,
-            "numerator": f"{SOI_PARAMETER_PREFIX}.{num_name}",
-            "denominator": f"{SOI_PARAMETER_PREFIX}.{den_name}",
+            "numerator": f"policyengine_us/{SOI_YAML_DIR}/{num_name}.yaml",
+            "denominator": f"policyengine_us/{SOI_YAML_DIR}/{den_name}.yaml",
+            "source": source,
         }
+        if share in SOI_SHARE_NOTES:
+            out[share]["note"] = SOI_SHARE_NOTES[share]
     return out
 
 
@@ -210,6 +391,134 @@ def county_fips_codes(state: np.ndarray, gtco: np.ndarray) -> np.ndarray:
     )
 
 
+def retirement_components(
+    pp: pd.DataFrame, taxable_pension_share: float
+) -> Dict[str, np.ndarray]:
+    """Pension and retirement account distribution inputs for each person.
+
+    PNSN_VAL + ANN_VAL is split by ``taxable_pension_share`` (an
+    imputation; see ``PENSION_SPLIT_NOTE``). DST_VAL1 and DST_VAL2 map by
+    their DST_SC codes through ``DST_CODE_INPUTS``; code 7 ("other") adds
+    to taxable private pension income in full. The early-withdrawal pairs
+    stay out. A positive amount under a code outside the Census dictionary
+    fails rather than being dropped.
+    """
+    n = len(pp)
+    out = {name: np.zeros(n, dtype=np.float64) for name in RETIREMENT_INPUTS}
+    pensions = sum(pp[c].to_numpy(dtype=np.float64) for c in PENSION_COLS)
+    out["taxable_private_pension_income"] += pensions * taxable_pension_share
+    out["tax_exempt_private_pension_income"] += pensions * (
+        1 - taxable_pension_share
+    )
+    for code_col, val_col in DISTRIBUTION_PAIRS:
+        code = pp[code_col].to_numpy(dtype=np.int64)
+        val = pp[val_col].to_numpy(dtype=np.float64)
+        unknown = np.unique(
+            code[(val != 0) & ~np.isin(code, [*DST_CODE_INPUTS])]
+        )
+        if unknown.size:
+            raise ValueError(
+                f"{val_col} is nonzero under {code_col} codes "
+                f"{unknown.tolist()}, which the Census dictionary lacks"
+            )
+        for c, name in DST_CODE_INPUTS.items():
+            out[name] += np.where(code == c, val, 0)
+    return {k: v.astype(np.float32) for k, v in out.items()}
+
+
+def check_retirement_conservation(
+    pp: pd.DataFrame, arrays: Mapping[str, np.ndarray]
+) -> None:
+    """Fail unless each person's retirement inputs sum to the CPS amounts.
+
+    The pension and distribution inputs must add up to PNSN_VAL + ANN_VAL +
+    DBTN_VAL for every person, to the dollar.
+    """
+    got = sum(
+        np.asarray(arrays[k], dtype=np.float64) for k in RETIREMENT_INPUTS
+    )
+    want = sum(
+        pp[c].to_numpy(dtype=np.float64) for c in (*PENSION_COLS, "DBTN_VAL")
+    )
+    bad = ~np.isclose(got, want, rtol=0, atol=1)
+    if bad.any():
+        first = pp.iloc[int(np.flatnonzero(bad)[0])]
+        raise ValueError(
+            f"{int(bad.sum())} persons' pension and retirement distribution "
+            "inputs do not sum to PNSN_VAL + ANN_VAL + DBTN_VAL (first: "
+            f"PH_SEQ {int(first['PH_SEQ'])}, P_SEQ {int(first['P_SEQ'])})"
+        )
+
+
+def _public_assistance(pp: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
+    """PAW_VAL and PAW_TYP, failing on a payment with no assistance type."""
+    amount = pp["PAW_VAL"].to_numpy(dtype=np.float64)
+    kind = pp["PAW_TYP"].to_numpy(dtype=np.int64)
+    untyped = np.unique(kind[(amount != 0) & ~np.isin(kind, PAW_TYP_CODES)])
+    if untyped.size:
+        raise ValueError(
+            f"PAW_VAL is nonzero under PAW_TYP codes {untyped.tolist()}, "
+            "which are neither TANF nor other assistance"
+        )
+    return amount, kind
+
+
+def tanf_reporters(pp: pd.DataFrame) -> np.ndarray:
+    """Persons reporting TANF: PAW_VAL > 0 with PAW_TYP 1 or 3."""
+    amount, kind = _public_assistance(pp)
+    return (amount > 0) & np.isin(kind, PAW_TYP_TANF)
+
+
+def cps_other_assistance(pp: pd.DataFrame) -> np.ndarray:
+    """Each person's PAW_VAL when it is other assistance only (PAW_TYP 2).
+
+    General assistance, emergency assistance, refugee cash assistance and
+    similar payments that PolicyEngine US's TANF does not replace.
+    """
+    amount, kind = _public_assistance(pp)
+    return np.where(kind == PAW_TYP_OTHER_ONLY, amount, 0.0)
+
+
+def input_diagnostics(pp: pd.DataFrame) -> dict:
+    """Weighted counts and dollars that document the input mapping.
+
+    Person amounts use MARSUPWT. Reports the early withdrawals left out,
+    retirement distributions by DST_SC code, public assistance by PAW_TYP
+    and the notes in ``INPUT_NOTES``.
+    """
+    w = pp["MARSUPWT"].to_numpy(dtype=np.float64) / 100.0
+    early = sum(
+        pp[c].to_numpy(dtype=np.float64) for c in EARLY_WITHDRAWAL_COLS
+    )
+    by_code = {}
+    for c in DST_CODE_INPUTS:
+        amount = sum(
+            np.where(
+                pp[code_col].to_numpy(dtype=np.int64) == c,
+                pp[val_col].to_numpy(dtype=np.float64),
+                0,
+            )
+            for code_col, val_col in DISTRIBUTION_PAIRS
+        )
+        by_code[str(c)] = float(np.dot(amount, w) / 1e9)
+    paw, kind = _public_assistance(pp)
+    return {
+        "early_withdrawals_excluded_persons": int((early > 0).sum()),
+        "early_withdrawals_excluded_weighted_billions": float(
+            np.dot(early, w) / 1e9
+        ),
+        "retirement_distributions_weighted_billions_by_dst_sc": by_code,
+        "public_assistance_persons_by_paw_typ": {
+            str(t): int(((paw > 0) & (kind == t)).sum()) for t in PAW_TYP_CODES
+        },
+        "public_assistance_weighted_billions_by_paw_typ": {
+            str(t): float(np.dot(np.where(kind == t, paw, 0), w) / 1e9)
+            for t in PAW_TYP_CODES
+        },
+        "input_notes": dict(INPUT_NOTES),
+    }
+
+
 def _unit_first_rows(ids: np.ndarray) -> np.ndarray:
     """Row positions of the first person in each unit, in id order."""
     return (
@@ -235,6 +544,7 @@ def build_input_arrays(
     hh: pd.DataFrame,
     shares: Mapping[str, Mapping[str, float]],
     takeup: str = "reported",
+    wic_child_age_limit: Optional[float] = None,
 ) -> Dict[str, np.ndarray]:
     """Build PolicyEngine US inputs for one CPS ASEC reference year.
 
@@ -243,14 +553,25 @@ def build_input_arrays(
     chunk). ``shares`` is ``soi_shares``'s output. ``takeup`` is "reported"
     (program take-up and receipt follow what CPS ASEC reports) or "full"
     (no take-up inputs, so PolicyEngine US's defaults of full take-up
-    apply).
+    apply). Reported take-up needs ``wic_child_age_limit``, PolicyEngine
+    US's ``gov.usda.wic.age_limit.child`` for the year.
 
     Entity arrays (tax units, SPM units, households, families, marital
     units) come in ascending id order, which is the order PolicyEngine US
-    assigns when it reads the ids.
+    assigns when it reads the ids. The function fails unless every
+    person's pension and distribution inputs sum to PNSN_VAL + ANN_VAL +
+    DBTN_VAL (``check_retirement_conservation``).
     """
     if takeup not in TAKEUP_MODES:
         raise ValueError(f"takeup must be one of {TAKEUP_MODES}")
+    if takeup == "reported" and not (
+        wic_child_age_limit is not None
+        and math.isfinite(wic_child_age_limit)
+        and wic_child_age_limit > 0
+    ):
+        raise ValueError(
+            "Reported take-up needs PolicyEngine US's WIC child age limit"
+        )
     col = {c: pp[c].to_numpy() for c in pp.columns}
     f32 = {
         c: pp[c].to_numpy(dtype=np.float32)
@@ -302,7 +623,6 @@ def build_input_arrays(
 
     interest = f32["INT_VAL"]
     dividends = f32["DIV_VAL"]
-    pensions = f32["PNSN_VAL"] + f32["ANN_VAL"] + f32["DBTN_VAL"]
     gains = f32["CAP_VAL"]
 
     def share(name: str) -> np.float32:
@@ -352,10 +672,9 @@ def build_input_arrays(
         * share("long_term_capital_gains_share"),
         "short_term_capital_gains": gains
         * (1 - share("long_term_capital_gains_share")),
-        "taxable_private_pension_income": pensions
-        * share("taxable_pension_share"),
-        "tax_exempt_private_pension_income": pensions
-        * (1 - share("taxable_pension_share")),
+        **retirement_components(
+            pp, float(shares["taxable_pension_share"]["value"])
+        ),
         **social_security_components(
             f32["SS_VAL"],
             col["RESNSS1"],
@@ -388,12 +707,20 @@ def build_input_arrays(
     if len(arrays["household_id"]) != len(np.unique(col["PH_SEQ"])):
         raise ValueError("Every person's household must be in the hh table")
 
+    check_retirement_conservation(pp, arrays)
+
     if takeup == "reported":
         snap = f32["SPM_SNAPSUB"][spm_first] > 0
-        tanf = _unit_any(spm_id, f32["PAW_VAL"] > 0)
+        tanf = _unit_any(spm_id, tanf_reporters(pp))
+        # WICYN identifies adult women who receive WIC. A child under the
+        # WIC child age limit in a unit that reports WIC value is assumed
+        # enrolled; other members are not.
         wic_unit = f32["SPM_WICVAL"][spm_first] > 0
-        # Broadcast each SPM unit's WIC receipt to its members.
         spm_pos = np.searchsorted(np.unique(spm_id), spm_id)
+        wic = (col["WICYN"] == 1) | (
+            (age < wic_child_age_limit) & wic_unit[spm_pos]
+        )
+        medicaid = col["CAID"] == 1
         arrays.update(
             {
                 "takes_up_snap_if_eligible": snap,
@@ -402,11 +729,13 @@ def build_input_arrays(
                 "receives_tanf": tanf,
                 "takes_up_ssi_if_eligible": reported_ssi,
                 "receives_ssi": reported_ssi,
-                "takes_up_wic_if_eligible": wic_unit[spm_pos],
+                "takes_up_wic_if_eligible": wic,
+                "receives_wic": wic,
                 "takes_up_school_meals_if_eligible": (
                     f32["SPM_SCHLUNCH"][spm_first] > 0
                 ),
-                "takes_up_medicaid_if_eligible": col["MCAID"] == 1,
+                "takes_up_medicaid_if_eligible": medicaid,
+                "receives_medicaid": medicaid,
             }
         )
     return arrays

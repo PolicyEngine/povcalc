@@ -44,6 +44,14 @@ TAX_OVERLAY_COLUMNS: Tuple[str, ...] = (
     "fica",
 )
 
+# Person-level transfer overlay columns summed into resources. With
+# transfer_source="policyengine" an overlay column replaces the CPS amount
+# it names, so "tanf" replaces all of PAW_VAL. PolicyEngine US overlays
+# (scripts/build_policyengine_overlays.py) therefore set "tanf" to
+# PolicyEngine US's TANF plus the person's CPS PAW_VAL when PAW_TYP is 2
+# (other assistance only), which keeps non-TANF assistance in resources;
+# a PAW_TYP 3 amount counts wholly as TANF. Their "pe_tanf_only" and
+# "cps_other_assistance" columns are diagnostics and stay out of this list.
 TRANSFER_OVERLAY_COLUMNS: Tuple[str, ...] = (
     "ss",
     "ssi",
