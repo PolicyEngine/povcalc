@@ -14,7 +14,7 @@ Provides:
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -25,6 +25,7 @@ from .reference import (
     load_spm_base_thresholds,
     lookup_opm_thresholds,
 )
+from .spec import PovertyMeasure
 
 DECOMP_GROUPS: Tuple[str, ...] = (
     "all",
@@ -79,8 +80,26 @@ def _weighted_rates_groups(
     return out
 
 
-def compute_opm_to_spm_bridge(df: pd.DataFrame) -> Dict[str, object]:
+def _require_official_units(
+    df: pd.DataFrame, spec: Optional[PovertyMeasure]
+) -> None:
+    if (spec is not None and spec.is_household_unit) or (
+        df.attrs.get("povcalc_unit") == "household"
+    ):
+        raise ValueError(
+            "Official SPM decompositions do not support household units."
+        )
+    if spec is not None:
+        raise ValueError(
+            "Official SPM decompositions use fixed measure specifications."
+        )
+
+
+def compute_opm_to_spm_bridge(
+    df: pd.DataFrame, spec: Optional[PovertyMeasure] = None
+) -> Dict[str, object]:
     """Compute the exact 10-step sequential bridge from OPM to SPM."""
+    _require_official_units(df, spec)
     ref_year = int(df["reference_year"].iloc[0])
     in_u = (df["POV_UNIV"] == 1).to_numpy()
     all_u = np.ones(len(df), dtype=bool)
@@ -267,7 +286,9 @@ SHAPLEY_PLAYERS: Tuple[Tuple[str, str], ...] = (
 )
 
 
-def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
+def compute_shapley_opm_to_spm(
+    df: pd.DataFrame, spec: Optional[PovertyMeasure] = None
+) -> Dict[str, object]:
     """Compute exact order-independent Shapley attribution of SPM - OPM.
 
     Separates the exact domain shift (OPM family/universe -> SPM unit/universe)
@@ -276,6 +297,7 @@ def compute_shapley_opm_to_spm(df: pd.DataFrame) -> Dict[str, object]:
     of the domain shift plus all six Shapley contributions equals
     ``SPM - OPM`` exactly to floating-point precision.
     """
+    _require_official_units(df, spec)
     ref_year = int(df["reference_year"].iloc[0])
     in_u = (df["POV_UNIV"] == 1).to_numpy()
     w = df["weight"].to_numpy(dtype=np.float64)
@@ -426,9 +448,10 @@ def compute_trend_divergence(
 
 
 def compute_marginal_element_effects(
-    df: pd.DataFrame,
+    df: pd.DataFrame, spec: Optional[PovertyMeasure] = None
 ) -> List[Dict[str, object]]:
     """Census Table 5 style marginal effect of each element on official SPM."""
+    _require_official_units(df, spec)
     ref_year = int(df["reference_year"].iloc[0])
     w = df["weight"].to_numpy(dtype=np.float64)
     masks_all = _group_masks(df)

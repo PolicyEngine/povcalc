@@ -158,6 +158,8 @@ PERSON_CORE_COLUMNS: Tuple[str, ...] = (
     "PF_SEQ",
     "P_SEQ",
     "PPPOS",
+    "PERRP",
+    "A_EXPRRP",
     "A_AGE",
     "FAMREL",
     "MARSUPWT",
@@ -240,6 +242,7 @@ FAMILY_COLUMNS: Tuple[str, ...] = (
 HOUSEHOLD_COLUMNS: Tuple[str, ...] = (
     "H_SEQ",
     "GESTFIPS",
+    "HRHTYPE",
     "HFDVAL",
     "HENGVAL",
     "GTMETSTA",
@@ -344,7 +347,7 @@ def assemble_asec_microdata(
         validate="many_to_one",
     )
     hh_cols = ["H_SEQ", "GESTFIPS"]
-    for opt_hh in ("HFDVAL", "HENGVAL", "GTMETSTA"):
+    for opt_hh in ("HFDVAL", "HENGVAL", "GTMETSTA", "HRHTYPE"):
         if opt_hh in households.columns:
             hh_cols.append(opt_hh)
     hh = households[hh_cols].rename(columns={"H_SEQ": "PH_SEQ"})

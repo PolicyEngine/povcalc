@@ -11,6 +11,14 @@ const WIZARD_STEPS = [
   { id: "threshold", short: "Threshold", title: "How is the poverty line set?" },
 ];
 
+const SPM_POOLING = {
+  pool_related_subfamilies: true,
+  pool_cohabiting_partners: true,
+  pool_foster_children: true,
+  pool_unrelated_children_under_15: true,
+  exclude_unrelated_children_under_15: false,
+};
+
 const STARTING_CARDS = [
   {
     id: "spm",
@@ -127,7 +135,15 @@ const SCALE_LABELS = {
   linear_per_person: "Linear per-person",
 };
 
-function OptionCard({ selected, onClick, title, description, badge, info }) {
+function OptionCard({
+  selected,
+  onClick,
+  title,
+  description,
+  badge,
+  info,
+  disabledNote,
+}) {
   function handleKeyDown(e) {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -137,10 +153,11 @@ function OptionCard({ selected, onClick, title, description, badge, info }) {
   return (
     <div
       role="button"
-      tabIndex={0}
+      tabIndex={disabledNote ? -1 : 0}
+      aria-disabled={disabledNote ? true : undefined}
       aria-pressed={selected}
-      onClick={onClick}
-      onKeyDown={handleKeyDown}
+      onClick={disabledNote ? undefined : onClick}
+      onKeyDown={disabledNote ? undefined : handleKeyDown}
       className={`wiz-option-card${selected ? " selected" : ""}`}
     >
       <div className="wiz-option-head">
@@ -157,6 +174,7 @@ function OptionCard({ selected, onClick, title, description, badge, info }) {
         {badge && <span className="wiz-option-badge">{badge}</span>}
       </div>
       {description && <p className="wiz-option-desc">{description}</p>}
+      {disabledNote && <p className="wiz-note">{disabledNote}</p>}
     </div>
   );
 }
@@ -190,11 +208,11 @@ export function buildScenarioQuery(
     params.set("decomp", view.decompMode);
   if (dataset !== "cps") params.set("dataset", dataset);
   if (year !== 2025) params.set("year", String(year));
-  if (variantSelect) {
+  if (variantSelect && !spec.pool_household) {
     params.set("variant", variantSelect);
     return params.toString();
   }
-  if (activePreset && activePreset !== "spm") {
+  if (activePreset && activePreset !== "spm" && !spec.pool_household) {
     params.set("preset", activePreset);
     return params.toString();
   }
@@ -252,45 +270,36 @@ export function parseScenarioQuery(
     : "shapley";
 
   const dataset = "cps";
-  const allowedYears = [2019, 2020, 2021, 2022, 2023, 2024, 2025];
+  const allowedYears = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
   const yearRaw = Number(params.get("year"));
   const year = allowedYears.includes(yearRaw) ? yearRaw : 2025;
   const variant = params.get("variant");
-  if (
+  const validVariant =
     variant &&
     variantPresets[variant] &&
-    !(dataset === "microcosm" && cpsOnlyVariants.has(variant))
-  ) {
-    return {
-      tab,
-      breakdown,
-      decompMode,
-      dataset,
-      year,
-      activePreset: null,
-      variantSelect: variant,
-      spec: variantPresets[variant].apply(),
-      fromUrl: true,
-    };
-  }
+    !(dataset === "microcosm" && cpsOnlyVariants.has(variant));
   const preset = params.get("preset");
-  if (preset && ["opm", "spm", "fpl", "hipm"].includes(preset)) {
+  const validPreset = ["opm", "spm", "fpl", "hipm"].includes(preset);
+  const base = validVariant
+    ? variantPresets[variant].apply()
+    : defaultSpecForPreset(validPreset ? preset : "spm");
+  const household = params.get("pool_household") === "true";
+  if (!household && (validVariant || validPreset)) {
     return {
       tab,
       breakdown,
       decompMode,
       dataset,
       year,
-      activePreset: preset,
-      variantSelect: "",
-      spec: defaultSpecForPreset(preset),
+      activePreset: validVariant ? null : preset,
+      variantSelect: validVariant ? variant : "",
+      spec: base,
       fromUrl: true,
     };
   }
 
-  const base = defaultSpecForPreset("spm");
   const next = { ...base };
-  let changed = false;
+  let changed = household;
   // A link that carried only the removed 0.86 share still names a scenario,
   // but leaves the spec at its default (so the SPM preset still applies).
   let legacyShareOnly = false;
@@ -319,6 +328,7 @@ export function parseScenarioQuery(
       changed = true;
     }
   }
+  if (household) Object.assign(next, SPM_POOLING, { pool_household: true });
   if (
     !changed &&
     !legacyShareOnly &&
@@ -345,6 +355,7 @@ export function Wizard({
   step,
   setStep,
   dataset = "cps",
+  householdNote,
   onSwitchDataset,
   spec,
   activePreset,
@@ -375,24 +386,23 @@ export function Wizard({
     [refData],
   );
 
-  const unitMode = spec.pool_cohabiting_partners
-    ? "extended"
-    : spec.pool_related_subfamilies
-      ? "legal_family"
-      : "split_subfamilies";
+  const unitMode = spec.pool_household
+    ? "household"
+    : spec.pool_cohabiting_partners
+      ? "extended"
+      : spec.pool_related_subfamilies
+        ? "legal_family"
+        : "split_subfamilies";
 
   function applyUnitMode(mode) {
-    if (mode === "extended") {
+    if (mode === "extended" || mode === "household") {
       const restored = savedCohabFlagsRef.current || {};
       savedCohabFlagsRef.current = null;
       setSpecBulk((prev) => ({
         ...prev,
         ...restored,
-        pool_related_subfamilies: true,
-        pool_cohabiting_partners: true,
-        pool_foster_children: true,
-        pool_unrelated_children_under_15: true,
-        exclude_unrelated_children_under_15: false,
+        ...SPM_POOLING,
+        pool_household: mode === "household",
       }));
     } else if (mode === "legal_family") {
       if (spec.pool_cohabiting_partners) {
@@ -412,6 +422,7 @@ export function Wizard({
         pool_cohabiting_partners: false,
         pool_foster_children: false,
         pool_unrelated_children_under_15: false,
+        pool_household: false,
         exclude_unrelated_children_under_15: true,
         transfer_source:
           prev.transfer_source === "reported_receipt"
@@ -442,6 +453,7 @@ export function Wizard({
         pool_cohabiting_partners: false,
         pool_foster_children: false,
         pool_unrelated_children_under_15: false,
+        pool_household: false,
         exclude_unrelated_children_under_15: true,
         transfer_source:
           prev.transfer_source === "reported_receipt"
@@ -589,6 +601,31 @@ export function Wizard({
                 }}
                 onClick={() => applyUnitMode("extended")}
               />
+              {dataset !== "microcosm" && (
+                <OptionCard
+                  selected={unitMode === "household"}
+                  title="Whole household"
+                  description={
+                    "Pools everyone who lives in the household, including " +
+                    "roommates, boarders, and other unrelated adults and " +
+                    "their families."
+                  }
+                  info={{
+                    concept:
+                      "The 2023 National Academies panel recommends moving " +
+                      "the poverty measure toward the household as the " +
+                      "sharing unit.",
+                    method:
+                      "Adds up the SPM resources of every SPM unit in a " +
+                      "CPS ASEC household (PH_SEQ) and sets one threshold " +
+                      "from the household's size and composition, using " +
+                      "the SPM formula. Group-quarters households are not " +
+                      "pooled.",
+                  }}
+                  disabledNote={householdNote}
+                  onClick={() => applyUnitMode("household")}
+                />
+              )}
               <OptionCard
                 selected={unitMode === "legal_family"}
                 title="Legal family only (OPM)"
@@ -617,7 +654,7 @@ export function Wizard({
                 </p>
               )}
             </div>
-            {unitMode !== "extended" && (
+            {!spec.pool_cohabiting_partners && (
               <p className="wiz-note" style={{ marginTop: 8 }}>
                 In CPS ASEC, Census publishes imputed housing, school lunch, WIC, broadband,
                 work/childcare, and child support paid only at the cohabiting-unit (<code>SPM_ID</code>)
@@ -1294,11 +1331,13 @@ export function WizardSummary({
         activePreset.toUpperCase()
       : "Custom measure";
 
-  const unitSummary = spec.pool_cohabiting_partners
-    ? "Extended sharing unit (SPM)"
-    : spec.pool_related_subfamilies
-      ? "Legal family only (OPM)"
-      : "Split related subfamilies";
+  const unitSummary = spec.pool_household
+    ? "Whole household"
+    : spec.pool_cohabiting_partners
+      ? "Extended sharing unit (SPM)"
+      : spec.pool_related_subfamilies
+        ? "Legal family only (OPM)"
+        : "Split related subfamilies";
 
   const activeInkind = IN_KIND_ITEMS.filter(([k]) => spec[k]).map(([, l]) => l);
   const activeTax = TAX_ITEMS.filter(([k]) => spec[k]).map(([, l]) => l);

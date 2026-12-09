@@ -869,9 +869,13 @@ select.clean-select {
   transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.wiz-option-card:hover {
+.wiz-option-card:not([aria-disabled="true"]):hover {
   border-color: #81e6d9;
   background: #f6fffe;
+}
+
+.wiz-option-card[aria-disabled="true"] {
+  cursor: not-allowed;
 }
 
 .wiz-option-card.selected {

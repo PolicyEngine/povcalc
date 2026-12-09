@@ -34,6 +34,7 @@ export function defaultSpecForPreset(preset) {
     pool_cohabiting_partners: true,
     pool_foster_children: true,
     pool_unrelated_children_under_15: true,
+    pool_household: false,
     exclude_unrelated_children_under_15: false,
     include_social_security: true,
     include_ssi: true,
@@ -250,27 +251,107 @@ function recoverMgiAt(geoVal, ten, ceCurShares) {
   return Math.min(Math.max(mgi, 0.4), 3.0);
 }
 
+function roundHalfEven(value) {
+  const lower = Math.floor(value);
+  return value - lower === 0.5 && lower % 2 === 0
+    ? lower
+    : Math.round(value);
+}
+
+const HOUSEHOLD_REFERENCE_COLUMNS = new Set([
+  "hage", "ten", "geo10k", "fips", "eq10k", "ce_thresh",
+]);
+
+function aggregateHouseholdUnitData(cohabiting, baseThresholds) {
+  const { hh, hh_ref: hhRef, ...columns } = cohabiting;
+  const counts = [];
+  const references = [];
+  for (let i = 0; i < hh.length; i++) {
+    const household = hh[i];
+    counts[household] = (counts[household] ?? 0) + 1;
+    if (hhRef[i]) references[household] = i;
+  }
+
+  const units = {};
+  for (const [column, values] of Object.entries(columns)) {
+    if (HOUSEHOLD_REFERENCE_COLUMNS.has(column)) {
+      units[column] = references.map((i) => values[i]);
+    } else {
+      const sums = new Array(counts.length).fill(0);
+      for (let i = 0; i < hh.length; i++) sums[hh[i]] += values[i];
+      units[column] = sums;
+    }
+  }
+
+  const pooledScales = [];
+  for (let h = 0; h < counts.length; h++) {
+    if (counts[h] === 1) continue;
+    const scale = betsonThreeParam(units.adults[h], units.kids[h]);
+    const geo = units.geo10k[h] / 10000;
+    pooledScales[h] = scale;
+    units.eq10k[h] = roundHalfEven(scale * 10000);
+    units.ce_thresh[h] = roundHalfEven(
+      baseThresholds[units.ten[h]] * scale * geo,
+    );
+  }
+  return { units, pooledScales };
+}
+
+/** Sum unit columns by household and keep the reference unit's attributes. */
+export function aggregateHouseholdUnits(cohabiting, baseThresholds) {
+  return aggregateHouseholdUnitData(cohabiting, baseThresholds).units;
+}
+
+const householdUnitsByBundle = new WeakMap();
+
+function householdUnitData(bundle, baseThresholds) {
+  const cached = householdUnitsByBundle.get(bundle);
+  if (cached && cached.baseThresholds === baseThresholds) return cached;
+  const data = {
+    baseThresholds,
+    ...aggregateHouseholdUnitData(bundle.cohabiting, baseThresholds),
+  };
+  householdUnitsByBundle.set(bundle, data);
+  return data;
+}
+
 /**
  * Evaluate any measure-agnostic ``spec`` on a year's decoded unit bundle.
  */
-export function evaluateBundle(bundle, refData, spec) {
+export function evaluateBundle(
+  bundle, refData, spec, { includeUnitResults = false } = {},
+) {
   const t0 = performance.now();
   const yr = bundle.reference_year ?? bundle.year;
   const yrStr = String(yr);
   const isCalculatedOnly = Boolean(bundle.calculated_only);
+  const useHousehold = Boolean(spec.pool_household);
+  const householdUnitAvailable =
+    !useHousehold || (!isCalculatedOnly && bundle.cohabiting?.hh != null);
+  const ceBaseCur = refData.spm_base_thresholds[yrStr];
+  const household = useHousehold && householdUnitAvailable
+    ? householdUnitData(bundle, ceBaseCur)
+    : null;
 
   const useCohab =
+    useHousehold ||
     spec.pool_cohabiting_partners ||
     spec.pool_foster_children ||
     spec.pool_unrelated_children_under_15 ||
     requiresCohabitingUnit(spec) ||
     (isCalculatedOnly && usesAnyInkind(spec));
-  const u = useCohab
-    ? bundle.cohabiting
-    : spec.pool_related_subfamilies || !bundle.split_related
+  let u;
+  if (useHousehold) {
+    u = household?.units ?? { w_all: [] };
+  } else if (useCohab) {
+    u = bundle.cohabiting;
+  } else {
+    u = spec.pool_related_subfamilies || !bundle.split_related
       ? bundle.related
       : bundle.split_related;
+  }
   const n = u.w_all.length;
+  const unitResults = includeUnitResults ? [] : null;
 
   const wAll = u.w_all;
   const wChild = u.w_child;
@@ -309,7 +390,6 @@ export function evaluateBundle(bundle, refData, spec) {
   const hhsHiBase = hhsInfo.hawaii.base_1;
   const hhsHiInc = hhsInfo.hawaii.increment;
 
-  const ceBaseCur = refData.spm_base_thresholds[yrStr];
   const ceBaseTarget = refData.spm_base_thresholds[targetYrStr];
   const ceCurShares =
     refData.ce_components.years[yrStr]?.housing_share_of_threshold || {
@@ -428,12 +508,10 @@ export function evaluateBundle(bundle, refData, spec) {
     return fp === 2 ? 1.25 : fp === 15 ? 1.15 : 1.0;
   };
 
+  const pooledScales = household?.pooledScales;
+  const spmEqAt = (i) => pooledScales?.[i] ?? u.eq10k[i] / 10000.0;
+
   const eqScaleAt = (i) => {
-    if (spec.equivalence_scale === "three_parameter") {
-      return useCohab
-        ? u.eq10k[i] / 10000.0
-        : betsonThreeParam(adultsArr[i], kidsArr[i]);
-    }
     if (spec.equivalence_scale === "nas_two_parameter") {
       const ad =
         adultsArr[i] === 0 && kidsArr[i] > 0 ? 1 : Math.max(adultsArr[i], 0);
@@ -443,7 +521,7 @@ export function evaluateBundle(bundle, refData, spec) {
       return (1.0 + 0.35 * (nperArr[i] - 1.0)) / (1.0 + 0.35 * 3.0);
     }
     return useCohab
-      ? u.eq10k[i] / 10000.0
+      ? spmEqAt(i)
       : betsonThreeParam(adultsArr[i], kidsArr[i]);
   };
 
@@ -546,6 +624,9 @@ export function evaluateBundle(bundle, refData, spec) {
     const ten = tenArr[i];
 
     // 2. Threshold
+    const roundThreshold = pooledScales?.[i] === undefined
+      ? Math.round
+      : roundHalfEven;
     let baseThresh = 0;
     if (spec.threshold_structure === "orshansky_food_multiplier") {
       if (!useCohab && !ancYr) {
@@ -555,10 +636,10 @@ export function evaluateBundle(bundle, refData, spec) {
         const kd = Math.min(Math.max(Math.min(kidsArr[i], np - 1), 0), 8);
         const eld = np <= 2 && hageArr[i] >= 65 ? 1 : 0;
         const val = orshMat[`${np}|${kd}|${eld}`];
-        baseThresh = ancYr ? Math.round(val * infFactor) : val;
+        baseThresh = ancYr ? roundThreshold(val * infFactor) : val;
       }
       if (spec.geographic_adjustment !== "none") {
-        baseThresh = Math.round(baseThresh * geoMultAt(i));
+        baseThresh = roundThreshold(baseThresh * geoMultAt(i));
       }
     } else if (spec.threshold_structure === "administrative_guideline") {
       const sz = Math.max(nperArr[i], 1);
@@ -580,7 +661,9 @@ export function evaluateBundle(bundle, refData, spec) {
           baseThresh *= geo10k[i] / 10000.0;
         }
       }
-      if (ancYr && ancYr !== yr) baseThresh = Math.round(baseThresh * infFactor);
+      if (ancYr && ancYr !== yr) {
+        baseThresh = roundThreshold(baseThresh * infFactor);
+      }
     } else if (spec.threshold_structure === "component_basket") {
       if (isExactCensusCe) {
         baseThresh = u.ce_thresh[i];
@@ -591,7 +674,7 @@ export function evaluateBundle(bundle, refData, spec) {
           const sh = comp.housingShareByTenure[ten];
           gCustom = sh * mgiMultAt(i) + (1.0 - sh);
         }
-        baseThresh = Math.round(targetB * eqScaleAt(i) * gCustom);
+        baseThresh = roundThreshold(targetB * eqScaleAt(i) * gCustom);
       } else {
         const targetB = ceRefBaseByTen[ten];
         if (
@@ -606,22 +689,26 @@ export function evaluateBundle(bundle, refData, spec) {
             if (g > 0) t /= g;
           }
           if (spec.equivalence_scale !== "three_parameter") {
-            const spmEq = u.eq10k[i] / 10000.0;
+            const spmEq = spmEqAt(i);
             if (spmEq > 0) t *= eqScaleAt(i) / spmEq;
           }
-          baseThresh = Math.round(t);
+          baseThresh = roundThreshold(t);
         } else {
-          baseThresh = Math.round(targetB * eqScaleAt(i) * geoMultAt(i));
+          baseThresh = roundThreshold(targetB * eqScaleAt(i) * geoMultAt(i));
         }
       }
     }
 
     // Optional orthogonal Health Insurance Need
     if (spec.include_health_insurance_need) {
-      baseThresh = Math.round(baseThresh + u.hin[i] * healthNeedScale);
+      baseThresh = roundThreshold(baseThresh + u.hin[i] * healthNeedScale);
     }
 
     const thresh = baseThresh * mult;
+    const isPoor = res < thresh;
+    if (unitResults) {
+      unitResults.push({ resources: res, threshold: thresh, poor: isPoor });
+    }
 
     // 3. Accumulate subgroup weights
     const wa = wAll[i];
@@ -659,7 +746,7 @@ export function evaluateBundle(bundle, refData, spec) {
 
     if (res < 0.5 * thresh) poorDeep50 += wa;
     if (res < 2.0 * thresh) poorNear200 += wa;
-    if (res < thresh) {
+    if (isPoor) {
       poorAll += wa;
       poorChild += wc;
       poorWork += ww;
@@ -698,6 +785,7 @@ export function evaluateBundle(bundle, refData, spec) {
   return {
     reference_year: yr,
     n_units: n,
+    household_unit_available: householdUnitAvailable,
     tax_model_available: taxModelAvailable,
     transfer_source_available: transferSourceAvailable,
     elapsed_ms: Math.round((performance.now() - t0) * 10) / 10,
@@ -723,6 +811,7 @@ export function evaluateBundle(bundle, refData, spec) {
     by_state: byState,
     poor_thousands: poorAll / 100000.0,
     universe_thousands: totAll / 100000.0,
+    ...(unitResults && { unit_results: unitResults }),
   };
 }
 
@@ -837,6 +926,11 @@ export function generateStataSnippetFromSpec(
   dataset = "cps",
   stataMode = "native",
 ) {
+  if (spec.pool_household) {
+    throw new Error(
+      "Stata export does not support the whole household sharing unit.",
+    );
+  }
   const py = generatePythonSnippetFromSpec(spec, activePreset, year, dataset);
   if (dataset === "microcosm" || stataMode === "bridge") {
     return `* Reproducible Stata 16+ Python bridge (${dataset === "microcosm" ? "Microcosm US" : "CPS ASEC"} ${year})
