@@ -1493,25 +1493,7 @@ def test_table4_lists_every_mapped_row():
     assert list(_table4()) == list(TABLE4_ROWS.values())
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        pytest.param(
-            key,
-            marks=pytest.mark.xfail(
-                raises=KeyError,
-                strict=True,
-                reason=(
-                    "the next full scripts/build_all_artifacts.py run adds "
-                    "bls_fcsuti to the receipt; remove this mark then"
-                ),
-            ),
-        )
-        if key == "bls_fcsuti"
-        else key
-        for key in TABLE4_ROWS.values()
-    ],
-)
+@pytest.mark.parametrize("key", list(TABLE4_ROWS.values()))
 def test_table4_matches_the_receipt(key):
     receipt = json.loads(
         (DATA_DIR / "receipt_2021_2025.json").read_text(encoding="utf-8")

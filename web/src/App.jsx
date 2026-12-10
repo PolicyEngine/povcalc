@@ -31,12 +31,11 @@ import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-10-v1";
-// The whole-household option stays off the page until Max decides when
-// its numbers go public (cos decision d4010). While false, the card is
-// hidden, and a shared link asking for household pooling opens the full
+const DATA_VERSION = "2026-12-10-v2";
+// Shows the whole-household sharing unit. Setting this to false hides the
+// card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
-const HOUSEHOLD_OPTION_LIVE = false;
+const HOUSEHOLD_OPTION_LIVE = true;
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
