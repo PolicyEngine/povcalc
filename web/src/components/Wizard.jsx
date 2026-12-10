@@ -52,9 +52,9 @@ const STARTING_CARDS = [
     kind: "variant",
     title: "Anchored SPM (2019 base, CPI-U)",
     description:
-      "Holds the pre-pandemic 2019 SPM threshold fixed in real terms via CPI-U to separate living-standard changes from threshold drift.",
+      "Holds the pre-pandemic 2019 SPM threshold fixed in real terms via CPI-U, so the threshold moves with prices only.",
     info: {
-      concept: "Fixes the 2019 SPM standard of living in real terms so threshold growth does not confound resource trends.",
+      concept: "Fixes the 2019 SPM standard of living in real terms. BLS updates official SPM thresholds each year with spending on food, clothing, shelter, utilities, telephone and internet, as the NAS Panel and the ITWG intended, so anchored and SPM rates differ by design.",
       method: "Scales the exact 2019 BLS/Census SPM tenure base thresholds by official FRED/BLS annual CPI-U ratios (CPIAUCNS) while preserving each year's geographic adjustment and equivalence scale.",
     },
   },
