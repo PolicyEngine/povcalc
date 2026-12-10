@@ -32,6 +32,7 @@ import pandas as pd
 
 from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata
 from povcalc.asec import ASEC_RELEASES, ensure_asec_zip, find_zip_member
+from povcalc.overlay_lock import cache_writer_lock, require_cache_write
 
 # Exact inverse of NBER TAXSIM SOI state codes (1=AL..51=WY)
 FIPS_TO_SOI: Dict[int, int] = {
@@ -432,47 +433,48 @@ def build_taxsim_year(
 def main() -> None:
     import sys
 
-    OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     years = (
         [int(a) for a in sys.argv[1:]]
         if len(sys.argv) > 1
         else list(TAXSIM_YEARS)
     )
-    for ry in years:
-        ov = build_taxsim_year(ry)
-        out_path = OVERLAY_CACHE_DIR / f"taxsim_{ry}.csv.gz"
-        ov.to_csv(out_path, index=False, compression="gzip")
+    with cache_writer_lock(OVERLAY_CACHE_DIR, "taxsim") as cache:
+        for ry in years:
+            ov = build_taxsim_year(ry)
+            out_path = cache / f"taxsim_{ry}.csv.gz"
+            require_cache_write(out_path, cache)
+            ov.to_csv(out_path, index=False, compression="gzip")
 
-        # Audit against Census Tax Model on the same ASEC year
-        df = load_asec_microdata(ry)
-        r_cen = evaluate_measure(df, PovertyMeasure.from_preset("spm"))
-        r_ts = evaluate_measure(
-            df,
-            PovertyMeasure.from_preset("spm", tax_model="taxsim"),
-            overlays={"tax": ov},
-        )
-        w = df["weight"].to_numpy()
-        cen_fed = np.dot(df["FEDTAX_AC"], w) / 1e9
-        ts_fed = (
-            np.dot(
-                ov["fedtax_bc"]
-                - ov["eitc"]
-                - ov["actc"]
-                - ov["other_credits"],
-                w,
+            # Audit against Census Tax Model on the same ASEC year
+            df = load_asec_microdata(ry)
+            r_cen = evaluate_measure(df, PovertyMeasure.from_preset("spm"))
+            r_ts = evaluate_measure(
+                df,
+                PovertyMeasure.from_preset("spm", tax_model="taxsim"),
+                overlays={"tax": ov},
             )
-            / 1e9
-        )
-        cen_st = np.dot(df["STATETAX_A"], w) / 1e9
-        ts_st = np.dot(ov["sttax"], w) / 1e9
-        cen_fica = np.dot(df["FICA"], w) / 1e9
-        ts_fica = np.dot(ov["fica"], w) / 1e9
-        print(
-            f"  Audit RY{ry}: SPM Census={r_cen['all_pct']:.2f}% vs TAXSIM={r_ts['all_pct']:.2f}% "
-            f"(child {r_cen['child_pct']:.2f}% vs {r_ts['child_pct']:.2f}%) | "
-            f"FedTax ${cen_fed:.0f}B vs ${ts_fed:.0f}B, StTax ${cen_st:.0f}B vs ${ts_st:.0f}B, "
-            f"FICA ${cen_fica:.0f}B vs ${ts_fica:.0f}B"
-        )
+            w = df["weight"].to_numpy()
+            cen_fed = np.dot(df["FEDTAX_AC"], w) / 1e9
+            ts_fed = (
+                np.dot(
+                    ov["fedtax_bc"]
+                    - ov["eitc"]
+                    - ov["actc"]
+                    - ov["other_credits"],
+                    w,
+                )
+                / 1e9
+            )
+            cen_st = np.dot(df["STATETAX_A"], w) / 1e9
+            ts_st = np.dot(ov["sttax"], w) / 1e9
+            cen_fica = np.dot(df["FICA"], w) / 1e9
+            ts_fica = np.dot(ov["fica"], w) / 1e9
+            print(
+                f"  Audit RY{ry}: SPM Census={r_cen['all_pct']:.2f}% vs TAXSIM={r_ts['all_pct']:.2f}% "
+                f"(child {r_cen['child_pct']:.2f}% vs {r_ts['child_pct']:.2f}%) | "
+                f"FedTax ${cen_fed:.0f}B vs ${ts_fed:.0f}B, StTax ${cen_st:.0f}B vs ${ts_st:.0f}B, "
+                f"FICA ${cen_fica:.0f}B vs ${ts_fica:.0f}B"
+            )
 
 
 if __name__ == "__main__":

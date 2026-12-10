@@ -49,3 +49,18 @@ cd web
 npm install
 npm run dev
 ```
+
+### Updating the web data
+
+When changing any versioned web data files, choose a new `DATA_VERSION` in
+`web/src/App.jsx`. The artifact builder records the new version and file
+hashes in `web/public/data/summary.json`. After rebuilding the administrative
+benchmarks or Microcosm bundles separately, run the same record and version
+check from the repository root:
+
+```bash
+python scripts/record_web_data.py
+```
+
+Commit the data files, summary and version together. CI checks that the
+summary describes the exact bytes that ship with it.

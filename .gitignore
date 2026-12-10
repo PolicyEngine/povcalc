@@ -8,3 +8,4 @@ web/node_modules/
 web/dist/
 .DS_Store
 paper/.quarto/
+/povcalc/data/.overlay-writer.lock

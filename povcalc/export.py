@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import io
 import json
 from pathlib import Path
 from typing import Dict, Mapping, Optional
@@ -11,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
-from .engine import _align_and_sum_overlay, load_cached_overlays
+from .engine import _align_and_sum_overlay, implicit_cached_overlays
 from .household import HOUSEHOLD_MEMBERSHIP_COLUMNS, household_membership
 from .reference import (
     CE_OTHER_NEEDS_MULTIPLIER,
@@ -516,11 +517,11 @@ def build_web_unit_bundle(
         )
     ref_year = int(df["reference_year"].iloc[0])
     if overlays is None:
-        ov = {
-            k: v
-            for k, v in load_cached_overlays(ref_year).items()
-            if len(v) == len(df)
-        }
+        # Frames with one row per person. In a year with PolicyEngine US
+        # overlays, a published set that fails check_published_set, and
+        # PolicyEngine US flat files of unknown build, fail; a year with
+        # none (RY2018-2020) reads TAXSIM alone (implicit_cached_overlays).
+        ov = implicit_cached_overlays(ref_year, len(df))
     else:
         ov = dict(overlays)
 
@@ -1041,15 +1042,39 @@ def build_web_unit_bundle(
     }
 
 
+def web_bundle_bytes(raw: bytes) -> bytes:
+    """The gzip bytes ``write_web_unit_bundle`` writes for bundle JSON ``raw``.
+
+    Compression level 6, with no file name and mtime 0 in the header, so
+    the same JSON always gives the same bytes. The web data version
+    checks compare the exact gzip bytes, including the header.
+    """
+    out = io.BytesIO()
+    with gzip.GzipFile(
+        filename="", mode="wb", fileobj=out, compresslevel=6, mtime=0
+    ) as gz:
+        gz.write(raw)
+    return out.getvalue()
+
+
 def write_web_unit_bundle(
     df: pd.DataFrame,
     out_path: Path,
     overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> int:
-    """Write gzipped compact unit bundle and return compressed byte size."""
+    """Write gzipped compact unit bundle and return compressed byte size.
+
+    With no ``overlays`` the bundle reads the overlay cache
+    (``implicit_cached_overlays``); in a year with PolicyEngine US
+    overlays its published set must pass
+    ``povcalc.engine.check_published_set``. The bytes come from
+    ``web_bundle_bytes``, so the same bundle always gives the same bytes:
+    scripts/build_all_artifacts.py records each bundle's SHA-256 in
+    summary.json and asks for a new DATA_VERSION when the bytes change.
+    """
     bundle = build_web_unit_bundle(df, overlays=overlays)
     raw = json.dumps(bundle, separators=(",", ":")).encode("utf-8")
+    out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(out_path, "wb", compresslevel=6) as gz:
-        gz.write(raw)
+    out_path.write_bytes(web_bundle_bytes(raw))
     return out_path.stat().st_size

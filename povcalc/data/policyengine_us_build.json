@@ -28,5 +28,18 @@
   "listed": false
  },
  "recorded_on": "2026-12-08",
- "note": "We identified this build after the fact (2026-12-08) from the overlay script's documented interpreter, the policyengine-us checkout's own .venv, whose editable install points at a local checkout at cae6fc2. That checkout holds policyengine-us 1.822.5 (published to PyPI on 2026-09-04; not on PyPI as of 2026-12-08) plus two later Maryland child-care-subsidy commits from upstream main (through a03e82e) and three local fixup commits that touch no file under policyengine_us/. scripts/build_policyengine_overlays.py rewrites the version, install and commit fields on its next run and keeps these hand-recorded fields only while the version and commit stay the same."
+ "note": "We identified this build after the fact (2026-12-08) from the overlay script's documented interpreter, the policyengine-us checkout's own .venv, whose editable install points at a local checkout at cae6fc2. That checkout holds policyengine-us 1.822.5 (published to PyPI on 2026-09-04; not on PyPI as of 2026-12-08) plus two later Maryland child-care-subsidy commits from upstream main (through a03e82e) and three local fixup commits that touch no file under policyengine_us/. scripts/build_policyengine_overlays.py rewrites the version, install and commit fields on its next run and keeps these hand-recorded fields only while the version and commit stay the same.",
+ "legacy_overlays": {
+  "sha256": {
+   "policyengine_tax_2021.csv.gz": "cb5328bc90feb47a34168c41eb78d0cf945ec81ffab676b6210442fb213e815f",
+   "policyengine_tax_2022.csv.gz": "cda6007020ff4c92ffc93bf8f31eda9030ffebc8588ebb15f77f72f06f13b828",
+   "policyengine_tax_2023.csv.gz": "62d2d48b4e88a87d5add44316c65898e9d79553c2803073892db2f0a3c0dd983",
+   "policyengine_tax_2024.csv.gz": "95c41596f03ec364f5bdfb01ada2f8c1297f5afba76e3386d740741f51113ef8",
+   "policyengine_tax_2025.csv.gz": "b69927d7b9a253af801b2b407131eeb181ee2ed9d31ec0c5459d9acbb7420193",
+   "policyengine_transfer_2024.csv.gz": "14b3ed1f4cbbaa5b4736c99e8730613d8b23458290ceda13d148bbed87a95b61",
+   "policyengine_transfer_2025.csv.gz": "cc5434c881bae7c5d3dc5c31c4d71f06da2205733b095a16295a722380601e3a"
+  },
+  "recorded_on": "2026-12-09",
+  "note": "SHA-256 of the seven flat PolicyEngine US overlays this build made (the files in the overlay cache dated 2026-12-06). povcalc.engine labels flat overlays as this legacy build only when every file it reads matches its SHA-256 here; any other flat file has no known build."
+ }
 }

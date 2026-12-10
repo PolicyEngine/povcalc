@@ -47,17 +47,19 @@ def test_offline_job_files_import_only_stdlib_and_pytest():
                 )
 
 
-def test_policy_json_provenance():
+def assert_policy_json_provenance(build_path: Path) -> None:
     parameters = json.loads((DATA / "pe_parameters.json").read_text())
     guidelines = json.loads((DATA / "fpl_guidelines.json").read_text())
-    overlay_build = json.loads(
-        (DATA / "policyengine_us_build.json").read_text()
-    )
+    overlay_build = json.loads(build_path.read_text())
     pin = overlay_build["parameter_pin"]
     assert pin["version"]
     for artifact in (parameters, guidelines):
         assert artifact["generated_by"] == "scripts/build_pe_parameters.py"
         assert artifact["policyengine_us"] == pin
+
+
+def test_policy_json_provenance():
+    assert_policy_json_provenance(DATA / "policyengine_us_build.json")
 
 
 def test_guidelines_and_ratios_match_pe_parameters():
