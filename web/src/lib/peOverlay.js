@@ -31,15 +31,16 @@ const PROGRAMS = "SNAP, SSI, TANF, WIC and school meals";
 // The SNAP shelter deduction the transfer overlays give. No overlay maps rent
 // or utility costs, so the deduction is at most the standard utility
 // allowance, which PolicyEngine US gives only in states that always grant
-// it. The build a published set pins (policyengine-us 2.184.2) also limits
-// that allowance, from July 4, 2025, to units with an elderly or disabled
-// member (P.L. 119-21 section 10103; the snap_shelter_utilities_only
-// disclosure in povcalc/pe_diagnostics.py). The legacy build
-// (1.822.5 + cae6fc2) predates that rule.
+// it. P.L. 119-21 section 10103 took effect July 4, 2025. The pinned build
+// (policyengine-us 2.184.2) evaluates policy at the start of each month, so
+// it limits that allowance to units with an elderly or disabled member from
+// August 2025 (see the snap_shelter_utilities_only disclosure in
+// povcalc/pe_diagnostics.py). The legacy build (1.822.5 + cae6fc2) predates
+// that rule.
 const LEGACY_SHELTER =
   "the SNAP shelter deduction counts only the standard utility allowance, which PolicyEngine US gives only in states that always grant it";
 const PUBLISHED_SHELTER =
-  "the SNAP shelter deduction counts only the standard utility allowance, which PolicyEngine US gives only in states that always grant it and, from July 4, 2025, only to units with an elderly or disabled member";
+  "the SNAP shelter deduction counts only the standard utility allowance, which PolicyEngine US gives only in states that always grant it and, from August 2025, only to units with an elderly or disabled member (the law took effect July 4, 2025)";
 const UNKNOWN_SHELTER =
   "the SNAP shelter deduction counts at most the standard utility allowance (these overlays do not record where PolicyEngine US grants it)";
 

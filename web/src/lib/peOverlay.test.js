@@ -59,8 +59,10 @@ test("a reported-receipt published set never reads as full take-up", () => {
   assert.match(text, /IRS SOI shares/);
   assert.doesNotMatch(text, /90\/10/);
   // The pinned build limits the utility allowance in always-SUA states to
-  // units with an elderly or disabled member from July 4, 2025.
-  assert.match(peSnapShelter(peOverlayInfo(PUBLISHED)), /from July 4, 2025, only to units with an elderly or disabled member/);
+  // units with an elderly or disabled member from August 2025.
+  const shelter = peSnapShelter(peOverlayInfo(PUBLISHED));
+  assert.match(shelter, /from August 2025, only to units with an elderly or disabled member/);
+  assert.match(shelter, /the law took effect July 4, 2025/);
 });
 
 test("legacy and pre-record summaries read as full take-up, breakfast and lunch", () => {

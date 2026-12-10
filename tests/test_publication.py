@@ -42,6 +42,7 @@ from povcalc.pe_inputs import (
 REPO = Path(__file__).resolve().parent.parent
 OVERLAYS = REPO / "scripts" / "build_policyengine_overlays.py"
 ARTIFACTS = REPO / "scripts" / "build_all_artifacts.py"
+TAXSIM = REPO / "scripts" / "build_taxsim_overlays.py"
 COMMIT = "a" * 40
 OTHER_COMMIT = "b" * 40
 DIRTY_SHA = "d" * 64
@@ -67,6 +68,11 @@ def mod():
 @pytest.fixture(scope="module")
 def art():
     return load(ARTIFACTS, "artifacts_publication")
+
+
+@pytest.fixture(scope="module")
+def taxsim():
+    return load(TAXSIM, "taxsim_publication")
 
 
 def cps_keys(households: int = 4, persons: int = 2) -> pd.DataFrame:
@@ -940,23 +946,54 @@ def test_publish_takes_one_lock_when_staging_and_cache_share_a_root(
     assert not (root / ".overlay-writer.lock").exists()
 
 
+@pytest.mark.parametrize("location", ["configured", "alternate", "alias"])
 def test_preflight_verdict_in_cache_respects_writer_lock(
-    mod, cache, monkeypatch
+    mod, cache, monkeypatch, tmp_path, location
 ):
-    """D22: writing a verdict into the overlay cache is a writer too."""
-    root = cache["root"]
-    monkeypatch.setattr(mod, "OVERLAY_CACHE_DIR", root)
-    lock = root / ".overlay-writer.lock"
-    lock.write_text("another writer")
+    """D30: a verdict shares the lock of the cache that contains it."""
+    monkeypatch.setattr(mod, "OVERLAY_CACHE_DIR", cache["root"])
+    root = cache["root"] if location == "configured" else cache["out"]
+    verdict = root / "verdict.json"
+    if location == "alias":
+        reports = root / "reports"
+        reports.mkdir(parents=True)
+        alias = tmp_path / "alias"
+        alias.symlink_to(reports, target_is_directory=True)
+        verdict = alias / "verdict.json"
 
     def must_not_run(*args, **kwargs):
         raise AssertionError("a blocked preflight started work")
 
     monkeypatch.setattr(mod, "require_povcalc_origin", must_not_run)
-    verdict = root / "verdict.json"
-    with pytest.raises(SystemExit, match="locked by another writer"):
+    lock = root / ".overlay-writer.lock"
+    with mod.cache_writer_lock(root, "run"):
+        holder = lock.read_bytes()
+        with pytest.raises(SystemExit, match="locked by"):
+            mod.main(["preflight", "--year", "2024", "--out", str(verdict)])
+        assert lock.read_bytes() == holder
+    assert not verdict.exists()
+
+
+def test_preflight_releases_writer_lock_after_an_exception(
+    mod, cache, monkeypatch
+):
+    monkeypatch.setattr(mod, "OVERLAY_CACHE_DIR", cache["root"])
+    root = cache["out"]
+    reports = root / "reports"
+    reports.mkdir(parents=True)
+    (root / mod.STAGING_DIR).mkdir()
+    verdict = reports / "verdict.json"
+    lock = root / ".overlay-writer.lock"
+
+    def fail_preflight(args):
+        assert Path(args.out) == verdict.resolve()
+        assert json.loads(lock.read_text())["subcommand"] == "preflight"
+        raise RuntimeError("preflight failed")
+
+    monkeypatch.setattr(mod, "_preflight", fail_preflight)
+    with pytest.raises(RuntimeError, match="preflight failed"):
         mod.main(["preflight", "--year", "2024", "--out", str(verdict)])
-    assert lock.read_text() == "another writer"
+    assert not lock.exists()
     assert not verdict.exists()
 
 
@@ -977,6 +1014,46 @@ def test_writer_lock_is_released_after_an_exception(mod, cache, monkeypatch):
     assert not lock.exists()
     monkeypatch.setattr(mod, "load_cps_keys", lambda year: cache["keys"])
     mod.main(argv)
+    assert not lock.exists()
+
+
+def test_held_overlay_lock_blocks_taxsim_writer(
+    mod, taxsim, tmp_path, monkeypatch
+):
+    root = tmp_path / "overlays"
+    monkeypatch.setattr(taxsim, "OVERLAY_CACHE_DIR", root)
+    monkeypatch.setattr(sys, "argv", [str(TAXSIM), "2024"])
+
+    def must_not_build(year):
+        pytest.fail("a blocked TAXSIM writer started work")
+
+    monkeypatch.setattr(taxsim, "build_taxsim_year", must_not_build)
+    with mod.cache_writer_lock(root, "run"):
+        with pytest.raises(SystemExit, match="locked by.*run"):
+            taxsim.main()
+        assert (root / ".overlay-writer.lock").exists()
+        assert not (root / "taxsim_2024.csv.gz").exists()
+
+
+def test_taxsim_writer_releases_overlay_lock_after_write_error(
+    taxsim, tmp_path, monkeypatch
+):
+    root = tmp_path / "overlays"
+    lock = root / ".overlay-writer.lock"
+    monkeypatch.setattr(taxsim, "OVERLAY_CACHE_DIR", root)
+    monkeypatch.setattr(sys, "argv", [str(TAXSIM), "2024"])
+
+    def fail_write(path, **kwargs):
+        assert path.resolve() == root.resolve() / "taxsim_2024.csv.gz"
+        assert lock.is_file()
+        assert json.loads(lock.read_text())["subcommand"] == "taxsim"
+        raise OSError("interrupted TAXSIM write")
+
+    overlay = pd.DataFrame()
+    monkeypatch.setattr(overlay, "to_csv", fail_write)
+    monkeypatch.setattr(taxsim, "build_taxsim_year", lambda year: overlay)
+    with pytest.raises(OSError, match="interrupted TAXSIM write"):
+        taxsim.main()
     assert not lock.exists()
 
 
@@ -1873,6 +1950,30 @@ def test_the_record_publish_writes_passes_the_committed_record_check(
             build_record_state(mod, path)
 
 
+@pytest.mark.parametrize(
+    "old_version", [LEGACY_BUILD["version"], engine.PE_US_PIN]
+)
+def test_publish_preserves_the_parameter_snapshot_pin(mod, cache, old_version):
+    """D29: the parameter snapshot has its own PolicyEngine US pin."""
+    old = json.loads(cache["build"].read_text(encoding="utf-8"))
+    committed = json.loads(mod.PE_BUILD_OUT.read_text(encoding="utf-8"))
+    pin = {"parameter_pin": committed["parameter_pin"]}
+    mod.atomic_json({**old, "version": old_version, **pin}, cache["build"])
+    pin_entry = (
+        json.dumps(pin, indent=1).removeprefix("{\n").removesuffix("\n}")
+    )
+    pin_bytes = pin_entry.encode("utf-8")
+    assert pin_bytes in cache["build"].read_bytes()
+
+    stage_2024(mod, cache["out"], cache["keys"])
+    publish(mod, cache)
+    assert pin_bytes in cache["build"].read_bytes()
+    provenance = load(
+        REPO / "tests" / "test_pe_parameters.py", "pe_parameters_provenance"
+    )
+    provenance.assert_policy_json_provenance(cache["build"])
+
+
 def test_legacy_fallback_is_labelled_legacy(mod, art, cache):
     ov = load_cached_overlays(2024)
     pe = ov.policyengine
@@ -2576,9 +2677,14 @@ def synthetic_base_repo(web_record, tmp_path):
     web.mkdir(parents=True)
     app.parent.mkdir()
     app.write_text('const DATA_VERSION = "v5";\n')
-    years = (2024,)
+    years = web_record.CPS_YEARS
     for name in web_record.web_data_names(years):
-        (web / name).write_bytes(f"old {name}".encode())
+        if web_record.optional_web_data(name):
+            continue
+        data = f"old {name}".encode()
+        if name.endswith(".gz"):
+            data = gzip.compress(data, mtime=0)
+        (web / name).write_bytes(data)
     payload = {"microcosm": {"presets": {"example": {"rate": 1}}}}
     summary = web_record.update_web_data_record(
         payload, web, "v5", years=years
@@ -2654,8 +2760,9 @@ def test_version_bump_compares_against_git_base(
         assert filename in str(err.value)
 
 
-def test_base_without_record_uses_pin_and_base_version(
-    web_record, synthetic_base_repo
+@pytest.mark.parametrize("rewrite_pin", [False, True])
+def test_version_bump_compares_against_recordless_git_base(
+    web_record, synthetic_base_repo, monkeypatch, rewrite_pin
 ):
     root, web, app, _, summary, git = synthetic_base_repo
     record = summary.pop(web_record.WEB_DATA_KEY)
@@ -2676,9 +2783,28 @@ def test_base_without_record_uses_pin_and_base_version(
         "Legacy branch",
     )
     git("update-ref", "refs/remotes/origin/legacy", "HEAD")
-    assert web_record.base_web_data(
-        "origin/legacy", repo=root, legacy=record
-    ) == {"data_version": "v4", "sha256": record["sha256"]}
+
+    name = "admin_benchmarks_2024.json"
+    candidate_hashes = record["sha256"].copy()
+    if rewrite_pin:
+        changed = (web / name).read_bytes() + b"\n"
+        (web / name).write_bytes(changed)
+        candidate_hashes[name] = hashlib.sha256(changed).hexdigest()
+    # Change the pin in place so function defaults see the candidate's edit.
+    monkeypatch.setitem(web_record.LEGACY_WEB_DATA, "sha256", candidate_hashes)
+    monkeypatch.setitem(web_record.LEGACY_WEB_DATA, "data_version", "v4")
+    monkeypatch.setattr(web_record, "WEB_DATA_DIR", web)
+    web_record.check_web_data_record(summary, web, "v4")
+
+    base = web_record.base_web_data("origin/legacy", repo=root)
+    candidate = web_record.comparison_web_data(summary, "v4")
+    if rewrite_pin:
+        with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
+            web_record.require_data_version_bump(candidate, base)
+        assert name in str(err.value)
+    else:
+        web_record.require_data_version_bump(candidate, base)
+    assert base == {"data_version": "v4", "sha256": record["sha256"]}
     with pytest.raises(
         web_record.BaseWebDataUnavailable, match="origin/missing"
     ):

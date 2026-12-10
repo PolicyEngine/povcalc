@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -358,7 +359,7 @@ def test_disclosures_cover_the_d9_list():
     assert "state supplement" in DISCLOSURES["ssi_federal_only"]
     # PolicyEngine US 11cdb89204b: with no housing or utility inputs, the
     # SNAP utility allowance is the standard one in always-SUA states only,
-    # and from July 4, 2025 only with an elderly or disabled member.
+    # and from August 2025 only with an elderly or disabled member.
     shelter = DISCLOSURES["snap_shelter_utilities_only"]
     assert "rent" in shelter and "utility" in shelter
     assert "deductions.utility.always_standard" in shelter
@@ -441,6 +442,21 @@ def test_web_snap_shelter_text_follows_the_overlays():
     ):
         assert phrase in published and phrase in shelter, phrase
     assert "always grant it" in legacy and "elderly" not in legacy
+
+
+def test_web_snap_shelter_uses_disclosed_model_month():
+    disclosure = DISCLOSURES["snap_shelter_utilities_only"]
+    model_month = re.search(
+        r"([A-Z][a-z]+ \d{4}) is the first full model month", disclosure
+    )
+    assert model_month is not None
+    path = REPO / "web" / "src" / "lib" / "peOverlay.js"
+    published = re.search(
+        r'const PUBLISHED_SHELTER =\s*"([^"]+)"',
+        path.read_text(encoding="utf-8"),
+    )
+    assert published is not None
+    assert f"from {model_month[1]}, only to units" in published[1]
 
 
 def test_transfer_checks_record_participation_and_disclosures(mod):

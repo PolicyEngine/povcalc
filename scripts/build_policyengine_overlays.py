@@ -136,9 +136,10 @@ verdict that fails unless the outputs match person by person.
 
 Publication is bound to a complete, verified run:
 
-- One writer. Each cache has an exclusive writer lock while a run, merge
-  or publish is in progress (publish locks both staging and destination
-  roots if they differ). A second writer stops and names the lock holder.
+- One writer. Each cache has an exclusive writer lock while a run, merge,
+  publish, preflight or TAXSIM build writes to it. Publish locks both staging
+  and destination roots if they differ. A second writer stops and names
+  the lock holder.
   If a crash leaves a stale lock, remove it by hand only after confirming
   that its holder has stopped.
 - Checkout. The script puts its own checkout first on sys.path
@@ -235,13 +236,12 @@ import os
 import re
 import secrets
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import time
 import zipfile
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
@@ -283,6 +283,10 @@ from povcalc.engine import (  # noqa: E402
     check_published_set,
     expected_pe_overlays,
     pe_overlay_filename,
+)
+from povcalc.overlay_lock import (  # noqa: E402
+    CACHE_LOCK_NAME,
+    cache_writer_lock,
 )
 from povcalc.pe_diagnostics import (  # noqa: E402
     DISCLOSURES,
@@ -335,7 +339,6 @@ PE_DISTRIBUTIONS = {
     "policyengine_core": ("policyengine-core", PE_CORE_PIN),
 }
 STAGING_DIR = "staging"
-CACHE_LOCK_NAME = ".overlay-writer.lock"
 SIDECAR_SCHEMA = 2
 MANIFEST_SCHEMA = 2
 # The povcalc folders whose uncommitted changes would make a run's code
@@ -347,6 +350,7 @@ POVCALC_MODULES = (
     "povcalc",
     "povcalc.asec",
     "povcalc.engine",
+    "povcalc.overlay_lock",
     "povcalc.pe_diagnostics",
     "povcalc.pe_inputs",
 )
@@ -490,26 +494,28 @@ def same_commit(a: str | None, b: str | None) -> bool:
 
 
 def merge_recorded_build(prov: dict, path: Path = PE_BUILD_OUT) -> dict:
-    """Keep hand-recorded build fields while the run uses the same build.
+    """Keep the parameter pin and any fields for the same overlay build.
 
     ``policyengine_us_build.json`` also holds fields this script cannot detect
     (base release, upstream commits, PyPI publish record and listing check,
     note). They describe one version and commit, so drop them when either
     changes. Commits match by abbreviation prefix (``same_commit``); two
     PyPI installs of the same version count as the same build.
+    ``parameter_pin`` describes the packaged parameter snapshot and survives
+    changes to the overlay build.
     """
     try:
         old = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return prov
-    if old.get("version") != prov.get("version"):
-        return prov
-    if (old.get("commit") or prov.get("commit")) and not same_commit(
-        old.get("commit"), prov.get("commit")
+    old_commit, new_commit = old.get("commit"), prov.get("commit")
+    merged = dict(prov)
+    if old.get("version") == prov.get("version") and (
+        not (old_commit or new_commit) or same_commit(old_commit, new_commit)
     ):
-        return prov
-    merged = dict(old)
-    merged.update(prov)
+        merged = {**old, **prov}
+    if "parameter_pin" in old:
+        merged["parameter_pin"] = old["parameter_pin"]
     return merged
 
 
@@ -1584,41 +1590,6 @@ def kinds_for(part: str, year: int, takeup: str = "reported") -> List[str]:
 
 
 # --- staging, merge and publish ---------------------------------------------
-
-
-@contextmanager
-def cache_writer_lock(cache: Path, subcommand: str):
-    """Hold one exclusive writer lock until the command exits."""
-    cache = Path(cache)
-    cache.mkdir(parents=True, exist_ok=True)
-    lock = cache / CACHE_LOCK_NAME
-    holder = {
-        "pid": os.getpid(),
-        "host": socket.gethostname(),
-        "subcommand": subcommand,
-        "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    }
-    try:
-        fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-    except FileExistsError:
-        try:
-            with lock.open(encoding="utf-8", errors="replace") as f:
-                current = f.read(4096).strip()
-        except OSError:
-            current = ""
-        raise SystemExit(
-            f"Overlay cache {cache} is locked by "
-            f"{current or 'a writer whose holder details are unavailable'}. "
-            f"If the lock is stale, confirm that its holder has stopped "
-            f"and remove {lock} by hand before retrying."
-        ) from None
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(holder, f)
-            f.write("\n")
-        yield
-    finally:
-        lock.unlink()
 
 
 OVERLAY_KEY = ("PH_SEQ", "P_SEQ")
@@ -2812,12 +2783,26 @@ def run_preflight(
 
 
 def cmd_preflight(args) -> None:
-    """Lock the overlay cache if the verdict is written into it."""
-    cache = OVERLAY_CACHE_DIR.resolve()
-    if Path(args.out).resolve().is_relative_to(cache):
-        with cache_writer_lock(cache, "preflight"):
-            _preflight(args)
-    else:
+    """Lock the cache that contains the resolved verdict path."""
+    out = Path(args.out).resolve()
+    configured = OVERLAY_CACHE_DIR.resolve()
+    # A nested verdict belongs to its closest cache. For a standalone
+    # verdict, use its parent as the writer lock root.
+    cache = next(
+        (
+            parent
+            for parent in out.parents
+            if parent == configured
+            or (parent / CACHE_LOCK_NAME).exists()
+            or (parent / STAGING_DIR).is_dir()
+            or (parent / PE_OVERLAY_SETS_DIR).is_dir()
+            or any(parent.glob("policyengine_*.csv.gz"))
+            or any(parent.glob("taxsim_*.csv.gz"))
+        ),
+        out.parent,
+    )
+    args.out = str(out)
+    with cache_writer_lock(cache, "preflight"):
         _preflight(args)
 
 

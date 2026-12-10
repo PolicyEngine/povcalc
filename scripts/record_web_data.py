@@ -222,24 +222,23 @@ class BaseWebDataUnavailable(ValueError):
 def comparison_web_data(
     summary: Mapping,
     data_version: str,
-    legacy: Mapping = LEGACY_WEB_DATA,
 ) -> dict:
-    """Read a branch's hashes for comparison against another branch.
+    """Read the candidate's hashes for comparison against the base branch.
 
-    Legacy summaries have no file hash record, so use the legacy pin for
-    companion files and the summary's own canonical content digest.
-    The candidate's record must also be checked against its actual files
-    with check_web_data_record.
+    Hash the candidate's files when the summary has no record. Check an
+    existing candidate record against its files with check_web_data_record.
     """
-    digest = summary_sha256(summary)
     if WEB_DATA_KEY not in summary:
-        hashes = {**legacy["sha256"], "summary.json": digest}
+        hashes = web_data_record(
+            WEB_DATA_DIR, data_version, summary=summary
+        )["sha256"]
     else:
         recorded = summary[WEB_DATA_KEY]
         if (
             not isinstance(recorded, Mapping)
             or not isinstance(recorded.get("sha256"), Mapping)
-            or recorded["sha256"].get("summary.json") != digest
+            or recorded["sha256"].get("summary.json")
+            != summary_sha256(summary)
             or recorded.get("data_version") != data_version
         ):
             raise ValueError(
@@ -256,15 +255,14 @@ def base_web_data(
     base_ref: str,
     *,
     repo: Path = REPO,
-    legacy: Mapping = LEGACY_WEB_DATA,
 ) -> dict:
-    """Read the target branch's summary and App.jsx from git, not disk."""
+    """Read the base's record or hash its covered files from git."""
 
-    def read(rel: str) -> bytes:
+    def read(rel: str, *git_args: str) -> bytes:
         ref_path = f"{base_ref}:{rel}"
         try:
             done = subprocess.run(
-                ["git", "-C", str(repo), "show", ref_path],
+                ["git", "-C", str(repo), *git_args, ref_path],
                 capture_output=True,
             )
         except OSError as err:
@@ -277,9 +275,39 @@ def base_web_data(
             )
         return done.stdout
 
-    summary = json.loads(read("web/public/data/summary.json"))
-    version = read_data_version(read("web/src/App.jsx").decode("utf-8"))
-    return comparison_web_data(summary, version, legacy)
+    def hash_blob(rel: str) -> str:
+        ref_path = f"{base_ref}:{rel}"
+        try:
+            with subprocess.Popen(
+                ["git", "-C", str(repo), "show", ref_path],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            ) as proc:
+                digest = hashlib.file_digest(proc.stdout, "sha256")
+                if proc.wait():
+                    raise BaseWebDataUnavailable(f"Cannot read {ref_path}.")
+        except OSError as err:
+            raise BaseWebDataUnavailable(
+                f"Cannot read {ref_path}: {err}"
+            ) from err
+        return digest.hexdigest()
+
+    data_dir = "web/public/data"
+    summary = json.loads(read(f"{data_dir}/summary.json", "show"))
+    version = read_data_version(
+        read("web/src/App.jsx", "show").decode("utf-8")
+    )
+    if WEB_DATA_KEY in summary:
+        return comparison_web_data(summary, version)
+
+    present = set(read(data_dir, "ls-tree", "--name-only", "-z").split(b"\0"))
+    hashes = {"summary.json": summary_sha256(summary)}
+    for name in web_data_names():
+        if name.encode("utf-8") in present:
+            hashes[name] = hash_blob(f"{data_dir}/{name}")
+        elif optional_web_data(name):
+            hashes[name] = None
+    return {"data_version": version, "sha256": hashes}
 
 
 def data_versions_in_log(text: str) -> Dict[str, List[str]]:
