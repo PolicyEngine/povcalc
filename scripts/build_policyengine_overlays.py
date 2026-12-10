@@ -136,6 +136,11 @@ verdict that fails unless the outputs match person by person.
 
 Publication is bound to a complete, verified run:
 
+- One writer. Each cache has an exclusive writer lock while a run, merge
+  or publish is in progress (publish locks both staging and destination
+  roots if they differ). A second writer stops and names the lock holder.
+  If a crash leaves a stale lock, remove it by hand only after confirming
+  that its holder has stopped.
 - Checkout. The script puts its own checkout first on sys.path
   (``put_checkout_first``) before importing povcalc, and ``check``,
   ``run`` and ``preflight`` stop unless every povcalc module it imported
@@ -230,11 +235,13 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 import zipfile
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
@@ -328,6 +335,7 @@ PE_DISTRIBUTIONS = {
     "policyengine_core": ("policyengine-core", PE_CORE_PIN),
 }
 STAGING_DIR = "staging"
+CACHE_LOCK_NAME = ".overlay-writer.lock"
 SIDECAR_SCHEMA = 2
 MANIFEST_SCHEMA = 2
 # The povcalc folders whose uncommitted changes would make a run's code
@@ -1538,6 +1546,41 @@ def kinds_for(part: str, year: int, takeup: str = "reported") -> List[str]:
 # --- staging, merge and publish ---------------------------------------------
 
 
+@contextmanager
+def cache_writer_lock(cache: Path, subcommand: str):
+    """Hold one exclusive writer lock until the command exits."""
+    cache = Path(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+    lock = cache / CACHE_LOCK_NAME
+    holder = {
+        "pid": os.getpid(),
+        "host": socket.gethostname(),
+        "subcommand": subcommand,
+        "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }
+    try:
+        fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        try:
+            with lock.open(encoding="utf-8", errors="replace") as f:
+                current = f.read(4096).strip()
+        except OSError:
+            current = ""
+        raise SystemExit(
+            f"Overlay cache {cache} is locked by "
+            f"{current or 'a writer whose holder details are unavailable'}. "
+            f"If the lock is stale, confirm that its holder has stopped "
+            f"and remove {lock} by hand before retrying."
+        ) from None
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(holder, f)
+            f.write("\n")
+        yield
+    finally:
+        lock.unlink()
+
+
 OVERLAY_KEY = ("PH_SEQ", "P_SEQ")
 
 
@@ -2006,6 +2049,11 @@ def collect_merged(
             raise ValueError(f"{stem}: {csv} does not match its SHA-256")
         check_selected_chunks(folder, stem, sidecar)
         found[csv.name] = (folder, sidecar)
+    unused = set(run_ids) - {folder.name for folder, _ in found.values()}
+    if unused:
+        raise SystemExit(
+            f"No expected merged staging runs match --run-id {sorted(unused)}"
+        )
     return found
 
 
@@ -2132,6 +2180,27 @@ def publish_set(
     allow_dirty: bool = False,
     build_path: Path = PE_BUILD_OUT,
     now: Optional[datetime.datetime] = None,
+) -> Path:
+    """Lock the staging and published roots through the pointer update."""
+    # Deduplicate roots (including aliases) when staging and publishing
+    # use the same cache. ExitStack releases any earlier locks even when
+    # acquisition of a later one fails.
+    with ExitStack() as locks:
+        for root in sorted({Path(out).resolve(), Path(cache).resolve()}):
+            locks.enter_context(cache_writer_lock(root, "publish"))
+        return _publish_set(
+            out, cache, expected, run_ids, allow_dirty, build_path, now
+        )
+
+
+def _publish_set(
+    out: Path,
+    cache: Path,
+    expected: Optional[Iterable[Tuple[int, str, str]]],
+    run_ids: Optional[Iterable[str]],
+    allow_dirty: bool,
+    build_path: Path,
+    now: Optional[datetime.datetime],
 ) -> Path:
     """Publish the merged overlays as a fresh set and point CURRENT at it.
 
@@ -2372,6 +2441,12 @@ def cmd_check(args) -> None:
 
 
 def cmd_run(args) -> None:
+    """Hold the cache lock throughout a whole run or retry."""
+    with cache_writer_lock(Path(args.out_dir), "run"):
+        _run(args)
+
+
+def _run(args) -> None:
     """Simulate one year (or chunk) and stage each kind under its run id.
 
     Stops before simulating unless povcalc comes from this checkout
@@ -2446,6 +2521,12 @@ def cmd_run(args) -> None:
 
 
 def cmd_merge(args) -> None:
+    """Hold the cache lock from chunk selection through the merged write."""
+    with cache_writer_lock(Path(args.out_dir), "merge"):
+        _merge(args)
+
+
+def _merge(args) -> None:
     """Validate a staged run's chunks and write the merged overlay.
 
     Stops, as ``run`` does, when the year and take-up mode have no overlay
@@ -2661,6 +2742,16 @@ def run_preflight(
 
 
 def cmd_preflight(args) -> None:
+    """Lock the overlay cache if the verdict is written into it."""
+    cache = OVERLAY_CACHE_DIR.resolve()
+    if Path(args.out).resolve().is_relative_to(cache):
+        with cache_writer_lock(cache, "preflight"):
+            _preflight(args)
+    else:
+        _preflight(args)
+
+
+def _preflight(args) -> None:
     """Gate a full rerun on chunked runs matching a whole run.
 
     Needs PolicyEngine US. Runs twelve small simulations (a tax and a

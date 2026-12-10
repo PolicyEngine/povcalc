@@ -14,9 +14,10 @@ installing anything.
 
 The legacy summary has no record. Its exact shipped file hashes are pinned
 here so CI can reject even a partly installed bundle or a gzip header change.
-The summary cannot hash itself. Microcosm bundles are currently optional:
-the browser handles a missing file and the record explicitly lists its
-hash as null. Adding or removing one counts as a change.
+The summary's digest covers its canonical JSON excluding the record.
+Microcosm bundles are currently optional: the browser handles a missing
+file and the record explicitly lists its hash as null. Adding or removing
+one counts as a change.
 """
 
 from __future__ import annotations
@@ -48,9 +49,10 @@ DATA_VERSION_DIFF_LINE = re.compile(
     r'^[+-]\s*const DATA_VERSION = "([^"\n]+)";\s*$'
 )
 
-# Exact shipped bytes at fe844d7, before summary.json held a record.
+# Exact shipped bytes at main 1b0c83c, before summary.json held a record.
+# For summary.json, hash canonical content instead of file formatting.
 LEGACY_WEB_DATA = {
-    "data_version": "2026-12-09-v3",
+    "data_version": "2026-12-09-v4",
     "sha256": {
         "units_2018.json.gz": "03d67afa2fb80e9d071e097ead8901a9cad248434affd277bce3d56db0914743",
         "units_2019.json.gz": "d2a98bdbfe72cce99080a4c3acc8794990ca099bd964727bad74c580bf2899e4",
@@ -63,7 +65,8 @@ LEGACY_WEB_DATA = {
         "units_microcosm_2024.json.gz": None,
         "units_microcosm_2025.json.gz": None,
         "reference.json": "a52dc8ef07fba13e5ddcb7602a9b6bc0f7b0dd7cba1918929008a1509be3b35e",
-        "admin_benchmarks_2024.json": "ece8cb052898e0f6be3e777009d4812556086793ffa50e2774dd38a36cc4320b",
+        "admin_benchmarks_2024.json": "c754ca12229b2ce5b24f7430dcf9b2a5f6aa6cc4f0a4cf6f85493c65c36a0f4c",
+        "summary.json": "1b5d4304d4f3355049c334c60c69da847b992544bacc1c9a21cf6ab2b150885a",
     },
 }
 
@@ -72,6 +75,20 @@ def file_sha256(path: Path) -> str:
     """Hash a covered file without loading it into memory."""
     with Path(path).open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def summary_sha256(summary: Mapping) -> str:
+    """Hash canonical JSON content, leaving out the record itself."""
+    # Normalize JSON object keys before sorting. The builder can supply
+    # numeric keys; JSON serialization turns them into strings.
+    content = json.loads(
+        json.dumps({k: v for k, v in summary.items() if k != WEB_DATA_KEY})
+    )
+    digest = hashlib.sha256()
+    encoder = json.JSONEncoder(sort_keys=True, separators=(",", ":"))
+    for chunk in encoder.iterencode(content):
+        digest.update(chunk.encode("utf-8"))
+    return digest.hexdigest()
 
 
 def validate_data_version(version: str) -> str:
@@ -168,9 +185,11 @@ def committed_web_data(
     App.jsx version. A Microcosm file may be absent; record null for it.
     """
     rel = WEB_DATA_DIR.relative_to(REPO).as_posix()
-    summary = read_committed(f"{rel}/summary.json")
-    if summary is not None:
-        record = json.loads(summary.decode("utf-8")).get(WEB_DATA_KEY)
+    summary_bytes = read_committed(f"{rel}/summary.json")
+    summary = None
+    if summary_bytes is not None:
+        summary = json.loads(summary_bytes)
+        record = summary.get(WEB_DATA_KEY)
         if record is not None:
             return record
     app = read_committed(APP_JSX.relative_to(REPO).as_posix())
@@ -186,10 +205,79 @@ def committed_web_data(
             digest = None if data is None else hashlib.sha256(data).hexdigest()
         if digest is not None or optional_web_data(name):
             digests[name] = digest
+    if summary is not None:
+        digests["summary.json"] = summary_sha256(summary)
     return {
         "data_version": read_data_version(app.decode("utf-8")),
         "sha256": digests,
     }
+
+
+class BaseWebDataUnavailable(ValueError):
+    """Git cannot read the base branch's web data metadata."""
+
+
+def comparison_web_data(
+    summary: Mapping,
+    data_version: str,
+    legacy: Mapping = LEGACY_WEB_DATA,
+) -> dict:
+    """Read a branch's hashes for comparison against another branch.
+
+    Legacy summaries have no file hash record, so use the legacy pin for
+    companion files and the summary's own canonical content digest.
+    The candidate's record must also be checked against its actual files
+    with check_web_data_record.
+    """
+    digest = summary_sha256(summary)
+    if WEB_DATA_KEY not in summary:
+        hashes = {**legacy["sha256"], "summary.json": digest}
+    else:
+        recorded = summary[WEB_DATA_KEY]
+        if (
+            not isinstance(recorded, Mapping)
+            or not isinstance(recorded.get("sha256"), Mapping)
+            or recorded["sha256"].get("summary.json") != digest
+            or recorded.get("data_version") != data_version
+        ):
+            raise ValueError(
+                f"Invalid summary.json {WEB_DATA_KEY}. Run {RECORD_COMMAND}."
+            )
+        hashes = recorded["sha256"]
+    return {
+        "data_version": validate_data_version(data_version),
+        "sha256": hashes,
+    }
+
+
+def base_web_data(
+    base_ref: str,
+    *,
+    repo: Path = REPO,
+    legacy: Mapping = LEGACY_WEB_DATA,
+) -> dict:
+    """Read the target branch's summary and App.jsx from git, not disk."""
+
+    def read(rel: str) -> bytes:
+        ref_path = f"{base_ref}:{rel}"
+        try:
+            done = subprocess.run(
+                ["git", "-C", str(repo), "show", ref_path],
+                capture_output=True,
+            )
+        except OSError as err:
+            raise BaseWebDataUnavailable(
+                f"Cannot read {ref_path}: {err}"
+            ) from err
+        if done.returncode:
+            raise BaseWebDataUnavailable(
+                f"Cannot read {ref_path}. Fetch the base branch and retry."
+            )
+        return done.stdout
+
+    summary = json.loads(read("web/public/data/summary.json"))
+    version = read_data_version(read("web/src/App.jsx").decode("utf-8"))
+    return comparison_web_data(summary, version, legacy)
 
 
 def data_versions_in_log(text: str) -> Dict[str, List[str]]:
@@ -318,12 +406,13 @@ def web_data_record(
     web_data_dir: Path,
     data_version: str,
     *,
+    summary: Mapping,
     staged_files: Optional[Mapping[str, Path]] = None,
     staged_texts: Optional[Mapping[str, str]] = None,
     years: Sequence[int] = CPS_YEARS,
     allow_missing: bool = False,
 ) -> dict:
-    """Hash installed files, preferring staged replacements where supplied."""
+    """Hash installed files and the supplied summary's canonical content."""
     validate_data_version(data_version)
     staged_files = staged_files or {}
     staged_texts = staged_texts or {}
@@ -344,6 +433,7 @@ def web_data_record(
                     f"Missing web data file {name}. Run {RECORD_COMMAND}."
                 )
         digests[name] = digest
+    digests["summary.json"] = summary_sha256(summary)
     return {
         "data_version": data_version,
         "data_version_source": APP_JSX.relative_to(REPO).as_posix(),
@@ -372,7 +462,9 @@ def check_web_data_record(
     legacy: Mapping = LEGACY_WEB_DATA,
 ) -> None:
     """Check actual web data bytes against the summary record or legacy pin."""
-    actual = web_data_record(web_data_dir, data_version, years=years)
+    actual = web_data_record(
+        web_data_dir, data_version, summary=summary, years=years
+    )
     if WEB_DATA_KEY not in summary:
         changed = changed_files(actual["sha256"], legacy["sha256"])
         if changed:
@@ -425,6 +517,7 @@ def update_web_data_record(
     record = web_data_record(
         web_data_dir,
         data_version,
+        summary=payload,
         staged_files=staged_files,
         staged_texts=staged_texts,
         years=years,

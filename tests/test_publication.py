@@ -828,6 +828,158 @@ def test_merge_refuses_a_missing_row(mod, tmp_path):
 # --- publish and load --------------------------------------------------------
 
 
+def test_held_writer_lock_blocks_retry_and_merge(mod, cache, monkeypatch):
+    """D22: neither command can start work if another writer owns the cache."""
+    out = cache["out"]
+    stage_2024(mod, out, cache["keys"])
+    lock = out / ".overlay-writer.lock"
+    holder = {
+        "pid": 4321,
+        "host": "fixture-host",
+        "subcommand": "publish",
+        "started_at": START.isoformat(),
+    }
+    lock.write_text(json.dumps(holder))
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("a blocked writer started work")
+
+    monkeypatch.setattr(mod, "require_povcalc_origin", must_not_run)
+    monkeypatch.setattr(mod, "load_cps_keys", must_not_run)
+    for command, flags in (
+        ("run", ["--chunk", "1/2"]),
+        ("merge", ["--chunks", "2"]),
+    ):
+        with pytest.raises(SystemExit, match="locked by") as caught:
+            mod.main(
+                [command, "--year", "2024", "--out-dir", str(out), *flags]
+            )
+        message = str(caught.value)
+        assert "4321" in message and "fixture-host" in message
+        assert "publish" in message and START.isoformat() in message
+        assert str(lock) in message and "remove" in message
+        assert json.loads(lock.read_text()) == holder
+
+
+@pytest.mark.parametrize("held_root", ["out", "root"])
+def test_held_writer_lock_blocks_publish(mod, cache, held_root):
+    """D22: publish needs both its staging and destination roots locked."""
+    stage_2024(mod, cache["out"], cache["keys"])
+    lock = cache[held_root] / ".overlay-writer.lock"
+    holder = {
+        "pid": 4321,
+        "host": "fixture-host",
+        "subcommand": "run",
+        "started_at": START.isoformat(),
+    }
+    lock.write_text(json.dumps(holder))
+    with pytest.raises(SystemExit, match="locked by.*fixture-host"):
+        publish(mod, cache)
+    assert json.loads(lock.read_text()) == holder
+    other = "out" if held_root == "root" else "root"
+    assert not (cache[other] / lock.name).exists()
+    assert not (cache["root"] / "CURRENT").exists()
+
+
+def test_publish_holds_both_locks_through_the_pointer_update(
+    mod, cache, monkeypatch
+):
+    """D22: a retry cannot supersede the selected merge during publish."""
+    stage_2024(mod, cache["out"], cache["keys"])
+    real_write_pointer = mod.write_pointer
+    locks = [cache[key] / ".overlay-writer.lock" for key in ("out", "root")]
+
+    def write_pointer(*args, **kwargs):
+        for lock in locks:
+            holder = json.loads(lock.read_text())
+            assert holder["pid"] == os.getpid()
+            assert holder["host"]
+            assert holder["subcommand"] == "publish"
+            datetime.datetime.fromisoformat(holder["started_at"])
+        with pytest.raises(SystemExit, match="locked by"):
+            mod.main(
+                [
+                    "run",
+                    "--year",
+                    "2024",
+                    "--chunk",
+                    "1/2",
+                    "--out-dir",
+                    str(cache["out"]),
+                ]
+            )
+        return real_write_pointer(*args, **kwargs)
+
+    monkeypatch.setattr(mod, "write_pointer", write_pointer)
+    final = publish(mod, cache)
+    assert (cache["root"] / "CURRENT").read_text().strip() == final.name
+    assert all(not lock.exists() for lock in locks)
+
+
+def test_publish_takes_one_lock_when_staging_and_cache_share_a_root(
+    mod, cache, monkeypatch
+):
+    """D22: the usual layout has staging and published sets side by side."""
+    root = cache["root"]
+    stage_2024(mod, root, cache["keys"])
+    real_write_pointer = mod.write_pointer
+
+    def write_pointer(*args, **kwargs):
+        assert (root / ".overlay-writer.lock").is_file()
+        return real_write_pointer(*args, **kwargs)
+
+    monkeypatch.setattr(mod, "write_pointer", write_pointer)
+    final = mod.publish_set(
+        root,
+        root,
+        expected=EXPECTED_2024,
+        build_path=cache["build"],
+        now=START,
+    )
+    assert (root / "CURRENT").read_text().strip() == final.name
+    assert not (root / ".overlay-writer.lock").exists()
+
+
+def test_preflight_verdict_in_cache_respects_writer_lock(
+    mod, cache, monkeypatch
+):
+    """D22: writing a verdict into the overlay cache is a writer too."""
+    root = cache["root"]
+    monkeypatch.setattr(mod, "OVERLAY_CACHE_DIR", root)
+    lock = root / ".overlay-writer.lock"
+    lock.write_text("another writer")
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("a blocked preflight started work")
+
+    monkeypatch.setattr(mod, "require_povcalc_origin", must_not_run)
+    verdict = root / "verdict.json"
+    with pytest.raises(SystemExit, match="locked by another writer"):
+        mod.main(["preflight", "--year", "2024", "--out", str(verdict)])
+    assert lock.read_text() == "another writer"
+    assert not verdict.exists()
+
+
+def test_writer_lock_is_released_after_an_exception(mod, cache, monkeypatch):
+    """D22: an interrupted command does not leave a lock behind."""
+    out = cache["out"]
+    stage_2024(mod, out, cache["keys"])
+    lock = out / ".overlay-writer.lock"
+
+    def interrupted(year):
+        assert json.loads(lock.read_text())["subcommand"] == "merge"
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(mod, "load_cps_keys", interrupted)
+    argv = ["merge", "--year", "2024", "--chunks", "2", "--out-dir", str(out)]
+    with pytest.raises(KeyboardInterrupt):
+        mod.main(argv)
+    assert not lock.exists()
+    monkeypatch.setattr(mod, "load_cps_keys", lambda year: cache["keys"])
+    mod.main(argv)
+    assert not lock.exists()
+
+
 def test_publish_flips_the_pointer_atomically_and_load_reads_through_it(
     mod, cache, monkeypatch
 ):
@@ -984,6 +1136,40 @@ def test_publish_does_not_fall_back_to_an_unselected_run(mod, cache):
     # Selecting all the actual merged runs still works.
     run_ids[0] = mod.run_id(binding(mod))
     final = publish(mod, cache, run_ids=run_ids)
+    assert (cache["root"] / "CURRENT").read_text().strip() == final.name
+
+
+def test_publish_rejects_an_extra_unknown_run_id(mod, cache):
+    """D25: every explicit ID must match, even with all nine valid IDs."""
+    expected = [
+        (year, "tax", "reported") for year in mod.PE_TAX_OVERLAY_YEARS
+    ] + [
+        (year, "transfer", mode)
+        for year in mod.PE_TRANSFER_OVERLAY_YEARS
+        for mode in ("reported", "full")
+    ]
+    run_ids = []
+    for year, kind, mode in expected:
+        bind = binding(mod, year, kind, mode)
+        stage_and_merge(mod, cache["out"], bind, cache["keys"])
+        run_ids.append(mod.run_id(bind))
+    assert len(run_ids) == 9
+    unknown = "deadbeefdeadbeef"
+
+    def publish_ids(ids):
+        return mod.publish_set(
+            cache["out"],
+            cache["root"],
+            expected=expected,
+            run_ids=ids,
+            build_path=cache["build"],
+            now=START,
+        )
+
+    with pytest.raises(SystemExit, match=f"--run-id.*{unknown}"):
+        publish_ids([*run_ids, unknown])
+    assert not (cache["root"] / "CURRENT").exists()
+    final = publish_ids(run_ids)
     assert (cache["root"] / "CURRENT").read_text().strip() == final.name
 
 
@@ -2223,7 +2409,7 @@ def test_unpublished_runs_never_write_the_published_paths(
     assert "build/unpublished/" in seen["publication"]["note"]
 
 
-# --- Web data record and DATA_VERSION (D12, D19-D21) -------------------------
+# --- Web data record and DATA_VERSION (D12, D19-D27) -------------------------
 
 
 WEB_DATA = REPO / "web" / "public" / "data"
@@ -2288,6 +2474,13 @@ def check_writer_records_every_web_file(art, web_record, tmp_path) -> None:
         "reference.json": hashlib.sha256(
             by_target[web / "reference.json"].encode("utf-8")
         ).hexdigest(),
+        "summary.json": hashlib.sha256(
+            json.dumps(
+                {"generated_by": "test", "presets": {"2024": {}}},
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest(),
         **{
             name: hashlib.sha256((web / name).read_bytes()).hexdigest()
             for name in (
@@ -2300,7 +2493,13 @@ def check_writer_records_every_web_file(art, web_record, tmp_path) -> None:
     # What install_outputs puts in place has the recorded bytes.
     art.install_outputs(moves, texts)
     for name, digest in record["sha256"].items():
-        assert web_record.file_sha256(web / name) == digest
+        if name == "summary.json":
+            assert (
+                web_record.summary_sha256(json.loads((web / name).read_text()))
+                == digest
+            )
+        else:
+            assert web_record.file_sha256(web / name) == digest
 
 
 def test_build_all_artifacts_records_every_web_file_and_data_version(
@@ -2317,6 +2516,39 @@ def test_committed_web_data_matches_the_summary_record(web_record):
     )
 
 
+def test_legacy_pin_matches_committed_web_data(web_record):
+    """The legacy pin matches the exact committed files."""
+    summary = json.loads(
+        web_record.git_head_bytes("web/public/data/summary.json")
+    )
+    if web_record.WEB_DATA_KEY in summary:
+        return
+    assert (
+        web_record.committed_web_data(web_record.web_data_names())["sha256"]
+        == web_record.LEGACY_WEB_DATA["sha256"]
+    )
+
+
+def read_base_web_data_for_ci(web_record, **kwargs):
+    base_ref = f"origin/{os.environ.get('GITHUB_BASE_REF') or 'main'}"
+    try:
+        return web_record.base_web_data(base_ref, **kwargs)
+    except web_record.BaseWebDataUnavailable as err:
+        if "CI" in os.environ:
+            pytest.fail(str(err))
+        pytest.skip(str(err))
+
+
+def test_committed_web_data_has_version_bump_against_base(web_record):
+    """A self-consistent record cannot excuse a stale base-branch version."""
+    base = read_base_web_data_for_ci(web_record)
+    summary = json.loads((WEB_DATA / "summary.json").read_text("utf-8"))
+    candidate = web_record.comparison_web_data(
+        summary, web_record.read_data_version()
+    )
+    web_record.require_data_version_bump(candidate, base)
+
+
 @pytest.fixture
 def synthetic_legacy(web_record, tmp_path):
     """Legacy bytes with absent, optional Microcosm bundles."""
@@ -2329,7 +2561,182 @@ def synthetic_legacy(web_record, tmp_path):
             data = f"legacy {name}".encode()
             (tmp_path / name).write_bytes(data)
             hashes[name] = hashlib.sha256(data).hexdigest()
+    hashes["summary.json"] = hashlib.sha256(b"{}").hexdigest()
     return {"data_version": "v3", "sha256": hashes}
+
+
+@pytest.fixture
+def synthetic_base_repo(web_record, tmp_path):
+    """A released full record at an actual origin/main ref."""
+    import subprocess
+
+    root = tmp_path / "repo"
+    web = root / "web" / "public" / "data"
+    app = root / "web" / "src" / "App.jsx"
+    web.mkdir(parents=True)
+    app.parent.mkdir()
+    app.write_text('const DATA_VERSION = "v5";\n')
+    years = (2024,)
+    for name in web_record.web_data_names(years):
+        (web / name).write_bytes(f"old {name}".encode())
+    payload = {"microcosm": {"presets": {"example": {"rate": 1}}}}
+    summary = web_record.update_web_data_record(
+        payload, web, "v5", years=years
+    )
+    (web / "summary.json").write_text(json.dumps(summary))
+
+    def git(*args):
+        subprocess.run(
+            ["git", "-C", str(root), *args],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    git("add", ".")
+    git(
+        "-c",
+        "user.name=Povcalc tests",
+        "-c",
+        "user.email=povcalc-test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "-qm",
+        "Released version",
+    )
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    return root, web, app, years, summary, git
+
+
+@pytest.mark.parametrize(
+    "change, bump, passes",
+    [
+        ("benchmark", False, False),
+        ("benchmark", True, True),
+        (None, False, True),
+        ("preset", False, False),
+        ("preset", True, True),
+    ],
+)
+def test_version_bump_compares_against_git_base(
+    web_record, synthetic_base_repo, change, bump, passes
+):
+    root, web, app, years, summary, _ = synthetic_base_repo
+    if change == "benchmark":
+        (web / "admin_benchmarks_2024.json").write_bytes(b"new benchmarks")
+    if change == "preset":
+        summary["microcosm"]["presets"]["example"]["rate"] = 2
+    version = "v6" if bump else "v5"
+    app.write_text(f'const DATA_VERSION = "{version}";\n')
+    # Generate a self-consistent candidate record, without the usual local
+    # writer's comparison against committed data. CI still must reject it
+    # if the files changed and the base branch used the same version.
+    candidate = web_record.update_web_data_record(
+        summary, web, version, years=years
+    )
+    (web / "summary.json").write_text(json.dumps(candidate))
+    web_record.check_web_data_record(candidate, web, version, years=years)
+    base = web_record.base_web_data("origin/main", repo=root)
+    candidate_record = web_record.comparison_web_data(candidate, version)
+    if passes:
+        web_record.require_data_version_bump(candidate_record, base)
+    else:
+        with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
+            web_record.require_data_version_bump(candidate_record, base)
+        filename = (
+            "summary.json"
+            if change == "preset"
+            else "admin_benchmarks_2024.json"
+        )
+        assert filename in str(err.value)
+
+
+def test_base_without_record_uses_pin_and_base_version(
+    web_record, synthetic_base_repo
+):
+    root, web, app, _, summary, git = synthetic_base_repo
+    record = summary.pop(web_record.WEB_DATA_KEY)
+    (web / "summary.json").write_text(json.dumps(summary))
+    app.write_text('const DATA_VERSION = "v4";\n')
+    git("add", ".")
+    git(
+        "-c",
+        "user.name=Povcalc tests",
+        "-c",
+        "user.email=povcalc-test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "-qm",
+        "Legacy branch",
+    )
+    git("update-ref", "refs/remotes/origin/legacy", "HEAD")
+    assert web_record.base_web_data(
+        "origin/legacy", repo=root, legacy=record
+    ) == {"data_version": "v4", "sha256": record["sha256"]}
+    with pytest.raises(
+        web_record.BaseWebDataUnavailable, match="origin/missing"
+    ):
+        web_record.base_web_data("origin/missing", repo=root)
+
+
+def test_ci_requires_readable_base_ref(
+    web_record, synthetic_base_repo, monkeypatch
+):
+    root, *_ = synthetic_base_repo
+    monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
+    assert (
+        read_base_web_data_for_ci(web_record, repo=root)["data_version"]
+        == "v5"
+    )
+    monkeypatch.setenv("GITHUB_BASE_REF", "missing")
+    monkeypatch.delenv("CI", raising=False)
+    with pytest.raises(pytest.skip.Exception, match="origin/missing"):
+        read_base_web_data_for_ci(web_record, repo=root)
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(pytest.fail.Exception, match="origin/missing"):
+        read_base_web_data_for_ci(web_record, repo=root)
+
+
+def test_summary_digest_is_canonical_and_excludes_the_record(web_record):
+    payload = {"z": [1, 2], "a": {"b": 1, "a": 2}}
+    expected = hashlib.sha256(b'{"a":{"a":2,"b":1},"z":[1,2]}').hexdigest()
+    assert web_record.summary_sha256(payload) == expected
+    reordered = {
+        "a": {"a": 2, "b": 1},
+        "z": [1, 2],
+        web_record.WEB_DATA_KEY: {"data_version": "v7"},
+    }
+    assert web_record.summary_sha256(reordered) == expected
+    # The builder may pass numeric keys, which JSON writes as strings.
+    numeric_keys = {"nested": {2: "two", 10: "ten", "other": "value"}}
+    assert web_record.summary_sha256(
+        numeric_keys
+    ) == web_record.summary_sha256(json.loads(json.dumps(numeric_keys)))
+
+
+def test_preset_edit_without_bundle_change_requires_bump(
+    web_record, synthetic_base_repo
+):
+    _, web, _, years, summary, _ = synthetic_base_repo
+    committed = summary[web_record.WEB_DATA_KEY]
+    summary["microcosm"]["presets"]["example"]["rate"] = 2
+    with pytest.raises(ValueError, match="summary.json"):
+        web_record.check_web_data_record(summary, web, "v5", years=years)
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
+        web_record.update_web_data_record(
+            summary, web, "v5", years=years, committed=committed
+        )
+    assert "summary.json" in str(err.value)
+    updated = web_record.update_web_data_record(
+        summary, web, "v6", years=years, committed=committed
+    )
+    web_record.check_web_data_record(updated, web, "v6", years=years)
 
 
 @pytest.mark.parametrize(
@@ -2470,6 +2877,73 @@ def test_standalone_recorder_keeps_summary_on_cps_mismatch(
     )
 
 
+def concatenated_url_prefix(before):
+    """Read simple string and identifier operands to the left of a use."""
+    operand = re.compile(
+        r"""(?:"([^"\n\\]*)"|'([^'\n\\]*)'|([A-Za-z_$][\w$]*))\s*\+\s*$"""
+    )
+    pieces = []
+    while match := operand.search(before):
+        double, single, identifier = match.groups()
+        if identifier is not None:
+            pieces.append("${" + identifier + "}")
+        else:
+            pieces.append(double if double is not None else single)
+        before = before[: match.start()]
+    return "".join(reversed(pieces))
+
+
+def versioned_fetches(path, source, covered, variables):
+    """Account for each DATA_VERSION token, not just known URL patterns.
+
+    This is a conservative source scan, not a JavaScript parser. A new
+    expression shape must be recognized here before it can pass CI.
+    """
+    fetched = set()
+    for use in re.finditer(r"(?<![\w$])DATA_VERSION(?![\w$])", source):
+        start = source.rfind("\n", 0, use.start()) + 1
+        end = source.find("\n", use.end())
+        line = source[start : end if end != -1 else len(source)]
+        lineno = source.count("\n", 0, start) + 1
+        where = f"{path}:{lineno}: {line.strip()}"
+        if path == APP_JSX and re.fullmatch(
+            r'const DATA_VERSION = "[^"\n]+";', line
+        ):
+            continue  # The constant's definition is not a fetch.
+        if path == APP_JSX and line.strip() in {
+            "const paperWebHref = `${base}papers/web/index.html?v=${DATA_VERSION}`;",
+            "const paperPdfHref = `${base}papers/us-poverty-measurement.pdf?v=${DATA_VERSION}`;",
+        }:
+            continue  # The two working paper links are not data fetches.
+
+        before = source[: use.start()].rstrip()
+        after = source[use.end() :].lstrip()
+        if before.endswith("${") and after.startswith("}"):
+            backtick = before.rfind("`")
+            assert backtick != -1, f"Unrecognized DATA_VERSION use: {where}"
+            url = before[backtick + 1 : -2]
+        else:
+            url = concatenated_url_prefix(before)
+        assert url.endswith(("?v=", "&v=")), (
+            f"Unrecognized DATA_VERSION use: {where}"
+        )
+        url = re.split(r"[?&]", url, maxsplit=1)[0]
+        match = re.search(r"(?:^|[/}])data/(.+)$", url)
+        assert match, f"Unrecognized DATA_VERSION use: {where}"
+        name = match[1]
+        names = (
+            {name.replace("${yr}", str(yr)) for yr in variables[name]}
+            if name in variables
+            else {name}
+        )
+        assert names <= covered, (
+            f"Uncovered versioned data file(s) {sorted(names - covered)}: "
+            f"{where}"
+        )
+        fetched.update(names)
+    return fetched
+
+
 def test_record_covers_every_versioned_browser_data_fetch(web_record):
     """Expand versioned data URLs in every browser source module."""
     app = APP_JSX.read_text(encoding="utf-8")
@@ -2483,35 +2957,58 @@ def test_record_covers_every_versioned_browser_data_fetch(web_record):
         "units_${yr}.json.gz": years("YEARS"),
         "units_microcosm_${yr}.json.gz": years("MICROCOSM_YEARS"),
     }
+    covered = {*web_record.web_data_names(), "summary.json"}
     fetched = set()
-    pattern = re.compile(r"`([^`]*?)[?&]v=\$\{DATA_VERSION\}[^`]*`")
     for path in APP_JSX.parent.rglob("*"):
-        if path.suffix not in {".js", ".jsx", ".ts", ".tsx", ".mjs"}:
+        if path.suffix not in {
+            ".js",
+            ".jsx",
+            ".ts",
+            ".tsx",
+            ".mjs",
+            ".cjs",
+            ".mts",
+            ".cts",
+        }:
             continue
-        source = path.read_text(encoding="utf-8")
-        urls = pattern.findall(source)
-        assert len(urls) == len(
-            re.findall(r"[?&]v=\$\{DATA_VERSION\}", source)
+        fetched.update(
+            versioned_fetches(
+                path, path.read_text(encoding="utf-8"), covered, variables
+            )
         )
-        for url in urls:
-            if url in {
-                "${base}papers/web/index.html",
-                "${base}papers/us-poverty-measurement.pdf",
-            }:
-                continue  # Working paper links, not data fetches.
-            assert "data/" in url, f"Unrecognized versioned URL: {url}"
-            name = url.split("data/", 1)[1]
-            if name in variables:
-                fetched.update(
-                    name.replace("${yr}", str(yr)) for yr in variables[name]
-                )
-            else:
-                assert "${" not in name, f"Unhandled URL template: {name}"
-                fetched.add(name)
+    assert fetched == covered
 
-    # summary.json carries the record, so it cannot hash itself.
-    fetched.remove("summary.json")
-    assert fetched == set(web_record.web_data_names())
+
+@pytest.mark.parametrize(
+    "source, error",
+    [
+        ('fetch(base + "data/new.json?v=" + DATA_VERSION)', "new.json"),
+        ("fetch(`${base}data/new.json?v=${DATA_VERSION}`)", "new.json"),
+        ('const ref = "data/reference.json"; fetch(DATA_VERSION)', "use"),
+        (
+            "fetch(`${base}data/reference.json?v=${DATA_VERSION}`); fetch(DATA_VERSION)",
+            "use",
+        ),
+        ("fetch(`${base}papers/web/index.html?v=${DATA_VERSION}`)", "use"),
+    ],
+)
+def test_versioned_fetch_scan_rejects_uncovered_uses(
+    web_record, source, error
+):
+    covered = {*web_record.web_data_names(), "summary.json"}
+    with pytest.raises(AssertionError, match=error) as exc:
+        versioned_fetches(Path("module.js"), "\n" + source, covered, {})
+    assert f"module.js:2: {source}" in str(exc.value)
+
+
+def test_versioned_fetch_scan_accepts_concatenation(web_record):
+    covered = {*web_record.web_data_names(), "summary.json"}
+    assert versioned_fetches(
+        Path("module.js"),
+        'fetch(base + "data/reference.json" + "?v=" +\n DATA_VERSION)',
+        covered,
+        {},
+    ) == {"reference.json"}
 
 
 def test_read_data_version_reads_app_jsx(web_record):
@@ -2605,6 +3102,7 @@ def test_committed_web_data_reads_the_record_or_the_legacy_tree(web_record):
         "sha256": {
             "units_2024.json.gz": hashlib.sha256(b"old units").hexdigest(),
             "reference.json": hashlib.sha256(b"old reference").hexdigest(),
+            "summary.json": hashlib.sha256(b'{"presets":{}}').hexdigest(),
         },
     }
     new = {
@@ -2612,6 +3110,7 @@ def test_committed_web_data_reads_the_record_or_the_legacy_tree(web_record):
         "sha256": {
             "units_2024.json.gz": hashlib.sha256(b"new units").hexdigest(),
             "reference.json": legacy["sha256"]["reference.json"],
+            "summary.json": legacy["sha256"]["summary.json"],
         },
     }
     with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
@@ -2737,7 +3236,7 @@ def test_git_data_version_history_reads_local_refs(web_record, monkeypatch):
 
 def test_git_data_version_history_holds_the_committed_version(web_record):
     """On a full checkout, the real history holds HEAD's DATA_VERSION.
-    CI checks out one commit (a shallow clone), so this skips there."""
+    Skip local shallow clones."""
     done = web_record.run_git("rev-parse", "--is-shallow-repository")
     if done.returncode or done.stdout.strip() != b"false":
         pytest.skip("shallow or no git checkout")
@@ -2814,7 +3313,8 @@ def test_committed_legacy_bundles_compare_by_bytes(
     assert rebuilt != legacy_bytes
     digest = hashlib.sha256(rebuilt).hexdigest()
     assert committed["sha256"] == {
-        "units_2024.json.gz": hashlib.sha256(legacy_bytes).hexdigest()
+        "units_2024.json.gz": hashlib.sha256(legacy_bytes).hexdigest(),
+        "summary.json": hashlib.sha256(b"{}").hexdigest(),
     }
     web_record.require_data_version_bump(committed, committed, {"v3": ["c"]})
     new = {"data_version": "v3", "sha256": {"units_2024.json.gz": digest}}

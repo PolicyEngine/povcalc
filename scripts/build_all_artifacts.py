@@ -44,13 +44,15 @@ Web data versions. The browser fetches every data file with
 ``?v=<DATA_VERSION>`` from web/src/App.jsx. summary.json and the receipt
 record that version and the SHA-256 of every covered file under
 ``web_data_files``, including CPS and Microcosm unit bundles, reference.json
-and administrative benchmarks. A published run stops before writing if
-any covered bytes differ from the committed ones (gzip headers included)
-while DATA_VERSION is unchanged. Bump DATA_VERSION in web/src/App.jsx
+and administrative benchmarks. The record also hashes the canonical JSON
+of summary.json without the record itself. A published run stops before
+writing if any covered digest differs from the committed one while
+DATA_VERSION is unchanged. Bump DATA_VERSION in web/src/App.jsx
 and rerun. The same record writer, scripts/record_web_data.py, checks
 and records the files standalone after an administrative benchmark or
 Microcosm build. CI pins the exact legacy files when the summary has no
-record. A DATA_VERSION other than the committed one must be new: if
+record and compares the covered digests and version to the base branch.
+A DATA_VERSION other than the committed one must be new: if
 web/src/App.jsx ever held it on a local branch, remote-tracking branch or
 tag (another branch's release, or a release later reverted), browsers may
 hold other files under it, so the run stops before computing anything.
