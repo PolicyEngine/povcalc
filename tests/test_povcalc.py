@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import fields, replace
+from dataclasses import asdict, fields, replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -19,6 +20,7 @@ from povcalc import (
     build_web_unit_bundle,
     compute_marginal_element_effects,
     compute_opm_to_spm_bridge,
+    compute_resources,
     compute_shapley_opm_to_spm,
     compute_thresholds,
     compute_trend_divergence,
@@ -42,11 +44,14 @@ from povcalc import (
     verify_microdata_identities,
 )
 from povcalc.asec import PERSON_INCOME_COLUMNS, default_asec_zip_path
+from povcalc.engine import _unit_context
+from povcalc.household import build_household_frame, household_membership
 from povcalc.reference import (
     DATA_DIR,
     MEDICARE_ELIGIBILITY_AGE,
     alaska_hawaii_factors,
     linear_per_person_scale,
+    load_methods,
     load_pe_parameters,
     lookup_state_aca_silver_annual,
     pe_parameter,
@@ -918,6 +923,507 @@ def test_exports_and_web_bundle():
     assert "SPM_FEDTAX" in generate_stata_do(
         PRESETS["spm"], 2019, mode="native"
     )
+
+
+def _synthetic_households() -> pd.DataFrame:
+    year = 2025
+    matrix = load_opm_threshold_matrices()[year]
+    rows = []
+    families = []
+
+    def add_unit(
+        household, family, age, perrp, earnings, *, child=False, **kw
+    ):
+        size = 1 + int(child)
+        keys = {
+            "ph_seq": household,
+            "pf_seq": family,
+            "spm_id": household * 1000 + family,
+            "spm_hage": age,
+            "spm_numper": size,
+            "spm_numkids": int(child),
+            "spm_equiv": 0.6993 if child else 0.4635,
+        }
+        repeated = {k: v for k, v in kw.items() if k.startswith("spm_")}
+        rows.append(
+            _make_person(
+                p_seq=1,
+                age=age,
+                famrel=int(child),
+                spm_head=1,
+                incomes={"WSAL_VAL": earnings},
+                **keys,
+                **kw,
+            )
+            | {"PERRP": perrp, "A_EXPRRP": {40: 1, 41: 2}.get(perrp, 14)}
+        )
+        if child:
+            rows.append(
+                _make_person(p_seq=2, age=8, famrel=3, **keys, **repeated)
+                | {"PERRP": 48, "A_EXPRRP": 5}
+            )
+        families.append(
+            {
+                "FH_SEQ": household,
+                "FFPOS": family,
+                "FTYPE": 1 if child else (2 if perrp == 41 else 5),
+                "FTOTVAL": earnings,
+                "FPOVCUT": matrix[size, int(child), size == 1 and age >= 65],
+                "FPERSONS": size,
+                "FRELU18": int(child),
+                "FAMLIS": 2,
+            }
+        )
+
+    # The second roommate has the higher SPM ID and acts as the householder.
+    add_unit(1, 1, 22, 55, 10000, spm_snap=1000, spm_work_cc=500, spm_moop=100)
+    add_unit(
+        1,
+        2,
+        54,
+        41,
+        11000,
+        spm_ten=1,
+        spm_geoadj=1.1234,
+        spm_snap=400,
+        spm_work_cc=100,
+        fedtax_ac=200,
+        fedtax_bc=200,
+    )
+    add_unit(
+        2,
+        1,
+        34,
+        40,
+        22000,
+        child=True,
+        spm_ten=2,
+        spm_geoadj=0.9500,
+        spm_snap=2500,
+        spm_house=1800,
+        spm_work_cc=900,
+        spm_moop=300,
+        statetax_a=200,
+    )
+    add_unit(
+        2,
+        2,
+        18,
+        56,
+        40000,
+        spm_geoadj=1.0010,
+        spm_work_cc=700,
+        fedtax_ac=2000,
+        fedtax_bc=2000,
+        fica=1000,
+        cov=2,
+    )
+    add_unit(3, 1, 19, 55, 4000)
+    add_unit(3, 2, 20, 55, 26000)
+    add_unit(4, 1, 48, 41, 19999, spm_geoadj=1.0154)
+    add_unit(5, 1, 68, 41, 95000, spm_ten=2, mcare=1, phip=1500)
+
+    persons = pd.DataFrame(rows)
+    persons["P_SEQ"] = persons.groupby("PH_SEQ").cumcount() + 1
+    persons["PPPOS"] = persons["P_SEQ"] * 10 + 1
+    persons["MARSUPWT"] += persons["PH_SEQ"] * 111 + persons["P_SEQ"] * 17
+    by_unit = persons.groupby("SPM_ID")
+    for spm, person in (
+        ("SPM_TOTVAL", "PTOTVAL"),
+        ("SPM_FEDTAX", "FEDTAX_AC"),
+        ("SPM_FEDTAXBC", "FEDTAX_BC"),
+        ("SPM_STTAX", "STATETAX_A"),
+        ("SPM_FICA", "FICA"),
+    ):
+        persons[spm] = by_unit[person].transform("sum")
+    persons["SPM_RESOURCES"] = (
+        persons["SPM_TOTVAL"]
+        + persons["SPM_SNAPSUB"]
+        + persons["SPM_CAPHOUSESUB"]
+        - persons["SPM_FEDTAX"]
+        - persons["SPM_STTAX"]
+        - persons["SPM_FICA"]
+        - persons["SPM_CAPWKCCXPNS"]
+        - persons["SPM_MEDXPNS"]
+    )
+    persons["SPM_POOR"] = persons["SPM_RESOURCES"].lt(
+        persons["SPM_POVTHRESHOLD"]
+    )
+    households = pd.DataFrame(
+        {
+            "H_SEQ": [1, 2, 3, 4, 5],
+            "HRHTYPE": [6, 3, 10, 7, 6],
+            "GESTFIPS": [6, 2, 6, 15, 36],
+            "HFDVAL": [700, 3600, 0, 250, 0],
+            "HENGVAL": [50, 300, 0, 0, 0],
+        }
+    )
+    return assemble_asec_microdata(
+        persons, pd.DataFrame(families), households, year
+    )
+
+
+def _household_overlays(df):
+    keys = df[["PH_SEQ", "P_SEQ"]]
+    amount = keys["PH_SEQ"] * 10 + keys["P_SEQ"]
+    tax = keys.assign(
+        fedtax_bc=amount * 17 + 0.125,
+        eitc=amount * 3,
+        actc=amount * 2,
+        other_credits=amount,
+        sttax=amount * 2,
+        fica=amount * 4,
+    )
+    pe_tax = tax.assign(sttax=amount * 7, fica=amount * 11)
+    pe_transfer = keys.assign(
+        ssi=amount * 2,
+        tanf=amount,
+        snap=amount * 5 + 0.375,
+        housing=amount * 4,
+        school_lunch=amount * 3,
+        liheap=amount * 2,
+        wic=amount,
+        broadband=amount,
+    )
+    return {
+        "taxsim": tax.iloc[::-1],
+        "policyengine_tax": pe_tax.iloc[::-1],
+        "policyengine_transfer": pe_transfer.iloc[::-1],
+    }
+
+
+def _household_cases():
+    spm = PRESETS["spm"]
+    return {
+        "SPM": spm,
+        "HIPM": PRESETS["hipm"],
+        "Orshansky": replace(
+            spm, threshold_structure="orshansky_food_multiplier"
+        ),
+        "FPL": replace(
+            spm,
+            threshold_structure="administrative_guideline",
+            geographic_adjustment="alaska_hawaii",
+        ),
+        "2021-anchored SPM": replace(spm, anchor_year=2021),
+        "SPM without geography": replace(spm, geographic_adjustment="none"),
+        "Harmonized SPM": PRESETS["spm_consistent_2026"],
+        "NAS equivalence scale": PRESETS["spm_nas_scale"],
+        "Zero threshold multiplier": replace(spm, threshold_multiplier=0),
+        "Zero NAS child weight": replace(
+            spm,
+            equivalence_scale="nas_two_parameter",
+            geographic_adjustment="alaska_hawaii",
+            nas_child_weight=0,
+        ),
+        "Zero NAS economy scale": replace(
+            spm,
+            equivalence_scale="nas_two_parameter",
+            geographic_adjustment="alaska_hawaii",
+            nas_economy_scale=0,
+        ),
+        "TAXSIM": replace(spm, tax_model="taxsim"),
+        "PolicyEngine tax and transfers": replace(
+            spm, tax_model="policyengine", transfer_source="policyengine"
+        ),
+        "Reported transfer dollars": replace(
+            spm, transfer_source="reported_dollars_only"
+        ),
+    }
+
+
+@pytest.mark.parametrize("case", _household_cases())
+def test_households_preserve_unpooled_units(case):
+    df = _synthetic_households()
+    overlays = _household_overlays(df)
+    spm = _household_cases()[case]
+    pooled = replace(spm, pool_household=True)
+    unpooled = df["PH_SEQ"].ge(3).to_numpy()
+    r_spm = compute_resources(df, spm, overlays=overlays)[unpooled]
+    t_spm = compute_thresholds(df, spm)[0][unpooled]
+    r_pool = compute_resources(df, pooled, overlays=overlays)[unpooled]
+    t_pool = compute_thresholds(df, pooled)[0][unpooled]
+    np.testing.assert_array_equal(r_pool, r_spm)
+    np.testing.assert_array_equal(t_pool, t_spm)
+    np.testing.assert_array_equal(r_pool < t_pool, r_spm < t_spm)
+
+
+def test_households_pool_resources_and_use_reference_attributes():
+    df = _synthetic_households()
+    spec = replace(PRESETS["spm"], pool_household=True)
+    resources = compute_resources(df, spec)
+    thresholds, _ = compute_thresholds(df, spec)
+    base = load_spm_base_thresholds()[2025]
+    roommates_threshold = round(base[1] * (1.41 / 3**0.7) * 1.1234)
+    family_threshold = round(base[2] * ((2 + 0.5) / 3) ** 0.7 * 0.95)
+    # Roommates: (10000 + 1000 - 500 - 100) + (11000 + 400 - 100 - 200).
+    # Family and roomer: (22000 + 2500 + 1800 - 900 - 300 - 200)
+    # plus (40000 - 700 - 2000 - 1000).
+    assert resources.tolist() == [
+        21500,
+        21500,
+        61200,
+        61200,
+        61200,
+        4000,
+        26000,
+        19999,
+        95000,
+    ]
+    assert (
+        thresholds.tolist()
+        == [roommates_threshold] * 2 + [family_threshold] * 3 + [20000] * 4
+    )
+    assert (resources < thresholds).tolist() == [
+        True,
+        True,
+        False,
+        False,
+        False,
+        True,
+        False,
+        True,
+        False,
+    ]
+    pooled = build_household_frame(df)
+    assert pooled.loc[pooled["PH_SEQ"].eq(1), "SPM_HAGE"].tolist() == [54, 54]
+    assert (
+        pooled.loc[pooled["PH_SEQ"].eq(2), "spm_reported_snap"].tolist()
+        == [3600] * 3
+    )
+    assert (
+        pooled.loc[pooled["PH_SEQ"].eq(2), "spm_reported_liheap"].tolist()
+        == [300] * 3
+    )
+    assert evaluate_measure(df, spec) == evaluate_measure(pooled, spec)
+
+
+@pytest.mark.parametrize("quarters_code", [9, 10])
+def test_household_membership_and_fallbacks(quarters_code):
+    df = _synthetic_households()
+    df.loc[df["PH_SEQ"].eq(3), "HRHTYPE"] = quarters_code
+    unit_id, is_ref, fallback_count = household_membership(df)
+    assert unit_id.tolist() == [
+        1002,
+        1002,
+        2001,
+        2001,
+        2001,
+        3001,
+        3002,
+        4001,
+        5001,
+    ]
+    assert is_ref.tolist() == [
+        False,
+        True,
+        True,
+        True,
+        False,
+        True,
+        True,
+        True,
+        True,
+    ]
+    assert fallback_count == 0
+    df.loc[df["SPM_ID"].eq(1001), "PERRP"] = 41
+    df.loc[df["PH_SEQ"].eq(2), "PERRP"] = 56
+    unit_id, is_ref, fallback_count = household_membership(df)
+    assert unit_id[:2].tolist() == [1001, 1001]
+    assert is_ref[:2].tolist() == [True, False]
+    assert unit_id[2:5].tolist() == [2001, 2001, 2001]
+    assert is_ref[2:5].tolist() == [True, True, False]
+    assert fallback_count == 2
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("pool_related_subfamilies", False),
+        ("pool_cohabiting_partners", False),
+        ("pool_foster_children", False),
+        ("pool_unrelated_children_under_15", False),
+        ("exclude_unrelated_children_under_15", True),
+    ],
+)
+def test_household_rejects_conflicting_pool_flags(field, value):
+    with pytest.raises(ValueError, match=field):
+        replace(PRESETS["spm"], pool_household=True, **{field: value})
+
+
+def test_household_rejects_frames_that_cannot_be_converted():
+    spec = replace(PRESETS["spm"], pool_household=True)
+    df = _synthetic_households()
+    incomplete = df.drop(columns="PERRP")
+    for evaluate in (evaluate_measure, compute_resources, compute_thresholds):
+        with pytest.raises(ValueError, match="PERRP"):
+            evaluate(incomplete, spec)
+    with pytest.raises(ValueError, match="PERRP"):
+        evaluate_inflation_index_sweep(incomplete, preset=spec)
+    bad_nper = df.assign(SPM_NUMPER=df["SPM_NUMPER"] + 1)
+    with pytest.raises(ValueError, match="SPM_NUMPER"):
+        build_household_frame(bad_nper)
+    shared_id = df.assign(SPM_ID=df["SPM_ID"].replace(4001, 3001))
+    with pytest.raises(ValueError, match="SPM_ID.*PH_SEQ"):
+        build_household_frame(shared_id)
+    with pytest.raises(ValueError, match="reference year"):
+        build_household_frame(df.assign(reference_year=2025 - df["PH_SEQ"]))
+
+
+def test_household_entry_points():
+    df = _synthetic_households()
+    spec = replace(PRESETS["spm"], pool_household=True)
+    assert spec.is_household_unit and spec.uses_spm_unit_columns
+    assert not spec.is_full_cohabiting_unit and not spec.is_related_family_unit
+    for evaluate in (
+        compute_opm_to_spm_bridge,
+        compute_shapley_opm_to_spm,
+        compute_marginal_element_effects,
+    ):
+        with pytest.raises(ValueError, match="household units"):
+            evaluate(df, spec=spec)
+    with pytest.raises(ValueError, match="not built for Microcosm US yet"):
+        evaluate_microcosm_measure(2025, spec, bundle={})
+    for mode in ("native", "python_bridge"):
+        with pytest.raises(ValueError, match="Stata export.*household units"):
+            generate_stata_do(spec, 2025, mode=mode)
+    assert "pool_household=True" in generate_python_snippet(spec, 2025)
+
+    sweep = evaluate_inflation_index_sweep(
+        df, preset=spec, index_names=["cpi_u"]
+    )
+    expected = evaluate_measure(df, replace(spec, anchor_year=2021))
+    assert sweep[0]["all_pct"] == expected["all_pct"]
+
+
+@pytest.mark.parametrize("evaluate", [compute_resources, compute_thresholds])
+def test_unit_context_must_match_spec(evaluate):
+    df = _synthetic_households()
+    spm_fpl = replace(
+        PRESETS["spm"],
+        threshold_structure="administrative_guideline",
+    )
+    household_fpl = replace(spm_fpl, pool_household=True)
+    for context_spec, evaluation_spec in (
+        (household_fpl, spm_fpl),
+        (spm_fpl, household_fpl),
+        (PRESETS["opm"], spm_fpl),
+        (spm_fpl, PRESETS["opm"]),
+    ):
+        ctx = _unit_context(df, context_spec)
+        with pytest.raises(ValueError, match="context mode.*does not match"):
+            evaluate(df, evaluation_spec, ctx=ctx)
+    # A hand-built context without a mode never stands in for households.
+    ctx = _unit_context(df, spm_fpl)
+    del ctx["mode"]
+    evaluate(df, spm_fpl, ctx=ctx)
+    with pytest.raises(ValueError, match="context mode.*does not match"):
+        evaluate(df, household_fpl, ctx=ctx)
+
+
+def test_household_entry_points_accept_matching_context():
+    df = _synthetic_households()
+    spec = replace(
+        PRESETS["spm"],
+        pool_household=True,
+        threshold_structure="administrative_guideline",
+    )
+    ctx = _unit_context(df, spec)
+    for frame in (df, build_household_frame(df)):
+        np.testing.assert_array_equal(
+            compute_resources(frame, spec, ctx=ctx),
+            compute_resources(df, spec),
+        )
+        np.testing.assert_array_equal(
+            compute_thresholds(frame, spec, ctx=ctx)[0],
+            compute_thresholds(df, spec)[0],
+        )
+
+
+def test_household_bundle_membership():
+    bundle = build_web_unit_bundle(_synthetic_households(), overlays={})
+    cohab = bundle["cohabiting"]
+    assert cohab["hh"] == [0, 0, 1, 1, 2, 3, 4, 5]
+    assert cohab["hh_ref"] == [0, 1, 1, 0, 1, 1, 1, 1]
+    assert "hh" not in bundle["related"]
+    assert "hh" not in bundle["split_related"]
+
+
+def _write_household_fixture(path):
+    df = _synthetic_households()
+    # Keep fractional HIPM and overlay amounts in the Python results.
+    # The exporter rounds the source SPM units to whole dollars.
+    overlays = _household_overlays(df)
+    bundle = build_web_unit_bundle(df, overlays=overlays)
+    pooled = build_household_frame(df)
+    first = ~pooled["SPM_ID"].duplicated().to_numpy()
+    cases = []
+    for name, base in _household_cases().items():
+        spec = replace(base, pool_household=True)
+        resources = compute_resources(pooled, spec, overlays=overlays)[first]
+        thresholds = compute_thresholds(pooled, spec)[0][first]
+        cases.append(
+            {
+                "name": name,
+                "spec": asdict(spec),
+                "expected": [
+                    {
+                        "resources": float(r),
+                        "threshold": float(t),
+                        "poor": bool(r < t),
+                    }
+                    for r, t in zip(resources, thresholds)
+                ],
+            }
+        )
+
+    years = (2021, 2025)
+    cpi = load_inflation_indices()["cpi_u"]
+    hipm = load_hipm_benchmarks()["years"]
+    ref_data = {
+        "spm_base_thresholds": {
+            y: load_spm_base_thresholds()[y] for y in years
+        },
+        "opm_thresholds": {
+            y: {
+                f"{n}|{k}|{int(e)}": value
+                for (n, k, e), value in load_opm_threshold_matrices()[
+                    y
+                ].items()
+            }
+            for y in years
+        },
+        "fpl_guidelines": {y: load_fpl_guidelines()[y] for y in years},
+        "ce_components": {
+            "years": {y: load_ce_components()["years"][str(y)] for y in years}
+        },
+        "hipm_benchmarks": {
+            "years": {
+                y: {
+                    "aca_silver_40_monthly": hipm[str(y)][
+                        "aca_silver_40_monthly"
+                    ]
+                }
+                for y in years
+            }
+        },
+        "inflation_indices": {
+            "cpi_u": {"values": {y: cpi["values"][str(y)] for y in years}}
+        },
+        "pe_parameters": load_pe_parameters(),
+        "methods": load_methods(),
+    }
+    data = {"bundle": bundle, "refData": ref_data, "cases": cases}
+    path.write_text(
+        json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8"
+    )
+
+
+def test_household_browser_fixture_is_current(tmp_path):
+    fresh = tmp_path / "household_bundle.json"
+    _write_household_fixture(fresh)
+    committed = Path(__file__).with_name("fixtures") / fresh.name
+    assert fresh.read_bytes() == committed.read_bytes()
 
 
 def test_real_asec_2025_if_cached():

@@ -10,12 +10,17 @@ combinations).
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 
+from .household import (
+    _betson_three_parameter_scale,
+    build_household_frame,
+)
 from .reference import (
     CE_OTHER_NEEDS_MULTIPLIER,
     CE_REFERENCE_SHARE,
@@ -117,26 +122,6 @@ def _weighted_rate(poor: np.ndarray, weights: np.ndarray) -> float:
     return float(np.dot(poor, weights) / total) * 100.0
 
 
-def _betson_three_parameter_scale(
-    adults: np.ndarray, kids: np.ndarray
-) -> np.ndarray:
-    """Betson 3-parameter equivalence scale normalized to 2 adults + 2 children."""
-    a = np.maximum(np.asarray(adults, dtype=np.float64), 0.0)
-    k = np.maximum(np.asarray(kids, dtype=np.float64), 0.0)
-    a = np.where((a == 0) & (k > 0), 1.0, a)
-    ref = (2.0 + 0.5 * 2.0) ** 0.7  # 3^0.7 = 2.157669...
-    raw = np.empty(len(a), dtype=np.float64)
-    m1 = (a == 1) & (k == 0)
-    raw[m1] = 1.0
-    m2 = (a == 2) & (k == 0)
-    raw[m2] = 1.41
-    msp = (a == 1) & (k >= 1)
-    raw[msp] = (1.0 + 0.8 + 0.5 * (k[msp] - 1.0)) ** 0.7
-    moth = ~(m1 | m2 | msp)
-    raw[moth] = (a[moth] + 0.5 * k[moth]) ** 0.7
-    return raw / ref
-
-
 def _nas_two_parameter_scale(
     adults: np.ndarray, kids: np.ndarray, p: float, f: float
 ) -> np.ndarray:
@@ -171,11 +156,33 @@ def _resolve_custom_unit_ids(
     return pd.Series(np.where(merge_mask, spm_key, base_id), index=df.index)
 
 
+def _frame_for_spec(df: pd.DataFrame, spec: PovertyMeasure) -> pd.DataFrame:
+    if spec.is_household_unit:
+        return build_household_frame(df)
+    if df.attrs.get("povcalc_unit") == "household":
+        raise ValueError(
+            "A household frame requires a household specification."
+        )
+    return df
+
+
+def _unit_mode(spec: PovertyMeasure) -> str:
+    if spec.is_household_unit:
+        return "household"
+    if spec.is_full_cohabiting_unit:
+        return "cohabiting"
+    if spec.is_related_family_unit:
+        return "related"
+    return "custom"
+
+
 def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     """Return unit-aggregated demographics and resource columns for ``spec``."""
-    if spec.is_full_cohabiting_unit:
+    df = _frame_for_spec(df, spec)
+    mode = _unit_mode(spec)
+    if mode in ("household", "cohabiting"):
         return {
-            "mode": "cohabiting",
+            "mode": mode,
             "unit_id": df["SPM_ID"],
             "nper": df["SPM_NUMPER"].to_numpy(dtype=np.int64),
             "kids": df["SPM_NUMKIDS"].to_numpy(dtype=np.int64),
@@ -212,13 +219,13 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
             "three_param_eq": df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64),
         }
 
-    if spec.is_related_family_unit:
+    if mode == "related":
         nper = df["rec_opm_nper"].to_numpy(dtype=np.int64)
         kids = df["rec_opm_relu18"].to_numpy(dtype=np.int64)
         kids_raw = df["rec_opm_relu18_raw"].to_numpy(dtype=np.int64)
         adults = np.maximum(nper - kids_raw, 1)
         return {
-            "mode": "related",
+            "mode": mode,
             "unit_id": df["opm_unit_id"],
             "nper": nper,
             "kids": kids,
@@ -295,7 +302,7 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     rep_snap = np.round(df["HFDVAL"].to_numpy(dtype=np.float64) * u_share)
     rep_liheap = np.round(df["HENGVAL"].to_numpy(dtype=np.float64) * u_share)
     return {
-        "mode": "custom",
+        "mode": mode,
         "unit_id": uid,
         "nper": nper,
         "kids": np.minimum(kids, 9),
@@ -335,6 +342,27 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
         .to_numpy(dtype=np.float64),
         "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
     }
+
+
+def _context_for_spec(
+    df: pd.DataFrame,
+    spec: PovertyMeasure,
+    ctx: Optional[Dict[str, object]],
+) -> Dict[str, object]:
+    if ctx is None:
+        return _unit_context(df, spec)
+    mode = _unit_mode(spec)
+    if "mode" not in ctx and mode != "household":
+        # A hand-built context without a mode keeps its earlier meaning:
+        # the frame's own units. Household specs always need a household
+        # context.
+        return ctx
+    if ctx.get("mode") != mode:
+        raise ValueError(
+            f"Unit context mode {ctx.get('mode')!r} does not match "
+            f"spec mode {mode!r}."
+        )
+    return ctx
 
 
 def _align_and_sum_overlay(
@@ -439,7 +467,7 @@ def _resolve_transfer_vectors(
 
     if spec.transfer_source == "reported_receipt":
         # Standard CPS ASEC reported receipt + Census dollar valuation of yes/no in-kind
-        if spec.uses_any_inkind_transfer and not spec.is_full_cohabiting_unit:
+        if spec.uses_any_inkind_transfer and not spec.uses_spm_unit_columns:
             raise ValueError(
                 "Census ASEC valuation of reported in-kind receipt is published only "
                 "at the full cohabiting-unit level; enable all cohabiting pooling flags "
@@ -508,12 +536,12 @@ def compute_resources(
     overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> np.ndarray:
     """Compute unit-level resources for every person under ``spec``."""
-    if ctx is None:
-        ctx = _unit_context(df, spec)
+    df = _frame_for_spec(df, spec)
+    ctx = _context_for_spec(df, spec, ctx)
 
     if (
         spec.deduct_work_and_childcare or spec.deduct_child_support_paid
-    ) and not spec.is_full_cohabiting_unit:
+    ) and not spec.uses_spm_unit_columns:
         raise ValueError(
             "Work/childcare expenses and child support paid are published only "
             "at the full cohabiting-unit level in CPS ASEC; enable "
@@ -728,9 +756,9 @@ def compute_thresholds(
     ctx: Optional[Dict[str, object]] = None,
 ) -> Tuple[np.ndarray, Dict[str, object]]:
     """Compute modular unit-level thresholds and provenance metadata."""
+    df = _frame_for_spec(df, spec)
+    ctx = _context_for_spec(df, spec, ctx)
     ref_year = int(df["reference_year"].iloc[0])
-    if ctx is None:
-        ctx = _unit_context(df, spec)
     meta: Dict[str, object] = {}
     anc_yr = spec.anchor_year
     factor = (
@@ -802,7 +830,7 @@ def compute_thresholds(
         )
         exact_census_ce = (
             not use_harmonized
-            and spec.is_full_cohabiting_unit
+            and spec.uses_spm_unit_columns
             and spec.geographic_adjustment == "acs_rent_index"
             and spec.housing_tenure_split
             and scale == "three_parameter"
@@ -836,7 +864,7 @@ def compute_thresholds(
                 ref_base[tenure == t_code] = val
             ref_base = ref_base * factor
 
-            if spec.is_full_cohabiting_unit and spec.geographic_adjustment in (
+            if spec.uses_spm_unit_columns and spec.geographic_adjustment in (
                 "acs_rent_index",
                 "none",
             ):
@@ -946,6 +974,7 @@ def evaluate_measure(
     overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> Dict[str, object]:
     """Evaluate any :class:`PovertyMeasure` on assembled ASEC microdata."""
+    df = _frame_for_spec(df, spec)
     mask = (
         (df["POV_UNIV"] == 1).to_numpy()
         if spec.exclude_unrelated_children_under_15
@@ -988,20 +1017,25 @@ def evaluate_measure(
 
 def evaluate_inflation_index_sweep(
     df: pd.DataFrame,
-    preset: str = "opm",
+    preset: str | PovertyMeasure = "opm",
     anchor_year: int = 2021,
     index_names: Optional[Sequence[str]] = None,
 ) -> List[Dict[str, object]]:
-    """Evaluate any preset anchored to ``anchor_year`` across all 24 indices."""
+    """Evaluate a preset or specification across the selected indices."""
+    if isinstance(preset, PovertyMeasure):
+        base, label = preset, preset.label
+    else:
+        base, label = PovertyMeasure.from_preset(preset), preset.upper()
+    df = _frame_for_spec(df, base)
     indices = load_inflation_indices()
     selected = list(index_names) if index_names is not None else list(indices)
     rows = []
     for idx_name in selected:
         info = indices[idx_name]
-        spec = PovertyMeasure.from_preset(
-            preset,
-            name=f"{preset}_{idx_name}_from_{anchor_year}",
-            label=f"{preset.upper()} ({anchor_year} base) uprated by {info['label']}",
+        spec = replace(
+            base,
+            name=f"{base.name}_{idx_name}_from_{anchor_year}",
+            label=f"{label} ({anchor_year} base) uprated by {info['label']}",
             anchor_year=anchor_year,
             inflation_index=idx_name,
         )

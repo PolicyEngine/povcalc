@@ -27,10 +27,16 @@ import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
+import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
 const DATA_VERSION = "2026-12-09-v4";
+// The whole-household option stays off the page until Max decides when
+// its numbers go public (cos decision d4010). While false, the card is
+// hidden, and a shared link asking for household pooling opens the full
+// SPM sharing unit instead.
+const HOUSEHOLD_OPTION_LIVE = false;
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -300,7 +306,7 @@ export default function App() {
   const [mcBundles, setMcBundles] = useState({});
   const [loadProgress, setLoadProgress] = useState(null);
   const [mcLoadProgress, setMcLoadProgress] = useState(null);
-  const cpsFetchStartedRef = useRef(false);
+  const [cpsBundleStartYear, setCpsBundleStartYear] = useState(null);
   const mcFetchStartedRef = useRef(false);
   const [error, setError] = useState(null);
   const [datasetNotice, setDatasetNotice] = useState(null);
@@ -339,8 +345,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
-    // 1. Load summary & reference tables first for instant first paint;
-    //    defer downloading the 77 MB CPS ASEC unit bundles until a custom toggle is touched!
+    // Load summary and reference tables before the detailed data bundles.
     Promise.all([
       fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
       fetch(`${base}data/reference.json?v=${DATA_VERSION}-pe-parameters`).then(
@@ -355,6 +360,10 @@ export default function App() {
           VARIANT_PRESETS,
           CPS_ONLY_VARIANTS,
         );
+        if (parsed?.spec?.pool_household && !HOUSEHOLD_OPTION_LIVE) {
+          parsed.spec = { ...parsed.spec, pool_household: false };
+          parsed.activePreset = null;
+        }
         if (parsed) {
           if (parsed.tab) setTab(parsed.tab);
           if (parsed.breakdown) setBreakdown(parsed.breakdown);
@@ -381,15 +390,26 @@ export default function App() {
     };
   }, []);
 
-  const needsCpsBundles =
-    dataset === "cps" && !activePreset && !variantSelect;
+  const needsCpsBundles = dataset === "cps" && (
+      (!activePreset && !variantSelect) ||
+      (tab === "explore" && configMode === "guided" &&
+        !wizardComplete && wizardStep === 1)
+  );
 
   useEffect(() => {
-    if (!summary || !needsCpsBundles || cpsFetchStartedRef.current) return;
-    cpsFetchStartedRef.current = true;
+    if (needsCpsBundles && cpsBundleStartYear === null) {
+      setCpsBundleStartYear(year);
+    }
+  }, [cpsBundleStartYear, needsCpsBundles, year]);
+
+  useEffect(() => {
+    if (!summary || cpsBundleStartYear === null) return;
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
-    const order = [year, ...[...YEARS].reverse().filter((y) => y !== year)];
+    const order = [
+      cpsBundleStartYear,
+      ...[...YEARS].reverse().filter((yr) => yr !== cpsBundleStartYear),
+    ];
     (async () => {
       for (const yr of order) {
         if (cancelled) return;
@@ -423,7 +443,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [summary, needsCpsBundles, year]);
+  }, [summary, cpsBundleStartYear]);
 
   const needsMcBundles =
     dataset === "microcosm" && !activePreset && !variantSelect;
@@ -471,6 +491,12 @@ export default function App() {
   const activeBundles = dataset === "microcosm" ? mcBundles : bundles;
   const activeLoadProgress = dataset === "microcosm" ? mcLoadProgress : loadProgress;
   const activeYears = dataset === "microcosm" ? MICROCOSM_YEARS : YEARS;
+  const householdAvailable = Array.isArray(bundles[year]?.cohabiting?.hh);
+  const householdNote = householdAvailable
+    ? undefined
+    : bundles[year]
+      ? "Household pooling is unavailable in this year's bundle."
+      : "Household pooling requires the CPS ASEC bundle.";
   const availableVariantPresets = useMemo(() => {
     if (!refData) return {};
     const snapPercent = Math.round(
@@ -503,17 +529,25 @@ export default function App() {
         setDatasetNotice(
           `"${oldLbl}" applies only to CPS ASEC — reset to Official SPM on Microcosm US.`,
         );
-      } else if (!spec.pool_related_subfamilies) {
-        setSpec((prev) => ({ ...prev, pool_related_subfamilies: true }));
+      } else if (spec.pool_household || !spec.pool_related_subfamilies) {
+        setSpec((prev) => ({
+          ...prev,
+          pool_related_subfamilies: true,
+          pool_household: false,
+        }));
+        if (spec.pool_household) {
+          setDatasetNotice("Microcosm US uses the extended SPM sharing unit.");
+        }
       }
     }
   };
 
-  const liveResult = useMemo(() => {
+  const headlineEvaluation = useMemo(() => {
     if (!summary || !refData) return null;
     if (activeBundles[year]) {
       return evaluateBundle(activeBundles[year], refData, spec);
     }
+    if (spec.pool_household) return null;
     const cached = lookupSummaryResult(
       summary,
       year,
@@ -531,6 +565,8 @@ export default function App() {
     }
     return null;
   }, [activeBundles, refData, spec, year, summary, activePreset, variantSelect, dataset]);
+  const liveResult = headlineResult(headlineEvaluation);
+  const modelNotice = unavailableModelNotice(headlineEvaluation, spec, year);
 
   const liveYearResults = useMemo(() => {
     if (!summary || !refData) return YEARS.map(() => null);
@@ -540,9 +576,9 @@ export default function App() {
       }
       if (activeBundles[yr]) {
         const r = evaluateBundle(activeBundles[yr], refData, spec);
-        if (!r.tax_model_available || !r.transfer_source_available) return null;
-        return r;
+        return headlineResult(r);
       }
+      if (spec.pool_household) return null;
       return lookupSummaryResult(
         summary,
         yr,
@@ -666,9 +702,11 @@ export default function App() {
 
   const codeText = useMemo(() => {
     if (!spec || !refData) return "";
-    return codeTab === "python"
-      ? generatePythonSnippetFromSpec(spec, activePreset, year, refData, dataset)
-      : generateStataSnippetFromSpec(spec, activePreset, year, refData, dataset, stataMode);
+    if (codeTab === "python") {
+      return generatePythonSnippetFromSpec(spec, activePreset, year, refData, dataset);
+    }
+    if (spec.pool_household) return null;
+    return generateStataSnippetFromSpec(spec, activePreset, year, refData, dataset, stataMode);
   }, [codeTab, stataMode, spec, activePreset, year, refData, dataset]);
 
   if (error) {
@@ -727,6 +765,7 @@ export default function App() {
     "pool_cohabiting_partners",
     "pool_foster_children",
     "pool_unrelated_children_under_15",
+    "pool_household",
   ];
   const inkindKeys = [
     "include_snap",
@@ -1062,6 +1101,8 @@ export default function App() {
                     step={wizardStep}
                     setStep={setWizardStep}
                     dataset={dataset}
+                    householdNote={householdNote}
+                    householdOptionLive={HOUSEHOLD_OPTION_LIVE}
                     onSwitchDataset={switchDataset}
                     spec={spec}
                     activePreset={activePreset}
@@ -1421,7 +1462,9 @@ export default function App() {
 
               <Accordion
                 title="Sharing unit rules"
-                meta={`${countOn(unitKeys)}/${unitKeys.length}`}
+                meta={spec.pool_household
+                  ? "Whole household"
+                  : `${countOn(unitKeys)}/${unitKeys.length}`}
                 open={openGroups.has("unit")}
                 onToggle={() => toggleGroup("unit")}
               >
@@ -1454,6 +1497,7 @@ export default function App() {
                                 pool_cohabiting_partners: false,
                                 pool_foster_children: false,
                                 pool_unrelated_children_under_15: false,
+                                pool_household: false,
                                 exclude_unrelated_children_under_15: true,
                                 transfer_source:
                                   prev.transfer_source === "reported_receipt"
@@ -1496,6 +1540,7 @@ export default function App() {
                             pool_cohabiting_partners: false,
                             pool_foster_children: false,
                             pool_unrelated_children_under_15: false,
+                            pool_household: false,
                             exclude_unrelated_children_under_15: true,
                             transfer_source:
                               prev.transfer_source === "reported_receipt"
@@ -1518,6 +1563,7 @@ export default function App() {
                           pool_cohabiting_partners: on,
                           pool_foster_children: on,
                           pool_unrelated_children_under_15: on,
+                          pool_household: on && prev.pool_household,
                           exclude_unrelated_children_under_15: !on,
                         };
                       });
@@ -1762,6 +1808,11 @@ export default function App() {
                     ))}
                   </div>
                 </div>
+              ) : spec.pool_household && activeBundles[year] &&
+                !householdAvailable ? (
+                <div className="hero-row" role="status">
+                  {householdNote}
+                </div>
               ) : (spec.transfer_source === "policyengine" && year < 2024) ||
                 (spec.tax_model === "policyengine" && year < 2021) ? (
                 <div className="hero-row">
@@ -1785,6 +1836,10 @@ export default function App() {
                       or click a highlighted year on the chart.
                     </div>
                   </div>
+                </div>
+              ) : modelNotice ? (
+                <div className="hero-row" role="status">
+                  {modelNotice}
                 </div>
               ) : (
                 <div className="hero-row">
@@ -1962,7 +2017,8 @@ export default function App() {
                           Stata
                         </button>
                       </div>
-                      {codeTab === "stata" && dataset !== "microcosm" && (
+                      {codeTab === "stata" && dataset !== "microcosm" &&
+                        !spec.pool_household && (
                         <div className="segment sm">
                           <button
                             className={stataMode === "native" ? "active" : ""}
@@ -1980,6 +2036,7 @@ export default function App() {
                       )}
                       <button
                         className="btn-outline"
+                        disabled={!codeText}
                         onClick={() => {
                           navigator.clipboard?.writeText(codeText);
                           setCopied(true);
@@ -1991,7 +2048,13 @@ export default function App() {
                     </div>
                   )}
                 </div>
-                {showCode && <pre className="code-box">{codeText}</pre>}
+                {showCode && (codeText ? (
+                  <pre className="code-box">{codeText}</pre>
+                ) : (
+                  <p className="wiz-note">
+                    Stata export does not support whole-household pooling.
+                  </p>
+                ))}
               </div>
               <p className="pov-pumf-note">
                 {dataset === "microcosm" ? (

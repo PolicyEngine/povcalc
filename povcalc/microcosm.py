@@ -101,6 +101,8 @@ def evaluate_microcosm_measure(
     calibrated administrative take-up) because survey-reported values do not
     exist on PUF replicates.
     """
+    if spec.is_household_unit:
+        raise ValueError("Household units are not built for Microcosm US yet.")
     b = bundle if bundle is not None else load_microcosm_bundle(reference_year)
     yr = int(b.get("reference_year", b.get("year", reference_year)))
     yr_str = str(yr)
