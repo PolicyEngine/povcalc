@@ -41,7 +41,9 @@ abstract: |
   2019–2025) exceeds the whole pre-pandemic-to-2025 SPM–OPM divergence;
   holding the 2019 SPM threshold fixed in real CPI-U terms turns the 2019–2025
   SPM trend from a +1.40 pp rise (11.71% to 13.11%) into a -1.46 pp decline
-  (11.71% to 10.25%), and switching from CPI-U to BEA PCE, one of 23 packaged
+  (11.71% to 10.25%), a gap that follows from the SPM's design, under which
+  thresholds track spending on basic necessities as well as prices; and
+  switching from CPI-U to BEA PCE, one of 23 packaged
   BLS and BEA indices (plus BLS's posted FCSUti price index and an
   approximate FCSUti composite), trims 2025
   poverty by a further 0.32–0.49 pp. Cross-model overlays show tight agreement
@@ -467,8 +469,8 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
   pre-pandemic-to-2025 SPM–OPM divergence (+1.95 pp from 2018; +1.66 pp from
   2019). Because this difference also reflects shifts in the income
   distribution near the thresholds and, for 2018–2019, BLS's original threshold
-  method, the anchored result gives a more direct test of real threshold
-  growth: holding the 2019 SPM threshold fixed in real CPI-U terms turns the
+  method, the anchored series shows more directly what real threshold growth
+  contributes: holding the 2019 SPM threshold fixed in real CPI-U terms turns the
   2019–2025 SPM trend from a +1.40 pp rise into a **-1.46 pp decline**
   (11.71% to **10.25%**). The anchored series starts from the as-published
   2019 threshold, which also follows the original method, so its gap from the
