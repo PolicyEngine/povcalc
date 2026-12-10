@@ -181,6 +181,13 @@ const nasSpec = {
   geographic_adjustment: "alaska_hawaii",
 };
 
+// Python's thresholds for a named fixture case.
+function pythonThresholds(name) {
+  return cases
+    .find((c) => c.name === name)
+    .expected.map(({ threshold }) => threshold);
+}
+
 function unitResults(spec) {
   return evaluateBundle(bundle, refData, spec, {
     includeUnitResults: true,
@@ -205,11 +212,13 @@ test("Zero threshold multiplier gives zero poverty thresholds", () => {
 test("Zero NAS child weight counts adults only", () => {
   // Python: the scale is (adults / 2) ** 0.7, even for the family with
   // two adults and a child. The threshold includes the AK/HI factors.
+  // Python wrote these values into the fixture with zero as a number;
+  // the browser must match them for 0 and "0".
   for (const value of [0, "0"]) {
     const units = unitResults({ ...nasSpec, nas_child_weight: value });
     assert.deepEqual(
       units.map(({ threshold }) => threshold),
-      [41323, 42908, 25670, 25670, 29520, 21130],
+      pythonThresholds("Zero NAS child weight"),
     );
   }
 });
@@ -220,7 +229,7 @@ test("Zero NAS economy scale makes the equivalence scale one", () => {
     const units = unitResults({ ...nasSpec, nas_economy_scale: value });
     assert.deepEqual(
       units.map(({ threshold }) => threshold),
-      [41323, 42908, 41701, 41701, 47956, 34326],
+      pythonThresholds("Zero NAS economy scale"),
     );
   }
 });

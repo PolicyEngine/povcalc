@@ -1313,6 +1313,12 @@ def test_unit_context_must_match_spec(evaluate):
         ctx = _unit_context(df, context_spec)
         with pytest.raises(ValueError, match="context mode.*does not match"):
             evaluate(df, evaluation_spec, ctx=ctx)
+    # A hand-built context without a mode never stands in for households.
+    ctx = _unit_context(df, spm_fpl)
+    del ctx["mode"]
+    evaluate(df, spm_fpl, ctx=ctx)
+    with pytest.raises(ValueError, match="context mode.*does not match"):
+        evaluate(df, household_fpl, ctx=ctx)
 
 
 def test_household_entry_points_accept_matching_context():

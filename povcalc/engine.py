@@ -352,6 +352,11 @@ def _context_for_spec(
     if ctx is None:
         return _unit_context(df, spec)
     mode = _unit_mode(spec)
+    if "mode" not in ctx and mode != "household":
+        # A hand-built context without a mode keeps its earlier meaning:
+        # the frame's own units. Household specs always need a household
+        # context.
+        return ctx
     if ctx.get("mode") != mode:
         raise ValueError(
             f"Unit context mode {ctx.get('mode')!r} does not match "
