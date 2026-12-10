@@ -60,9 +60,10 @@ test("Household stand-ins round from the unrounded Betson scale", () => {
     ce_thresh: [1, 1, 1, 1],
     ten: [2, 1, 2, 2],
   };
-  const units = aggregateHouseholdUnits(source, { 1: 30000, 2: 10001 });
+  // 30,010 is an arbitrary base that matches no policy value.
+  const units = aggregateHouseholdUnits(source, { 1: 30010, 2: 10001 });
   assert.deepEqual(units.eq10k, [6535, 10000]);
-  assert.deepEqual(units.ce_thresh, [19604, 5000]);
+  assert.deepEqual(units.ce_thresh, [19611, 5000]);
 });
 
 test("Alternate thresholds round ties to even for pooled households", () => {
