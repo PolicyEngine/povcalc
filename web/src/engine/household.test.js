@@ -163,17 +163,17 @@ test("Python code carries household mode and Stata rejects it", () => {
   const { spec } = cases[0];
   const year = bundle.reference_year;
   assert.match(
-    generatePythonSnippetFromSpec(spec, "spm", year), /pool_household=True/,
+    generatePythonSnippetFromSpec(spec, "spm", year, refData), /pool_household=True/,
   );
   for (const mode of ["native", "bridge"]) {
     assert.throws(
-      () => generateStataSnippetFromSpec(spec, "spm", year, "cps", mode),
+      () => generateStataSnippetFromSpec(spec, "spm", year, refData, "cps", mode),
       /does not support the whole household sharing unit/,
     );
   }
 });
 
-const spmSpec = defaultSpecForPreset("spm");
+const spmSpec = defaultSpecForPreset("spm", refData);
 const nasSpec = {
   ...spmSpec,
   pool_household: true,
@@ -241,14 +241,14 @@ test("Native Stata snippets preserve zero threshold multipliers", () => {
   for (const value of [0, "0"]) {
     const spec = { ...spmSpec, threshold_multiplier: value };
     assert.match(
-      generateStataSnippetFromSpec(spec, "spm", year),
+      generateStataSnippetFromSpec(spec, "spm", year, refData),
       /gen byte poor = \(rec_res < SPM_POVTHRESHOLD \* 0\)/,
     );
   }
   for (const value of [undefined, null, NaN]) {
     const spec = { ...spmSpec, threshold_multiplier: value };
     assert.match(
-      generateStataSnippetFromSpec(spec, "spm", year),
+      generateStataSnippetFromSpec(spec, "spm", year, refData),
       /gen byte poor = \(rec_res < SPM_POVTHRESHOLD \* 1\)/,
     );
   }

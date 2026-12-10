@@ -2,11 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
   defaultSpecForPreset,
+  effectiveEquivalenceScale,
   evaluateBundle,
   fetchGzipJson,
+  fplIncomeLimitOptions,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
+  normalizeEquivalenceScale,
   requiresCohabitingUnit,
+  snapGrossIncomeLimit,
 } from "./engine/povEngine.js";
 import {
   DivergingBarChart,
@@ -45,8 +49,8 @@ const TOP_PRESETS = [
 const VARIANT_PRESETS = {
   opm_plus: {
     label: "OPM+ (Cash + In-Kind vs. Orshansky)",
-    apply: () => ({
-      ...defaultSpecForPreset("opm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("opm", refData),
       pool_cohabiting_partners: true,
       pool_foster_children: true,
       pool_unrelated_children_under_15: true,
@@ -61,145 +65,145 @@ const VARIANT_PRESETS = {
   },
   spm_consistent_2026: {
     label: "Consistent 2026-Methodology SPM (0.82-share, 2019R–2025)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       harmonize_ce_methodology: true,
     }),
   },
   spm_deep_50pct: {
     label: "Deep SPM Poverty (50% of SPM)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       threshold_multiplier: 0.5,
     }),
   },
   spm_200pct: {
     label: "Near-Poverty SPM (200% of SPM)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       threshold_multiplier: 2.0,
     }),
   },
   opm_deep_50pct: {
     label: "Deep OPM Poverty (50% of OPM)",
-    apply: () => ({
-      ...defaultSpecForPreset("opm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("opm", refData),
       threshold_multiplier: 0.5,
     }),
   },
   opm_200pct: {
     label: "Near-Poverty OPM (200% of OPM)",
-    apply: () => ({
-      ...defaultSpecForPreset("opm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("opm", refData),
       threshold_multiplier: 2.0,
     }),
   },
   spm_anchored_2019_cpi_u: {
     label: "Anchored SPM (2019 base, CPI-U)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       anchor_year: 2019,
       inflation_index: "cpi_u",
     }),
   },
   spm_anchored_2019_pce: {
     label: "Anchored SPM (2019 base, BEA PCE)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       anchor_year: 2019,
       inflation_index: "pce",
     }),
   },
   spm_anchored_cpi_u: {
     label: "Anchored SPM (2021 base, CPI-U)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       anchor_year: 2021,
       inflation_index: "cpi_u",
     }),
   },
   spm_anchored_pce: {
     label: "Anchored SPM (2021 base, BEA PCE)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       anchor_year: 2021,
       inflation_index: "pce",
     }),
   },
   spm_no_geoadj: {
     label: "SPM without geographic adj. (NGA)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       geographic_adjustment: "none",
     }),
   },
   spm_no_moop: {
     label: "SPM excluding medical expenses",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       deduct_medical_oop: false,
     }),
   },
   fpl_130: {
-    label: "130% HHS FPL (SNAP gross)",
-    apply: () => ({
-      ...defaultSpecForPreset("fpl"),
-      threshold_multiplier: 1.3,
+    label: "HHS FPL (SNAP gross)",
+    apply: (refData) => ({
+      ...defaultSpecForPreset("fpl", refData),
+      threshold_multiplier: snapGrossIncomeLimit(refData, YEARS.at(-1)),
     }),
   },
   fpl_200: {
     label: "200% HHS FPL (AK/HI adjusted)",
-    apply: () => ({
-      ...defaultSpecForPreset("fpl"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("fpl", refData),
       threshold_multiplier: 2.0,
     }),
   },
   spm_nas: {
     label: "SPM with 1995 NAS equivalence scale",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       equivalence_scale: "nas_two_parameter",
     }),
   },
   spm_ce_cash_only: {
     label: "SPM without in-kind in CE threshold",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       ce_include_inkind: false,
     }),
   },
   spm_ce_no_internet: {
     label: "SPM without internet in CE threshold",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       ce_include_internet: false,
     }),
   },
   spm_reported_transfers: {
     label: "SPM with reported dollar transfers only",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       transfer_source: "reported_dollars_only",
     }),
   },
   spm_taxsim: {
     label: "SPM with NBER TAXSIM 35 taxes",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       tax_model: "taxsim",
     }),
   },
   spm_pe_tax: {
     label: "SPM with PolicyEngine US taxes (2021–2025)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       tax_model: "policyengine",
     }),
   },
   spm_pe_all: {
     label: "SPM with PolicyEngine US taxes & transfers (2024–2025)",
-    apply: () => ({
-      ...defaultSpecForPreset("spm"),
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
       tax_model: "policyengine",
       transfer_source: "policyengine",
     }),
@@ -303,12 +307,11 @@ export default function App() {
   const [datasetNotice, setDatasetNotice] = useState(null);
 
   const [activePreset, setActivePreset] = useState("spm");
-  const [spec, setSpec] = useState(() => defaultSpecForPreset("spm"));
+  const [spec, setSpec] = useState(null);
   const [variantSelect, setVariantSelect] = useState("");
   const [configMode, setConfigMode] = useState("guided");
   const [wizardStep, setWizardStep] = useState(0);
   const [wizardComplete, setWizardComplete] = useState(false);
-  const [urlSynced, setUrlSynced] = useState(false);
   const [copyLinkStatus, setCopyLinkStatus] = useState("idle");
   const [breakdown, setBreakdown] = useState("overall");
   const [showDataTable, setShowDataTable] = useState(false);
@@ -340,10 +343,29 @@ export default function App() {
     // Load summary and reference tables before the detailed data bundles.
     Promise.all([
       fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
-      fetch(`${base}data/reference.json?v=${DATA_VERSION}`).then((r) => r.json()),
+      fetch(`${base}data/reference.json?v=${DATA_VERSION}-pe-parameters`).then(
+        (r) => r.json(),
+      ),
     ])
       .then(([sum, ref]) => {
         if (cancelled) return;
+        const parsed = parseScenarioQuery(
+          window.location.search,
+          ref,
+          VARIANT_PRESETS,
+          CPS_ONLY_VARIANTS,
+        );
+        if (parsed) {
+          if (parsed.tab) setTab(parsed.tab);
+          if (parsed.breakdown) setBreakdown(parsed.breakdown);
+          if (parsed.decompMode) setDecompMode(parsed.decompMode);
+          setDataset(parsed.dataset || "cps");
+          setYear(parsed.year);
+          setActivePreset(parsed.activePreset);
+          setVariantSelect(parsed.variantSelect);
+          setWizardComplete(true);
+        }
+        setSpec(parsed?.spec ?? defaultSpecForPreset("spm", ref));
         setSummary(sum);
         setRefData(ref);
       })
@@ -467,11 +489,22 @@ export default function App() {
       ? "Household pooling is unavailable in this year's bundle."
       : "Household pooling requires the CPS ASEC bundle.";
   const availableVariantPresets = useMemo(() => {
-    if (dataset !== "microcosm") return VARIANT_PRESETS;
-    return Object.fromEntries(
-      Object.entries(VARIANT_PRESETS).filter(([k]) => !CPS_ONLY_VARIANTS.has(k)),
+    if (!refData) return {};
+    const snapPercent = Math.round(
+      snapGrossIncomeLimit(refData, YEARS.at(-1)) * 100,
     );
-  }, [dataset]);
+    const presets = {
+      ...VARIANT_PRESETS,
+      fpl_130: {
+        ...VARIANT_PRESETS.fpl_130,
+        label: `${snapPercent}% ${VARIANT_PRESETS.fpl_130.label}`,
+      },
+    };
+    if (dataset !== "microcosm") return presets;
+    return Object.fromEntries(
+      Object.entries(presets).filter(([k]) => !CPS_ONLY_VARIANTS.has(k)),
+    );
+  }, [dataset, refData]);
 
   const switchDataset = (nextDs) => {
     setDataset(nextDs);
@@ -483,7 +516,7 @@ export default function App() {
         const oldLbl = VARIANT_PRESETS[variantSelect]?.label || variantSelect;
         setVariantSelect("");
         setActivePreset("spm");
-        setSpec(defaultSpecForPreset("spm"));
+        setSpec(defaultSpecForPreset("spm", refData));
         setDatasetNotice(
           `"${oldLbl}" applies only to CPS ASEC — reset to Official SPM on Microcosm US.`,
         );
@@ -562,7 +595,10 @@ export default function App() {
       setYear(2025);
     }
     setSpec((prev) => {
-      const next = { ...prev, [key]: value };
+      // Leaving the HHS structure replaces the HHS guideline scale with the
+      // linear per-person scale for the component basket; the Orshansky
+      // structure uses its family matrix whatever the scale.
+      const next = normalizeEquivalenceScale({ ...prev, [key]: value });
       if (requiresCohabitingUnit(next)) {
         next.pool_cohabiting_partners = true;
         next.pool_foster_children = true;
@@ -576,7 +612,7 @@ export default function App() {
   const selectTopPreset = (preset) => {
     setVariantSelect("");
     setActivePreset(preset);
-    setSpec(defaultSpecForPreset(preset));
+    setSpec(defaultSpecForPreset(preset, refData));
   };
 
   const resetWizard = () => {
@@ -585,7 +621,7 @@ export default function App() {
     setDatasetNotice("");
     setVariantSelect("");
     setActivePreset("spm");
-    setSpec(defaultSpecForPreset("spm"));
+    setSpec(defaultSpecForPreset("spm", refData));
     setWizardStep(0);
     setWizardComplete(false);
   };
@@ -594,7 +630,7 @@ export default function App() {
     if (!key || !VARIANT_PRESETS[key]) return;
     setVariantSelect(key);
     setActivePreset(null);
-    const nextSpec = VARIANT_PRESETS[key].apply();
+    const nextSpec = VARIANT_PRESETS[key].apply(refData);
     if (nextSpec.transfer_source === "policyengine" && year < 2024) {
       setYear(2025);
     } else if (nextSpec.tax_model === "policyengine" && year < 2021) {
@@ -619,32 +655,13 @@ export default function App() {
   };
 
   useEffect(() => {
-    const parsed = parseScenarioQuery(
-      window.location.search,
-      VARIANT_PRESETS,
-      CPS_ONLY_VARIANTS,
-    );
-    if (parsed) {
-      if (parsed.tab) setTab(parsed.tab);
-      if (parsed.breakdown) setBreakdown(parsed.breakdown);
-      if (parsed.decompMode) setDecompMode(parsed.decompMode);
-      setDataset(parsed.dataset || "cps");
-      setYear(parsed.year);
-      setActivePreset(parsed.activePreset);
-      setVariantSelect(parsed.variantSelect);
-      setSpec(parsed.spec);
-      setWizardComplete(true);
-    }
-    setUrlSynced(true);
-  }, []);
-
-  useEffect(() => {
-    if (!urlSynced) return;
+    if (!spec || !refData) return;
     const qs = buildScenarioQuery(
       spec,
       activePreset,
       variantSelect,
       year,
+      refData,
       dataset,
       { tab, breakdown, decompMode },
     );
@@ -655,7 +672,7 @@ export default function App() {
     if (nextUrl !== currentUrl) {
       window.history.replaceState(null, "", nextUrl);
     }
-  }, [urlSynced, spec, activePreset, variantSelect, year, dataset, tab, breakdown, decompMode]);
+  }, [spec, activePreset, variantSelect, year, refData, dataset, tab, breakdown, decompMode]);
 
   const copyShareLink = () => {
     navigator.clipboard?.writeText(window.location.href);
@@ -675,12 +692,13 @@ export default function App() {
   }, [tab, Boolean(liveResult)]);
 
   const codeText = useMemo(() => {
+    if (!spec || !refData) return "";
     if (codeTab === "python") {
-      return generatePythonSnippetFromSpec(spec, activePreset, year, dataset);
+      return generatePythonSnippetFromSpec(spec, activePreset, year, refData, dataset);
     }
     if (spec.pool_household) return null;
-    return generateStataSnippetFromSpec(spec, activePreset, year, dataset, stataMode);
-  }, [codeTab, stataMode, spec, activePreset, year, dataset]);
+    return generateStataSnippetFromSpec(spec, activePreset, year, refData, dataset, stataMode);
+  }, [codeTab, stataMode, spec, activePreset, year, refData, dataset]);
 
   if (error) {
     return (
@@ -692,7 +710,7 @@ export default function App() {
     );
   }
 
-  if (!summary || !refData) {
+  if (!summary || !refData || !spec) {
     return (
       <PolicyEngineShell country="us">
         <div className="pov-shell">
@@ -709,6 +727,9 @@ export default function App() {
   const officialOpm = summary.presets[yrStr].opm;
   const officialSpm = summary.presets[yrStr].spm;
   const allIndices = Object.entries(refData.inflation_indices);
+  const ceReferenceShare = refData.methods.ce_reference_share.value;
+  const ceOtherNeedsMultiplier = refData.methods.ce_other_needs_multiplier.value;
+  const fplOptions = fplIncomeLimitOptions(refData, year);
   const versions = {
     povcalc: summary.versions?.povcalc || "0.1.0",
     policyengine_us:
@@ -1078,6 +1099,7 @@ export default function App() {
                     variantSelect={variantSelect}
                     variantPresets={availableVariantPresets}
                     years={YEARS}
+                    year={year}
                     refData={refData}
                     versions={versions}
                     selectTopPreset={selectTopPreset}
@@ -1145,7 +1167,10 @@ export default function App() {
                           updateToggle("ce_reference_share", Number(v))
                         }
                         options={[
-                          { value: "0.82", label: "82% (BLS current)" },
+                          {
+                            value: String(ceReferenceShare),
+                            label: `${Math.round(ceReferenceShare * 100)}% (BLS current)`,
+                          },
                           { value: "0.83", label: "83% (Pre-2026 BLS)" },
                         ]}
                       />
@@ -1170,7 +1195,10 @@ export default function App() {
                         options={[
                           { value: "1", label: "1.00× (None)" },
                           { value: "1.15", label: "1.15× (NAS low)" },
-                          { value: "1.2", label: "1.20× (BLS standard)" },
+                          {
+                            value: String(ceOtherNeedsMultiplier),
+                            label: `${ceOtherNeedsMultiplier.toFixed(2)}× (BLS standard)`,
+                          },
                           { value: "1.25", label: "1.25× (NAS high)" },
                         ]}
                       />
@@ -1231,13 +1259,16 @@ export default function App() {
                     ariaLabel="Equivalence scale"
                     size="sm"
                     className="w-full"
-                    value={spec.equivalence_scale}
+                    value={effectiveEquivalenceScale(spec)}
                     onValueChange={(v) => updateToggle("equivalence_scale", v)}
                     options={[
                       { value: "orshansky_48cell", label: "48-cell family matrix" },
                       { value: "three_parameter", label: "Betson 3-parameter" },
                       { value: "linear_per_person", label: "Linear per-person" },
                       { value: "nas_two_parameter", label: "1995 NAS (A + 0.7K)^0.7" },
+                      ...(spec.threshold_structure === "administrative_guideline"
+                        ? [{ value: "hhs_guideline", label: "HHS guideline" }]
+                        : []),
                     ]}
                   />
                 </div>
@@ -1254,9 +1285,9 @@ export default function App() {
                     options={[
                       { value: "0.5", label: "50% (Deep poverty)" },
                       { value: "1", label: "100% (Standard)" },
-                      { value: "1.3", label: "130% (SNAP gross)" },
+                      fplOptions.snap,
                       { value: "1.38", label: "138% (Medicaid)" },
-                      { value: "1.85", label: "185% (WIC)" },
+                      fplOptions.wic,
                       { value: "2", label: "200%" },
                     ]}
                   />

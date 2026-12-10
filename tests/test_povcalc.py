@@ -15,6 +15,7 @@ from povcalc import (
     PRESETS,
     REFERENCE_YEARS,
     PovertyMeasure,
+    asec,
     assemble_asec_microdata,
     build_web_unit_bundle,
     compute_marginal_element_effects,
@@ -23,6 +24,7 @@ from povcalc import (
     compute_shapley_opm_to_spm,
     compute_thresholds,
     compute_trend_divergence,
+    engine,
     evaluate_inflation_index_sweep,
     evaluate_measure,
     evaluate_microcosm_measure,
@@ -37,6 +39,8 @@ from povcalc import (
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
     lookup_fpl_guidelines,
+    lookup_opm_thresholds,
+    microcosm,
     verify_microdata_identities,
 )
 from povcalc.asec import PERSON_INCOME_COLUMNS, default_asec_zip_path
@@ -44,7 +48,13 @@ from povcalc.engine import _unit_context
 from povcalc.household import build_household_frame, household_membership
 from povcalc.reference import (
     DATA_DIR,
+    MEDICARE_ELIGIBILITY_AGE,
+    alaska_hawaii_factors,
+    linear_per_person_scale,
+    load_methods,
+    load_pe_parameters,
     lookup_state_aca_silver_annual,
+    pe_parameter,
     recover_acs_rent_index,
 )
 
@@ -587,7 +597,21 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     fpl = lookup_fpl_guidelines(
         np.array([1, 1, 1]), np.array([6, 2, 15]), 2025
     )
-    assert list(fpl) == [15650.0, 19550.0, 17990.0]
+    pe_values = load_pe_parameters()["values"]
+    assert list(fpl) == [
+        pe_values[f"gov.hhs.fpg.first_person.{area}"]["2025"]
+        for area in ("CONTIGUOUS_US", "AK", "HI")
+    ]
+    snap = PRESETS["fpl_130pct_snap"]
+    assert (
+        snap.threshold_multiplier
+        == pe_values["gov.usda.snap.income.limit.gross"]["2025"]
+    )
+    assert snap.equivalence_scale == "hhs_guideline"
+    snap_ce = PovertyMeasure.from_preset(
+        "fpl_130pct_snap", threshold_structure="component_basket"
+    )
+    assert snap_ce.equivalence_scale == "linear_per_person"
     assert (
         len(evaluate_inflation_index_sweep(df, preset="opm", anchor_year=2021))
         == 24
@@ -599,6 +623,274 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     assert inflation_factor("cpi_u", 2021, 2025) > inflation_factor(
         "pce", 2021, 2025
     )
+
+
+def test_pe_parameter_reads_the_table_and_rejects_missing_entries():
+    # This lives here, not in test_pe_parameters.py, because the PE
+    # parameters workflow runs that file without povcalc installed.
+    path = DATA_DIR / "pe_parameters.json"
+    values = json.loads(path.read_text(encoding="utf-8"))["values"]
+    for year, age in values[MEDICARE_ELIGIBILITY_AGE].items():
+        assert pe_parameter(MEDICARE_ELIGIBILITY_AGE, int(year)) == age
+    with pytest.raises(ValueError, match="no value for 2017"):
+        pe_parameter(MEDICARE_ELIGIBILITY_AGE, 2017)
+    with pytest.raises(ValueError, match="no value for 2026"):
+        pe_parameter(MEDICARE_ELIGIBILITY_AGE, 2026)
+    with pytest.raises(ValueError, match="no PolicyEngine US parameter"):
+        pe_parameter("gov.hhs.medicare.eligibility.max_age", 2025)
+
+
+def test_asec_medicare_age_comes_from_pe_parameters(monkeypatch):
+    calls = []
+    read_parameter = asec.pe_parameter
+
+    def lowered_age(path, year):
+        calls.append((path, year))
+        if path == MEDICARE_ELIGIBILITY_AGE:
+            return 40
+        return read_parameter(path, year)
+
+    baseline = _synthetic_asec(2025)
+    monkeypatch.setattr(asec, "pe_parameter", lowered_age)
+    lowered = _synthetic_asec(2025)
+
+    assert calls == [(MEDICARE_ELIGIBILITY_AGE, 2025)]
+    medicare = float(
+        load_hipm_benchmarks()["years"]["2025"]["medicare_benchmark_annual"]
+    )
+    age = lowered["A_AGE"].to_numpy()
+    # The uninsured 40-year-old reports no Medicare, so only age moves them.
+    assert baseline["hipm_person_hin"].to_numpy()[age == 40][0] != medicare
+    assert lowered["hipm_person_hin"].to_numpy()[age == 40][0] == medicare
+    younger = age < 40
+    assert np.array_equal(
+        baseline["hipm_person_hin"].to_numpy()[younger],
+        lowered["hipm_person_hin"].to_numpy()[younger],
+    )
+
+
+def _threshold_frame(
+    reference_year: int, *, fips, nper, kids, adults
+) -> tuple[pd.DataFrame, dict]:
+    """Return the columns compute_thresholds reads and a unit context.
+
+    Every unit rents, has a neutral rent index and a Betson scale of 1.0,
+    which is the true Betson value for 2 adults and 2 children and for 3
+    adults.
+    """
+    n = len(fips)
+    df = pd.DataFrame(
+        {
+            "reference_year": [reference_year] * n,
+            "GESTFIPS": list(fips),
+            "SPM_GEOADJ": [1.0] * n,
+            "SPM_TENMORTSTATUS": [3] * n,
+            "SPM_POVTHRESHOLD": [0.0] * n,
+            "SPM_EQUIVSCALE": [1.0] * n,
+        }
+    )
+    ctx = {
+        "nper": np.asarray(nper, dtype=np.int64),
+        "kids": np.asarray(kids, dtype=np.int64),
+        "adults": np.asarray(adults, dtype=np.int64),
+        "hage": np.full(n, 40, dtype=np.int64),
+        "three_param_eq": np.ones(n),
+    }
+    return df, ctx
+
+
+_MICROCOSM_ZERO_COLUMNS = (
+    "ss",
+    "ssi",
+    "tanf",
+    "ui",
+    "wc",
+    "csp_rec",
+    "snap",
+    "house",
+    "lunch",
+    "liheap",
+    "wic",
+    "bb",
+    "fedtax_bc",
+    "eitc",
+    "actc",
+    "oth_cred",
+    "sttax",
+    "fica",
+    "wkcc_cap",
+    "wkcc_uncap",
+    "csp_paid",
+    "hib",
+    "prem",
+    "nonprem",
+    "moop",
+    "hin",
+    "orsh_thresh",
+    "ce_thresh",
+    "w_child",
+    "w_old",
+    "w_unins",
+)
+
+
+def _microcosm_bundle(
+    reference_year: int, *, fips, nper, kids, adults, cash
+) -> dict:
+    """Return a Microcosm bundle of renters differing only in these columns."""
+    n = len(cash)
+    units = {
+        "fips": list(fips),
+        "nper": list(nper),
+        "kids": list(kids),
+        "adults": list(adults),
+        "cash": [float(c) for c in cash],
+        "hage": [40] * n,
+        "ten": [3] * n,
+        "geo10k": [10000] * n,
+        "eq10k": [10000] * n,
+        "w_all": [1.0] * n,
+        "w_work": [1.0] * n,
+        "w_ins": [1.0] * n,
+        **{column: [0.0] * n for column in _MICROCOSM_ZERO_COLUMNS},
+    }
+    return {
+        "reference_year": reference_year,
+        "related": units,
+        "cohabiting": units,
+    }
+
+
+def test_anchored_alaska_threshold_uses_anchor_year_ratio():
+    # The review's case: a four-person Alaska family with two children under
+    # a 2021-anchored OPM threshold, evaluated in 2025.
+    ratios = load_pe_parameters()["derived"]["ak_hi_ratio_4p"]
+    spec = PovertyMeasure.from_preset(
+        "opm", anchor_year=2021, geographic_adjustment="alaska_hawaii"
+    )
+    df, ctx = _threshold_frame(2025, fips=[2], nper=[4], kids=[2], adults=[2])
+    anchored = lookup_opm_thresholds(
+        ctx["nper"], ctx["kids"], ctx["hage"], 2021
+    ) * inflation_factor(spec.inflation_index, 2021, 2025)
+
+    # CPS rounds the uprated base, then the AK/HI product.
+    cps_2021 = np.round(np.round(anchored) * ratios["2021"]["AK"])[0]
+    cps_2025 = np.round(np.round(anchored) * ratios["2025"]["AK"])[0]
+    assert (cps_2021, cps_2025) == (40816, 40813)
+    thresholds, _ = compute_thresholds(df, spec, ctx=ctx)
+    assert thresholds[0] == cps_2021
+
+    # Microcosm must give the same threshold. It rounds the uprated base and
+    # the AK/HI product in one step, which can differ from CPS and the
+    # browser by $1 in other cells (a known gap the owner tracks outside
+    # this test). In this cell both orders agree, so the expectation is the
+    # CPS value.
+    assert np.round(anchored * ratios["2021"]["AK"])[0] == cps_2021
+    assert np.round(anchored * ratios["2025"]["AK"])[0] == cps_2025
+    # A unit $1 below the 2021-ratio threshold is poor and a unit at it is
+    # not, which pins the threshold to that value.
+    bundle = _microcosm_bundle(
+        2025,
+        fips=[2, 2],
+        nper=[4, 4],
+        kids=[2, 2],
+        adults=[2, 2],
+        cash=[cps_2021 - 1, cps_2021],
+    )
+    result = evaluate_microcosm_measure(2025, spec, bundle=bundle)
+    assert result["all_pct"] == pytest.approx(50.0)
+
+
+@pytest.mark.parametrize(
+    ("preset", "anchor_year", "ratio_year"),
+    [
+        ("opm", 2021, 2021),
+        ("opm", None, 2025),
+        # The default BLS CE basket takes the non-harmonized branch.
+        ("spm", 2019, 2019),
+        ("spm", None, 2025),
+        # Harmonized CE baskets take the custom basket branch.
+        ("spm_consistent_2026", 2021, 2021),
+        ("spm_consistent_2026", None, 2025),
+    ],
+)
+def test_every_threshold_branch_reads_the_base_year_ratio(
+    monkeypatch, preset, anchor_year, ratio_year
+):
+    years = []
+    for module in (engine, microcosm):
+
+        def recording(fips, year, real=module.alaska_hawaii_factors):
+            years.append(year)
+            return real(fips, year)
+
+        monkeypatch.setattr(module, "alaska_hawaii_factors", recording)
+    spec = PovertyMeasure.from_preset(
+        preset, anchor_year=anchor_year, geographic_adjustment="alaska_hawaii"
+    )
+    fips, nper, kids, adults = [2, 15, 6], [4] * 3, [2] * 3, [2] * 3
+    df, ctx = _threshold_frame(
+        2025, fips=fips, nper=nper, kids=kids, adults=adults
+    )
+    compute_thresholds(df, spec, ctx=ctx)
+    bundle = _microcosm_bundle(
+        2025, fips=fips, nper=nper, kids=kids, adults=adults, cash=[0.0] * 3
+    )
+    evaluate_microcosm_measure(2025, spec, bundle=bundle)
+    # One lookup per engine, both from the threshold's base year.
+    assert years == [ratio_year, ratio_year]
+
+
+def test_alaska_hawaii_factors_reject_a_year_outside_the_table():
+    with pytest.raises(ValueError, match="AK/HI guideline ratio for 2017"):
+        alaska_hawaii_factors(np.array([2]), 2017)
+
+
+def test_hhs_guideline_scale_outside_hhs_structure_is_linear():
+    hhs = PRESETS["fpl_100pct"]
+    assert hhs.effective_equivalence_scale == "hhs_guideline"
+    spec = replace(hhs, threshold_structure="component_basket")
+    assert spec.equivalence_scale == "hhs_guideline"
+    assert spec.effective_equivalence_scale == "linear_per_person"
+    linear = replace(spec, equivalence_scale="linear_per_person")
+    betson = replace(spec, equivalence_scale="three_parameter")
+
+    # Three adults in California: linear gives about 0.83, Betson 1.0.
+    df, ctx = _threshold_frame(2025, fips=[6], nper=[3], kids=[0], adults=[3])
+    hhs_t, _ = compute_thresholds(df, spec, ctx=ctx)
+    linear_t, _ = compute_thresholds(df, linear, ctx=ctx)
+    betson_t, _ = compute_thresholds(df, betson, ctx=ctx)
+    expected = linear_per_person_scale(np.array([3.0]))[0]
+    assert expected < 0.9
+    assert hhs_t[0] == linear_t[0]
+    assert hhs_t[0] / betson_t[0] == pytest.approx(expected, abs=1e-4)
+
+    # Microcosm: a ladder of incomes across both thresholds.
+    cash = np.arange(0.0, 80001.0, 1000.0)
+    n = len(cash)
+    bundle = _microcosm_bundle(
+        2025,
+        fips=[6] * n,
+        nper=[3] * n,
+        kids=[0] * n,
+        adults=[3] * n,
+        cash=cash,
+    )
+    rates = [
+        evaluate_microcosm_measure(2025, s, bundle=bundle)["all_pct"]
+        for s in (spec, linear, betson)
+    ]
+    assert rates[0] == rates[1]
+    assert rates[1] < rates[2]
+
+    # from_preset applies the browser's rule to every non-HHS structure.
+    for structure in ("component_basket", "orshansky_food_multiplier"):
+        custom = PovertyMeasure.from_preset(
+            "fpl_100pct", threshold_structure=structure
+        )
+        assert custom.equivalence_scale == "linear_per_person"
+    kept = PovertyMeasure.from_preset("fpl_100pct", threshold_multiplier=2.0)
+    assert kept.equivalence_scale == "hhs_guideline"
 
 
 def test_exports_and_web_bundle():
@@ -1112,6 +1404,8 @@ def _write_household_fixture(path):
         "inflation_indices": {
             "cpi_u": {"values": {y: cpi["values"][str(y)] for y in years}}
         },
+        "pe_parameters": load_pe_parameters(),
+        "methods": load_methods(),
     }
     data = {"bundle": bundle, "refData": ref_data, "cases": cases}
     path.write_text(

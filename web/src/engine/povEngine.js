@@ -33,7 +33,21 @@ export function getInflationFactor(refData, indexName, fromYear, toYear) {
   return idx.values[String(toYear)] / idx.values[String(fromYear)];
 }
 
-export function defaultSpecForPreset(preset) {
+export function snapGrossIncomeLimit(refData, year) {
+  return refData.pe_parameters.values["gov.usda.snap.income.limit.gross"][year];
+}
+
+export function fplIncomeLimitOptions(refData, year) {
+  const snap = snapGrossIncomeLimit(refData, year);
+  const wic =
+    refData.pe_parameters.values["gov.usda.school_meals.income.limit.REDUCED"][year];
+  return {
+    snap: { value: String(snap), label: `${Math.round(snap * 100)}% (SNAP gross)` },
+    wic: { value: String(wic), label: `${Math.round(wic * 100)}% (WIC)` },
+  };
+}
+
+export function defaultSpecForPreset(preset, refData) {
   const afterTaxDefaults = {
     pool_related_subfamilies: true,
     pool_cohabiting_partners: true,
@@ -71,9 +85,9 @@ export function defaultSpecForPreset(preset) {
     ce_include_telephone: true,
     ce_include_internet: true,
     ce_include_inkind: true,
-    ce_reference_share: 0.82,
+    ce_reference_share: refData.methods.ce_reference_share.value,
     harmonize_ce_methodology: false,
-    other_needs_multiplier: 1.2,
+    other_needs_multiplier: refData.methods.ce_other_needs_multiplier.value,
     include_health_insurance_need: false,
     geographic_adjustment: "acs_rent_index",
     housing_tenure_split: true,
@@ -121,7 +135,7 @@ export function defaultSpecForPreset(preset) {
       ...cashOnlyDefaults,
       threshold_structure: "administrative_guideline",
       geographic_adjustment: "alaska_hawaii",
-      equivalence_scale: "linear_per_person",
+      equivalence_scale: "hhs_guideline",
       anchor_year: null,
     };
   }
@@ -157,14 +171,43 @@ export function requiresCohabitingUnit(spec) {
   );
 }
 
-function isDefaultBlsCeBasket(spec) {
+// The HHS guideline scale only has meaning inside the HHS guideline structure.
+// Under any other structure the spec stores and shows the linear per-person
+// scale instead, which the component basket applies; the Orshansky structure
+// uses its family matrix whatever the scale. povcalc's
+// PovertyMeasure.effective_equivalence_scale does the same in Python.
+export function effectiveEquivalenceScale(spec) {
+  if (
+    spec.equivalence_scale === "hhs_guideline" &&
+    spec.threshold_structure !== "administrative_guideline"
+  ) {
+    return "linear_per_person";
+  }
+  return spec.equivalence_scale;
+}
+
+// A shared link or a structure change can pair the HHS guideline scale with
+// another structure. This stores the linear per-person scale instead for the
+// selector and summary. The component basket applies that scale; the
+// Orshansky structure uses its family matrix whatever the scale. It returns
+// the same spec when the stored scale needs no normalization.
+export function normalizeEquivalenceScale(spec) {
+  const scale = effectiveEquivalenceScale(spec);
+  if (scale === spec.equivalence_scale) return spec;
+  return { ...spec, equivalence_scale: scale };
+}
+
+function isDefaultBlsCeBasket(spec, methods) {
   return (
     spec.ce_include_clothing &&
     spec.ce_include_telephone &&
     spec.ce_include_internet &&
     spec.ce_include_inkind &&
-    Math.abs(Number(spec.ce_reference_share) - 0.82) < 1e-9 &&
-    Math.abs(Number(spec.other_needs_multiplier) - 1.2) < 1e-9
+    Math.abs(Number(spec.ce_reference_share) - methods.ce_reference_share.value) <
+      1e-9 &&
+    Math.abs(
+      Number(spec.other_needs_multiplier) - methods.ce_other_needs_multiplier.value,
+    ) < 1e-9
   );
 }
 
@@ -385,6 +428,8 @@ export function evaluateBundle(
     ? getInflationFactor(refData, spec.inflation_index, ancYr, yr)
     : 1.0;
   const mult = numericOverride(spec.threshold_multiplier, 1.0);
+  const methods = refData.methods;
+  const linearIncrement = methods.linear_per_person_increment.value;
 
   const orshMat = refData.opm_thresholds[targetYrStr];
   const hhsInfo = refData.fpl_guidelines[targetYrStr];
@@ -415,9 +460,10 @@ export function evaluateBundle(
       ? componentBasket2a2c(refData, targetYrStr, spec)
       : null;
 
+  const defaultBlsCeBasket = isDefaultBlsCeBasket(spec, methods);
   const useHarmonizedCe =
     spec.threshold_structure === "component_basket" &&
-    (Boolean(spec.harmonize_ce_methodology) || !isDefaultBlsCeBasket(spec));
+    (Boolean(spec.harmonize_ce_methodology) || !defaultBlsCeBasket);
 
   let asecPooledTarget = 0.0;
   const ceRefBaseByTen = { 1: 0, 2: 0, 3: 0 };
@@ -440,15 +486,16 @@ export function evaluateBundle(
   const nasP = numericOverride(spec.nas_child_weight, 0.7);
   const nasF = numericOverride(spec.nas_economy_scale, 0.7);
   const nasRefNorm = Math.pow(2.0 + 2.0 * nasP, nasF);
+  const eqScale = effectiveEquivalenceScale(spec);
 
   const isExactCensusCe =
     spec.threshold_structure === "component_basket" &&
     !useHarmonizedCe &&
-    isDefaultBlsCeBasket(spec) &&
+    defaultBlsCeBasket &&
     useCohab &&
     spec.geographic_adjustment === "acs_rent_index" &&
     spec.housing_tenure_split &&
-    spec.equivalence_scale === "three_parameter" &&
+    eqScale === "three_parameter" &&
     !ancYr;
 
   const isReportedDollarsOnly =
@@ -495,13 +542,20 @@ export function evaluateBundle(
     spec.transfer_source !== "policyengine" ||
     isPeTransfers;
 
+  // Apply HHS's AK/HI convention to non-HHS thresholds using four-person
+  // ratios from the year the threshold base uses (the anchor year if any).
+  const akHiRatios = refData.pe_parameters.derived.ak_hi_ratio_4p[targetYrStr];
+  const akHiMultAt = (i) => {
+    const fp = fipsArr[i];
+    return fp === 2 ? akHiRatios.AK : fp === 15 ? akHiRatios.HI : 1.0;
+  };
+
   const geoMultAt = (i) => {
     if (spec.geographic_adjustment === "none") return 1.0;
     if (spec.geographic_adjustment === "acs_rent_index") {
       return geo10k[i] / 10000.0;
     }
-    const fp = fipsArr[i];
-    return fp === 2 ? 1.25 : fp === 15 ? 1.15 : 1.0;
+    return akHiMultAt(i);
   };
 
   const mgiMultAt = (i) => {
@@ -509,21 +563,28 @@ export function evaluateBundle(
     if (spec.geographic_adjustment === "acs_rent_index") {
       return recoverMgiAt(geo10k[i] / 10000.0, tenArr[i], ceCurShares);
     }
-    const fp = fipsArr[i];
-    return fp === 2 ? 1.25 : fp === 15 ? 1.15 : 1.0;
+    return akHiMultAt(i);
   };
 
   const pooledScales = household?.pooledScales;
   const spmEqAt = (i) => pooledScales?.[i] ?? u.eq10k[i] / 10000.0;
 
   const eqScaleAt = (i) => {
-    if (spec.equivalence_scale === "nas_two_parameter") {
+    if (eqScale === "three_parameter") {
+      return useCohab
+        ? spmEqAt(i)
+        : betsonThreeParam(adultsArr[i], kidsArr[i]);
+    }
+    if (eqScale === "nas_two_parameter") {
       const ad =
         adultsArr[i] === 0 && kidsArr[i] > 0 ? 1 : Math.max(adultsArr[i], 0);
       return Math.pow(ad + nasP * kidsArr[i], nasF) / nasRefNorm;
     }
-    if (spec.equivalence_scale === "linear_per_person") {
-      return (1.0 + 0.35 * (nperArr[i] - 1.0)) / (1.0 + 0.35 * 3.0);
+    if (eqScale === "linear_per_person") {
+      return (
+        (1.0 + linearIncrement * (nperArr[i] - 1.0)) /
+        (1.0 + linearIncrement * 3.0)
+      );
     }
     return useCohab
       ? spmEqAt(i)
@@ -693,7 +754,7 @@ export function evaluateBundle(
             const g = geo10k[i] / 10000.0;
             if (g > 0) t /= g;
           }
-          if (spec.equivalence_scale !== "three_parameter") {
+          if (eqScale !== "three_parameter") {
             const spmEq = spmEqAt(i);
             if (spmEq > 0) t *= eqScaleAt(i) / spmEq;
           }
@@ -871,10 +932,11 @@ export function generatePythonSnippetFromSpec(
   spec,
   activePreset,
   year,
+  refData,
   dataset = "cps",
 ) {
   const baseName = activePreset || "spm";
-  const baseDef = defaultSpecForPreset(baseName);
+  const baseDef = defaultSpecForPreset(baseName, refData);
   const effectiveSpec =
     dataset === "microcosm"
       ? { ...spec, tax_model: "policyengine", transfer_source: "policyengine" }
@@ -928,6 +990,7 @@ export function generateStataSnippetFromSpec(
   spec,
   activePreset,
   year,
+  refData,
   dataset = "cps",
   stataMode = "native",
 ) {
@@ -936,7 +999,13 @@ export function generateStataSnippetFromSpec(
       "Stata export does not support the whole household sharing unit.",
     );
   }
-  const py = generatePythonSnippetFromSpec(spec, activePreset, year, dataset);
+  const py = generatePythonSnippetFromSpec(
+    spec,
+    activePreset,
+    year,
+    refData,
+    dataset,
+  );
   if (dataset === "microcosm" || stataMode === "bridge") {
     return `* Reproducible Stata 16+ Python bridge (${dataset === "microcosm" ? "Microcosm US" : "CPS ASEC"} ${year})
 version 16.0
@@ -957,7 +1026,7 @@ end`;
     );
   if (
     spec.threshold_structure === "component_basket" &&
-    (spec.harmonize_ce_methodology || !isDefaultBlsCeBasket(spec))
+    (spec.harmonize_ce_methodology || !isDefaultBlsCeBasket(spec, refData.methods))
   ) {
     unsupported.push("custom BLS CE component basket / shares");
   }

@@ -32,12 +32,6 @@ from povcalc import (
     evaluate_inflation_index_sweep,
     evaluate_measure,
     load_asec_microdata,
-    load_ce_components,
-    load_fpl_guidelines,
-    load_hipm_benchmarks,
-    load_inflation_indices,
-    load_opm_threshold_matrices,
-    load_spm_base_thresholds,
     verify_microdata_identities,
     write_web_unit_bundle,
 )
@@ -47,6 +41,7 @@ from povcalc.engine import (
     compute_thresholds,
     load_cached_overlays,
 )
+from povcalc.export import build_web_reference
 
 FIPS_TO_STATE = {
     1: ("AL", "Alabama"),
@@ -399,26 +394,9 @@ def main() -> None:
     (WEB_DATA_DIR / "summary.json").write_text(
         json.dumps(payload, separators=(",", ":")), encoding="utf-8"
     )
-    opm_mats = {
-        str(yr): {f"{n}|{k}|{int(e)}": v for (n, k, e), v in mat.items()}
-        for yr, mat in load_opm_threshold_matrices().items()
-    }
-    web_ref = {
-        "reference_years": list(REFERENCE_YEARS),
-        "inflation_indices": load_inflation_indices(),
-        "opm_thresholds": opm_mats,
-        "fpl_guidelines": {
-            str(yr): v for yr, v in load_fpl_guidelines().items()
-        },
-        "spm_base_thresholds": {
-            str(yr): {str(k): v for k, v in d.items()}
-            for yr, d in load_spm_base_thresholds().items()
-        },
-        "hipm_benchmarks": load_hipm_benchmarks(),
-        "ce_components": load_ce_components(),
-    }
     (WEB_DATA_DIR / "reference.json").write_text(
-        json.dumps(web_ref, separators=(",", ":")), encoding="utf-8"
+        json.dumps(build_web_reference(), separators=(",", ":")),
+        encoding="utf-8",
     )
     print(
         f"Verified {total_persons:,} rows across {len(REFERENCE_YEARS)} years (0 core mismatches). "
