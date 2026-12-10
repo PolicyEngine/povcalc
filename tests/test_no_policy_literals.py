@@ -77,7 +77,6 @@ REPORTING_AGE = "Poverty reporting age group."
 MEDICAID = "PE-US has no national Medicaid income limit yet."
 HIPM = "Package C4 will migrate HIPM policy inputs."
 HIPM_PAPER = "Package C6 will rebuild the paper after the HIPM migration."
-OVERLAY = "Package C2 will replace the Social Security age split."
 COINCIDENCE = "Published poverty threshold equal to an HHS guideline amount."
 OPM_THRESHOLDS = "povcalc/data/opm_thresholds_2021_2025.json"
 SPM_THRESHOLDS = "povcalc/data/spm_base_thresholds.json"
@@ -293,19 +292,6 @@ KNOWN_FAILURES = [
         "g_starts) >=",
         HIPM,
     ),
-    *[
-        ExceptionSite(
-            "scripts/build_policyengine_overlays.py",
-            "_write_pe_h5",
-            62,
-            fragment,
-            OVERLAY,
-        )
-        for fragment in (
-            'pp["A_AGE"].to_numpy() >=',
-            'pp["A_AGE"].to_numpy() <',
-        )
-    ],
     ExceptionSite(APP, "App", 65, "CMS MA MOOP cap for", HIPM),
     ExceptionSite(
         APP, "App", 65, "for people under 65 without Medicare", HIPM, count=2

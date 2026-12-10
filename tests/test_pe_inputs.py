@@ -48,6 +48,7 @@ from povcalc.pe_inputs import (
     source_integers,
     tanf_reporters,
 )
+from povcalc.reference import pe_parameter
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "build_policyengine_overlays.py"
@@ -87,6 +88,10 @@ SOI = {
 SOURCE = "raw YAML at policyengine-us 2.184.2"
 # gov.usda.wic.age_limit.child at policyengine-us 2.184.2.
 WIC_CHILD_AGE = 5
+SS_RETIREMENT_AGE = pe_parameter(
+    "gov.ssa.social_security.minimum_retirement_age", 2024
+)
+SSI_AGED_THRESHOLD = 67  # Synthetic test threshold.
 
 
 def shares_2024():
@@ -189,9 +194,22 @@ def synthetic_year() -> tuple[pd.DataFrame, pd.DataFrame]:
     return pp, hh
 
 
-def build(pp, hh, takeup="reported"):
+def build(
+    pp,
+    hh,
+    takeup="reported",
+    *,
+    ss_retirement_age=SS_RETIREMENT_AGE,
+    ssi_aged_threshold=SSI_AGED_THRESHOLD,
+):
     return build_input_arrays(
-        pp, hh, shares_2024(), takeup=takeup, wic_child_age_limit=WIC_CHILD_AGE
+        pp,
+        hh,
+        shares_2024(),
+        takeup=takeup,
+        wic_child_age_limit=WIC_CHILD_AGE,
+        ss_retirement_age=ss_retirement_age,
+        ssi_aged_threshold=ssi_aged_threshold,
     )
 
 
@@ -326,7 +344,7 @@ def test_social_security_reason_codes_and_age_fallback():
     r1 = np.array([1, 2, 3, 6, 0, 0])
     r2 = np.array([2, 0, 0, 0, 0, 0])
     age = np.array([70, 50, 60, 10, 66, 40])
-    out = social_security_components(ss, r1, r2, age)
+    out = social_security_components(ss, r1, r2, age, SS_RETIREMENT_AGE)
     total = sum(out.values())
     np.testing.assert_allclose(total, ss)
     np.testing.assert_allclose(
@@ -341,6 +359,29 @@ def test_social_security_reason_codes_and_age_fallback():
     np.testing.assert_allclose(
         out["social_security_dependents"], [0, 0, 0, 400, 0, 0]
     )
+
+
+def test_social_security_fallback_follows_retirement_age():
+    pp, hh = custom_year([(1, 1, 1, 0, 62, 11, 101)])
+    pp["SS_VAL"] = 100
+    at_age = build(pp, hh)
+    below_age = build(pp, hh, ss_retirement_age=SS_RETIREMENT_AGE + 1)
+    assert at_age["social_security_retirement"].tolist() == [100]
+    assert at_age["social_security_disability"].tolist() == [0]
+    assert below_age["social_security_retirement"].tolist() == [0]
+    assert below_age["social_security_disability"].tolist() == [100]
+
+
+@pytest.mark.parametrize("takeup", ["reported", "full"])
+def test_ssi_disability_imputation_follows_aged_threshold(takeup):
+    pp, hh = custom_year([(1, 1, 1, 0, SSI_AGED_THRESHOLD, 11, 101)])
+    pp["SSI_VAL"] = 100
+    at_age = build(pp, hh, takeup=takeup)
+    below_age = build(
+        pp, hh, takeup=takeup, ssi_aged_threshold=SSI_AGED_THRESHOLD + 1
+    )
+    assert at_age["is_disabled"].tolist() == [False]
+    assert below_age["is_disabled"].tolist() == [True]
 
 
 def test_county_fips_is_state_plus_county_or_blank():
@@ -375,7 +416,7 @@ def test_inputs_preserve_totals_and_map_dropped_cps_income():
     # Households in id order, with five-character county codes.
     assert a["household_id"].tolist() == [1, 2, 3]
     assert a["county_fips"].tolist() == [b"", b"36061", b"06037"]
-    # SSI requires recipients under 65 to be disabled.
+    # SSI requires recipients below the aged threshold to be disabled.
     assert a["is_disabled"].tolist() == [False] * 5 + [True]
     for dead in (
         "spm_unit_capped_housing_subsidy_reported",
@@ -389,17 +430,59 @@ def test_inputs_preserve_totals_and_map_dropped_cps_income():
 
 def test_full_takeup_writes_no_takeup_or_receipt_inputs():
     pp, hh = synthetic_year()
-    a = build_input_arrays(pp, hh, shares_2024(), takeup="full")
+    a = build_input_arrays(
+        pp,
+        hh,
+        shares_2024(),
+        takeup="full",
+        ss_retirement_age=SS_RETIREMENT_AGE,
+        ssi_aged_threshold=SSI_AGED_THRESHOLD,
+    )
     assert not [k for k in a if k.startswith(("takes_up_", "receives_"))]
 
 
 def test_reported_takeup_needs_pe_wic_child_age_limit():
     pp, hh = synthetic_year()
-    with pytest.raises(ValueError, match="WIC child age"):
-        build_input_arrays(pp, hh, shares_2024(), takeup="reported")
-    with pytest.raises(ValueError, match="WIC child age"):
+    for wic_age in ({}, {"wic_child_age_limit": 0}):
+        with pytest.raises(ValueError, match="WIC child age"):
+            build_input_arrays(
+                pp,
+                hh,
+                shares_2024(),
+                takeup="reported",
+                ss_retirement_age=SS_RETIREMENT_AGE,
+                ssi_aged_threshold=SSI_AGED_THRESHOLD,
+                **wic_age,
+            )
+
+
+@pytest.mark.parametrize("takeup", ["reported", "full"])
+@pytest.mark.parametrize("name", ["ss_retirement_age", "ssi_aged_threshold"])
+@pytest.mark.parametrize(
+    "invalid_age",
+    [None, np.nan, np.inf, 0, -1],
+    ids=["missing", "nan", "inf", "zero", "negative"],
+)
+def test_build_input_arrays_requires_finite_positive_policy_ages(
+    takeup, name, invalid_age
+):
+    pp, hh = synthetic_year()
+    ages = {
+        "ss_retirement_age": SS_RETIREMENT_AGE,
+        "ssi_aged_threshold": SSI_AGED_THRESHOLD,
+    }
+    if invalid_age is None:
+        del ages[name]
+    else:
+        ages[name] = invalid_age
+    with pytest.raises(ValueError, match=name):
         build_input_arrays(
-            pp, hh, shares_2024(), takeup="reported", wic_child_age_limit=0
+            pp,
+            hh,
+            shares_2024(),
+            takeup=takeup,
+            wic_child_age_limit=WIC_CHILD_AGE,
+            **ages,
         )
 
 
@@ -487,13 +570,7 @@ def test_a_one_dollar_dbtn_val_mismatch_is_recorded_not_fatal():
     }
     pp.loc[0, "DBTN_VAL"] = 7_001  # DST_VAL1 + DST_VAL2 is 7,000
     for takeup in ("reported", "full"):
-        a = build_input_arrays(
-            pp,
-            hh,
-            shares_2024(),
-            takeup=takeup,
-            wic_child_age_limit=WIC_CHILD_AGE,
-        )
+        a = build(pp, hh, takeup=takeup)
         assert a["taxable_ira_distributions"][0] == 6_000
         assert a["tax_exempt_ira_distributions"][0] == 1_000
     got = input_diagnostics(pp)[DBTN_VAL_DIAGNOSTIC]
@@ -562,7 +639,7 @@ def test_a_mapping_loss_is_fatal(monkeypatch):
     with pytest.raises(ValueError, match="P_SEQ 1"):
         build(pp, hh)
     with pytest.raises(ValueError, match="DST_VAL1 \\+ DST_VAL2"):
-        build_input_arrays(pp, hh, shares_2024(), takeup="full")
+        build(pp, hh, takeup="full")
 
 
 def test_unknown_dst_sc_code_with_an_amount_fails():
@@ -697,7 +774,7 @@ def test_tanf_receipt_uses_paw_typ_one_or_three():
     # Other assistance only (PAW_TYP 2) reaches PolicyEngine US's income
     # tests as reported general assistance, in both take-up modes; TANF
     # amounts (PAW_TYP 1 or 3) do not.
-    full = build_input_arrays(pp, hh, shares_2024(), takeup="full")
+    full = build(pp, hh, takeup="full")
     for arrays in (a, full):
         np.testing.assert_array_equal(
             arrays["general_assistance"], [0, 0, 1_500, 0, 0]
@@ -1237,6 +1314,8 @@ def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
         "reported",
         ["tax", "transfer"],
         wic_child_age=WIC_CHILD_AGE,
+        ss_retirement_age=SS_RETIREMENT_AGE,
+        ssi_aged_threshold=SSI_AGED_THRESHOLD,
     )
     assert [sim.reform is None for sim in built] == [True, False]
     reform = built[1].reform
@@ -1259,8 +1338,44 @@ def test_simulate_applies_the_reform_to_transfer_runs_only(monkeypatch):
 
     # A tax-only run builds no reform simulation.
     built.clear()
-    mod.simulate(pp, hh, 2023, shares_2024(), "reported", ["tax"], 5)
+    mod.simulate(
+        pp,
+        hh,
+        2023,
+        shares_2024(),
+        "reported",
+        ["tax"],
+        wic_child_age=WIC_CHILD_AGE,
+        ss_retirement_age=SS_RETIREMENT_AGE,
+        ssi_aged_threshold=SSI_AGED_THRESHOLD,
+    )
     assert [sim.reform for sim in built] == [None]
+
+
+def test_simulate_records_social_security_age_checks(monkeypatch):
+    mod = load_script()
+    pp, hh = synthetic_year()
+    stub_policyengine(monkeypatch, mod, pp, build(pp, hh), school_meal_tree())
+
+    _, _, checks = mod.simulate(
+        pp,
+        hh,
+        2024,
+        shares_2024(),
+        "reported",
+        ["tax"],
+        wic_child_age=WIC_CHILD_AGE,
+        ss_retirement_age=SS_RETIREMENT_AGE,
+        ssi_aged_threshold=SSI_AGED_THRESHOLD,
+    )
+    assert checks["ss_retirement_age"] == {
+        "value": SS_RETIREMENT_AGE,
+        "parameter": "gov.ssa.social_security.minimum_retirement_age",
+    }
+    assert checks["ssi_aged_threshold"] == {
+        "value": SSI_AGED_THRESHOLD,
+        "parameter": "gov.ssa.ssi.eligibility.aged_threshold",
+    }
 
 
 # --- D15: other assistance counts once in SNAP --------------------------------
@@ -1426,6 +1541,8 @@ def test_simulate_zeroes_snap_unit_grants_in_transfer_runs_only(
             takeup,
             ["tax", "transfer"],
             wic_child_age=age,
+            ss_retirement_age=SS_RETIREMENT_AGE,
+            ssi_aged_threshold=SSI_AGED_THRESHOLD,
         )
         tax, transfer = (sim.inputs for sim in built)
         assert not set(SNAP_SOURCES) & set(tax["arrays"])
@@ -1453,13 +1570,25 @@ def test_simulate_zeroes_snap_unit_grants_in_transfer_runs_only(
             "reported",
             ["transfer"],
             wic_child_age=WIC_CHILD_AGE,
+            ss_retirement_age=SS_RETIREMENT_AGE,
+            ssi_aged_threshold=SSI_AGED_THRESHOLD,
         )
     # A tax-only run reads no grant and needs no SNAP list.
     built.clear()
     no_list = school_meal_tree()
     del no_list.get_child("gov.usda").children["snap"]
     built, _ = stub_policyengine(monkeypatch, mod, pp, arrays, no_list)
-    mod.simulate(pp, hh, 2024, shares_2024(), "reported", ["tax"], 5)
+    mod.simulate(
+        pp,
+        hh,
+        2024,
+        shares_2024(),
+        "reported",
+        ["tax"],
+        wic_child_age=WIC_CHILD_AGE,
+        ss_retirement_age=SS_RETIREMENT_AGE,
+        ssi_aged_threshold=SSI_AGED_THRESHOLD,
+    )
     assert [sim.reform for sim in built] == [None]
 
 
@@ -1654,7 +1783,20 @@ def fake_simulate(chunk_bias=0.0, full_tax_bias=0.0, grant_check=True):
     ``grant_check`` is False."""
     calls = []
 
-    def simulate(pp, hh, year, shares, takeup, kinds, wic_child_age=None):
+    def simulate(
+        pp,
+        hh,
+        year,
+        shares,
+        takeup,
+        kinds,
+        wic_child_age=None,
+        *,
+        ss_retirement_age,
+        ssi_aged_threshold,
+    ):
+        assert ss_retirement_age == SS_RETIREMENT_AGE
+        assert ssi_aged_threshold == SSI_AGED_THRESHOLD
         calls.append((takeup, tuple(kinds), len(pp)))
         key = pp[["PH_SEQ", "P_SEQ"]].reset_index(drop=True)
         wages = pp["WSAL_VAL"].to_numpy(dtype=np.float64)
@@ -1683,7 +1825,15 @@ def test_preflight_passes_when_chunks_match_the_whole_run():
     pp, hh = preflight_year()
     simulate, calls = fake_simulate()
     report = mod.run_preflight(
-        pp, hh, 2024, shares_2024(), WIC_CHILD_AGE, simulate, chunks=2
+        pp,
+        hh,
+        2024,
+        shares_2024(),
+        WIC_CHILD_AGE,
+        simulate,
+        chunks=2,
+        ss_retirement_age=SS_RETIREMENT_AGE,
+        ssi_aged_threshold=SSI_AGED_THRESHOLD,
     )
     assert report["verdict"] == "pass"
     assert report["chunks"] == {"whole": "0/2", "halves": ["0/4", "1/4"]}
@@ -1727,7 +1877,15 @@ def test_preflight_fails_without_the_zeroed_grant_check():
     pp, hh = preflight_year()
     simulate, _ = fake_simulate(grant_check=False)
     report = mod.run_preflight(
-        pp, hh, 2024, shares_2024(), WIC_CHILD_AGE, simulate, chunks=2
+        pp,
+        hh,
+        2024,
+        shares_2024(),
+        WIC_CHILD_AGE,
+        simulate,
+        chunks=2,
+        ss_retirement_age=SS_RETIREMENT_AGE,
+        ssi_aged_threshold=SSI_AGED_THRESHOLD,
     )
     assert all(c["identical"] for c in report["comparisons"])
     assert report["verdict"] == "fail"
@@ -1739,7 +1897,15 @@ def test_preflight_fails_when_chunking_changes_outputs():
     pp, hh = preflight_year()
     simulate, _ = fake_simulate(chunk_bias=0.5)
     report = mod.run_preflight(
-        pp, hh, 2024, shares_2024(), WIC_CHILD_AGE, simulate, chunks=2
+        pp,
+        hh,
+        2024,
+        shares_2024(),
+        WIC_CHILD_AGE,
+        simulate,
+        chunks=2,
+        ss_retirement_age=SS_RETIREMENT_AGE,
+        ssi_aged_threshold=SSI_AGED_THRESHOLD,
     )
     assert report["verdict"] == "fail"
     bad = {
@@ -1758,7 +1924,15 @@ def test_preflight_fails_when_chunking_changes_full_takeup_taxes():
     pp, hh = preflight_year()
     simulate, _ = fake_simulate(full_tax_bias=0.5)
     report = mod.run_preflight(
-        pp, hh, 2024, shares_2024(), WIC_CHILD_AGE, simulate, chunks=2
+        pp,
+        hh,
+        2024,
+        shares_2024(),
+        WIC_CHILD_AGE,
+        simulate,
+        chunks=2,
+        ss_retirement_age=SS_RETIREMENT_AGE,
+        ssi_aged_threshold=SSI_AGED_THRESHOLD,
     )
     assert report["verdict"] == "fail"
     bad = {
@@ -1854,6 +2028,37 @@ def test_wic_child_age_limit_reads_the_pe_parameter():
     )
     assert mod.wic_child_age_limit(tree, 2024) == 5
     assert calls == ["2024-01-01"]
+
+
+def test_social_security_ages_read_the_pe_parameters():
+    mod = load_script()
+    calls = []
+
+    def minimum_retirement_age(instant):
+        calls.append(("minimum_retirement_age", instant))
+        return 63
+
+    def aged_threshold(instant):
+        calls.append(("aged_threshold", instant))
+        return 68
+
+    tree = SimpleNamespace(
+        gov=SimpleNamespace(
+            ssa=SimpleNamespace(
+                social_security=SimpleNamespace(
+                    minimum_retirement_age=minimum_retirement_age
+                ),
+                ssi=SimpleNamespace(
+                    eligibility=SimpleNamespace(aged_threshold=aged_threshold)
+                ),
+            )
+        )
+    )
+    assert mod.social_security_ages(tree, 2024) == (63, 68)
+    assert calls == [
+        ("minimum_retirement_age", "2024-01-01"),
+        ("aged_threshold", "2024-01-01"),
+    ]
 
 
 def test_expected_overlays_and_kinds():

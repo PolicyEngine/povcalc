@@ -88,6 +88,7 @@ household, and that every id fits Core's integers.
 from __future__ import annotations
 
 import math
+from numbers import Real
 from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -342,8 +343,6 @@ RESNSS_SURVIVOR = (3, 5)
 RESNSS_DEPENDENT = (4, 6, 7)
 OI_OFF_STRIKE = 12
 OI_OFF_ALIMONY = 20
-SS_FALLBACK_RETIREMENT_AGE = 62
-SSI_DISABILITY_AGE_LIMIT = 65
 
 
 def soi_values_from_yaml(text: str, name: str) -> Dict[int, float]:
@@ -436,12 +435,14 @@ def social_security_components(
     resnss1: np.ndarray,
     resnss2: np.ndarray,
     age: np.ndarray,
+    ss_retirement_age: float,
 ) -> Dict[str, np.ndarray]:
-    """Split SS_VAL by CPS reason codes, falling back to age 62.
+    """Split SS_VAL by CPS reason codes and the minimum retirement age.
 
     A person with several codes gets the whole amount in the first of
     retirement, disability, survivors and dependents. A recipient with no
-    informative code is a retiree from age 62 and disabled below it.
+    informative code is a retiree at or above PolicyEngine US's
+    ``gov.ssa.social_security.minimum_retirement_age`` and disabled below it.
     """
 
     def has(codes: Sequence[int]) -> np.ndarray:
@@ -452,7 +453,7 @@ def social_security_components(
     srv = has(RESNSS_SURVIVOR) & ~ret & ~dis
     dep = has(RESNSS_DEPENDENT) & ~ret & ~dis & ~srv
     unclassified = (ss > 0) & ~(ret | dis | srv | dep)
-    old = age >= SS_FALLBACK_RETIREMENT_AGE
+    old = age >= ss_retirement_age
     zero = np.zeros_like(ss)
     return {
         "social_security_retirement": np.where(
@@ -920,6 +921,9 @@ def build_input_arrays(
     shares: Mapping[str, Mapping[str, float]],
     takeup: str = "reported",
     wic_child_age_limit: Optional[float] = None,
+    *,
+    ss_retirement_age: Optional[float] = None,
+    ssi_aged_threshold: Optional[float] = None,
 ) -> Dict[str, np.ndarray]:
     """Build PolicyEngine US inputs for one CPS ASEC reference year.
 
@@ -930,6 +934,9 @@ def build_input_arrays(
     (no take-up inputs, so PolicyEngine US's defaults of full take-up
     apply). Reported take-up needs ``wic_child_age_limit``, PolicyEngine
     US's ``gov.usda.wic.age_limit.child`` for the year.
+    Both modes need positive, finite PolicyEngine US ages for the year:
+    ``ss_retirement_age`` (``gov.ssa.social_security.minimum_retirement_age``)
+    and ``ssi_aged_threshold`` (``gov.ssa.ssi.eligibility.aged_threshold``).
 
     Entity arrays (tax units, SPM units, households, families, marital
     units) come in ascending id order, which is the order PolicyEngine US
@@ -942,6 +949,14 @@ def build_input_arrays(
     """
     if takeup not in TAKEUP_MODES:
         raise ValueError(f"takeup must be one of {TAKEUP_MODES}")
+    for name, value in (
+        ("ss_retirement_age", ss_retirement_age),
+        ("ssi_aged_threshold", ssi_aged_threshold),
+    ):
+        if not (
+            isinstance(value, Real) and math.isfinite(value) and value > 0
+        ):
+            raise ValueError(f"{name} must be finite and positive")
     if takeup == "reported" and not (
         wic_child_age_limit is not None
         and math.isfinite(wic_child_age_limit)
@@ -979,11 +994,9 @@ def build_input_arrays(
     ]
     is_disabled = (pp[dis_cols] == 1).any(axis=1).to_numpy(dtype=bool)
     reported_ssi = f32["SSI_VAL"] > 0
-    # SSI requires recipients under 65 to be disabled or blind; CPS
-    # disability items miss some of them.
-    is_disabled = is_disabled | (
-        reported_ssi & (age < SSI_DISABILITY_AGE_LIMIT)
-    )
+    # SSI requires disability or blindness below PolicyEngine US's
+    # gov.ssa.ssi.eligibility.aged_threshold. CPS misses some of these cases.
+    is_disabled = is_disabled | (reported_ssi & (age < ssi_aged_threshold))
 
     tenure = (
         pd.Series(col["SPM_TENMORTSTATUS"][spm_first])
@@ -1051,6 +1064,7 @@ def build_input_arrays(
             col["RESNSS1"],
             col["RESNSS2"],
             age,
+            ss_retirement_age,
         ),
         "unemployment_compensation": f32["UC_VAL"],
         "workers_compensation": f32["WC_VAL"],

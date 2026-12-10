@@ -373,6 +373,8 @@ TRANSFER_COLUMNS = (
     "cps_other_assistance",
 )
 WIC_CHILD_AGE_PARAMETER = "gov.usda.wic.age_limit.child"
+SS_RETIREMENT_AGE_PARAMETER = "gov.ssa.social_security.minimum_retirement_age"
+SSI_AGED_THRESHOLD_PARAMETER = "gov.ssa.ssi.eligibility.aged_threshold"
 # School meal reimbursement rates: breakfast (School Breakfast Program) and
 # lunch (National School Lunch Program). The transfer reform zeroes every
 # breakfast leaf (module docstring).
@@ -834,15 +836,43 @@ def soi_source() -> str:
     return f"raw YAML at policyengine-us {version}"
 
 
-def wic_child_age_limit(parameters, year: int) -> float:
-    """PolicyEngine US's WIC child age limit for ``year``."""
+def _age_parameter(parameters, path: str, year: int) -> float:
+    """Read a positive, finite age from the live PolicyEngine US tree."""
     node = parameters
-    for part in WIC_CHILD_AGE_PARAMETER.split("."):
+    for part in path.split("."):
         node = getattr(node, part)
     value = float(node(f"{year}-01-01"))
-    if not value > 0:
-        raise ValueError(f"{WIC_CHILD_AGE_PARAMETER} is {value} in {year}")
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{path} is {value} in {year}")
     return value
+
+
+def wic_child_age_limit(parameters, year: int) -> float:
+    """PolicyEngine US's WIC child age limit for ``year``."""
+    return _age_parameter(parameters, WIC_CHILD_AGE_PARAMETER, year)
+
+
+def social_security_ages(parameters, year: int) -> Tuple[float, float]:
+    """Read the Social Security retirement age and SSI aged threshold."""
+    return (
+        _age_parameter(parameters, SS_RETIREMENT_AGE_PARAMETER, year),
+        _age_parameter(parameters, SSI_AGED_THRESHOLD_PARAMETER, year),
+    )
+
+
+def _social_security_age_checks(
+    ss_retirement_age: float, ssi_aged_threshold: float
+) -> dict:
+    return {
+        "ss_retirement_age": {
+            "value": ss_retirement_age,
+            "parameter": SS_RETIREMENT_AGE_PARAMETER,
+        },
+        "ssi_aged_threshold": {
+            "value": ssi_aged_threshold,
+            "parameter": SSI_AGED_THRESHOLD_PARAMETER,
+        },
+    }
 
 
 def parameter_leaves(parameters, path: str) -> List[str]:
@@ -1216,6 +1246,9 @@ def simulate(
     takeup: str,
     kinds: List[str],
     wic_child_age: Optional[float] = None,
+    *,
+    ss_retirement_age: float,
+    ssi_aged_threshold: float,
 ) -> Tuple[Optional[pd.DataFrame], Optional[pd.DataFrame], dict]:
     """Run PolicyEngine US on these persons; return overlays and checks.
 
@@ -1245,7 +1278,13 @@ def simulate(
             pass
 
     arrays = build_input_arrays(
-        pp, hh, shares, takeup=takeup, wic_child_age_limit=wic_child_age
+        pp,
+        hh,
+        shares,
+        takeup=takeup,
+        wic_child_age_limit=wic_child_age,
+        ss_retirement_age=ss_retirement_age,
+        ssi_aged_threshold=ssi_aged_threshold,
     )
     tax_df = tr_df = None
     checks: dict = {
@@ -1255,6 +1294,7 @@ def simulate(
             "value": wic_child_age,
             "parameter": WIC_CHILD_AGE_PARAMETER,
         },
+        **_social_security_age_checks(ss_retirement_age, ssi_aged_threshold),
         "retirement_inputs_conserved": True,
         **input_diagnostics(pp),
     }
@@ -2394,6 +2434,7 @@ def cmd_check(args) -> None:
     imported_from = require_imported_pins()
     shares = soi_shares(soi_series(), args.year, source=soi_source())
     wic_age = wic_child_age_limit(system.parameters, args.year)
+    ss_age, ssi_age = social_security_ages(system.parameters, args.year)
     school_meals = check_school_breakfast_reform(
         reformed_system(system, school_breakfast_reform(system.parameters)),
         system.parameters,
@@ -2411,6 +2452,8 @@ def cmd_check(args) -> None:
         shares,
         takeup="reported",
         wic_child_age_limit=wic_age,
+        ss_retirement_age=ss_age,
+        ssi_aged_threshold=ssi_age,
     )
     check_input_names(system.variables, arrays)
     # The transfer runs' inputs: the same plus the zeroed SNAP unit grants.
@@ -2425,6 +2468,7 @@ def cmd_check(args) -> None:
                 "imported_from": imported_from,
                 "soi_shares": shares,
                 "wic_child_age_limit": wic_age,
+                **_social_security_age_checks(ss_age, ssi_age),
                 "school_meals_reform": school_meals,
                 "snap_unit_grants": grants,
                 "source_structure": structure,
@@ -2470,6 +2514,7 @@ def _run(args) -> None:
         if takeup == "reported"
         else None
     )
+    ss_age, ssi_age = social_security_ages(system.parameters, year)
     t0 = time.time()
     # load_asec_tables checks the zip against its recorded SHA-256.
     pp, hh = load_asec_tables(year)
@@ -2487,7 +2532,15 @@ def _run(args) -> None:
     pp = pp[household_chunk(pp["PH_SEQ"].to_numpy(), *chunk)]
     pp = pp.reset_index(drop=True)
     tax_df, tr_df, checks = simulate(
-        pp, hh, year, shares, takeup, kinds, wic_child_age=wic_age
+        pp,
+        hh,
+        year,
+        shares,
+        takeup,
+        kinds,
+        wic_child_age=wic_age,
+        ss_retirement_age=ss_age,
+        ssi_aged_threshold=ssi_age,
     )
     if "transfer" in kinds and (
         checks.get("school_meals_scope")
@@ -2638,6 +2691,9 @@ def run_preflight(
     wic_child_age: float,
     simulate_fn=None,
     chunks: int = PREFLIGHT_CHUNKS,
+    *,
+    ss_retirement_age: float,
+    ssi_aged_threshold: float,
 ) -> dict:
     """Simulate one household chunk whole and in two halves; compare.
 
@@ -2670,12 +2726,26 @@ def run_preflight(
         for label, mask in runs.items():
             sub = pp[mask].reset_index(drop=True)
             tax_df, tr_df, checks = simulate_fn(
-                sub, hh, year, shares, takeup, kinds, wic_child_age=age
+                sub,
+                hh,
+                year,
+                shares,
+                takeup,
+                kinds,
+                wic_child_age=age,
+                ss_retirement_age=ss_retirement_age,
+                ssi_aged_threshold=ssi_aged_threshold,
             )
             frames[label] = {"tax": tax_df, "transfer": tr_df}
             if takeup == "reported":
                 arrays = build_input_arrays(
-                    sub, hh, shares, takeup=takeup, wic_child_age_limit=age
+                    sub,
+                    hh,
+                    shares,
+                    takeup=takeup,
+                    wic_child_age_limit=age,
+                    ss_retirement_age=ss_retirement_age,
+                    ssi_aged_threshold=ssi_aged_threshold,
                 )
                 frames[label]["takeup_flags"] = person_takeup_flags(
                     sub, arrays
@@ -2779,12 +2849,21 @@ def _preflight(args) -> None:
     t0 = time.time()
     shares = soi_shares(soi_series(), year, source=soi_source())
     wic_age = wic_child_age_limit(system.parameters, year)
+    ss_age, ssi_age = social_security_ages(system.parameters, year)
     pp, hh = load_asec_tables(year)
     structure = check_source_structure(pp, hh)
     # The whole year's input diagnostics, so the verdict shows the
     # real-data DBTN_VAL comparison before a full rerun.
     year_inputs = input_diagnostics(pp)
-    report = run_preflight(pp, hh, year, shares, wic_age)
+    report = run_preflight(
+        pp,
+        hh,
+        year,
+        shares,
+        wic_age,
+        ss_retirement_age=ss_age,
+        ssi_aged_threshold=ssi_age,
+    )
     verdict = {
         "year": year,
         **report,
