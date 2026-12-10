@@ -1,4 +1,4 @@
-"""Add BLS's posted FCSUti CPI-U to povcalc/data/inflation_indices.json.
+"""Add BLS's posted FCSUti price index to povcalc/data/inflation_indices.json.
 
 BLS posts an annual FCSUti price index (food, clothing, shelter, utilities,
 telephone and internet) beside CPI-U and C-CPI-U on its research poverty
@@ -42,6 +42,29 @@ KEY = "bls_fcsuti"
 HEADER = ["Annual Average", "CPI-U", "C-CPI-U", "FCSUti"]
 # BLS prints a dash for a value it has not published yet.
 UNPUBLISHED = {"-", "\u2013", "\u2014"}
+# Bounds on a year-over-year FCSUti ratio, to catch a scale break or a typo.
+MIN_ANNUAL_RATIO, MAX_ANNUAL_RATIO = 0.85, 1.20
+# How far, on the table's base-100 scale, the CPI-U column may sit from
+# cpi_u rebased to that base and still count as the same series.
+CPI_U_TOLERANCE = 0.002
+# Why the table's CPI-U departs from cpi_u in a given year, as a template
+# that takes the departure in percent. Each entry is an inference from
+# monthly data, not a BLS statement. For 2025: FRED's monthly CPIAUCNS
+# (read 2026-12-10) has no October value, its 11 months average 321.943
+# (cpi_u's 2025 value), and setting October midway between September
+# (324.800) and November (324.122) gives a 12-month mean of 322.153, which
+# rebases to the table's 138.289. The same fill raises a 2025 composite of
+# FRED's five FCSUti-like CPI-U series (spm-calculator weights) by 0.065%.
+AVERAGING_INFERENCES = {
+    "2025": (
+        "That gap matches a 12-month average of FRED's monthly CPIAUCNS "
+        "with October 2025, which BLS did not publish, set midway between "
+        "September and November; this is an inference from the data, not "
+        "a BLS statement. If BLS averaged the FCSUti column the same way, "
+        "and filling October moves it about as much as it moves CPI-U, its "
+        "2025 value sits about {excess:.3f}% above an 11-month basis."
+    ),
+}
 
 
 class _TableText(HTMLParser):
@@ -91,16 +114,24 @@ def parse_table(table: bytes) -> tuple[int, dict[str, dict[str, float]]]:
     parser = _TableText()
     parser.feed(table.decode("utf-8"))
     caption = " ".join("".join(parser.caption).split())
-    base = re.search(r"\((\d{4})=100\)", caption)
-    if "FCSUti" not in caption or base is None:
+    span = re.search(r"(\d{4})\D(\d{4}) \((\d{4})=100\)", caption)
+    if "FCSUti" not in caption or span is None:
         raise SystemExit(f"unexpected caption {caption!r}")
     rows = [row for row in parser.rows if row]
+    if not rows:
+        raise SystemExit("table has no rows")
     if rows[0] != HEADER:
         raise SystemExit(f"unexpected header {rows[0]!r}")
     columns: dict[str, dict[str, float]] = {name: {} for name in HEADER[1:]}
+    seen: set[str] = set()
     for row in rows[1:]:
-        if not re.fullmatch(r"\d{4}", row[0]):
+        if not re.match(r"\d{4}", row[0]):
             continue
+        if not re.fullmatch(r"\d{4}", row[0]):
+            raise SystemExit(f"unexpected year cell {row!r}")
+        if row[0] in seen:
+            raise SystemExit(f"duplicate year row {row!r}")
+        seen.add(row[0])
         if len(row) != len(HEADER):
             raise SystemExit(f"unexpected row {row!r}")
         for name, cell in zip(HEADER[1:], row[1:]):
@@ -110,9 +141,16 @@ def parse_table(table: bytes) -> tuple[int, dict[str, dict[str, float]]]:
                 raise SystemExit(f"unexpected cell {cell!r} in {row!r}")
     fcsuti = columns["FCSUti"]
     years = [int(year) for year in fcsuti]
-    if years != list(range(years[0], years[-1] + 1)):
-        raise SystemExit(f"FCSUti years are not consecutive: {years}")
-    base_year = int(base.group(1))
+    first, last = int(span.group(1)), int(span.group(2))
+    if years != list(range(first, last + 1)):
+        raise SystemExit(
+            f"FCSUti years {years} do not run {first}-{last} as captioned"
+        )
+    for year in years[1:]:
+        ratio = fcsuti[str(year)] / fcsuti[str(year - 1)]
+        if not MIN_ANNUAL_RATIO < ratio < MAX_ANNUAL_RATIO:
+            raise SystemExit(f"FCSUti {year}/{year - 1} ratio is {ratio:.3f}")
+    base_year = int(span.group(3))
     for name, values in columns.items():
         if values.get(str(base_year)) != 100.0:
             raise SystemExit(f"{name} is not 100 in base year {base_year}")
@@ -130,13 +168,31 @@ def cpi_u_comparison(
         return cpi_u[year] / cpi_u[str(base_year)] * 100
 
     gap = max(abs(posted[y] - rebased(y)) for y in years[:-1])
+    if gap > CPI_U_TOLERANCE:
+        raise SystemExit(
+            f"the table's CPI-U column departs from cpi_u by {gap:.4f}"
+        )
+    last_gap = abs(posted[last] - rebased(last))
+    if last_gap <= CPI_U_TOLERANCE:
+        return (
+            f"The same table's CPI-U column matches cpi_u rebased to "
+            f"{base_year} to within {max(gap, last_gap):.3f} for "
+            f"{years[0]}-{last}."
+        )
+    excess = (posted[last] / rebased(last) - 1) * 100
+    if last not in AVERAGING_INFERENCES or excess <= 0:
+        raise SystemExit(
+            f"the table's {last} CPI-U departs from cpi_u by {excess:.3f}%, "
+            "and AVERAGING_INFERENCES does not explain it"
+        )
     implied = posted[last] * cpi_u[str(base_year)] / 100
     return (
         f"The same table's CPI-U column matches cpi_u rebased to "
         f"{base_year} to within {gap:.3f} for {years[0]}-{years[-2]}, but "
         f"its {last} value ({posted[last]:.3f}) implies a {last} CPI-U "
-        f"annual average of about {implied:.2f}, against {cpi_u[last]} in "
-        f"cpi_u; the page does not say how BLS averaged {last}."
+        f"annual average of about {implied:.2f}, {excess:.3f}% above the "
+        f"{cpi_u[last]} in cpi_u. The page does not say how BLS averaged "
+        f"{last}. " + AVERAGING_INFERENCES[last].format(excess=excess)
     )
 
 
@@ -147,7 +203,7 @@ def build_entry(table: bytes, cpi_u: dict[str, float]) -> dict:
     return {
         "official_id": None,
         "fred_id": None,
-        "label": "BLS FCSUti CPI-U (published research series)",
+        "label": "BLS FCSUti price index (published research series)",
         "category": "aggregate",
         "source": (
             f"BLS research poverty thresholds, FCSUti column, {URL} "

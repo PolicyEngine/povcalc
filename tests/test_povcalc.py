@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from dataclasses import asdict, fields, replace
 from pathlib import Path
@@ -1443,3 +1444,197 @@ def test_real_asec_2025_if_cached():
     r_spm = evaluate_measure(df, PRESETS["spm"])
     r_rep = evaluate_measure(df, PRESETS["spm_reported_transfers"])
     assert r_rep["all_pct"] > r_spm["all_pct"] + 0.5
+
+
+REPO = Path(__file__).resolve().parents[1]
+PAPER = REPO / "paper" / "us-poverty-measurement.qmd"
+TABLE4_ROWS = {
+    "CPI-U (Official OPM benchmark)": "cpi_u",
+    "Chained CPI-U (C-CPI-U)": "c_cpi_u",
+    "BEA PCE Price Index": "pce",
+    "Core PCE (ex. food & energy)": "pce_core",
+    "GDP Implicit Price Deflator": "gdp_deflator",
+    "CPI-W (Social Security COLA)": "cpi_w",
+    "CPI Shelter (sub-index)": "cpi_shelter",
+    "CPI Food at Home (sub-index)": "cpi_food_home",
+    "CPI Medical Care (sub-index)": "cpi_medical",
+    "FCSUti composite CPI (approximation; spm-calculator fixed weights)": (
+        "fcsuti_cpi"
+    ),
+    "BLS FCSUti price index (published research series)": "bls_fcsuti",
+}
+# (sweep, measure) behind each of Table 4's four columns, in order.
+TABLE4_COLUMNS = (
+    ("inflation_sweeps_from_2019", "opm"),
+    ("inflation_sweeps_from_2019", "spm_anchored"),
+    ("inflation_sweeps_from_2021", "opm"),
+    ("inflation_sweeps_from_2021", "spm_anchored"),
+)
+
+
+def _table4():
+    """Table 4's cells by index key, as typed in the paper."""
+    qmd = PAPER.read_text(encoding="utf-8")
+    start = qmd.index("| Inflation Index |")
+    block = qmd[start : qmd.index("{#tbl-sensitivity}", start)]
+    rows = {}
+    for line in block.splitlines()[2:]:
+        if not line.startswith("|"):
+            break
+        label, *cells = (
+            cell.strip().strip("*")
+            for cell in line.strip().strip("|").split("|")
+        )
+        rows[TABLE4_ROWS[label]] = [cell.removesuffix("%") for cell in cells]
+    return rows
+
+
+def test_table4_lists_every_mapped_row():
+    assert list(_table4()) == list(TABLE4_ROWS.values())
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param(
+            key,
+            marks=pytest.mark.xfail(
+                raises=KeyError,
+                strict=True,
+                reason=(
+                    "the next full scripts/build_all_artifacts.py run adds "
+                    "bls_fcsuti to the receipt; remove this mark then"
+                ),
+            ),
+        )
+        if key == "bls_fcsuti"
+        else key
+        for key in TABLE4_ROWS.values()
+    ],
+)
+def test_table4_matches_the_receipt(key):
+    receipt = json.loads(
+        (DATA_DIR / "receipt_2021_2025.json").read_text(encoding="utf-8")
+    )
+    expected = []
+    for sweep, measure in TABLE4_COLUMNS:
+        rows = {
+            r["inflation_index"]: r for r in receipt[sweep][measure]["2025"]
+        }
+        expected.append(f"{rows[key]['all_pct']:.2f}")
+    assert _table4()[key] == expected
+
+
+def _bls_table():
+    """BLS's posted CPI-U and FCSUti columns, parsed from the snapshot."""
+    spec = importlib.util.spec_from_file_location(
+        "build_bls_fcsuti_index",
+        REPO / "scripts" / "build_bls_fcsuti_index.py",
+    )
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    return builder.parse_table(builder.read_snapshot())
+
+
+def test_fcsuti_prose_repeats_table4_and_the_index_growth():
+    table = _table4()
+    text = " ".join(PAPER.read_text(encoding="utf-8").split())
+    base_year, columns = _bls_table()
+    posted = columns["CPI-U"]
+    cpi_u = load_inflation_indices()["cpi_u"]["values"]
+
+    def growth(key, base):
+        return f"{(inflation_factor(key, base, 2025) - 1) * 100:.1f}%"
+
+    def posted_growth(base):
+        return f"{(posted['2025'] / posted[str(base)] - 1) * 100:.1f}%"
+
+    assert (
+        f"composite: {growth('bls_fcsuti', 2019)} from 2019 to 2025 against "
+        f"{growth('fcsuti_cpi', 2019)}, and {growth('bls_fcsuti', 2021)} from "
+        f"2021 against {growth('fcsuti_cpi', 2021)} (CPI-U: "
+        f"{growth('cpi_u', 2019)} and {growth('cpi_u', 2021)} on the "
+        f"11-month basis; {posted_growth(2019)} and {posted_growth(2021)} in "
+        "BLS's own CPI-U column)."
+    ) in text
+    bls, comp = table["bls_fcsuti"], table["fcsuti_cpi"]
+    assert (
+        f"2025 anchored SPM at {bls[1]}% from a 2019 base and {bls[3]}% from "
+        f"a 2021 base, against {comp[1]}% and {comp[3]}% under the composite."
+    ) in text
+
+    # The 2025 averaging gap, and the share of the BLS series' lead over
+    # the composite it would explain if BLS averaged FCSUti the same way.
+    ratio = posted["2025"] / (cpi_u["2025"] / cpi_u[str(base_year)] * 100)
+    assert (
+        f"implies a 2025 average {(ratio - 1) * 100:.2f}% above the 11-month "
+        "average" in text
+    )
+    shares = []
+    for base in (2019, 2021):
+        bls_factor = inflation_factor("bls_fcsuti", base, 2025)
+        lead = bls_factor - inflation_factor("fcsuti_cpi", base, 2025)
+        shares.append(
+            (
+                f"{(bls_factor - bls_factor / ratio) * 100:.2f}",
+                f"{lead * 100:.2f}",
+            )
+        )
+    (part19, lead19), (part21, lead21) = shares
+    assert (
+        f"about {part19} of the {lead19} percentage points by which its "
+        f"2019\u20132025 price growth exceeds the composite's (and {part21} "
+        f"of {lead21} from 2021)"
+    ) in text
+
+
+def test_fcsuti_rates_reproduce_from_cached_asec(monkeypatch):
+    """Table 4's BLS row and the 11-month what-if, from the engine."""
+    zp = default_asec_zip_path(2025)
+    if not zp.exists():
+        pytest.skip("ASEC 2026 zip not cached locally")
+    df = load_asec_microdata(2025, zip_path=zp)
+    _, columns = _bls_table()
+    indices = load_inflation_indices()
+    cpi_u = indices["cpi_u"]["values"]
+    ratio = columns["CPI-U"]["2025"] / (cpi_u["2025"] / cpi_u["2013"] * 100)
+    eleven = dict(indices["bls_fcsuti"])
+    eleven["values"] = {
+        **eleven["values"],
+        "2025": eleven["values"]["2025"] / ratio,
+    }
+    patched = {**indices, "bls_fcsuti_11mo": eleven}
+    # The sweep reads the indices in engine; thresholds read them through
+    # reference.inflation_factor.
+    monkeypatch.setattr(engine, "load_inflation_indices", lambda: patched)
+    monkeypatch.setattr(
+        "povcalc.reference.load_inflation_indices", lambda: patched
+    )
+
+    rates = {}
+    for base in (2019, 2021):
+        for preset in ("opm", "spm"):
+            for row in evaluate_inflation_index_sweep(
+                df,
+                preset=preset,
+                anchor_year=base,
+                index_names=["bls_fcsuti", "bls_fcsuti_11mo"],
+            ):
+                rates[(row["inflation_index"], preset, base)] = row["all_pct"]
+    cells = [
+        f"{rates[('bls_fcsuti', preset, base)]:.2f}"
+        for base, preset in (
+            (2019, "opm"),
+            (2019, "spm"),
+            (2021, "opm"),
+            (2021, "spm"),
+        )
+    ]
+    assert _table4()["bls_fcsuti"] == cells
+    text = " ".join(PAPER.read_text(encoding="utf-8").split())
+    assert (
+        "On the 11-month basis, 2025 anchored SPM would be about "
+        f"{rates[('bls_fcsuti_11mo', 'spm', 2019)]:.2f}% from a 2019 base "
+        f"and {rates[('bls_fcsuti_11mo', 'spm', 2021)]:.2f}% from a 2021 "
+        "base."
+    ) in text

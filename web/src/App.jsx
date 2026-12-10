@@ -31,7 +31,7 @@ import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-09-v4";
+const DATA_VERSION = "2026-12-10-v1";
 // The whole-household option stays off the page until Max decides when
 // its numbers go public (cos decision d4010). While false, the card is
 // hidden, and a shared link asking for household pooling opens the full
@@ -348,7 +348,7 @@ export default function App() {
     // Load summary and reference tables before the detailed data bundles.
     Promise.all([
       fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
-      fetch(`${base}data/reference.json?v=${DATA_VERSION}-bls-fcsuti`).then(
+      fetch(`${base}data/reference.json?v=${DATA_VERSION}`).then(
         (r) => r.json(),
       ),
     ])
@@ -2257,6 +2257,8 @@ export default function App() {
         const nAggregate = aggregate.length;
         const filtered = infFilter === "aggregate" ? aggregate : raw;
         const sorted = [...filtered].sort((a, b) => a.all_pct - b.all_pct);
+        // Name BLS's series only once the sweep rows include it.
+        const hasBlsFcsuti = raw.some((r) => r.inflation_index === "bls_fcsuti");
         return (
           <div>
             <div className="action-bar">
@@ -2322,9 +2324,9 @@ export default function App() {
               {effYear} {infBase === "opm" ? "OPM" : "Anchored SPM"} Uprated from {infAnchor}
             </h2>
             <p className="chart-sub">
-              Teal = official CPI-U benchmark; blue = aggregate BLS/BEA indices (plus
-              BLS&apos;s posted FCSUti CPI-U and an approximate FCSUti composite); gray =
-              CPI-U sub-indices.
+              Teal = official CPI-U benchmark; blue = aggregate BLS/BEA indices (plus{" "}
+              {hasBlsFcsuti ? "BLS's posted FCSUti price index and " : ""}an approximate
+              FCSUti composite); gray = CPI-U sub-indices.
             </p>
             <HorizontalBarChart
               highlightKey="cpi_u"

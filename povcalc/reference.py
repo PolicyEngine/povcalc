@@ -1,7 +1,7 @@
 """Packaged reference tables for US poverty measurement (2018-2025).
 
 Includes:
-- 23 BLS/BEA inflation indices plus BLS's posted FCSUti CPI-U and an
+- 23 BLS/BEA inflation indices plus BLS's posted FCSUti price index and an
   approximate FCSUti composite (2005-2025)
 - Official Census 48-cell OPM threshold matrices (2018-2025)
 - Official HHS ASPE Federal Poverty Guidelines (48+DC, Alaska, Hawaii)

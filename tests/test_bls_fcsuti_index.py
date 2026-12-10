@@ -1,8 +1,9 @@
-"""BLS's posted FCSUti CPI-U comes from the committed BLS table, not by hand."""
+"""BLS's posted FCSUti index comes from the committed BLS table, not by hand."""
 
 import hashlib
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -68,14 +69,80 @@ def test_composite_stays_beside_the_bls_series():
         (b"(2013=100)", b"(2013)"),
         (b"<p>Annual Average</p>", b"<p>Year</p>"),
         (b">146.712<", b">146.7x<"),
+        # The caption's year span must match the rows.
+        (b"2002&ndash;2025", b"2002&ndash;2026"),
+        # A scale break or a dropped digit.
+        (b">146.712<", b">1.467<"),
+        # A year cell with a marker is not skipped.
+        (b"<p>2025</p>", b"<p>2025*</p>"),
     ],
 )
 def test_parser_rejects_a_changed_table(old, new):
     builder = _builder()
     table = builder.read_snapshot()
-    assert old in table
+    assert table.count(old) == 1
     with pytest.raises(SystemExit):
         builder.parse_table(table.replace(old, new))
+
+
+def test_parser_rejects_a_duplicated_year_row():
+    builder = _builder()
+    table = builder.read_snapshot()
+    row = re.search(
+        rb"<tr[^>]*>\s*<th[^>]*>\s*<p>2024</p>.*?</tr>", table, re.S
+    )
+    assert row is not None
+    with pytest.raises(SystemExit, match="duplicate year row"):
+        builder.parse_table(table.replace(row.group(0), row.group(0) * 2))
+
+
+def test_parser_rejects_an_empty_table():
+    builder = _builder()
+    with pytest.raises(SystemExit, match="no rows"):
+        builder.parse_table(
+            b"<table><caption>FCSUti: 2002&ndash;2025 (2013=100)</caption>"
+            b"</table>"
+        )
+
+
+def _cpi_u_case(builder):
+    base_year, columns = builder.parse_table(builder.read_snapshot())
+    cpi_u = dict(load_inflation_indices()["cpi_u"]["values"])
+    return base_year, dict(columns["CPI-U"]), cpi_u
+
+
+def test_cpi_u_note_follows_the_numbers():
+    builder = _builder()
+    base_year, posted, cpi_u = _cpi_u_case(builder)
+    note = builder.cpi_u_comparison(base_year, posted, cpi_u)
+    assert "but its 2025 value (138.289)" in note
+    assert "inference from the data, not a BLS statement" in note
+    # A last year that matches gets no "but" clause.
+    posted["2025"] = cpi_u["2025"] / cpi_u[str(base_year)] * 100
+    note = builder.cpi_u_comparison(base_year, posted, cpi_u)
+    assert note.endswith("for 2005-2025.")
+    assert "but" not in note
+
+
+@pytest.mark.parametrize(
+    "year, shift",
+    [
+        # An earlier year departs from cpi_u.
+        ("2010", 0.5),
+        # A last year below cpi_u, which the recorded 2025 fill cannot
+        # explain.
+        ("2025", -0.2),
+    ],
+)
+def test_cpi_u_note_rejects_an_unexplained_gap(year, shift):
+    builder = _builder()
+    base_year, posted, cpi_u = _cpi_u_case(builder)
+    if year == "2025":
+        posted[year] = cpi_u[year] / cpi_u[str(base_year)] * 100 + shift
+    else:
+        posted[year] += shift
+    with pytest.raises(SystemExit):
+        builder.cpi_u_comparison(base_year, posted, cpi_u)
 
 
 def test_reading_a_changed_snapshot_fails(tmp_path):
@@ -91,3 +158,35 @@ def test_explorer_reference_carries_every_index():
         (REPO / "web" / "public" / "data" / "reference.json").read_text()
     )
     assert ref["inflation_indices"] == load_inflation_indices()
+
+
+SWEEP_FILES = [
+    REPO / "web" / "public" / "data" / "summary.json",
+    REPO / "povcalc" / "data" / "receipt_2021_2025.json",
+]
+
+
+@pytest.mark.xfail(
+    raises=AssertionError,
+    strict=True,
+    reason=(
+        "the next full scripts/build_all_artifacts.py run, on a base that "
+        "includes bls_fcsuti, adds its sweep rows; remove this mark then"
+    ),
+)
+@pytest.mark.parametrize("path", SWEEP_FILES, ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "key", ["inflation_sweeps_from_2019", "inflation_sweeps_from_2021"]
+)
+def test_shipped_sweeps_cover_every_packaged_index(path, key):
+    expected = set(load_inflation_indices())
+    sweeps = json.loads(path.read_text(encoding="utf-8"))[key]
+    bad = {
+        f"{measure}/{year}": sorted(
+            expected ^ {r["inflation_index"] for r in rows}
+        )
+        for measure, by_year in sweeps.items()
+        for year, rows in by_year.items()
+        if {r["inflation_index"] for r in rows} != expected
+    }
+    assert not bad, bad

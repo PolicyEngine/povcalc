@@ -6,7 +6,7 @@
   2025
  ],
  "count": 25,
- "note": "Annual averages for 25 US inflation indices over the years span: 23 BLS and BEA series from FRED, BLS's posted FCSUti CPI-U research series (indices.bls_fcsuti, which also keeps BLS's 2002-2004 values and records its own retrieval date), and an approximate FCSUti composite (spm-calculator fixed weights; see indices.fcsuti_cpi.note). The top-level retrieved date covers the other 24 series. The FRED CPI series' 2025 annual averages reflect 11 published months (October 2025 was not published during the federal shutdown), matching BLS M13 values; see indices.bls_fcsuti.note for how BLS's posted 2025 values compare.",
+ "note": "Annual averages for 25 US inflation indices over the years span: 23 BLS and BEA series from FRED, BLS's posted FCSUti price index, a research series (indices.bls_fcsuti, which also keeps BLS's 2002-2004 values and records its own retrieval date), and an approximate FCSUti composite (spm-calculator fixed weights; see indices.fcsuti_cpi.note). The top-level retrieved date covers the other 24 series. The FRED CPI series' 2025 annual averages reflect 11 published months (October 2025 was not published during the federal shutdown), matching BLS M13 values; see indices.bls_fcsuti.note for how BLS's posted 2025 values compare.",
  "indices": {
   "cpi_u": {
    "official_id": "CUUR0000SA0",
@@ -732,11 +732,11 @@
   "bls_fcsuti": {
    "official_id": null,
    "fred_id": null,
-   "label": "BLS FCSUti CPI-U (published research series)",
+   "label": "BLS FCSUti price index (published research series)",
    "category": "aggregate",
    "source": "BLS research poverty thresholds, FCSUti column, https://www.bls.gov/pir/spm/spm_chart_2025data.htm (annual averages, 2013=100)",
    "retrieved": "2026-12-10",
-   "note": "Published by BLS, not computed here: the FCSUti column of BLS's table of annual CPI-U, C-CPI-U and FCSUti index levels for 2002-2025 (2013=100), copied as posted (page last modified 2026-09-24; the table's bytes are in data/inflation_index_sources/ and scripts/build_bls_fcsuti_index.py parses them). The page gives no CPI series ID for it. Only ratios between years enter povcalc, so the 2013 base does not matter. The same table's CPI-U column matches cpi_u rebased to 2013 to within 0.001 for 2005-2024, but its 2025 value (138.289) implies a 2025 CPI-U annual average of about 322.15, against 321.943 in cpi_u; the page does not say how BLS averaged 2025.",
+   "note": "Published by BLS, not computed here: the FCSUti column of BLS's table of annual CPI-U, C-CPI-U and FCSUti index levels for 2002-2025 (2013=100), copied as posted (page last modified 2026-09-24; the table's bytes are in data/inflation_index_sources/ and scripts/build_bls_fcsuti_index.py parses them). The page gives no CPI series ID for it. Only ratios between years enter povcalc, so the 2013 base does not matter. The same table's CPI-U column matches cpi_u rebased to 2013 to within 0.001 for 2005-2024, but its 2025 value (138.289) implies a 2025 CPI-U annual average of about 322.15, 0.066% above the 321.943 in cpi_u. The page does not say how BLS averaged 2025. That gap matches a 12-month average of FRED's monthly CPIAUCNS with October 2025, which BLS did not publish, set midway between September and November; this is an inference from the data, not a BLS statement. If BLS averaged the FCSUti column the same way, and filling October moves it about as much as it moves CPI-U, its 2025 value sits about 0.066% above an 11-month basis.",
    "values": {
     "2002": 77.98,
     "2003": 79.757,
