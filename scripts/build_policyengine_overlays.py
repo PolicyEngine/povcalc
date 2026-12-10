@@ -137,9 +137,10 @@ verdict that fails unless the outputs match person by person.
 Publication is bound to a complete, verified run:
 
 - One writer. Each cache has an exclusive writer lock while a run, merge,
-  publish, preflight or TAXSIM build writes to it. Publish locks both staging
-  and destination roots if they differ. A second writer stops and names
-  the lock holder.
+  publish, preflight or TAXSIM build writes to it. Publish locks staging,
+  the destination cache and the build record's directory as needed.
+  Preflight locks the verdict's parent directory. A writer stops and
+  names the holder if its directory or an ancestor is locked.
   If a crash leaves a stale lock, remove it by hand only after confirming
   that its holder has stopped.
 - Checkout. The script puts its own checkout first on sys.path
@@ -285,8 +286,8 @@ from povcalc.engine import (  # noqa: E402
     pe_overlay_filename,
 )
 from povcalc.overlay_lock import (  # noqa: E402
-    CACHE_LOCK_NAME,
     cache_writer_lock,
+    require_cache_write,
 )
 from povcalc.pe_diagnostics import (  # noqa: E402
     DISCLOSURES,
@@ -506,8 +507,12 @@ def merge_recorded_build(prov: dict, path: Path = PE_BUILD_OUT) -> dict:
     """
     try:
         old = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return prov
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"Cannot read build record {path}: {exc}") from exc
+    if not isinstance(old, dict):
+        raise ValueError(f"Build record {path} must contain a JSON object")
     old_commit, new_commit = old.get("commit"), prov.get("commit")
     merged = dict(prov)
     if old.get("version") == prov.get("version") and (
@@ -1654,6 +1659,8 @@ def write_chunk(
     if not ATTEMPT_ID.fullmatch(attempt):
         raise ValueError(f"attempt id {attempt!r} is not 16 hex digits")
     csv = folder / attempt_csv_name(name, attempt)
+    cache = Path(out).resolve()
+    require_cache_write(csv, cache)
     if csv.exists():
         raise FileExistsError(f"{csv} exists; each attempt needs a new id")
     digest = atomic_csv(df, csv)
@@ -1675,6 +1682,7 @@ def write_chunk(
         "diagnostics": dict(diagnostics or {}),
     }
     path = folder / f"{name}.json"
+    require_cache_write(path, cache)
     atomic_json(sidecar, path)
     return path
 
@@ -1916,14 +1924,20 @@ def merge_chunks(
 
 
 def write_merged(
-    folder: Path, merged: pd.DataFrame, merged_sidecar: Mapping
+    folder: Path,
+    merged: pd.DataFrame,
+    merged_sidecar: Mapping,
+    *,
+    locked_cache: Path | None = None,
 ) -> Path:
     """Write the merged CSV, then its sidecar with the SHA-256 of the
     bytes written (hashed in memory, never re-read from the path)."""
     stem = merged_sidecar["stem"]
     if len(merged) != merged_sidecar["rows"]:
         raise ValueError(f"{stem}: the merged frame is not the one checked")
+    cache = Path(folder).resolve() if locked_cache is None else locked_cache
     csv = Path(folder) / f"{stem}.csv.gz"
+    require_cache_write(csv, cache)
     digest = atomic_csv(merged, csv)
     sidecar = {
         **merged_sidecar,
@@ -1931,6 +1945,7 @@ def write_merged(
         "csv_sha256": digest,
     }
     path = Path(folder) / f"{stem}.json"
+    require_cache_write(path, cache)
     atomic_json(sidecar, path)
     return path
 
@@ -2171,6 +2186,7 @@ def write_pointer(
     """Point ``<cache>/<name>`` (CURRENT by default) at ``set_id`` in one
     atomic replace."""
     pointer = Path(cache) / name
+    require_cache_write(pointer, Path(cache).resolve())
     tmp = _tmp_beside(pointer)
     try:
         with tmp.open("x", encoding="utf-8") as f:
@@ -2195,12 +2211,14 @@ def publish_set(
     """Lock the staging and published roots through the pointer update."""
     # Deduplicate roots (including aliases) when staging and publishing
     # use the same cache. ExitStack releases any earlier locks even when
-    # acquisition of a later one fails.
+    # acquisition of a later one fails. Lock a child before its parent
+    # when the same publish needs both.
+    out, cache = Path(out).resolve(), Path(cache).resolve()
     with ExitStack() as locks:
-        for root in sorted({Path(out).resolve(), Path(cache).resolve()}):
+        for root in sorted({out, cache}, reverse=True):
             locks.enter_context(cache_writer_lock(root, "publish"))
         return _publish_set(
-            out, cache, expected, run_ids, allow_dirty, build_path, now
+            out, cache, expected, run_ids, allow_dirty, build_path, now, locks
         )
 
 
@@ -2212,6 +2230,7 @@ def _publish_set(
     allow_dirty: bool,
     build_path: Path,
     now: Optional[datetime.datetime],
+    locks: ExitStack,
 ) -> Path:
     """Publish the merged overlays as a fresh set and point CURRENT at it.
 
@@ -2312,15 +2331,44 @@ def _publish_set(
     content = canonical_json({n: f["sha256"] for n, f in files.items()})
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:12]
     set_id = f"{now.strftime('%Y%m%dT%H%M%SZ')}-{digest}"
-    sets = Path(cache) / PE_OVERLAY_SETS_DIR
+    pointer = PE_OVERLAY_DIRTY_POINTER if dirty else PE_OVERLAY_POINTER
+    require_cache_write(cache / pointer, cache)
+    record = None
+    if not dirty:
+        build_dir = build_path.parent.resolve()
+        build_root = next(
+            (root for root in (cache, out) if build_dir.is_relative_to(root)),
+            None,
+        )
+        if build_root is None:
+            build_root = locks.enter_context(
+                cache_writer_lock(build_dir, "publish")
+            )
+        require_cache_write(build_path, build_root)
+        record = merge_recorded_build(
+            {
+                **build,
+                "recorded_on": now.date().isoformat(),
+                "overlay_set": set_id,
+                "povcalc_commit": commit,
+                "povcalc_dirty": dirty,
+                "povcalc_dirty_sha256": dirty_sha,
+            },
+            build_path,
+        )
+    sets = cache / PE_OVERLAY_SETS_DIR
     final, incoming = sets / set_id, sets / f".incoming-{set_id}"
+    require_cache_write(final, cache)
+    require_cache_write(incoming, cache)
     if final.exists() or incoming.exists():
         raise FileExistsError(f"{final} or {incoming} already exists")
     incoming.mkdir(parents=True)
     try:
         for name, (folder, _) in sorted(merged.items()):
-            shutil.copyfile(folder / name, incoming / name)
-            if sha256(incoming / name) != files[name]["sha256"]:
+            target = incoming / name
+            require_cache_write(target, cache)
+            shutil.copyfile(folder / name, target)
+            if sha256(target) != files[name]["sha256"]:
                 raise ValueError(f"{name} changed while it was copied")
         manifest = {
             "schema": MANIFEST_SCHEMA,
@@ -2353,7 +2401,9 @@ def _publish_set(
                 for name, (_, s) in sorted(merged.items())
             },
         }
-        atomic_json(manifest, incoming / MANIFEST_NAME)
+        manifest_path = incoming / MANIFEST_NAME
+        require_cache_write(manifest_path, cache)
+        atomic_json(manifest, manifest_path)
         os.rename(incoming, final)
     except BaseException:
         shutil.rmtree(incoming, ignore_errors=True)
@@ -2363,21 +2413,11 @@ def _publish_set(
         check_published_set(published, None, expected=expected, dirty=True)
         write_pointer(cache, set_id, PE_OVERLAY_DIRTY_POINTER)
         return final
-    record = merge_recorded_build(
-        {
-            **build,
-            "recorded_on": now.date().isoformat(),
-            "overlay_set": set_id,
-            "povcalc_commit": commit,
-            "povcalc_dirty": dirty,
-            "povcalc_dirty_sha256": dirty_sha,
-        },
-        build_path,
-    )
     check_published_set(published, record, expected=expected)
     # Record first, pointer last: a failure between them leaves CURRENT on
     # the previous set, which consumers then refuse because the record no
     # longer names it, until a publish finishes.
+    require_cache_write(build_path, build_root)
     atomic_json(record, build_path)
     write_pointer(cache, set_id)
     return final
@@ -2457,11 +2497,11 @@ def cmd_check(args) -> None:
 
 def cmd_run(args) -> None:
     """Hold the cache lock throughout a whole run or retry."""
-    with cache_writer_lock(Path(args.out_dir), "run"):
-        _run(args)
+    with cache_writer_lock(Path(args.out_dir), "run") as cache:
+        _run(args, cache)
 
 
-def _run(args) -> None:
+def _run(args, cache: Path) -> None:
     """Simulate one year (or chunk) and stage each kind under its run id.
 
     Stops before simulating unless povcalc comes from this checkout
@@ -2529,14 +2569,19 @@ def _run(args) -> None:
         "seconds": round(time.time() - t0, 1),
     }
     build = policyengine_us_provenance()
-    out = Path(args.out_dir)
     for kind, df in (("tax", tax_df), ("transfer", tr_df)):
         if kind not in kinds:
             continue
         if df is None:
             raise AssertionError(f"RY{year} {kind}: the run gave no output")
         path = write_chunk(
-            out, bindings[kind], df, chunk, persons_in_year, diagnostics, build
+            cache,
+            bindings[kind],
+            df,
+            chunk,
+            persons_in_year,
+            diagnostics,
+            build,
         )
         print(
             f"RY{year} {kind} {takeup} chunk {chunk[0]}/{chunk[1]}: "
@@ -2546,17 +2591,17 @@ def _run(args) -> None:
 
 def cmd_merge(args) -> None:
     """Hold the cache lock from chunk selection through the merged write."""
-    with cache_writer_lock(Path(args.out_dir), "merge"):
-        _merge(args)
+    with cache_writer_lock(Path(args.out_dir), "merge") as cache:
+        _merge(args, cache)
 
 
-def _merge(args) -> None:
+def _merge(args, cache: Path) -> None:
     """Validate a staged run's chunks and write the merged overlay.
 
     Stops, as ``run`` does, when the year and take-up mode have no overlay
     of the part, and when ``--chunks`` is below 1.
     """
-    out, k = Path(args.out_dir), args.chunks
+    k = args.chunks
     if k < 1:
         raise SystemExit(f"--chunks must be at least 1, not {k}")
     kinds = kinds_for(args.part, args.year, args.takeup)
@@ -2568,12 +2613,13 @@ def _merge(args) -> None:
     cps_keys = load_cps_keys(args.year)
     for kind in kinds:
         stem = overlay_stem(kind, args.year, args.takeup)
-        folder = find_stage(out, stem, f"{stem}.chunk*of*.json", args.run_id)
+        pattern = f"{stem}.chunk*of*.json"
+        folder = find_stage(cache, stem, pattern, args.run_id)
         merged, sidecar = merge_chunks(folder, stem, k, cps_keys)
         zip_sha = str(ASEC_RELEASES[args.year]["sha256"])
         if sidecar["binding"]["asec_zip_sha256"] != zip_sha:
             raise ValueError(f"{stem}: its run read another CPS ASEC zip")
-        path = write_merged(folder, merged, sidecar)
+        path = write_merged(folder, merged, sidecar, locked_cache=cache)
         print(f"merged {k} chunks into {path} ({len(merged):,} rows)")
 
 
@@ -2783,30 +2829,17 @@ def run_preflight(
 
 
 def cmd_preflight(args) -> None:
-    """Lock the cache that contains the resolved verdict path."""
-    out = Path(args.out).resolve()
-    configured = OVERLAY_CACHE_DIR.resolve()
-    # A nested verdict belongs to its closest cache. For a standalone
-    # verdict, use its parent as the writer lock root.
-    cache = next(
-        (
-            parent
-            for parent in out.parents
-            if parent == configured
-            or (parent / CACHE_LOCK_NAME).exists()
-            or (parent / STAGING_DIR).is_dir()
-            or (parent / PE_OVERLAY_SETS_DIR).is_dir()
-            or any(parent.glob("policyengine_*.csv.gz"))
-            or any(parent.glob("taxsim_*.csv.gz"))
-        ),
-        out.parent,
+    """Lock the directory where preflight writes its verdict."""
+    out = (
+        OVERLAY_CACHE_DIR / "preflight.json"
+        if args.out is None
+        else Path(args.out)
     )
-    args.out = str(out)
-    with cache_writer_lock(cache, "preflight"):
-        _preflight(args)
+    with cache_writer_lock(out.parent, "preflight") as cache:
+        _preflight(args, cache / out.name, cache)
 
 
-def _preflight(args) -> None:
+def _preflight(args, out: Path, cache: Path) -> None:
     """Gate a full rerun on chunked runs matching a whole run.
 
     Needs PolicyEngine US. Runs twelve small simulations (a tax and a
@@ -2862,8 +2895,9 @@ def _preflight(args) -> None:
             timespec="seconds"
         ),
     }
-    atomic_json(verdict, Path(args.out))
-    print(f"RY{year} preflight: {report['verdict']} ({args.out})", flush=True)
+    require_cache_write(out, cache)
+    atomic_json(verdict, out)
+    print(f"RY{year} preflight: {report['verdict']} ({out})", flush=True)
     if report["verdict"] != "pass":
         raise SystemExit(1)
 
@@ -2875,7 +2909,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     c.add_argument("--year", type=int, required=True)
     pf = sub.add_parser("preflight")
     pf.add_argument("--year", type=int, required=True)
-    pf.add_argument("--out", required=True, help="JSON verdict path")
+    pf.add_argument(
+        "--out", help="JSON verdict path (default: cache/preflight.json)"
+    )
     run_id_help = "staging run ids to use (one per overlay when supplied)"
     for name in ("run", "merge"):
         r = sub.add_parser(name)

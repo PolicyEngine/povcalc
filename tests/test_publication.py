@@ -887,13 +887,14 @@ def test_held_writer_lock_blocks_publish(mod, cache, held_root):
     assert not (cache["root"] / "CURRENT").exists()
 
 
-def test_publish_holds_both_locks_through_the_pointer_update(
+def test_publish_holds_writer_locks_through_the_pointer_update(
     mod, cache, monkeypatch
 ):
     """D22: a retry cannot supersede the selected merge during publish."""
     stage_2024(mod, cache["out"], cache["keys"])
     real_write_pointer = mod.write_pointer
-    locks = [cache[key] / ".overlay-writer.lock" for key in ("out", "root")]
+    roots = [cache["out"], cache["root"], cache["build"].parent]
+    locks = [root / ".overlay-writer.lock" for root in roots]
 
     def write_pointer(*args, **kwargs):
         for lock in locks:
@@ -946,32 +947,47 @@ def test_publish_takes_one_lock_when_staging_and_cache_share_a_root(
     assert not (root / ".overlay-writer.lock").exists()
 
 
-@pytest.mark.parametrize("location", ["configured", "alternate", "alias"])
+@pytest.mark.parametrize(
+    "location", ["default", "configured", "alternate", "alias", "staging"]
+)
 def test_preflight_verdict_in_cache_respects_writer_lock(
     mod, cache, monkeypatch, tmp_path, location
 ):
     """D30: a verdict shares the lock of the cache that contains it."""
     monkeypatch.setattr(mod, "OVERLAY_CACHE_DIR", cache["root"])
-    root = cache["root"] if location == "configured" else cache["out"]
-    verdict = root / "verdict.json"
+    configured = location in {"default", "configured"}
+    root = cache["root"] if configured else cache["out"]
+    name = "preflight.json" if location == "default" else "verdict.json"
+    verdict = root / name
     if location == "alias":
         reports = root / "reports"
         reports.mkdir(parents=True)
         alias = tmp_path / "alias"
         alias.symlink_to(reports, target_is_directory=True)
         verdict = alias / "verdict.json"
+    if location == "staging":
+        stage_2024(mod, root, cache["keys"])
+        folder = root / mod.STAGING_DIR / mod.run_id(binding(mod))
+        verdict = next(folder.glob("*.chunk0of2.json"))
+    before = verdict.read_bytes() if verdict.exists() else None
 
     def must_not_run(*args, **kwargs):
         raise AssertionError("a blocked preflight started work")
 
     monkeypatch.setattr(mod, "require_povcalc_origin", must_not_run)
     lock = root / ".overlay-writer.lock"
+    argv = ["preflight", "--year", "2024"]
+    if location != "default":
+        argv += ["--out", str(verdict)]
     with mod.cache_writer_lock(root, "run"):
         holder = lock.read_bytes()
         with pytest.raises(SystemExit, match="locked by"):
-            mod.main(["preflight", "--year", "2024", "--out", str(verdict)])
+            mod.main(argv)
         assert lock.read_bytes() == holder
-    assert not verdict.exists()
+    if before is None:
+        assert not verdict.exists()
+    else:
+        assert verdict.read_bytes() == before
 
 
 def test_preflight_releases_writer_lock_after_an_exception(
@@ -983,11 +999,11 @@ def test_preflight_releases_writer_lock_after_an_exception(
     reports.mkdir(parents=True)
     (root / mod.STAGING_DIR).mkdir()
     verdict = reports / "verdict.json"
-    lock = root / ".overlay-writer.lock"
+    lock = reports / ".overlay-writer.lock"
 
-    def fail_preflight(args):
-        assert Path(args.out) == verdict.resolve()
+    def fail_preflight(*_args):
         assert json.loads(lock.read_text())["subcommand"] == "preflight"
+        assert not (root / lock.name).exists()
         raise RuntimeError("preflight failed")
 
     monkeypatch.setattr(mod, "_preflight", fail_preflight)
@@ -1017,11 +1033,31 @@ def test_writer_lock_is_released_after_an_exception(mod, cache, monkeypatch):
     assert not lock.exists()
 
 
+def test_lock_release_keeps_body_error(mod, tmp_path, monkeypatch):
+    lock = tmp_path.resolve() / ".overlay-writer.lock"
+    unlink = Path.unlink
+
+    def fail_release(path, *args, **kwargs):
+        if path == lock:
+            raise PermissionError("fixture cannot release the lock")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_release)
+    with pytest.raises(RuntimeError, match="writer failed") as caught:
+        with mod.cache_writer_lock(tmp_path, "merge"):
+            raise RuntimeError("writer failed")
+    (note,) = caught.value.__notes__
+    assert str(lock) in note
+    assert "fixture cannot release the lock" in note
+
+
+@pytest.mark.parametrize("location", ["same", "nested"])
 def test_held_overlay_lock_blocks_taxsim_writer(
-    mod, taxsim, tmp_path, monkeypatch
+    mod, taxsim, tmp_path, monkeypatch, location
 ):
     root = tmp_path / "overlays"
-    monkeypatch.setattr(taxsim, "OVERLAY_CACHE_DIR", root)
+    cache = root if location == "same" else root / "nested" / "cache"
+    monkeypatch.setattr(taxsim, "OVERLAY_CACHE_DIR", cache)
     monkeypatch.setattr(sys, "argv", [str(TAXSIM), "2024"])
 
     def must_not_build(year):
@@ -1032,7 +1068,33 @@ def test_held_overlay_lock_blocks_taxsim_writer(
         with pytest.raises(SystemExit, match="locked by.*run"):
             taxsim.main()
         assert (root / ".overlay-writer.lock").exists()
-        assert not (root / "taxsim_2024.csv.gz").exists()
+        assert not (cache / "taxsim_2024.csv.gz").exists()
+
+
+def test_taxsim_writer_rejects_output_symlink_outside_cache(
+    taxsim, tmp_path, monkeypatch
+):
+    cache = tmp_path / "overlays"
+    other = tmp_path / "other-cache"
+    cache.mkdir()
+    other.mkdir()
+    output = cache / "taxsim_2024.csv.gz"
+    target = other / output.name
+    target.write_bytes(b"existing TAXSIM output")
+    output.symlink_to(target)
+    monkeypatch.setattr(taxsim, "OVERLAY_CACHE_DIR", cache)
+    monkeypatch.setattr(sys, "argv", [str(TAXSIM), "2024"])
+    overlay = pd.DataFrame({"value": [1]})
+    monkeypatch.setattr(taxsim, "build_taxsim_year", lambda year: overlay)
+
+    def must_not_audit(year):
+        pytest.fail("a rejected TAXSIM write reached the audit")
+
+    monkeypatch.setattr(taxsim, "load_asec_microdata", must_not_audit)
+    with pytest.raises(SystemExit, match="outside locked directory"):
+        taxsim.main()
+    assert target.read_bytes() == b"existing TAXSIM output"
+    assert not (cache / ".overlay-writer.lock").exists()
 
 
 def test_taxsim_writer_releases_overlay_lock_after_write_error(
@@ -1974,6 +2036,33 @@ def test_publish_preserves_the_parameter_snapshot_pin(mod, cache, old_version):
     provenance.assert_policy_json_provenance(cache["build"])
 
 
+@pytest.mark.parametrize("problem", ["permission", "invalid-json", "array"])
+def test_publish_stops_when_the_build_record_cannot_be_read(
+    mod, cache, monkeypatch, problem
+):
+    build = cache["build"]
+    if problem == "permission":
+        read_text = Path.read_text
+
+        def deny_record(path, *args, **kwargs):
+            if path == build:
+                raise PermissionError("fixture denied the record read")
+            return read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", deny_record)
+    else:
+        build.write_text("{invalid" if problem == "invalid-json" else "[]")
+
+    before = build.read_bytes()
+    stage_2024(mod, cache["out"], cache["keys"])
+    with pytest.raises(ValueError, match="[Bb]uild record") as caught:
+        publish(mod, cache)
+    assert str(build) in str(caught.value)
+    assert build.read_bytes() == before
+    assert not (cache["root"] / mod.PE_OVERLAY_POINTER).exists()
+    assert not (cache["root"] / mod.PE_OVERLAY_SETS_DIR).exists()
+
+
 def test_legacy_fallback_is_labelled_legacy(mod, art, cache):
     ov = load_cached_overlays(2024)
     pe = ov.policyengine
@@ -2624,16 +2713,14 @@ def test_legacy_pin_matches_committed_web_data(web_record):
     )
     if web_record.WEB_DATA_KEY in summary:
         return
-    assert (
-        web_record.committed_web_data(web_record.web_data_names())["sha256"]
-        == web_record.LEGACY_WEB_DATA["sha256"]
-    )
+    committed = web_record.committed_web_data(web_record.web_data_names())
+    assert committed["sha256"] == web_record.LEGACY_WEB_DATA["sha256"]
 
 
-def read_base_web_data_for_ci(web_record, **kwargs):
+def check_web_data_against_base_for_ci(web_record, **kwargs):
     base_ref = f"origin/{os.environ.get('GITHUB_BASE_REF') or 'main'}"
     try:
-        return web_record.base_web_data(base_ref, **kwargs)
+        web_record.require_web_data_version_bump(base_ref, **kwargs)
     except web_record.BaseWebDataUnavailable as err:
         if "CI" in os.environ:
             pytest.fail(str(err))
@@ -2641,13 +2728,8 @@ def read_base_web_data_for_ci(web_record, **kwargs):
 
 
 def test_committed_web_data_has_version_bump_against_base(web_record):
-    """A self-consistent record cannot excuse a stale base-branch version."""
-    base = read_base_web_data_for_ci(web_record)
-    summary = json.loads((WEB_DATA / "summary.json").read_text("utf-8"))
-    candidate = web_record.comparison_web_data(
-        summary, web_record.read_data_version()
-    )
-    web_record.require_data_version_bump(candidate, base)
+    """Check committed data changes against the base tree and history."""
+    check_web_data_against_base_for_ci(web_record)
 
 
 @pytest.fixture
@@ -2676,8 +2758,10 @@ def synthetic_base_repo(web_record, tmp_path):
     app = root / "web" / "src" / "App.jsx"
     web.mkdir(parents=True)
     app.parent.mkdir()
-    app.write_text('const DATA_VERSION = "v5";\n')
     years = web_record.CPS_YEARS
+    app.write_text(
+        f'const DATA_VERSION = "v5";\nconst YEARS = {list(years)};\n'
+    )
     for name in web_record.web_data_names(years):
         if web_record.optional_web_data(name):
             continue
@@ -2685,6 +2769,10 @@ def synthetic_base_repo(web_record, tmp_path):
         if name.endswith(".gz"):
             data = gzip.compress(data, mtime=0)
         (web / name).write_bytes(data)
+    benchmark = "admin_benchmarks_2024.json"
+    canonical = root / "povcalc" / "data" / benchmark
+    canonical.parent.mkdir(parents=True)
+    canonical.write_bytes((web / benchmark).read_bytes())
     payload = {"microcosm": {"presets": {"example": {"rate": 1}}}}
     summary = web_record.update_web_data_record(
         payload, web, "v5", years=years
@@ -2698,23 +2786,27 @@ def synthetic_base_repo(web_record, tmp_path):
             capture_output=True,
         )
 
+    def commit(message, *, base=None):
+        git("add", ".")
+        git(
+            "-c",
+            "user.name=Povcalc tests",
+            "-c",
+            "user.email=povcalc-test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "-qm",
+            message,
+        )
+        if base:
+            git("update-ref", f"refs/remotes/origin/{base}", "HEAD")
+
     git("init", "-q")
-    git("add", ".")
-    git(
-        "-c",
-        "user.name=Povcalc tests",
-        "-c",
-        "user.email=povcalc-test@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "commit",
-        "-qm",
-        "Released version",
-    )
-    git("update-ref", "refs/remotes/origin/main", "HEAD")
-    return root, web, app, years, summary, git
+    commit("Released version", base="main")
+    return root, web, app, years, summary, commit
 
 
 @pytest.mark.parametrize(
@@ -2730,28 +2822,28 @@ def synthetic_base_repo(web_record, tmp_path):
 def test_version_bump_compares_against_git_base(
     web_record, synthetic_base_repo, change, bump, passes
 ):
-    root, web, app, years, summary, _ = synthetic_base_repo
+    root, web, app, years, summary, commit = synthetic_base_repo
     if change == "benchmark":
         (web / "admin_benchmarks_2024.json").write_bytes(b"new benchmarks")
     if change == "preset":
         summary["microcosm"]["presets"]["example"]["rate"] = 2
     version = "v6" if bump else "v5"
-    app.write_text(f'const DATA_VERSION = "{version}";\n')
+    if bump:
+        app.write_text(app.read_text().replace('"v5"', f'"{version}"'))
     # Generate a self-consistent candidate record, without the usual local
     # writer's comparison against committed data. CI still must reject it
     # if the files changed and the base branch used the same version.
     candidate = web_record.update_web_data_record(
         summary, web, version, years=years
     )
-    (web / "summary.json").write_text(json.dumps(candidate))
-    web_record.check_web_data_record(candidate, web, version, years=years)
-    base = web_record.base_web_data("origin/main", repo=root)
-    candidate_record = web_record.comparison_web_data(candidate, version)
+    if change:
+        (web / "summary.json").write_text(json.dumps(candidate))
+        commit("Candidate changes")
     if passes:
-        web_record.require_data_version_bump(candidate_record, base)
+        web_record.require_web_data_version_bump("origin/main", repo=root)
     else:
         with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
-            web_record.require_data_version_bump(candidate_record, base)
+            web_record.require_web_data_version_bump("origin/main", repo=root)
         filename = (
             "summary.json"
             if change == "preset"
@@ -2760,55 +2852,136 @@ def test_version_bump_compares_against_git_base(
         assert filename in str(err.value)
 
 
-@pytest.mark.parametrize("rewrite_pin", [False, True])
-def test_version_bump_compares_against_recordless_git_base(
-    web_record, synthetic_base_repo, monkeypatch, rewrite_pin
-):
-    root, web, app, _, summary, git = synthetic_base_repo
+@pytest.fixture
+def recordless_base_repo(web_record, synthetic_base_repo):
+    root, web, app, years, summary, commit = synthetic_base_repo
     record = summary.pop(web_record.WEB_DATA_KEY)
     (web / "summary.json").write_text(json.dumps(summary))
-    app.write_text('const DATA_VERSION = "v4";\n')
-    git("add", ".")
-    git(
-        "-c",
-        "user.name=Povcalc tests",
-        "-c",
-        "user.email=povcalc-test@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "commit",
-        "-qm",
-        "Legacy branch",
-    )
-    git("update-ref", "refs/remotes/origin/legacy", "HEAD")
+    app.write_text(app.read_text().replace('"v5"', '"v4"'))
+    commit("Recordless version", base="legacy")
+    return root, web, app, years, summary, record["sha256"], commit
 
+
+def test_version_bump_compares_against_recordless_git_base(
+    web_record, recordless_base_repo, monkeypatch
+):
+    root, web, _, _, summary, hashes, commit = recordless_base_repo
     name = "admin_benchmarks_2024.json"
-    candidate_hashes = record["sha256"].copy()
-    if rewrite_pin:
-        changed = (web / name).read_bytes() + b"\n"
-        (web / name).write_bytes(changed)
-        candidate_hashes[name] = hashlib.sha256(changed).hexdigest()
+    changed = (web / name).read_bytes() + b"\n"
+    (web / name).write_bytes(changed)
+    candidate_hashes = {**hashes, name: hashlib.sha256(changed).hexdigest()}
     # Change the pin in place so function defaults see the candidate's edit.
     monkeypatch.setitem(web_record.LEGACY_WEB_DATA, "sha256", candidate_hashes)
     monkeypatch.setitem(web_record.LEGACY_WEB_DATA, "data_version", "v4")
-    monkeypatch.setattr(web_record, "WEB_DATA_DIR", web)
     web_record.check_web_data_record(summary, web, "v4")
+    commit("Change the benchmark under the same version")
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
+        web_record.require_web_data_version_bump("origin/legacy", repo=root)
+    assert name in str(err.value)
 
-    base = web_record.base_web_data("origin/legacy", repo=root)
-    candidate = web_record.comparison_web_data(summary, "v4")
-    if rewrite_pin:
-        with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
-            web_record.require_data_version_bump(candidate, base)
-        assert name in str(err.value)
-    else:
-        web_record.require_data_version_bump(candidate, base)
-    assert base == {"data_version": "v4", "sha256": record["sha256"]}
-    with pytest.raises(
-        web_record.BaseWebDataUnavailable, match="origin/missing"
-    ):
-        web_record.base_web_data("origin/missing", repo=root)
+
+def test_web_data_change_cannot_hide_behind_candidate_year_lists(
+    web_record, recordless_base_repo, monkeypatch
+):
+    root, web, app, years, summary, hashes, commit = recordless_base_repo
+    name = "units_2018.json.gz"
+    remaining_years = tuple(year for year in years if year != 2018)
+    names = web_record.web_data_names(remaining_years)
+    app.write_text(app.read_text().replace("2018, ", ""))
+    (web / name).write_bytes(gzip.compress(b"Changed 2018 bundle", mtime=0))
+    candidate_hashes = hashes.copy()
+    del candidate_hashes[name]
+    monkeypatch.setattr(web_record, "CPS_YEARS", remaining_years)
+    monkeypatch.setattr(web_record, "web_data_names", lambda *_: names)
+    pin = web_record.LEGACY_WEB_DATA
+    monkeypatch.setitem(pin, "sha256", candidate_hashes)
+    monkeypatch.setitem(pin, "data_version", "v4")
+    web_record.check_web_data_record(summary, web, "v4")
+    commit("Change 2018 data and drop it from the candidate lists")
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
+        web_record.require_web_data_version_bump("origin/legacy", repo=root)
+    assert name in str(err.value)
+
+
+def test_web_data_change_and_new_version_require_record(
+    web_record, recordless_base_repo, monkeypatch
+):
+    root, web, app, _, summary, hashes, commit = recordless_base_repo
+    name = "admin_benchmarks_2024.json"
+    changed = (web / name).read_bytes() + b"\n"
+    (web / name).write_bytes(changed)
+    (root / "povcalc" / "data" / name).write_bytes(changed)
+    candidate_hashes = {**hashes, name: hashlib.sha256(changed).hexdigest()}
+    pin = web_record.LEGACY_WEB_DATA
+    monkeypatch.setitem(pin, "sha256", candidate_hashes)
+    monkeypatch.setitem(pin, "data_version", "v4")
+    app.write_text(app.read_text().replace('"v4"', '"v6"'))
+    web_record.check_web_data_record(summary, web, "v6")
+    commit("Change both benchmark copies and bump the version")
+    with pytest.raises(ValueError, match="lacks web_data_files"):
+        web_record.require_web_data_version_bump("origin/legacy", repo=root)
+
+
+def test_web_data_change_rejects_version_previously_used_on_base(
+    web_record, recordless_base_repo
+):
+    root, web, app, years, summary, _, commit = recordless_base_repo
+    (web / "admin_benchmarks_2024.json").write_bytes(b"new benchmark bytes")
+    app.write_text(app.read_text().replace('"v4"', '"v5"'))
+    candidate = web_record.update_web_data_record(
+        summary, web, "v5", years=years
+    )
+    (web / "summary.json").write_text(json.dumps(candidate))
+    commit("Change data using a previously released version")
+    with pytest.raises(SystemExit, match="already held"):
+        web_record.require_web_data_version_bump("origin/legacy", repo=root)
+
+
+def test_web_data_change_rejects_record_missing_committed_file(
+    web_record, synthetic_base_repo
+):
+    root, web, app, years, summary, commit = synthetic_base_repo
+    name = "extra.json"
+    (web / name).write_text("{}")
+    app.write_text(app.read_text().replace('"v5"', '"v6"'))
+    candidate = web_record.update_web_data_record(
+        summary, web, "v6", years=years
+    )
+    (web / "summary.json").write_text(json.dumps(candidate))
+    commit("Add data absent from the candidate record")
+    with pytest.raises(ValueError, match=name):
+        web_record.require_web_data_version_bump("origin/main", repo=root)
+
+
+def test_unchanged_web_data_ignores_summary_record(
+    web_record, synthetic_base_repo
+):
+    root, web, app, _, _, commit = synthetic_base_repo
+    (web / "summary.json").write_text('{"web_data_files":null}')
+    commit("Base with an invalid record", base="invalid-record")
+    app.write_text(app.read_text().replace('"v5"', '"v6"'))
+    commit("Change App without changing any data")
+    web_record.require_web_data_version_bump(
+        "origin/invalid-record", repo=root
+    )
+
+
+@pytest.mark.parametrize("change", ["add", "remove"])
+def test_unlisted_nested_web_data_change_requires_version_bump(
+    web_record, synthetic_base_repo, change
+):
+    root, web, _, _, _, commit = synthetic_base_repo
+    name = "new/extra.json"
+    extra = web / name
+    extra.parent.mkdir()
+    extra.write_text("{}")
+    if change == "remove":
+        commit("Base with an additional data file", base="main")
+        extra.unlink()
+    commit(f"{change.capitalize()} a nested data file")
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION") as err:
+        web_record.require_web_data_version_bump("origin/main", repo=root)
+    assert name in str(err.value)
 
 
 def test_ci_requires_readable_base_ref(
@@ -2816,17 +2989,14 @@ def test_ci_requires_readable_base_ref(
 ):
     root, *_ = synthetic_base_repo
     monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
-    assert (
-        read_base_web_data_for_ci(web_record, repo=root)["data_version"]
-        == "v5"
-    )
+    check_web_data_against_base_for_ci(web_record, repo=root)
     monkeypatch.setenv("GITHUB_BASE_REF", "missing")
     monkeypatch.delenv("CI", raising=False)
     with pytest.raises(pytest.skip.Exception, match="origin/missing"):
-        read_base_web_data_for_ci(web_record, repo=root)
+        check_web_data_against_base_for_ci(web_record, repo=root)
     monkeypatch.setenv("CI", "true")
     with pytest.raises(pytest.fail.Exception, match="origin/missing"):
-        read_base_web_data_for_ci(web_record, repo=root)
+        check_web_data_against_base_for_ci(web_record, repo=root)
 
 
 def test_summary_digest_is_canonical_and_excludes_the_record(web_record):

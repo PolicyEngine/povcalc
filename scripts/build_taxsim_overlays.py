@@ -32,7 +32,7 @@ import pandas as pd
 
 from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata
 from povcalc.asec import ASEC_RELEASES, ensure_asec_zip, find_zip_member
-from povcalc.overlay_lock import cache_writer_lock
+from povcalc.overlay_lock import cache_writer_lock, require_cache_write
 
 # Exact inverse of NBER TAXSIM SOI state codes (1=AL..51=WY)
 FIPS_TO_SOI: Dict[int, int] = {
@@ -438,11 +438,11 @@ def main() -> None:
         if len(sys.argv) > 1
         else list(TAXSIM_YEARS)
     )
-    cache = OVERLAY_CACHE_DIR.resolve()
-    with cache_writer_lock(cache, "taxsim"):
+    with cache_writer_lock(OVERLAY_CACHE_DIR, "taxsim") as cache:
         for ry in years:
             ov = build_taxsim_year(ry)
             out_path = cache / f"taxsim_{ry}.csv.gz"
+            require_cache_write(out_path, cache)
             ov.to_csv(out_path, index=False, compression="gzip")
 
             # Audit against Census Tax Model on the same ASEC year

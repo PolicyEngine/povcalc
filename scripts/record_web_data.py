@@ -13,8 +13,9 @@ builder uses the same record writer and checks on its staged data before
 installing anything.
 
 The legacy summary has no record. Its exact shipped file hashes are pinned
-here so CI can reject even a partly installed bundle or a gzip header change.
-The summary's digest covers its canonical JSON excluding the record.
+here for the legacy checks. CI compares the full committed data tree with
+the base and requires a new version and a record when any blob changes.
+The summary's recorded digest covers its canonical JSON without the record.
 Microcosm bundles are currently optional: the browser handles a missing
 file and the record explicitly lists its hash as null. Adding or removing
 one counts as a change.
@@ -166,13 +167,18 @@ def git_head_sha256(rel: str) -> Optional[str]:
     """Hash a committed blob exactly, without keeping its bytes in memory."""
     if run_git("cat-file", "-e", f"HEAD:{rel}").returncode:
         return None
+    return git_blob_sha256(REPO, f"HEAD:{rel}")
+
+
+def git_blob_sha256(repo: Path, blob: str) -> str:
+    """Hash a Git blob without loading it into memory."""
     with subprocess.Popen(
-        ["git", "-C", str(REPO), "cat-file", "blob", f"HEAD:{rel}"],
+        ["git", "-C", str(repo), "cat-file", "blob", blob],
         stdout=subprocess.PIPE,
     ) as proc:
         digest = hashlib.file_digest(proc.stdout, "sha256").hexdigest()
         if proc.wait():
-            raise SystemExit(f"git cannot read HEAD:{rel}")
+            raise SystemExit(f"git cannot read blob {blob}")
     return digest
 
 
@@ -216,98 +222,97 @@ def committed_web_data(
 
 
 class BaseWebDataUnavailable(ValueError):
-    """Git cannot read the base branch's web data metadata."""
+    """Git cannot read the base branch or its DATA_VERSION history."""
 
 
-def comparison_web_data(
-    summary: Mapping,
-    data_version: str,
-) -> dict:
-    """Read the candidate's hashes for comparison against the base branch.
-
-    Hash the candidate's files when the summary has no record. Check an
-    existing candidate record against its files with check_web_data_record.
-    """
-    if WEB_DATA_KEY not in summary:
-        hashes = web_data_record(
-            WEB_DATA_DIR, data_version, summary=summary
-        )["sha256"]
-    else:
-        recorded = summary[WEB_DATA_KEY]
-        if (
-            not isinstance(recorded, Mapping)
-            or not isinstance(recorded.get("sha256"), Mapping)
-            or recorded["sha256"].get("summary.json")
-            != summary_sha256(summary)
-            or recorded.get("data_version") != data_version
-        ):
-            raise ValueError(
-                f"Invalid summary.json {WEB_DATA_KEY}. Run {RECORD_COMMAND}."
-            )
-        hashes = recorded["sha256"]
-    return {
-        "data_version": validate_data_version(data_version),
-        "sha256": hashes,
-    }
-
-
-def base_web_data(
+def require_web_data_version_bump(
     base_ref: str,
     *,
     repo: Path = REPO,
-) -> dict:
-    """Read the base's record or hash its covered files from git."""
+) -> None:
+    """Require a fresh version and a complete record for changed data."""
+    data_dir = "web/public/data"
+    app_path = "web/src/App.jsx"
 
-    def read(rel: str, *git_args: str) -> bytes:
-        ref_path = f"{base_ref}:{rel}"
+    def read(*args: str, base: bool = False) -> bytes:
+        error = BaseWebDataUnavailable if base else ValueError
+        command = " ".join(args)
         try:
             done = subprocess.run(
-                ["git", "-C", str(repo), *git_args, ref_path],
-                capture_output=True,
+                ["git", "-C", str(repo), *args], capture_output=True
             )
         except OSError as err:
-            raise BaseWebDataUnavailable(
-                f"Cannot read {ref_path}: {err}"
-            ) from err
+            raise error(f"Cannot run git {command} in {repo}: {err}") from err
         if done.returncode:
-            raise BaseWebDataUnavailable(
-                f"Cannot read {ref_path}. Fetch the base branch and retry."
-            )
+            raise error(f"Cannot read git {command} in {repo}.")
         return done.stdout
 
-    def hash_blob(rel: str) -> str:
-        ref_path = f"{base_ref}:{rel}"
-        try:
-            with subprocess.Popen(
-                ["git", "-C", str(repo), "show", ref_path],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            ) as proc:
-                digest = hashlib.file_digest(proc.stdout, "sha256")
-                if proc.wait():
-                    raise BaseWebDataUnavailable(f"Cannot read {ref_path}.")
-        except OSError as err:
-            raise BaseWebDataUnavailable(
-                f"Cannot read {ref_path}: {err}"
-            ) from err
-        return digest.hexdigest()
+    def blobs(ref: str, *, base: bool = False) -> dict[str, str]:
+        listing = read(
+            "ls-tree",
+            "-r",
+            "-z",
+            "--full-tree",
+            ref,
+            "--",
+            f"{data_dir}/",
+            base=base,
+        )
+        result = {}
+        for entry in listing.split(b"\0"):
+            if entry:
+                metadata, path = entry.split(b"\t", 1)
+                _, _, blob = metadata.split()
+                name = os.fsdecode(path).removeprefix(f"{data_dir}/")
+                result[name] = blob.decode("ascii")
+        return result
 
-    data_dir = "web/public/data"
-    summary = json.loads(read(f"{data_dir}/summary.json", "show"))
-    version = read_data_version(
-        read("web/src/App.jsx", "show").decode("utf-8")
+    base_rev = read(
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        f"{base_ref}^{{commit}}",
+        base=True,
     )
-    if WEB_DATA_KEY in summary:
-        return comparison_web_data(summary, version)
+    base_commit = base_rev.strip().decode("ascii")
+    head = read("rev-parse", "--verify", "HEAD").strip().decode("ascii")
+    candidate_blobs = blobs(head)
+    changed = changed_files(candidate_blobs, blobs(base_commit, base=True))
+    if not changed:
+        return
 
-    present = set(read(data_dir, "ls-tree", "--name-only", "-z").split(b"\0"))
-    hashes = {"summary.json": summary_sha256(summary)}
-    for name in web_data_names():
-        if name.encode("utf-8") in present:
-            hashes[name] = hash_blob(f"{data_dir}/{name}")
-        elif optional_web_data(name):
-            hashes[name] = None
-    return {"data_version": version, "sha256": hashes}
+    old_app = read("cat-file", "blob", f"{base_commit}:{app_path}", base=True)
+    new_app = read("cat-file", "blob", f"{head}:{app_path}")
+    old_version = read_data_version(old_app.decode("utf-8"))
+    version = read_data_version(new_app.decode("utf-8"))
+    if version == old_version:
+        raise SystemExit(
+            f"{changed} differ from {base_ref}, but DATA_VERSION is still "
+            f"{version!r}. Bump DATA_VERSION in web/src/App.jsx."
+        )
+    shallow = read("rev-parse", "--is-shallow-repository", base=True)
+    if shallow.strip() != b"false":
+        raise BaseWebDataUnavailable(
+            f"Fetch the full history of {base_ref} to check DATA_VERSION."
+        )
+    log = read(*data_version_log_args(app_path, base_commit), base=True)
+    history = data_versions_in_log(log.decode("utf-8", "replace"))
+    require_new_data_version(version, {"data_version": old_version}, history)
+
+    summary_blob = read("cat-file", "blob", f"{head}:{data_dir}/summary.json")
+    summary = json.loads(summary_blob)
+    if not isinstance(summary, Mapping) or WEB_DATA_KEY not in summary:
+        raise ValueError(
+            f"summary.json lacks {WEB_DATA_KEY}. Run {RECORD_COMMAND}."
+        )
+    hashes = {
+        name: git_blob_sha256(repo, blob)
+        for name, blob in candidate_blobs.items()
+        if name != "summary.json"
+    }
+    check_web_data_record(
+        summary, repo / data_dir, version, committed_hashes=hashes
+    )
 
 
 def data_versions_in_log(text: str) -> Dict[str, List[str]]:
@@ -331,6 +336,25 @@ def data_versions_in_log(text: str) -> Dict[str, List[str]]:
     return used
 
 
+def data_version_log_args(app_path: str, *revisions: str) -> tuple[str, ...]:
+    return (
+        "log",
+        *revisions,
+        "--full-history",
+        "-m",
+        "-p",
+        "-U0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--text",
+        "--format=commit %H",
+        '-Gconst DATA_VERSION = "',
+        "--",
+        app_path,
+    )
+
+
 def git_data_version_history() -> Dict[str, List[str]]:
     """Every DATA_VERSION web/src/App.jsx has held on a local ref.
 
@@ -348,21 +372,13 @@ def git_data_version_history() -> Dict[str, List[str]]:
             "and rerun"
         )
     done = run_git(
-        "log",
-        "--branches",
-        "--remotes",
-        "--tags",
-        "HEAD",
-        "-m",
-        "-p",
-        "-U0",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--format=commit %H",
-        '-Gconst DATA_VERSION = "',
-        "--",
-        APP_JSX.relative_to(REPO).as_posix(),
+        *data_version_log_args(
+            APP_JSX.relative_to(REPO).as_posix(),
+            "--branches",
+            "--remotes",
+            "--tags",
+            "HEAD",
+        )
     )
     if done.returncode:
         raise SystemExit(
@@ -490,12 +506,30 @@ def check_web_data_record(
     *,
     years: Sequence[int] = CPS_YEARS,
     legacy: Mapping = LEGACY_WEB_DATA,
+    committed_hashes: Optional[Mapping[str, str]] = None,
 ) -> None:
-    """Check actual web data bytes against the summary record or legacy pin."""
-    actual = web_data_record(
-        web_data_dir, data_version, summary=summary, years=years
-    )
+    """Check deployed data against its summary record or the legacy pin.
+
+    CI passes hashes for the complete committed data tree. Its comparison
+    requires a record and follows the tree's file names.
+    """
+    if committed_hashes is None:
+        actual = web_data_record(
+            web_data_dir, data_version, summary=summary, years=years
+        )
+    else:
+        actual = {
+            "data_version": validate_data_version(data_version),
+            "sha256": {
+                **committed_hashes,
+                "summary.json": summary_sha256(summary),
+            },
+        }
     if WEB_DATA_KEY not in summary:
+        if committed_hashes is not None:
+            raise ValueError(
+                f"summary.json lacks {WEB_DATA_KEY}. Run {RECORD_COMMAND}."
+            )
         changed = changed_files(actual["sha256"], legacy["sha256"])
         if changed:
             raise ValueError(
@@ -509,9 +543,22 @@ def check_web_data_record(
         recorded.get("sha256"), Mapping
     ):
         raise ValueError(
-            f"summary.json has an invalid {WEB_DATA_KEY}. Run {RECORD_COMMAND}."
+            f"summary.json has an invalid {WEB_DATA_KEY}. "
+            f"Run {RECORD_COMMAND}."
         )
-    changed = changed_files(actual["sha256"], recorded["sha256"])
+    hashes = recorded["sha256"]
+    if committed_hashes is not None:
+        # A record may explicitly mark an absent Microcosm bundle as null.
+        hashes = {
+            name: digest
+            for name, digest in hashes.items()
+            if not (
+                digest is None
+                and name not in actual["sha256"]
+                and optional_web_data(name)
+            )
+        }
+    changed = changed_files(actual["sha256"], hashes)
     if changed:
         raise ValueError(
             f"{changed} do not match summary.json's {WEB_DATA_KEY}. "
@@ -522,7 +569,8 @@ def check_web_data_record(
             f"summary.json's DATA_VERSION does not match web/src/App.jsx. "
             f"Run {RECORD_COMMAND}."
         )
-    require_legacy_version_bump(actual, legacy)
+    if committed_hashes is None:
+        require_legacy_version_bump(actual, legacy)
 
 
 def update_web_data_record(
