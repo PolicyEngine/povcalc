@@ -23,6 +23,7 @@ import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
+import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
@@ -499,11 +500,10 @@ export default function App() {
     }
   };
 
-  const liveResult = useMemo(() => {
+  const headlineEvaluation = useMemo(() => {
     if (!summary || !refData) return null;
     if (activeBundles[year]) {
-      const result = evaluateBundle(activeBundles[year], refData, spec);
-      return result.household_unit_available === false ? null : result;
+      return evaluateBundle(activeBundles[year], refData, spec);
     }
     if (spec.pool_household) return null;
     const cached = lookupSummaryResult(
@@ -523,6 +523,8 @@ export default function App() {
     }
     return null;
   }, [activeBundles, refData, spec, year, summary, activePreset, variantSelect, dataset]);
+  const liveResult = headlineResult(headlineEvaluation);
+  const modelNotice = unavailableModelNotice(headlineEvaluation, spec, year);
 
   const liveYearResults = useMemo(() => {
     if (!summary || !refData) return YEARS.map(() => null);
@@ -532,11 +534,7 @@ export default function App() {
       }
       if (activeBundles[yr]) {
         const r = evaluateBundle(activeBundles[yr], refData, spec);
-        if (
-          r.household_unit_available === false ||
-          !r.tax_model_available || !r.transfer_source_available
-        ) return null;
-        return r;
+        return headlineResult(r);
       }
       if (spec.pool_household) return null;
       return lookupSummaryResult(
@@ -1797,6 +1795,10 @@ export default function App() {
                       or click a highlighted year on the chart.
                     </div>
                   </div>
+                </div>
+              ) : modelNotice ? (
+                <div className="hero-row" role="status">
+                  {modelNotice}
                 </div>
               ) : (
                 <div className="hero-row">

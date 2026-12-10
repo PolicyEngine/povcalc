@@ -775,7 +775,7 @@ def _household_overlays(df):
     keys = df[["PH_SEQ", "P_SEQ"]]
     amount = keys["PH_SEQ"] * 10 + keys["P_SEQ"]
     tax = keys.assign(
-        fedtax_bc=amount * 17,
+        fedtax_bc=amount * 17 + 0.125,
         eitc=amount * 3,
         actc=amount * 2,
         other_credits=amount,
@@ -786,7 +786,7 @@ def _household_overlays(df):
     pe_transfer = keys.assign(
         ssi=amount * 2,
         tanf=amount,
-        snap=amount * 5,
+        snap=amount * 5 + 0.375,
         housing=amount * 4,
         school_lunch=amount * 3,
         liheap=amount * 2,
@@ -817,6 +817,19 @@ def _household_cases():
         "SPM without geography": replace(spm, geographic_adjustment="none"),
         "Harmonized SPM": PRESETS["spm_consistent_2026"],
         "NAS equivalence scale": PRESETS["spm_nas_scale"],
+        "Zero threshold multiplier": replace(spm, threshold_multiplier=0),
+        "Zero NAS child weight": replace(
+            spm,
+            equivalence_scale="nas_two_parameter",
+            geographic_adjustment="alaska_hawaii",
+            nas_child_weight=0,
+        ),
+        "Zero NAS economy scale": replace(
+            spm,
+            equivalence_scale="nas_two_parameter",
+            geographic_adjustment="alaska_hawaii",
+            nas_economy_scale=0,
+        ),
         "TAXSIM": replace(spm, tax_model="taxsim"),
         "PolicyEngine tax and transfers": replace(
             spm, tax_model="policyengine", transfer_source="policyengine"
@@ -991,22 +1004,42 @@ def test_household_entry_points():
     assert sweep[0]["all_pct"] == expected["all_pct"]
 
 
-def test_household_entry_points_refresh_spm_context():
+@pytest.mark.parametrize("evaluate", [compute_resources, compute_thresholds])
+def test_unit_context_must_match_spec(evaluate):
     df = _synthetic_households()
-    spm = PRESETS["spm"]
+    spm_fpl = replace(
+        PRESETS["spm"],
+        threshold_structure="administrative_guideline",
+    )
+    household_fpl = replace(spm_fpl, pool_household=True)
+    for context_spec, evaluation_spec in (
+        (household_fpl, spm_fpl),
+        (spm_fpl, household_fpl),
+        (PRESETS["opm"], spm_fpl),
+        (spm_fpl, PRESETS["opm"]),
+    ):
+        ctx = _unit_context(df, context_spec)
+        with pytest.raises(ValueError, match="context mode.*does not match"):
+            evaluate(df, evaluation_spec, ctx=ctx)
+
+
+def test_household_entry_points_accept_matching_context():
+    df = _synthetic_households()
     spec = replace(
-        spm,
+        PRESETS["spm"],
         pool_household=True,
         threshold_structure="administrative_guideline",
     )
-    ctx = _unit_context(df, spm)
-    np.testing.assert_array_equal(
-        compute_resources(df, spec, ctx=ctx), compute_resources(df, spec)
-    )
-    np.testing.assert_array_equal(
-        compute_thresholds(df, spec, ctx=ctx)[0],
-        compute_thresholds(df, spec)[0],
-    )
+    ctx = _unit_context(df, spec)
+    for frame in (df, build_household_frame(df)):
+        np.testing.assert_array_equal(
+            compute_resources(frame, spec, ctx=ctx),
+            compute_resources(df, spec),
+        )
+        np.testing.assert_array_equal(
+            compute_thresholds(frame, spec, ctx=ctx)[0],
+            compute_thresholds(df, spec)[0],
+        )
 
 
 def test_household_bundle_membership():
@@ -1020,10 +1053,8 @@ def test_household_bundle_membership():
 
 def _write_household_fixture(path):
     df = _synthetic_households()
-    # The browser bundle packs these health amounts in whole dollars.
-    for col in ("hin", "hib", "prem", "nonprem_moop"):
-        name = f"hipm_unit_{col}"
-        df[name] = df[name].round()
+    # Keep fractional HIPM and overlay amounts in the Python results.
+    # The exporter rounds the source SPM units to whole dollars.
     overlays = _household_overlays(df)
     bundle = build_web_unit_bundle(df, overlays=overlays)
     pooled = build_household_frame(df)

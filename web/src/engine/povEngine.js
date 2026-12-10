@@ -11,6 +11,11 @@ const TENURE_CODE_TO_KEY = {
   3: "renter",
 };
 
+function numericOverride(value, fallback) {
+  const parsed = Number(value ?? NaN);
+  return (Number.isNaN(parsed) ? null : parsed) ?? fallback;
+}
+
 function betsonThreeParam(adults, kids) {
   const a = adults === 0 && kids > 0 ? 1.0 : Math.max(adults, 0);
   const k = Math.max(kids, 0);
@@ -379,7 +384,7 @@ export function evaluateBundle(
   const infFactor = ancYr
     ? getInflationFactor(refData, spec.inflation_index, ancYr, yr)
     : 1.0;
-  const mult = Number(spec.threshold_multiplier) || 1.0;
+  const mult = numericOverride(spec.threshold_multiplier, 1.0);
 
   const orshMat = refData.opm_thresholds[targetYrStr];
   const hhsInfo = refData.fpl_guidelines[targetYrStr];
@@ -432,8 +437,8 @@ export function evaluateBundle(
     }
   }
 
-  const nasP = Number(spec.nas_child_weight) || 0.7;
-  const nasF = Number(spec.nas_economy_scale) || 0.7;
+  const nasP = numericOverride(spec.nas_child_weight, 0.7);
+  const nasF = numericOverride(spec.nas_economy_scale, 0.7);
   const nasRefNorm = Math.pow(2.0 + 2.0 * nasP, nasF);
 
   const isExactCensusCe =
@@ -961,6 +966,7 @@ end`;
       ? `*\n* WARNING: Native Stata cannot replicate these options without external tables:\n${unsupported.map((u) => `*   - ${u}`).join("\n")}\n* Switch to "Stata 16+ bridge" or Python povcalc for exact replication.\n`
       : "";
   const useCohab = spec.pool_cohabiting_partners || requiresCohabitingUnit(spec);
+  const mult = numericOverride(spec.threshold_multiplier, 1);
   return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})
 * Prerequisite: unzip asecpub${yy}csv.zip into your working directory.
 * IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT, SPM_POVTHRESHOLD -> SPMTHRESH
@@ -978,7 +984,7 @@ gen double rec_res = rec_totval + SPM_SNAPSUB + SPM_CAPHOUSESUB + SPM_SCHLUNCH /
     + SPM_ENGVAL + SPM_WICVAL + SPM_BBSUBVAL - SPM_FEDTAX - SPM_STTAX - SPM_FICA ///
     - SPM_CAPWKCCXPNS - SPM_MEDXPNS - SPM_CHILDSUPPD
 assert rec_res == SPM_RESOURCES
-gen byte poor = (rec_res < SPM_POVTHRESHOLD * ${Number(spec.threshold_multiplier) || 1})
+gen byte poor = (rec_res < SPM_POVTHRESHOLD * ${mult})
 summarize poor [aw=pwgt]`
     : `* Related-family (OPM) identity (run full povcalc.generate_stata_do for FTYPE 3->1 family merge)
 gen byte poor = (PERLIS == 1) if POV_UNIV == 1

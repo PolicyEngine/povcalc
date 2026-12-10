@@ -133,6 +133,9 @@ def build_household_frame(df: pd.DataFrame) -> pd.DataFrame:
 
     Sum published amounts once per SPM unit, including work and child
     care, housing subsidies and HIPM amounts after their original caps.
+    Python retains fractional HIPM and overlay amounts. The browser
+    bundle rounds each SPM unit's amounts to dollars before pooling, so
+    each pooled amount can differ by up to 50 cents per source SPM unit.
     """
     if df.attrs.get("povcalc_unit") == "household":
         return df

@@ -162,12 +162,23 @@ def _frame_for_spec(df: pd.DataFrame, spec: PovertyMeasure) -> pd.DataFrame:
     return df
 
 
+def _unit_mode(spec: PovertyMeasure) -> str:
+    if spec.is_household_unit:
+        return "household"
+    if spec.is_full_cohabiting_unit:
+        return "cohabiting"
+    if spec.is_related_family_unit:
+        return "related"
+    return "custom"
+
+
 def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     """Return unit-aggregated demographics and resource columns for ``spec``."""
     df = _frame_for_spec(df, spec)
-    if spec.uses_spm_unit_columns:
+    mode = _unit_mode(spec)
+    if mode in ("household", "cohabiting"):
         return {
-            "mode": "household" if spec.is_household_unit else "cohabiting",
+            "mode": mode,
             "unit_id": df["SPM_ID"],
             "nper": df["SPM_NUMPER"].to_numpy(dtype=np.int64),
             "kids": df["SPM_NUMKIDS"].to_numpy(dtype=np.int64),
@@ -204,13 +215,13 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
             "three_param_eq": df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64),
         }
 
-    if spec.is_related_family_unit:
+    if mode == "related":
         nper = df["rec_opm_nper"].to_numpy(dtype=np.int64)
         kids = df["rec_opm_relu18"].to_numpy(dtype=np.int64)
         kids_raw = df["rec_opm_relu18_raw"].to_numpy(dtype=np.int64)
         adults = np.maximum(nper - kids_raw, 1)
         return {
-            "mode": "related",
+            "mode": mode,
             "unit_id": df["opm_unit_id"],
             "nper": nper,
             "kids": kids,
@@ -287,7 +298,7 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     rep_snap = np.round(df["HFDVAL"].to_numpy(dtype=np.float64) * u_share)
     rep_liheap = np.round(df["HENGVAL"].to_numpy(dtype=np.float64) * u_share)
     return {
-        "mode": "custom",
+        "mode": mode,
         "unit_id": uid,
         "nper": nper,
         "kids": np.minimum(kids, 9),
@@ -327,6 +338,22 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
         .to_numpy(dtype=np.float64),
         "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
     }
+
+
+def _context_for_spec(
+    df: pd.DataFrame,
+    spec: PovertyMeasure,
+    ctx: Optional[Dict[str, object]],
+) -> Dict[str, object]:
+    if ctx is None:
+        return _unit_context(df, spec)
+    mode = _unit_mode(spec)
+    if ctx.get("mode") != mode:
+        raise ValueError(
+            f"Unit context mode {ctx.get('mode')!r} does not match "
+            f"spec mode {mode!r}."
+        )
+    return ctx
 
 
 def _align_and_sum_overlay(
@@ -501,10 +528,7 @@ def compute_resources(
 ) -> np.ndarray:
     """Compute unit-level resources for every person under ``spec``."""
     df = _frame_for_spec(df, spec)
-    if ctx is None or (
-        spec.is_household_unit and ctx.get("mode") != "household"
-    ):
-        ctx = _unit_context(df, spec)
+    ctx = _context_for_spec(df, spec, ctx)
 
     if (
         spec.deduct_work_and_childcare or spec.deduct_child_support_paid
@@ -721,11 +745,8 @@ def compute_thresholds(
 ) -> Tuple[np.ndarray, Dict[str, object]]:
     """Compute modular unit-level thresholds and provenance metadata."""
     df = _frame_for_spec(df, spec)
+    ctx = _context_for_spec(df, spec, ctx)
     ref_year = int(df["reference_year"].iloc[0])
-    if ctx is None or (
-        spec.is_household_unit and ctx.get("mode") != "household"
-    ):
-        ctx = _unit_context(df, spec)
     meta: Dict[str, object] = {}
     anc_yr = spec.anchor_year
     factor = (
