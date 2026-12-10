@@ -367,6 +367,7 @@ export function Wizard({
   setStep,
   dataset = "cps",
   householdNote,
+  householdOptionLive = false,
   onSwitchDataset,
   spec,
   activePreset,
@@ -624,7 +625,7 @@ export function Wizard({
                 }}
                 onClick={() => applyUnitMode("extended")}
               />
-              {dataset !== "microcosm" && (
+              {householdOptionLive && dataset !== "microcosm" && (
                 <OptionCard
                   selected={unitMode === "household"}
                   title="Whole household"

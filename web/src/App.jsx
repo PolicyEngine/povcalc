@@ -32,6 +32,11 @@ import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
 const DATA_VERSION = "2026-12-09-v4";
+// The whole-household option stays off the page until Max decides when
+// its numbers go public (cos decision d4010). While false, the card is
+// hidden, and a shared link asking for household pooling opens the full
+// SPM sharing unit instead.
+const HOUSEHOLD_OPTION_LIVE = false;
 const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
   "spm_taxsim",
@@ -355,6 +360,10 @@ export default function App() {
           VARIANT_PRESETS,
           CPS_ONLY_VARIANTS,
         );
+        if (parsed?.spec?.pool_household && !HOUSEHOLD_OPTION_LIVE) {
+          parsed.spec = { ...parsed.spec, pool_household: false };
+          parsed.activePreset = null;
+        }
         if (parsed) {
           if (parsed.tab) setTab(parsed.tab);
           if (parsed.breakdown) setBreakdown(parsed.breakdown);
@@ -1093,6 +1102,7 @@ export default function App() {
                     setStep={setWizardStep}
                     dataset={dataset}
                     householdNote={householdNote}
+                    householdOptionLive={HOUSEHOLD_OPTION_LIVE}
                     onSwitchDataset={switchDataset}
                     spec={spec}
                     activePreset={activePreset}
