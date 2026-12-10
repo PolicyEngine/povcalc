@@ -2307,7 +2307,7 @@ def test_build_all_artifacts_writes_nothing_before_every_year_is_checked():
     assert 'WEB_DATA_DIR / f"units_' not in body.split("trend_18_25")[0]
     install = body.index("install_outputs(")
     for step in (
-        "load_hipm_benchmarks()",
+        "build_web_reference()",
         "stage_outputs(",
     ):
         assert body.index(step) < install, step
