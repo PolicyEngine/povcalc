@@ -321,7 +321,7 @@ export function DivergingBarChart({ items, unitSuffix = " pp" }) {
 }
 
 /**
- * Horizontal comparison bar chart for 24 inflation indices.
+ * Horizontal comparison bar chart across inflation indices.
  */
 export function HorizontalBarChart({ items, highlightKey }) {
   const compact = useIsCompactViewport();

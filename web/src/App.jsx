@@ -31,7 +31,7 @@ import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 
 const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-09-v4";
+const DATA_VERSION = "2026-12-10-v1";
 // The whole-household option stays off the page until Max decides when
 // its numbers go public (cos decision d4010). While false, the card is
 // hidden, and a shared link asking for household pooling opens the full
@@ -348,7 +348,7 @@ export default function App() {
     // Load summary and reference tables before the detailed data bundles.
     Promise.all([
       fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
-      fetch(`${base}data/reference.json?v=${DATA_VERSION}-pe-parameters`).then(
+      fetch(`${base}data/reference.json?v=${DATA_VERSION}`).then(
         (r) => r.json(),
       ),
     ])
@@ -2253,11 +2253,12 @@ export default function App() {
           infBase === "opm"
             ? sweepRoot.opm[effYrStr]
             : sweepRoot.spm_anchored[effYrStr];
-        const filtered =
-          infFilter === "aggregate"
-            ? raw.filter((r) => r.category === "aggregate")
-            : raw;
+        const aggregate = raw.filter((r) => r.category === "aggregate");
+        const nAggregate = aggregate.length;
+        const filtered = infFilter === "aggregate" ? aggregate : raw;
         const sorted = [...filtered].sort((a, b) => a.all_pct - b.all_pct);
+        // Name BLS's series only once the sweep rows include it.
+        const hasBlsFcsuti = raw.some((r) => r.inflation_index === "bls_fcsuti");
         return (
           <div>
             <div className="action-bar">
@@ -2297,13 +2298,13 @@ export default function App() {
                     className={infFilter === "aggregate" ? "active" : ""}
                     onClick={() => setInfFilter("aggregate")}
                   >
-                    Aggregate (8)
+                    Aggregate ({nAggregate})
                   </button>
                   <button
                     className={infFilter === "all" ? "active" : ""}
                     onClick={() => setInfFilter("all")}
                   >
-                    All 24
+                    All {raw.length}
                   </button>
                 </div>
                 <PeSelect
@@ -2323,8 +2324,9 @@ export default function App() {
               {effYear} {infBase === "opm" ? "OPM" : "Anchored SPM"} Uprated from {infAnchor}
             </h2>
             <p className="chart-sub">
-              Teal = official CPI-U benchmark; blue = aggregate BLS/BEA indices (plus an
-              approximate FCSUti composite); gray = CPI-U sub-indices.
+              Teal = official CPI-U benchmark; blue = aggregate BLS/BEA indices (plus{" "}
+              {hasBlsFcsuti ? "BLS's posted FCSUti price index and " : ""}an approximate
+              FCSUti composite); gray = CPI-U sub-indices.
             </p>
             <HorizontalBarChart
               highlightKey="cpi_u"

@@ -5,7 +5,7 @@ Runs across CPS ASEC reference years 2021-2025 (survey years 2022-2026):
 - Computes 10-step OPM -> SPM bridges, 64-coalition Shapley decompositions,
   2021->2025 and 2022->2025 trend divergences, and Table 5 marginal effects
 - Evaluates all built-in presets (OPM, OPM+, SPM, Consistent 2026-Methodology
-  SPM, Census experimental variants, HHS FPL, HIPM) and 24-index inflation sweeps
+  SPM, Census experimental variants, HHS FPL, HIPM) and 25-index inflation sweeps
 - Writes ``povcalc/data/receipt_2021_2025.json``
 - Writes ``web/public/data/summary.json``, ``web/public/data/reference.json``,
   and compact gzipped unit bundles ``web/public/data/units_YYYY.json.gz``

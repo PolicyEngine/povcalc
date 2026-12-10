@@ -1,7 +1,8 @@
 """Packaged reference tables for US poverty measurement (2018-2025).
 
 Includes:
-- 23 BLS/BEA inflation indices plus an approximate FCSUti composite (2005-2025)
+- 23 BLS/BEA inflation indices plus BLS's posted FCSUti price index and an
+  approximate FCSUti composite (2005-2025)
 - Official Census 48-cell OPM threshold matrices (2018-2025)
 - Official HHS ASPE Federal Poverty Guidelines (48+DC, Alaska, Hawaii)
 - BLS/Census SPM base thresholds & CE component means (2018, 2019R-2025)
@@ -34,7 +35,7 @@ REFERENCE_YEARS: Tuple[int, ...] = (
 
 @lru_cache(maxsize=1)
 def load_inflation_indices() -> Dict[str, Dict[str, object]]:
-    """Return all 24 packaged US inflation indices keyed by short name."""
+    """Return all 25 packaged US inflation indices keyed by short name."""
     path = DATA_DIR / "inflation_indices.json"
     return json.loads(path.read_text(encoding="utf-8"))["indices"]
 

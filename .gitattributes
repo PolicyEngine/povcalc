@@ -1,3 +1,5 @@
-# Snapshot pins cover exact bytes: keep the passage LF and the workbooks binary.
+# Snapshot pins cover exact bytes: keep the passage LF, the workbooks binary
+# and the BLS table's CRLF line endings unconverted.
 data/admin_benchmark_sources/*.txt text eol=lf
 data/admin_benchmark_sources/*.xlsx binary
+data/inflation_index_sources/*.html -text
