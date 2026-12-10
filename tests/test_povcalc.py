@@ -429,7 +429,7 @@ def test_spec_schema_is_measure_agnostic_and_excludes_relative_poverty():
 
 
 def test_packaged_tables_and_five_year_receipt():
-    assert len(load_inflation_indices()) == 24
+    assert len(load_inflation_indices()) == 25
     assert set(load_opm_threshold_matrices()) == set(REFERENCE_YEARS)
     assert set(load_fpl_guidelines()) == set(REFERENCE_YEARS)
     assert set(load_spm_base_thresholds()) == set(REFERENCE_YEARS)
@@ -614,11 +614,11 @@ def test_atomic_unit_pooling_and_orthogonal_resources():
     assert snap_ce.equivalence_scale == "linear_per_person"
     assert (
         len(evaluate_inflation_index_sweep(df, preset="opm", anchor_year=2021))
-        == 24
+        == 25
     )
     assert (
         len(evaluate_inflation_index_sweep(df, preset="spm", anchor_year=2021))
-        == 24
+        == 25
     )
     assert inflation_factor("cpi_u", 2021, 2025) > inflation_factor(
         "pce", 2021, 2025

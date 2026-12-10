@@ -1210,7 +1210,7 @@ export function Wizard({
                 <InfoTip
                   title="Base-year anchoring & inflation indexing"
                   concept="Holds a chosen base year's poverty threshold fixed in real terms using a price index so trends reflect real resource changes rather than real threshold growth."
-                  method="Multiplies the exact base-year threshold by index[year] / index[base_year] across 23 BLS and BEA annual indices (via FRED) plus an approximate FCSUti composite (2005–2025)."
+                  method="Multiplies the exact base-year threshold by index[year] / index[base_year] across 23 BLS and BEA annual indices (via FRED), BLS's posted FCSUti CPI-U research series and an approximate FCSUti composite (2005–2025)."
                 />
               </span>
               <div className="wiz-chip-group">

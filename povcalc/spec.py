@@ -16,8 +16,8 @@ zero measure-named fields:
    basket with clothing/telephone/internet/in-kind toggles, CE expenditure-band
    share, other-needs multiplier, or HHS linear guideline; health-insurance
    need, geographic adjustment, housing tenure split, equivalence scale,
-   anchoring + 23 BLS/BEA inflation indices plus an approximate FCSUti
-   composite, and threshold multiplier)
+   anchoring + 23 BLS/BEA inflation indices plus BLS's posted FCSUti CPI-U
+   and an approximate FCSUti composite, and threshold multiplier)
 """
 
 from __future__ import annotations

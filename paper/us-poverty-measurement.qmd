@@ -42,7 +42,8 @@ abstract: |
   holding the 2019 SPM threshold fixed in real CPI-U terms turns the 2019–2025
   SPM trend from a +1.40 pp rise (11.71% to 13.11%) into a -1.46 pp decline
   (11.71% to 10.25%), and switching from CPI-U to BEA PCE, one of 23 packaged
-  BLS and BEA indices (plus an approximate FCSUti composite), trims 2025
+  BLS and BEA indices (plus BLS's posted FCSUti CPI-U and an approximate
+  FCSUti composite), trims 2025
   poverty by a further 0.32–0.49 pp. Cross-model overlays show tight agreement
   across the Census Tax Model (2018–2025), NBER TAXSIM 35 (2018–2025), and
   PolicyEngine US (`policyengine-us` 1.822.5 plus two later Maryland
@@ -110,8 +111,8 @@ The contribution is fourfold:
 3. **Complete empirical decompositions and sensitivity analyses.** Using a
    10-step sequential OPM→SPM waterfall, a hybrid domain-first plus
    64-coalition Shapley decomposition [@shorrocks2013shapley] over 2018–2025,
-   2019–2025, and 2021–2025 horizons, 23 BLS and BEA inflation indices plus an
-   approximate FCSUti composite,
+   2019–2025, and 2021–2025 horizons, 23 BLS and BEA inflation indices plus
+   BLS's posted FCSUti CPI-U and an approximate FCSUti composite,
    complete 5-group race/ethnicity, metro/non-metro, housing tenure, insurance,
    and depth/FGT(1) breakdowns, 3-year pooled state estimates (2023–2025), and
    cross-model tax/transfer overlays (Census Tax Model, NBER TAXSIM 35, and
@@ -205,7 +206,8 @@ measure-specific field names in the core schema:
    3-parameter [@betson1996equivalence], 1995 NAS $(A + pK)^f$
    [@citro1995measuring], and linear per-person. Any threshold can be anchored
    to a fixed base year and uprated using any of **23 BLS and BEA inflation
-   indices plus an approximate FCSUti composite** (2005–2025).
+   indices, BLS's posted FCSUti CPI-U [@bls2026fcsuticpi], and an approximate
+   FCSUti composite** (2005–2025).
 6. **Tax-benefit microsimulation overlays.** Users can swap across three tax
    models on identical Census `TAX_ID` units—the Census Tax Model (2018–2025),
    NBER TAXSIM 35 (`PolicyEngine/taxsim` commit `550e194`, compile date
@@ -485,7 +487,7 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
   contribution of the SPM threshold block (**+2.15 pp** overall; **+2.72 pp**
   for children).
 
-## Inflation index sensitivity across 23 BLS and BEA indices plus an approximate FCSUti composite
+## Inflation index sensitivity across 23 BLS and BEA indices and two FCSUti indices
 
 Because OPM thresholds (and any anchored SPM) are updated solely by a price
 index, the choice of deflator materially shifts measured poverty over
@@ -508,8 +510,9 @@ indices uprated from both 2019 and 2021 bases.
 | CPI Food at Home (sub-index) | 10.51% | 10.87% | 10.43% | 10.95% |
 | CPI Medical Care (sub-index) | 9.23% | 8.83% | 9.30% | 9.15% |
 | FCSUti composite CPI (approximation; spm-calculator fixed weights) | 10.47% | 10.74% | 10.49% | 11.10% |
+| BLS FCSUti CPI-U (published research series) | 10.49% | 10.83% | 10.53% | 11.17% |
 
-: Sensitivity of 2025 US poverty rates (OPM and Anchored SPM) to choice of inflation index uprated from 2019 and 2021 bases. `spm-calculator` 1.1.0 builds the FCSUti composite from five CPI-U series (food and beverages, apparel, shelter, fuels and utilities, and telephone services; no internet) with fixed weights, so it approximates an FCSUti price index rather than reproducing a BLS series. {#tbl-sensitivity}
+: Sensitivity of 2025 US poverty rates (OPM and Anchored SPM) to choice of inflation index uprated from 2019 and 2021 bases. `spm-calculator` 1.1.0 builds the FCSUti composite from five CPI-U series (food and beverages, apparel, shelter, fuels and utilities, and telephone services; no internet) with fixed weights, so it approximates an FCSUti price index rather than reproducing a BLS series. The BLS FCSUti CPI-U row uses the annual FCSUti index levels BLS posts for 2002–2025 (2013=100) [@bls2026fcsuticpi], retrieved 10 December 2026. {#tbl-sensitivity}
 
 Switching from CPI-U to chained CPI-U trims 2025 poverty by -0.15 pp on OPM
 and -0.27 pp on 2019-anchored SPM; switching to BEA PCE trims it by **-0.32 pp**
@@ -520,8 +523,15 @@ they are not proposed threshold updaters. Uprating by CPI Shelter lifts 2025
 11.46% (+0.90 pp), whereas CPI Medical Care lowers it to 8.83%. CPI Medical
 Care enters only as one of these deflators: `povcalc` does not tie it to HIPM,
 and an anchored HIPM threshold's health insurance need follows whichever index
-the user picks. Across all 24 packaged indices (23 BLS and BEA indices plus the
-approximate FCSUti composite), 2025 OPM spans 7.95% (CPI Telephone) to 11.22%
+the user picks. BLS's posted FCSUti CPI-U rises slightly faster than the
+composite: 29.3% from 2019 to 2025 against 28.8%, and 22.4% from 2021 against
+21.9% (CPI-U: 25.9% and 18.8%). It puts 2025 anchored SPM at 10.83% from a 2019
+base and 11.17% from a 2021 base, against 10.74% and 11.10% under the
+composite. The BLS table does not say how BLS averaged 2025, when October 2025
+CPI data were not published; its CPI-U column implies a 2025 average 0.07%
+above the 11-month average the packaged CPI series use. Across all 25 packaged indices (23 BLS and BEA indices, BLS's
+posted FCSUti CPI-U and the approximate FCSUti composite), 2025 OPM spans 7.95%
+(CPI Telephone) to 11.22%
 (CPI Utilities) and 2019-anchored SPM spans 7.36% to 12.08%.
 
 ## Demographic, geographic, health-inclusive, and 3-year state profiles
