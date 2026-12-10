@@ -469,8 +469,8 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
   pre-pandemic-to-2025 SPM–OPM divergence (+1.95 pp from 2018; +1.66 pp from
   2019). Because this difference also reflects shifts in the income
   distribution near the thresholds and, for 2018–2019, BLS's original threshold
-  method, the anchored series shows more directly what real threshold growth
-  contributes: holding the 2019 SPM threshold fixed in real CPI-U terms turns the
+  method, we also report the anchored series, whose threshold moves with prices
+  only: holding the 2019 SPM threshold fixed in real CPI-U terms turns the
   2019–2025 SPM trend from a +1.40 pp rise into a **-1.46 pp decline**
   (11.71% to **10.25%**). The anchored series starts from the as-published
   2019 threshold, which also follows the original method, so its gap from the
