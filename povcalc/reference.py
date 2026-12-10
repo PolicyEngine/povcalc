@@ -81,6 +81,79 @@ def load_fpl_guidelines() -> Dict[int, Dict[str, Dict[str, int]]]:
     return {int(yr): info for yr, info in raw.items()}
 
 
+MEDICARE_ELIGIBILITY_AGE = "gov.hhs.medicare.eligibility.min_age"
+
+
+@lru_cache(maxsize=1)
+def load_pe_parameters() -> dict:
+    """Return policy parameters generated from PolicyEngine US."""
+    path = DATA_DIR / "pe_parameters.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def pe_parameter(path: str, year: int) -> int | float:
+    """Return one PolicyEngine US parameter value for ``year``.
+
+    The value comes from the generated ``pe_parameters.json``. An unknown
+    path or a year outside the table raises ``ValueError``, so callers never
+    fall back to a hand-typed value.
+    """
+    values = load_pe_parameters()["values"]
+    if path not in values:
+        raise ValueError(
+            f"pe_parameters.json has no PolicyEngine US parameter {path!r}; "
+            "add it to scripts/build_pe_parameters.py and rebuild."
+        )
+    years = values[path]
+    if str(year) not in years:
+        raise ValueError(
+            f"PolicyEngine US parameter {path!r} has no value for {year}; "
+            f"pe_parameters.json covers {', '.join(sorted(years))}."
+        )
+    return years[str(year)]
+
+
+@lru_cache(maxsize=1)
+def load_methods() -> dict:
+    """Return povcalc's statistical defaults and their sources."""
+    path = DATA_DIR / "methods.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+CE_REFERENCE_SHARE = load_methods()["ce_reference_share"]["value"]
+CE_OTHER_NEEDS_MULTIPLIER = load_methods()["ce_other_needs_multiplier"][
+    "value"
+]
+LINEAR_PER_PERSON_INCREMENT = load_methods()["linear_per_person_increment"][
+    "value"
+]
+
+
+def alaska_hawaii_factors(fips: np.ndarray, year: int) -> np.ndarray:
+    """Apply the HHS (originally OEO) AK/HI convention to non-HHS thresholds.
+
+    ``year`` is the year whose threshold base the caller uses: the anchor
+    year when the measure is anchored, otherwise the reference year. A year
+    outside the generated table raises ``ValueError``.
+    """
+    table = load_pe_parameters()["derived"]["ak_hi_ratio_4p"]
+    if str(year) not in table:
+        raise ValueError(
+            f"pe_parameters.json has no AK/HI guideline ratio for {year}; "
+            f"it covers {', '.join(sorted(table))}."
+        )
+    ratios = table[str(year)]
+    return np.where(
+        fips == 2, ratios["AK"], np.where(fips == 15, ratios["HI"], 1.0)
+    )
+
+
+def linear_per_person_scale(nper: np.ndarray) -> np.ndarray:
+    """Return povcalc's linear scale, normalized to a four-person unit."""
+    increment = LINEAR_PER_PERSON_INCREMENT
+    return (1.0 + increment * (nper - 1.0)) / (1.0 + increment * 3.0)
+
+
 @lru_cache(maxsize=1)
 def load_spm_base_thresholds() -> Dict[int, Dict[int, float]]:
     """Return BLS/Census SPM base thresholds by tenure (1=mort, 2=nomort, 3=rent)."""
@@ -111,7 +184,10 @@ def load_ce_components() -> Dict[str, object]:
     2018 is reconstructed to fit the earlier-method thresholds (note_2018).
     """
     path = DATA_DIR / "ce_components.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    components = json.loads(path.read_text(encoding="utf-8"))
+    components["default_reference_share"] = CE_REFERENCE_SHARE
+    components["default_other_needs_multiplier"] = CE_OTHER_NEEDS_MULTIPLIER
+    return components
 
 
 def lookup_opm_thresholds(

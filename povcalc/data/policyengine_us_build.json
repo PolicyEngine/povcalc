@@ -1,5 +1,9 @@
 {
  "version": "1.822.5",
+ "parameter_pin": {
+  "version": "2.184.2",
+  "commit": null
+ },
  "base_release": "1.822.5",
  "published_to_pypi_on": "2026-09-04",
  "publish_run": 33897669736,

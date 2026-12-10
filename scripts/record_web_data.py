@@ -49,7 +49,9 @@ DATA_VERSION_DIFF_LINE = re.compile(
     r'^[+-]\s*const DATA_VERSION = "([^"\n]+)";\s*$'
 )
 
-# Exact shipped bytes at main 1b0c83c, before summary.json held a record.
+# Exact shipped bytes at main 4ce23b9, before summary.json held a record.
+# PolicyEngine/povcalc#6 changed reference.json there and moved its URL
+# to ?v=<DATA_VERSION>-pe-parameters, so DATA_VERSION itself stayed v4.
 # For summary.json, hash canonical content instead of file formatting.
 LEGACY_WEB_DATA = {
     "data_version": "2026-12-09-v4",
@@ -64,7 +66,7 @@ LEGACY_WEB_DATA = {
         "units_2025.json.gz": "2bbbc87e61fc786e4307d5acb227a07c42863c6855483025d60f51ae2fa419aa",
         "units_microcosm_2024.json.gz": None,
         "units_microcosm_2025.json.gz": None,
-        "reference.json": "a52dc8ef07fba13e5ddcb7602a9b6bc0f7b0dd7cba1918929008a1509be3b35e",
+        "reference.json": "1560e3cbbe197177b18ecbd08215f326a1f30c51a76559347285d6022a8b89a7",
         "admin_benchmarks_2024.json": "c754ca12229b2ce5b24f7430dcf9b2a5f6aa6cc4f0a4cf6f85493c65c36a0f4c",
         "summary.json": "1b5d4304d4f3355049c334c60c69da847b992544bacc1c9a21cf6ab2b150885a",
     },

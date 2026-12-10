@@ -1,0 +1,14 @@
+{
+ "linear_per_person_increment": {
+  "value": 0.35,
+  "source": "povcalc's linear equivalence scale for custom CE baskets, normalized to a four-person unit. The slope approximates the HHS guideline increment-to-base ratio."
+ },
+ "ce_reference_share": {
+  "value": 0.82,
+  "source": "July 2026 BLS Supplemental Poverty Measure threshold methodology, using 82% of the mean FCSUti expenditures in the 47th–53rd percentile band. See ce_components.json for the underlying BLS tables."
+ },
+ "ce_other_needs_multiplier": {
+  "value": 1.2,
+  "source": "BLS Supplemental Poverty Measure threshold methodology. The 20% allowance for other necessities is applied to the pooled FCSUti basket."
+ }
+}

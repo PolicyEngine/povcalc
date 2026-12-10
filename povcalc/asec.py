@@ -21,10 +21,12 @@ import numpy as np
 import pandas as pd
 
 from .reference import (
+    MEDICARE_ELIGIBILITY_AGE,
     REFERENCE_YEARS,
     load_hipm_benchmarks,
     lookup_opm_thresholds,
     lookup_state_aca_silver_annual,
+    pe_parameter,
 )
 
 ASEC_RELEASES: Dict[int, Dict[str, object]] = {
@@ -575,7 +577,8 @@ def assemble_asec_microdata(
     mcare_annual = float(yr_cfg["medicare_benchmark_annual"])
     age_arr = out["A_AGE"].to_numpy(dtype=np.int64)
     fips_arr = out["GESTFIPS"].to_numpy(dtype=np.int64)
-    is_medicare = (age_arr >= 65) | (out["MCARE"].to_numpy() == 1)
+    medicare_age = pe_parameter(MEDICARE_ELIGIBILITY_AGE, reference_year)
+    is_medicare = (age_arr >= medicare_age) | (out["MCARE"].to_numpy() == 1)
     is_medicaid = out["MCAID"].to_numpy() == 1
     is_insured = out["COV"].to_numpy() == 1
     aca_person_annual = lookup_state_aca_silver_annual(

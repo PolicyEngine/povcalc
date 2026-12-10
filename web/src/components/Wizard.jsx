@@ -1,5 +1,10 @@
 import React, { useMemo, useRef, useState } from "react";
-import { defaultSpecForPreset } from "../engine/povEngine.js";
+import {
+  defaultSpecForPreset,
+  effectiveEquivalenceScale,
+  fplIncomeLimitOptions,
+  normalizeEquivalenceScale,
+} from "../engine/povEngine.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 import {
@@ -73,7 +78,7 @@ const STARTING_CARDS = [
     description:
       "Administrative linear per-person guidelines with Alaska and Hawaii schedules, used for federal benefit eligibility.",
     info: {
-      concept: "Annual HHS ASPE administrative guidelines used for SNAP (130%), Medicaid (138%), WIC (185%), and ACA PTC eligibility.",
+      concept: "Annual HHS ASPE administrative guidelines used for SNAP, Medicaid, WIC, and ACA premium tax credit eligibility.",
       method: "Exact published Federal Register schedules for 48 states + DC, Alaska, and Hawaii (2018–2025) applied to related-family pre-tax cash income.",
     },
   },
@@ -140,6 +145,7 @@ const SCALE_LABELS = {
   orshansky_48cell: "48-cell family matrix",
   nas_two_parameter: "1995 NAS (A + 0.7K)^0.7",
   linear_per_person: "Linear per-person",
+  hhs_guideline: "HHS guideline",
 };
 
 function OptionCard({ selected, onClick, title, description, badge, info }) {
@@ -194,6 +200,7 @@ export function buildScenarioQuery(
   activePreset,
   variantSelect,
   year,
+  refData,
   dataset = "cps",
   view = {},
 ) {
@@ -213,7 +220,7 @@ export function buildScenarioQuery(
     params.set("preset", activePreset);
     return params.toString();
   }
-  const base = defaultSpecForPreset("spm");
+  const base = defaultSpecForPreset("spm", refData);
   let diffs = 0;
   for (const [k, v] of Object.entries(spec)) {
     if (dataset === "microcosm" && (k === "tax_model" || k === "transfer_source")) {
@@ -236,6 +243,7 @@ export function buildScenarioQuery(
 
 export function parseScenarioQuery(
   search,
+  refData,
   variantPresets,
   cpsOnlyVariants = new Set(),
 ) {
@@ -284,7 +292,7 @@ export function parseScenarioQuery(
       year,
       activePreset: null,
       variantSelect: variant,
-      spec: variantPresets[variant].apply(),
+      spec: normalizeEquivalenceScale(variantPresets[variant].apply(refData)),
       fromUrl: true,
     };
   }
@@ -298,12 +306,12 @@ export function parseScenarioQuery(
       year,
       activePreset: preset,
       variantSelect: "",
-      spec: defaultSpecForPreset(preset),
+      spec: normalizeEquivalenceScale(defaultSpecForPreset(preset, refData)),
       fromUrl: true,
     };
   }
 
-  const base = defaultSpecForPreset("spm");
+  const base = defaultSpecForPreset("spm", refData);
   const next = { ...base };
   let changed = false;
   // A link that carried only the removed 0.86 share still names a scenario,
@@ -319,7 +327,7 @@ export function parseScenarioQuery(
       const n = Number(raw);
       if (Number.isFinite(n)) {
         // Old links may carry the removed 0.86 share: keep the default share.
-        if (k === "ce_reference_share" && ![0.82, 0.83].includes(n)) {
+        if (k === "ce_reference_share" && ![defVal, 0.83].includes(n)) {
           legacyShareOnly = true;
           continue;
         }
@@ -351,7 +359,10 @@ export function parseScenarioQuery(
     year,
     activePreset: changed ? null : "spm",
     variantSelect: "",
-    spec: next,
+    // A link may pair the HHS guideline scale with another structure; store
+    // and show the linear per-person scale instead. The component basket
+    // applies it; the Orshansky structure uses its family matrix regardless.
+    spec: normalizeEquivalenceScale(next),
     fromUrl: true,
   };
 }
@@ -366,6 +377,7 @@ export function Wizard({
   variantSelect,
   variantPresets,
   years,
+  year,
   refData,
   versions,
   selectTopPreset,
@@ -390,6 +402,17 @@ export function Wizard({
     () => Object.entries(refData?.inflation_indices || {}),
     [refData],
   );
+  const ceReferenceShare = refData.methods.ce_reference_share.value;
+  const ceOtherNeedsMultiplier = refData.methods.ce_other_needs_multiplier.value;
+  const linearIncrement = refData.methods.linear_per_person_increment.value;
+  const akHiTable = refData.pe_parameters.derived.ak_hi_ratio_4p;
+  // The engine reads the AK/HI ratio from the threshold's base year.
+  const akHiYear =
+    spec.anchor_year != null && akHiTable[spec.anchor_year]
+      ? spec.anchor_year
+      : year;
+  const akHiRatios = akHiTable[akHiYear];
+  const fplOptions = fplIncomeLimitOptions(refData, year);
 
   const unitMode = spec.pool_cohabiting_partners
     ? "extended"
@@ -1056,7 +1079,10 @@ export function Wizard({
                         updateToggle("ce_reference_share", Number(v))
                       }
                       options={[
-                        { value: "0.82", label: "82% (BLS current)" },
+                        {
+                          value: String(ceReferenceShare),
+                          label: `${Math.round(ceReferenceShare * 100)}% (BLS current)`,
+                        },
                         { value: "0.83", label: "83% (Pre-2026 BLS)" },
                       ]}
                     />
@@ -1074,7 +1100,10 @@ export function Wizard({
                       options={[
                         { value: "1", label: "1.00× (None)" },
                         { value: "1.15", label: "1.15× (NAS low)" },
-                        { value: "1.2", label: "1.20× (BLS standard)" },
+                        {
+                          value: String(ceOtherNeedsMultiplier),
+                          label: `${ceOtherNeedsMultiplier.toFixed(2)}× (BLS standard)`,
+                        },
                         { value: "1.25", label: "1.25× (NAS high)" },
                       ]}
                     />
@@ -1089,7 +1118,7 @@ export function Wizard({
                 <InfoTip
                   title="Geographic cost-of-living adjustment"
                   concept="Adjusts the housing share of the threshold for local rent differences across metropolitan areas and states."
-                  method="ACS metro/non-metro rent index uses exact CPS ASEC SPM_GEOADJ (and recovers tenure-invariant MGI = 1 + (SPM_GEOADJ − 1)/s_h for custom CE baskets). Alaska & Hawaii uses exact HHS Federal Register schedules for FPL (1.25× AK / 1.15× HI on other structures)."
+                  method={`ACS metro/non-metro rent index uses exact CPS ASEC SPM_GEOADJ (and recovers tenure-invariant MGI = 1 + (SPM_GEOADJ − 1)/s_h for custom CE baskets). The Alaska and Hawaii option uses the exact HHS schedules for FPL. For other thresholds it uses the ratios of each state's four-person HHS guideline to the contiguous guideline in the threshold's base year, ${akHiYear} here (${akHiRatios.AK.toFixed(4)}× for Alaska and ${akHiRatios.HI.toFixed(4)}× for Hawaii).`}
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1112,19 +1141,22 @@ export function Wizard({
                   <InfoTip
                     title="Equivalence scale"
                     concept="Adjusts the 2-adult, 2-child reference threshold for sharing-unit size and adult/child composition."
-                    method="Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 48-cell family matrix uses official Census OPM matrices. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds a fixed 0.35 per extra person, near the HHS FPL increment-to-base ratio (0.347 to 0.358 in 2018 to 2025)."
+                    method={`Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 48-cell family matrix uses official Census OPM matrices. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds ${linearIncrement} per extra person before normalization. The HHS guideline uses the published increment for the area and year, with increment-to-base ratios of 0.347 to 0.357 in 2018–2025.`}
                   />
                 </label>
                 <PeSelect
                   ariaLabel="Equivalence scale"
                   className="w-full"
                   size="sm"
-                  value={spec.equivalence_scale}
+                  value={effectiveEquivalenceScale(spec)}
                   onValueChange={(v) => updateToggle("equivalence_scale", v)}
-                  options={Object.entries(SCALE_LABELS).map(([k, lbl]) => ({
-                    value: k,
-                    label: lbl,
-                  }))}
+                  options={Object.entries(SCALE_LABELS)
+                    .filter(
+                      ([k]) =>
+                        k !== "hhs_guideline" ||
+                        spec.threshold_structure === "administrative_guideline",
+                    )
+                    .map(([k, lbl]) => ({ value: k, label: lbl }))}
                 />
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
@@ -1140,9 +1172,9 @@ export function Wizard({
                   options={[
                     { value: "0.5", label: "50% (Deep poverty)" },
                     { value: "1", label: "100% (Standard)" },
-                    { value: "1.3", label: "130% (SNAP gross)" },
+                    fplOptions.snap,
                     { value: "1.38", label: "138% (Medicaid)" },
-                    { value: "1.85", label: "185% (WIC)" },
+                    fplOptions.wic,
                     { value: "2", label: "200%" },
                   ]}
                 />
@@ -1331,6 +1363,7 @@ export function WizardSummary({
   const inflationLabel =
     refData?.inflation_indices?.[spec.inflation_index]?.label ||
     spec.inflation_index;
+  const scale = effectiveEquivalenceScale(spec);
 
   return (
     <div className="wiz-summary">
@@ -1504,7 +1537,7 @@ export function WizardSummary({
           <div className="wiz-summary-row">
             <span>Equivalence scale</span>
             <strong>
-              {SCALE_LABELS[spec.equivalence_scale] || spec.equivalence_scale}
+              {SCALE_LABELS[scale] || scale}
             </strong>
           </div>
           <div className="wiz-summary-row">

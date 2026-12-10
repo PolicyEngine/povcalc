@@ -24,9 +24,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from povcalc.reference import (  # noqa: E402
+    MEDICARE_ELIGIBILITY_AGE,
     load_hipm_benchmarks,
     lookup_opm_thresholds,
     lookup_state_aca_silver_annual,
+    pe_parameter,
 )
 
 RELEASE_NAME = "microcosm-us-2024-national"
@@ -141,12 +143,14 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
     )
 
     # Insurance status & person health benchmarks (HIPM statutory CMS Medicare + 51-state ACA SLCSP)
+    # The age fallback reads PE-US's Medicare eligibility age for `yr`.
+    medicare_age = pe_parameter(MEDICARE_ELIGIBILITY_AGE, yr)
     p_medicare = (
         np.asarray(
             sim.calculate("is_enrolled_in_medicare", yr).values, dtype=bool
         )
         if "is_enrolled_in_medicare" in sim.tax_benefit_system.variables
-        else (p_age >= 65)
+        else (p_age >= medicare_age)
     )
     p_medicaid = (
         np.asarray(sim.calculate("medicaid", yr).values, dtype=np.float64) > 0

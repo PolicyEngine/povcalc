@@ -25,6 +25,18 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Dict, Optional
 
+from .reference import (
+    CE_OTHER_NEEDS_MULTIPLIER,
+    CE_REFERENCE_SHARE,
+    REFERENCE_YEARS,
+    load_pe_parameters,
+)
+
+# Presets store a single multiplier. Use the latest supported guideline year.
+_SNAP_GROSS_LIMIT = load_pe_parameters()["values"][
+    "gov.usda.snap.income.limit.gross"
+][str(REFERENCE_YEARS[-1])]
+
 
 @dataclass(frozen=True)
 class PovertyMeasure:
@@ -80,18 +92,20 @@ class PovertyMeasure:
     ce_include_telephone: bool = True
     ce_include_internet: bool = True
     ce_include_inkind: bool = True
-    ce_reference_share: float = 0.82
+    ce_reference_share: float = CE_REFERENCE_SHARE
     # Share of BLS CE 47th-53rd pct band (0.82 current BLS; 0.83 pre-2026)
     harmonize_ce_methodology: bool = False
     # If True, use harmonized July 2026 BLS 0.82-share FCSUti CE thresholds directly across all years (2019R-2025)
-    other_needs_multiplier: float = 1.20
+    other_needs_multiplier: float = CE_OTHER_NEEDS_MULTIPLIER
     # Multiplier for non-basket necessities (1.20 = 20% allowance; 1.15-1.25 NAS range)
     include_health_insurance_need: bool = False
     geographic_adjustment: str = "none"
     # "none" | "acs_rent_index" | "alaska_hawaii"
     housing_tenure_split: bool = False
     equivalence_scale: str = "orshansky_48cell"
-    # "orshansky_48cell" | "three_parameter" | "nas_two_parameter" | "linear_per_person"
+    # "orshansky_48cell" | "three_parameter" | "nas_two_parameter"
+    # | "linear_per_person" | "hhs_guideline" (administrative guidelines)
+    # Citro and Michael, Measuring Poverty: A New Approach (1995).
     nas_child_weight: float = 0.70  # p in (A + p*K)^f
     nas_economy_scale: float = 0.70  # f in (A + p*K)^f
     anchor_year: Optional[int] = None
@@ -114,6 +128,13 @@ class PovertyMeasure:
             )
         spec = PRESETS[preset]
         kw = dict(overrides)
+        # Like the browser, a non-HHS structure gets the linear scale.
+        if (
+            spec.equivalence_scale == "hhs_guideline"
+            and kw.get("threshold_structure", spec.threshold_structure)
+            != "administrative_guideline"
+        ):
+            kw.setdefault("equivalence_scale", "linear_per_person")
         if name is not None:
             kw["name"] = name
         elif overrides:
@@ -123,6 +144,24 @@ class PovertyMeasure:
         elif overrides:
             kw["label"] = f"Custom ({spec.label})"
         return replace(spec, **kw)
+
+    @property
+    def effective_equivalence_scale(self) -> str:
+        """Return the equivalence scale the engines read for this spec.
+
+        The HHS guideline scale only has meaning inside the HHS guideline
+        structure. Under any other threshold structure this returns the
+        linear per-person scale, which the component basket applies; the
+        Orshansky structure uses its family matrix whatever the scale. So a
+        spec built with ``dataclasses.replace`` or from browser URL state
+        gives the same thresholds as one built with :meth:`from_preset`.
+        """
+        if (
+            self.equivalence_scale == "hhs_guideline"
+            and self.threshold_structure != "administrative_guideline"
+        ):
+            return "linear_per_person"
+        return self.equivalence_scale
 
     @property
     def is_related_family_unit(self) -> bool:
@@ -214,8 +253,6 @@ def _after_tax_inkind_kwargs(**overrides) -> Dict[str, object]:
         "ce_include_telephone": True,
         "ce_include_internet": True,
         "ce_include_inkind": True,
-        "ce_reference_share": 0.82,
-        "other_needs_multiplier": 1.20,
         "geographic_adjustment": "acs_rent_index",
         "housing_tenure_split": True,
         "equivalence_scale": "three_parameter",
@@ -374,23 +411,23 @@ PRESETS: Dict[str, PovertyMeasure] = {
         threshold_structure="administrative_guideline",
         geographic_adjustment="alaska_hawaii",
         housing_tenure_split=False,
-        equivalence_scale="linear_per_person",
+        equivalence_scale="hhs_guideline",
         threshold_multiplier=1.0,
     ),
     "fpl_130pct_snap": PovertyMeasure(
         name="fpl_130pct_snap",
-        label="130% HHS FPL (SNAP Gross Income Guideline)",
+        label=f"{_SNAP_GROSS_LIMIT:.0%} HHS FPL (SNAP Gross Income Guideline)",
         threshold_structure="administrative_guideline",
         geographic_adjustment="alaska_hawaii",
-        equivalence_scale="linear_per_person",
-        threshold_multiplier=1.3,
+        equivalence_scale="hhs_guideline",
+        threshold_multiplier=_SNAP_GROSS_LIMIT,
     ),
     "fpl_138pct_medicaid": PovertyMeasure(
         name="fpl_138pct_medicaid",
         label="138% HHS FPL (ACA Medicaid Guideline)",
         threshold_structure="administrative_guideline",
         geographic_adjustment="alaska_hawaii",
-        equivalence_scale="linear_per_person",
+        equivalence_scale="hhs_guideline",
         threshold_multiplier=1.38,
     ),
     "fpl_200pct": PovertyMeasure(
@@ -398,7 +435,7 @@ PRESETS: Dict[str, PovertyMeasure] = {
         label="200% HHS Federal Poverty Guidelines (FPL, AK/HI Adjusted)",
         threshold_structure="administrative_guideline",
         geographic_adjustment="alaska_hawaii",
-        equivalence_scale="linear_per_person",
+        equivalence_scale="hhs_guideline",
         threshold_multiplier=2.0,
     ),
 }
