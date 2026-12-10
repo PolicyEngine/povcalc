@@ -17,7 +17,11 @@ import numpy as np
 import pandas as pd
 
 from .reference import (
+    CE_OTHER_NEEDS_MULTIPLIER,
+    CE_REFERENCE_SHARE,
+    alaska_hawaii_factors,
     inflation_factor,
+    linear_per_person_scale,
     load_ce_components,
     load_fpl_guidelines,
     load_hipm_benchmarks,
@@ -586,15 +590,16 @@ def compute_resources(
 
 
 def _apply_geo_factor(
-    df: pd.DataFrame, geographic_adjustment: str
+    df: pd.DataFrame, geographic_adjustment: str, base_year: int
 ) -> np.ndarray:
+    """Return the geographic factor; AK/HI ratios come from ``base_year``."""
     if geographic_adjustment == "none":
         return np.ones(len(df), dtype=np.float64)
     if geographic_adjustment == "acs_rent_index":
         return df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
     if geographic_adjustment == "alaska_hawaii":
         fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
-        return np.where(fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0))
+        return alaska_hawaii_factors(fips, base_year)
     raise ValueError(
         f"Unknown geographic_adjustment {geographic_adjustment!r}."
     )
@@ -603,17 +608,18 @@ def _apply_geo_factor(
 def _equivalence_scale_for_unit(
     ctx: Dict[str, object], spec: PovertyMeasure
 ) -> np.ndarray:
-    if spec.equivalence_scale == "three_parameter":
+    scale = spec.effective_equivalence_scale
+    if scale == "three_parameter":
         return ctx["three_param_eq"]
-    if spec.equivalence_scale == "nas_two_parameter":
+    if scale == "nas_two_parameter":
         return _nas_two_parameter_scale(
             ctx["adults"],
             ctx["kids"],
             spec.nas_child_weight,
             spec.nas_economy_scale,
         )
-    if spec.equivalence_scale == "linear_per_person":
-        return (1.0 + 0.35 * (ctx["nper"] - 1.0)) / (1.0 + 0.35 * 3.0)
+    if scale == "linear_per_person":
+        return linear_per_person_scale(ctx["nper"])
     return ctx["three_param_eq"]
 
 
@@ -710,8 +716,9 @@ def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
         and spec.ce_include_telephone
         and spec.ce_include_internet
         and spec.ce_include_inkind
-        and abs(float(spec.ce_reference_share) - 0.82) < 1e-9
-        and abs(float(spec.other_needs_multiplier) - 1.20) < 1e-9
+        and abs(float(spec.ce_reference_share) - CE_REFERENCE_SHARE) < 1e-9
+        and abs(float(spec.other_needs_multiplier) - CE_OTHER_NEEDS_MULTIPLIER)
+        < 1e-9
     )
 
 
@@ -735,6 +742,10 @@ def compute_thresholds(
         meta["anchor_year"] = anc_yr
         meta["inflation_index"] = spec.inflation_index
         meta["inflation_factor"] = round(factor, 6)
+    # The base threshold, and the AK/HI ratio applied to a non-HHS one,
+    # come from the anchor year when anchored, otherwise the reference year.
+    base_yr = ref_year if anc_yr is None else anc_yr
+    scale = spec.effective_equivalence_scale
 
     # --- Base non-health threshold ---
     if spec.threshold_structure == "orshansky_food_multiplier":
@@ -749,11 +760,11 @@ def compute_thresholds(
             base = np.round(anc_base * factor)
         if spec.geographic_adjustment != "none":
             base = np.round(
-                base * _apply_geo_factor(df, spec.geographic_adjustment)
+                base
+                * _apply_geo_factor(df, spec.geographic_adjustment, base_yr)
             )
 
     elif spec.threshold_structure == "administrative_guideline":
-        base_yr = ref_year if anc_yr is None else anc_yr
         if spec.geographic_adjustment == "alaska_hawaii":
             base = lookup_fpl_guidelines(
                 ctx["nper"], df["GESTFIPS"].to_numpy(), base_yr, multiplier=1.0
@@ -768,19 +779,15 @@ def compute_thresholds(
             base = np.round(base * factor)
 
     elif spec.threshold_structure == "component_basket":
-        target_yr = ref_year if anc_yr is None else anc_yr
-        comp = _component_basket_2a2c(target_yr, spec)
+        comp = _component_basket_2a2c(base_yr, spec)
         tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
 
         def _custom_basket_geo(
             housing_share_map: Dict[int, float],
         ) -> np.ndarray:
-            if spec.geographic_adjustment == "none":
-                return np.ones(len(df), dtype=np.float64)
-            if spec.geographic_adjustment == "alaska_hawaii":
-                fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
-                return np.where(
-                    fips == 2, 1.25, np.where(fips == 15, 1.15, 1.0)
+            if spec.geographic_adjustment in ("none", "alaska_hawaii"):
+                return _apply_geo_factor(
+                    df, spec.geographic_adjustment, base_yr
                 )
             mgi = recover_acs_rent_index(
                 df["SPM_GEOADJ"].to_numpy(dtype=np.float64), tenure, ref_year
@@ -798,7 +805,7 @@ def compute_thresholds(
             and spec.is_full_cohabiting_unit
             and spec.geographic_adjustment == "acs_rent_index"
             and spec.housing_tenure_split
-            and spec.equivalence_scale == "three_parameter"
+            and scale == "three_parameter"
             and anc_yr is None
         )
         if exact_census_ce:
@@ -816,13 +823,13 @@ def compute_thresholds(
             bases = load_spm_base_thresholds()
             mix = comp["tenure_mix"]
             asec_pooled = sum(
-                float(mix[t_key]) * bases[target_yr][t_code]
+                float(mix[t_key]) * bases[base_yr][t_code]
                 for t_code, t_key in TENURE_CODE_TO_KEY.items()
             )
             ref_base = np.empty(len(df), dtype=np.float64)
             for t_code in (1, 2, 3):
                 val = (
-                    bases[target_yr][t_code]
+                    bases[base_yr][t_code]
                     if spec.housing_tenure_split
                     else asec_pooled
                 )
@@ -842,14 +849,16 @@ def compute_thresholds(
                 if spec.geographic_adjustment == "none":
                     g = df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
                     t = t / np.where(g > 0, g, 1.0)
-                if spec.equivalence_scale != "three_parameter":
+                if scale != "three_parameter":
                     alt_eq = _equivalence_scale_for_unit(ctx, spec)
                     spm_eq = df["SPM_EQUIVSCALE"].to_numpy(dtype=np.float64)
                     t = t * (alt_eq / np.where(spm_eq > 0, spm_eq, 1.0))
                 base = np.round(t)
             else:
                 eq = _equivalence_scale_for_unit(ctx, spec)
-                geo = _apply_geo_factor(df, spec.geographic_adjustment)
+                geo = _apply_geo_factor(
+                    df, spec.geographic_adjustment, base_yr
+                )
                 base = np.round(ref_base * eq * geo)
     else:
         raise ValueError(

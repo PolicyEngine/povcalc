@@ -13,14 +13,45 @@ import pandas as pd
 from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
 from .engine import _align_and_sum_overlay, load_cached_overlays
 from .reference import (
+    CE_OTHER_NEEDS_MULTIPLIER,
+    CE_REFERENCE_SHARE,
+    REFERENCE_YEARS,
     inflation_factor,
     load_ce_components,
     load_fpl_guidelines,
+    load_hipm_benchmarks,
+    load_inflation_indices,
+    load_methods,
     load_opm_threshold_matrices,
+    load_pe_parameters,
     load_spm_base_thresholds,
     lookup_opm_thresholds,
 )
 from .spec import PovertyMeasure
+
+
+def build_web_reference() -> dict:
+    """Assemble the reference tables used by the browser engine."""
+    opm_mats = {
+        str(yr): {f"{n}|{k}|{int(e)}": v for (n, k, e), v in mat.items()}
+        for yr, mat in load_opm_threshold_matrices().items()
+    }
+    return {
+        "reference_years": list(REFERENCE_YEARS),
+        "inflation_indices": load_inflation_indices(),
+        "opm_thresholds": opm_mats,
+        "fpl_guidelines": {
+            str(yr): v for yr, v in load_fpl_guidelines().items()
+        },
+        "spm_base_thresholds": {
+            str(yr): {str(k): v for k, v in d.items()}
+            for yr, d in load_spm_base_thresholds().items()
+        },
+        "hipm_benchmarks": load_hipm_benchmarks(),
+        "ce_components": load_ce_components(),
+        "pe_parameters": load_pe_parameters(),
+        "methods": load_methods(),
+    }
 
 
 def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
@@ -94,8 +125,9 @@ def generate_stata_do(
             or not spec.ce_include_telephone
             or not spec.ce_include_internet
             or not spec.ce_include_inkind
-            or abs(spec.ce_reference_share - 0.82) > 1e-9
-            or abs(spec.other_needs_multiplier - 1.20) > 1e-9
+            or abs(spec.ce_reference_share - CE_REFERENCE_SHARE) > 1e-9
+            or abs(spec.other_needs_multiplier - CE_OTHER_NEEDS_MULTIPLIER)
+            > 1e-9
         ):
             unsupported.append("custom BLS CE component shares/toggles")
     if (
