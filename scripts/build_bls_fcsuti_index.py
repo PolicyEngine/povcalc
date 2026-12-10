@@ -47,22 +47,35 @@ MIN_ANNUAL_RATIO, MAX_ANNUAL_RATIO = 0.85, 1.20
 # How far, on the table's base-100 scale, the CPI-U column may sit from
 # cpi_u rebased to that base and still count as the same series.
 CPI_U_TOLERANCE = 0.002
+# BLS's page for the year's thresholds, which states how BLS averaged a
+# year with a missing month; read 2026-12-10.
+METHOD_URL = "https://www.bls.gov/pir/spm/spm_thresholds_2025.htm"
+METHOD_PAGE_MODIFIED = "2026-09-24"
 # Why the table's CPI-U departs from cpi_u in a given year, as a template
-# that takes the departure in percent. Each entry is an inference from
-# monthly data, not a BLS statement. For 2025: FRED's monthly CPIAUCNS
-# (read 2026-12-10) has no October value, its 11 months average 321.943
-# (cpi_u's 2025 value), and setting October midway between September
-# (324.800) and November (324.122) gives a 12-month mean of 322.153, which
-# rebases to the table's 138.289. The same fill raises a 2025 composite of
-# FRED's five FCSUti-like CPI-U series (spm-calculator weights) by 0.065%.
-AVERAGING_INFERENCES = {
+# that takes the departure in percent. For 2025, BLS's thresholds page
+# (METHOD_URL) says BLS did not collect October 2025 prices, imputes
+# October by geometric interpolation between the September and November
+# basic item-area indexes, averages FCSUti over 12 months, and puts the
+# same interpolation in the CPI-U it reports beside FCSUti. FRED's monthly
+# CPIAUCNS (read 2026-12-10) agrees: its 11 months average 321.943 (cpi_u's
+# 2025 value), and setting October between September (324.800) and
+# November (324.122) gives a 12-month mean of 322.153, which rebases to
+# the table's 138.289. BLS publishes no 11-month FCSUti, so the size of
+# the effect on FCSUti is inferred: the same fill raises a 2025 composite
+# of FRED's five FCSUti-like CPI-U series (spm-calculator weights) by
+# 0.065%, about what it does to CPI-U.
+AVERAGING_METHODS = {
     "2025": (
-        "That gap matches a 12-month average of FRED's monthly CPIAUCNS "
-        "with October 2025, which BLS did not publish, set midway between "
-        "September and November; this is an inference from the data, not "
-        "a BLS statement. If BLS averaged the FCSUti column the same way, "
-        "and filling October moves it about as much as it moves CPI-U, its "
-        "2025 value sits about {excess:.3f}% above an 11-month basis."
+        f"BLS's 2025 thresholds page ({METHOD_URL}, last modified "
+        f"{METHOD_PAGE_MODIFIED}) does: BLS did not collect October 2025 "
+        "prices, so it imputes October by geometric interpolation between "
+        "September and November, averages FCSUti over 12 months, and puts "
+        "the same interpolation in the CPI-U column beside it. FRED's "
+        "monthly CPIAUCNS reproduces the table's 2025 CPI-U with October "
+        "set between September and November. BLS publishes no 11-month "
+        "FCSUti; if interpolating October moves FCSUti about as much as it "
+        "moves CPI-U, BLS's 2025 FCSUti sits about {excess:.3f}% above an "
+        "11-month basis."
     ),
 }
 
@@ -180,10 +193,10 @@ def cpi_u_comparison(
             f"{years[0]}-{last}."
         )
     excess = (posted[last] / rebased(last) - 1) * 100
-    if last not in AVERAGING_INFERENCES or excess <= 0:
+    if last not in AVERAGING_METHODS or excess <= 0:
         raise SystemExit(
             f"the table's {last} CPI-U departs from cpi_u by {excess:.3f}%, "
-            "and AVERAGING_INFERENCES does not explain it"
+            "and AVERAGING_METHODS does not explain it"
         )
     implied = posted[last] * cpi_u[str(base_year)] / 100
     return (
@@ -191,8 +204,8 @@ def cpi_u_comparison(
         f"{base_year} to within {gap:.3f} for {years[0]}-{years[-2]}, but "
         f"its {last} value ({posted[last]:.3f}) implies a {last} CPI-U "
         f"annual average of about {implied:.2f}, {excess:.3f}% above the "
-        f"{cpi_u[last]} in cpi_u. The page does not say how BLS averaged "
-        f"{last}. " + AVERAGING_INFERENCES[last].format(excess=excess)
+        f"{cpi_u[last]} in cpi_u. The table's page does not say how BLS "
+        f"averaged {last}; " + AVERAGING_METHODS[last].format(excess=excess)
     )
 
 

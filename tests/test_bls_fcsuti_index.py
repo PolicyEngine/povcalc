@@ -116,7 +116,16 @@ def test_cpi_u_note_follows_the_numbers():
     base_year, posted, cpi_u = _cpi_u_case(builder)
     note = builder.cpi_u_comparison(base_year, posted, cpi_u)
     assert "but its 2025 value (138.289)" in note
-    assert "inference from the data, not a BLS statement" in note
+    # BLS states its 2025 averaging on the thresholds page; only the size
+    # of its effect on FCSUti is inferred.
+    assert f"thresholds page ({builder.METHOD_URL}" in note
+    assert "geometric interpolation between September and November" in note
+    assert "BLS publishes no 11-month FCSUti; if interpolating" in note
+    assert "not a BLS statement" not in note
+    # The paper cites the same page for the method.
+    bib = (REPO / "paper" / "references.bib").read_text(encoding="utf-8")
+    entry = bib.split("@misc{bls2026spm2025,", 1)[1].split("\n}", 1)[0]
+    assert f"url          = {{{builder.METHOD_URL}}}" in entry
     # A last year that matches gets no "but" clause.
     posted["2025"] = cpi_u["2025"] / cpi_u[str(base_year)] * 100
     note = builder.cpi_u_comparison(base_year, posted, cpi_u)

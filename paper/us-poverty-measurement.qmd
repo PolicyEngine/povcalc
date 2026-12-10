@@ -414,7 +414,8 @@ statistical breaks:
 3. **2020 Census population controls:** Implemented beginning in RY2021.
 4. **October 2025 CPI-U annual average:** BLS's 2025 CPI-U annual index
    reflects the 11-month published average due to the October 2025 federal data
-   gap.
+   gap; BLS's FCSUti, and the CPI-U column in its FCSUti table, instead
+   interpolate October [@bls2026spm2025].
 5. **Sampling uncertainty:** This release reports point estimates without
    160-replicate SDR margins of error (`REPWT1`–`REPWT160`), so small subgroup
    gaps (such as 2025 SPM Hispanic 20.03% vs. Black non-Hispanic 19.77%) may
@@ -527,19 +528,19 @@ the user picks. BLS's posted FCSUti price index rises slightly faster than the
 composite: 29.3% from 2019 to 2025 against 28.8%, and 22.4% from 2021 against
 21.9% (CPI-U: 25.9% and 18.8% on the 11-month basis; 26.0% and 18.9% in BLS's
 own CPI-U column). It puts 2025 anchored SPM at 10.83% from a 2019 base and
-11.17% from a 2021 base, against 10.74% and 11.10% under the composite. The BLS
-table does not say how BLS averaged 2025, when October 2025 CPI data were not
-published; its CPI-U column implies a 2025 average 0.07% above the 11-month
-average the packaged CPI series use. That gap matches a 12-month average of
-FRED's monthly CPI-U with October 2025 set midway between September and
-November (322.153, or 138.289 on 2013=100); carrying September forward or
-November back does not match. This is an inference from the data, not a BLS
-statement. If BLS averaged its FCSUti index the same way, and the fill moves it
-about as much as it moves CPI-U, about 0.08 of the 0.47 percentage points by
-which its 2019–2025 price growth exceeds the composite's (and 0.08 of 0.52 from
-2021) comes from the averaging rather than the basket. On the 11-month basis,
-2025 anchored SPM would be about 10.81% from a 2019 base and 11.15% from a 2021
-base. Across all 25 packaged indices (23 BLS
+11.17% from a 2021 base, against 10.74% and 11.10% under the composite. BLS
+did not collect October 2025 prices; it imputes October by geometric
+interpolation between September and November, averages FCSUti over 12 months,
+and builds the CPI-U in its table the same way [@bls2026spm2025]. That CPI-U
+(138.289, 2013=100) sits 0.07% above the official 11-month average (138.198)
+that the packaged CPI series and the composite use, and FRED's monthly CPI-U
+reproduces it with October set between September and November. BLS publishes
+no 11-month FCSUti, so the effect on FCSUti is inferred: if interpolating
+October moves FCSUti about as much as it moves CPI-U, about 0.08 of the 0.47
+percentage points by which BLS's 2019–2025 FCSUti price growth exceeds the
+composite's (and 0.08 of 0.52 from 2021) comes from the averaging rather than
+the basket. On the 11-month basis, 2025 anchored SPM would be about 10.81% from
+a 2019 base and 11.15% from a 2021 base. Across all 25 packaged indices (23 BLS
 and BEA indices, BLS's posted FCSUti price index and the approximate FCSUti
 composite), 2025 OPM spans 7.95% (CPI Telephone) to 11.22% (CPI Utilities) and
 2019-anchored SPM spans 7.36% to 12.08%.

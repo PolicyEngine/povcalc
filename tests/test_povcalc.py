@@ -1563,12 +1563,21 @@ def test_fcsuti_prose_repeats_table4_and_the_index_growth():
         f"a 2021 base, against {comp[1]}% and {comp[3]}% under the composite."
     ) in text
 
-    # The 2025 averaging gap, and the share of the BLS series' lead over
-    # the composite it would explain if BLS averaged FCSUti the same way.
-    ratio = posted["2025"] / (cpi_u["2025"] / cpi_u[str(base_year)] * 100)
+    # BLS's stated 2025 averaging, the CPI-U gap it opens, and the share
+    # of the BLS series' lead over the composite it would explain if
+    # interpolating October moves FCSUti as much as CPI-U.
+    rebased = cpi_u["2025"] / cpi_u[str(base_year)] * 100
+    ratio = posted["2025"] / rebased
     assert (
-        f"implies a 2025 average {(ratio - 1) * 100:.2f}% above the 11-month "
-        "average" in text
+        "averages FCSUti over 12 months, and builds the CPI-U in its table "
+        "the same way [@bls2026spm2025]. That CPI-U "
+        f"({posted['2025']:.3f}, {base_year}=100) sits "
+        f"{(ratio - 1) * 100:.2f}% above the official 11-month average "
+        f"({rebased:.3f})"
+    ) in text
+    assert "not a BLS statement" not in text
+    assert (
+        "BLS publishes no 11-month FCSUti, so the effect on FCSUti is" in text
     )
     shares = []
     for base in (2019, 2021):
@@ -1582,9 +1591,9 @@ def test_fcsuti_prose_repeats_table4_and_the_index_growth():
         )
     (part19, lead19), (part21, lead21) = shares
     assert (
-        f"about {part19} of the {lead19} percentage points by which its "
-        f"2019\u20132025 price growth exceeds the composite's (and {part21} "
-        f"of {lead21} from 2021)"
+        f"about {part19} of the {lead19} percentage points by which BLS's "
+        f"2019\u20132025 FCSUti price growth exceeds the composite's (and "
+        f"{part21} of {lead21} from 2021)"
     ) in text
 
 
