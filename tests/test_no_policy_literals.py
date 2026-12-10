@@ -3,7 +3,8 @@
 import ast
 import json
 import re
-from collections.abc import Callable, Iterable
+from bisect import bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
@@ -386,7 +387,7 @@ PROSE_DIGITS = rf"{GROUPED_DIGITS}|{CODE_DIGITS}"
 def _unsigned_number(digits: str) -> str:
     """Return a regex for a number whose integer part matches ``digits``."""
     return (
-        rf"(?P<number>(?:{digits})(?:\.{CODE_DIGITS})?|\.{CODE_DIGITS})"
+        rf"(?P<number>(?:{digits})(?:\.(?:{CODE_DIGITS})?)?|\.{CODE_DIGITS})"
         rf"(?P<exponent>[eE][+-]?{CODE_DIGITS})?"
     )
 
@@ -430,8 +431,8 @@ PROSE_NUMBERS = (PROSE_NUMBER, PROSE_RANGE_START)
 # reads "[130,185]" as two numbers.
 CODE_NUMBER = _number_pattern(CODE_DIGITS, CODE_END)
 # Strings, templates and JSX text in code are prose, where "$31,200" is one
-# number. The code scans read such a token both ways: as the parts
-# CODE_NUMBER finds and as the grouped number this finds.
+# number. In those regions the browser scan also reads the grouped number;
+# Python strings retain both readings since they can contain embedded code.
 GROUPED_CODE_NUMBER = _number_pattern(GROUPED_DIGITS, CODE_END)
 # A JavaScript BigInt literal, such as 130n: an integer with an "n" suffix.
 BIGINT_NUMBER = re.compile(rf"(?<![\w.])(?P<number>{CODE_DIGITS})n(?!\w)")
@@ -444,13 +445,9 @@ JSON_TEXT_NUMBERS = (
 )
 # A JSON string that holds nothing but a number, such as "130" or "1,300".
 PURE_NUMBER = re.compile(rf"\s*[+-]?{_unsigned_number(PROSE_DIGITS)}\s*")
-# A wrapped line can leave "percent" at the start of the next line. In
-# prose it can also leave a percent sign there; in code, a line that starts
-# with one continues a remainder.
+# A wrapped code line can leave "percent" at the start of the next line.
+# A line that starts with a percent sign in code continues a remainder.
 LINE_STARTS_WITH_PERCENT = re.compile(r"\s*(?i:per\s*cent)\b")
-PROSE_LINE_STARTS_WITH_PERCENT = re.compile(
-    rf"\s*(?:\\?%|(?i:per{PERCENT_GAP}cent)\b)"
-)
 # Markup that prose can put next to a number: Markdown emphasis, as in
 # "**130**%"; HTML spaces, as in "130&nbsp;%"; and LaTeX thousands
 # separators, as in "$32{,}150" or "$32\,150".
@@ -467,7 +464,10 @@ LATEX_THOUSANDS = re.compile(r"(?<=\d)(?:\{,\}|\\,)(?=\d{3}(?!\d))")
 JS_FUNCTION = re.compile(
     r"^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+(\w+)\s*\("
 )
-MD_HEADING = re.compile(r"^#{1,6}\s+(.+)")
+MD_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+)")
+MD_LIST_ITEM = re.compile(r"^\s*(?:[-+*]|\d+[.)])\s+")
+MD_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+MD_TABLE_SEPARATOR = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*")
 FAILURE_HELP = """\
 How to fix these:
 - A "file:line (scope): value in source" line is a number that equals a
@@ -586,14 +586,17 @@ def _number_value(match: re.Match[str]) -> float | None:
         return None
 
 
-def _denied_numbers(
+def _denied_number_matches(
     source: str,
     patterns: tuple[re.Pattern[str], ...],
     deny: DenyRule,
     *,
     wrapped_percent: bool = False,
+    allow_match: Callable[[re.Pattern[str], re.Match[str]], bool]
+    | None = None,
+    line_breaks: tuple[int, ...] = (),
 ):
-    """Yield each number in ``source`` that ``deny`` holds, in text order.
+    """Yield the offset and value of each denied number, in text order.
 
     The patterns can read one number in several ways, such as "32,150" as
     32 or as 32150, or "130" in "130 to 200 percent" as 130 or as 1.3. The
@@ -601,22 +604,54 @@ def _denied_numbers(
     reading, once, so a number fails if any reading of it is denied. A
     percentage reads as a fraction. If the next line starts with a percent
     sign or word, also read the last number as if it ended in "percent".
+    For a joined paragraph, ``line_breaks`` gives the offsets of the spaces
+    that replaced newlines. Keep the bare reading when a percentage unit
+    straddles one of those breaks, as in "age 65\n% note".
     """
     readings: dict[int, list[float]] = {}
     sources = (source + " percent", source) if wrapped_percent else (source,)
     for text in sources:
         for pattern in patterns:
             for match in pattern.finditer(text):
+                if allow_match is not None and not allow_match(pattern, match):
+                    continue
                 value = _number_value(match)
                 if value is None:
                     continue
+                values = readings.setdefault(match.start(), [])
                 if match.groupdict().get("percent"):
-                    value /= 100
-                readings.setdefault(match.start(), []).append(value)
+                    values.append(value / 100)
+                    if pattern is PROSE_NUMBER and any(
+                        match.start("percent") <= offset < match.end("percent")
+                        for offset in line_breaks
+                    ):
+                        values.append(value)
+                else:
+                    values.append(value)
     for start in sorted(readings):
         denied = [value for value in readings[start] if value in deny]
         if denied:
-            yield denied[0]
+            yield start, denied[0]
+
+
+def _denied_numbers(
+    source: str,
+    patterns: tuple[re.Pattern[str], ...],
+    deny: DenyRule,
+    *,
+    wrapped_percent: bool = False,
+    allow_match: Callable[[re.Pattern[str], re.Match[str]], bool]
+    | None = None,
+):
+    """Yield just the values of the denied number matches."""
+    for _, value in _denied_number_matches(
+        source,
+        patterns,
+        deny,
+        wrapped_percent=wrapped_percent,
+        allow_match=allow_match,
+    ):
+        yield value
 
 
 def _prose_text(text: str) -> str:
@@ -709,31 +744,144 @@ def _paper_deny(deny: DenyRule) -> DenyRule:
     return deny.with_values({0.412, 2512.8})
 
 
-def _text_literals(
-    file: str,
-    source: str,
-    heading: re.Pattern[str],
-    wrapped_percent: re.Pattern[str],
-    denied_in_line: Callable[[str, bool], Iterable[float]],
-):
-    """Yield denied numbers in text, read line by line.
+def _browser_text_mask(source: str) -> bytearray:
+    """Mark string, template and JSX text, excluding code expressions.
 
-    ``denied_in_line`` yields the denied numbers in one line, also reading
-    it as if it ended in "percent" when the next line matches
-    ``wrapped_percent``.
+    This lexical pass only controls the additional comma-grouped reading.
+    The ordinary number scan still reads all the source, including code
+    inside JSX braces and template substitutions.
     """
-    scope = MODULE
-    lines = source.splitlines()
-    for line_number, line in enumerate(lines, 1):
-        match = heading.match(line)
-        if match:
-            scope = match[1]
-        following = lines[line_number] if line_number < len(lines) else ""
-        wrapped = bool(wrapped_percent.match(following))
-        for value in denied_in_line(line, wrapped):
-            yield Literal(file, scope, value, line.strip(), line_number)
-        if heading == JS_FUNCTION and line.rstrip() == "}":
-            scope = MODULE
+    mask = bytearray(len(source))
+    end = len(source)
+    word = re.compile(r"[\w$]+")
+    tag = re.compile(r"<(?:[A-Za-z_$][\w$.:-]*(?=[\s/>])|(?=>))")
+    regex = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/[a-z]*")
+
+    def mark(start: int, stop: int) -> None:
+        mask[start:stop] = b"\1" * (stop - start)
+
+    def string(i: int) -> int:
+        quote = source[i]
+        i += 1
+        start = i
+        while i < end:
+            if source[i] == "\\":
+                i = min(i + 2, end)
+            elif source[i] == quote:
+                mark(start, i)
+                return i + 1
+            elif quote == "`" and source.startswith("${", i):
+                mark(start, i)
+                i = code(i + 2, inside_braces=True)
+                start = i
+            else:
+                i += 1
+        mark(start, i)
+        return i
+
+    def jsx(i: int) -> int:
+        # Attributes can contain quoted strings or embedded code. A
+        # self-closing tag has no JSX text after the closing angle bracket.
+        i += 1
+        while i < end:
+            if source.startswith("/>", i):
+                return i + 2
+            if source[i] == ">":
+                i += 1
+                break
+            if source[i] in "\"'":
+                i = string(i)
+            elif source[i] == "{":
+                i = code(i + 1, inside_braces=True)
+            else:
+                i += 1
+        while i < end:
+            if source.startswith("</", i):
+                close = source.find(">", i + 2)
+                return end if close == -1 else close + 1
+            if tag.match(source, i):
+                i = jsx(i)
+            elif source[i] == "{":
+                i = code(i + 1, inside_braces=True)
+            else:
+                start = i
+                i += 1
+                while i < end and source[i] not in "<{":
+                    i += 1
+                mark(start, i)
+        return i
+
+    def code(i: int, *, inside_braces: bool = False) -> int:
+        # Track where an expression may start to distinguish JSX's opening
+        # angle bracket (or a regex literal) from a comparison or division.
+        expression_start = True
+        while i < end:
+            char = source[i]
+            if char.isspace():
+                i += 1
+                continue
+            if source.startswith("//", i):
+                newline = source.find("\n", i + 2)
+                i = end if newline == -1 else newline + 1
+                continue
+            if source.startswith("/*", i):
+                close = source.find("*/", i + 2)
+                i = end if close == -1 else close + 2
+                continue
+            if inside_braces and char == "}":
+                return i + 1
+            if char in "\"'`":
+                i = string(i)
+                expression_start = False
+            elif char == "{":
+                i = code(i + 1, inside_braces=True)
+                expression_start = False
+            elif (
+                char == "/"
+                and expression_start
+                and (match := regex.match(source, i))
+            ):
+                i = match.end()
+                expression_start = False
+            elif (
+                char == "<"
+                and expression_start
+                and (match := tag.match(source, i))
+            ):
+                # A TypeScript type parameter can also look like a tag.
+                # Require a closing tag or self-closing form, not just '<T>'.
+                name = match[0][1:]
+                closing = re.compile(rf"</{re.escape(name)}\s*>").search(
+                    source, i
+                )
+                close = source.find(">", i + 1)
+                if closing or (close != -1 and source[close - 1] == "/"):
+                    i = jsx(i)
+                    expression_start = False
+                else:
+                    i += 1
+            elif match := word.match(source, i):
+                expression_start = match[0] in {
+                    "return",
+                    "throw",
+                    "yield",
+                    "await",
+                    "case",
+                    "new",
+                    "void",
+                    "typeof",
+                    "delete",
+                    "in",
+                    "instanceof",
+                }
+                i = match.end()
+            else:
+                expression_start = char in "([,;:=!?&|+-*/%~^<>"
+                i += 1
+        return i
+
+    code(0)
+    return mask
 
 
 def _browser_code_literals(file: str, source: str, deny: DenyRule):
@@ -744,36 +892,69 @@ def _browser_code_literals(file: str, source: str, deny: DenyRule):
     strings, templates and JSX text group thousands as prose does.
     """
     literal_deny = _literal_deny(deny)
-    return _text_literals(
-        file,
-        source,
-        JS_FUNCTION,
-        LINE_STARTS_WITH_PERCENT,
-        lambda line, wrapped: _denied_numbers(
-            line, CODE_NUMBERS, literal_deny, wrapped_percent=wrapped
-        ),
-    )
+    mask = _browser_text_mask(source)
+    scope = MODULE
+    lines = source.splitlines()
+    offset = 0
+    for line_number, (line, original) in enumerate(
+        zip(lines, source.splitlines(keepends=True)), 1
+    ):
+        if match := JS_FUNCTION.match(line):
+            scope = match[1]
+        line_mask = mask[offset : offset + len(line)]
+        offset += len(original)
+
+        def allow_match(pattern, match):
+            if pattern is not GROUPED_CODE_NUMBER:
+                return True
+            start, stop = match.span("number")
+            return all(line_mask[start:stop])
+
+        following = lines[line_number] if line_number < len(lines) else ""
+        for value in _denied_numbers(
+            line,
+            CODE_NUMBERS,
+            literal_deny,
+            wrapped_percent=bool(LINE_STARTS_WITH_PERCENT.match(following)),
+            allow_match=allow_match,
+        ):
+            yield Literal(file, scope, value, line.strip(), line_number)
+        if line.rstrip() == "}":
+            scope = MODULE
 
 
-def _paper_line_numbers(
-    line: str, deny: DenyRule, *, wrapped_percent: bool = False
+def _paper_paragraph_literals(
+    paragraph: list[tuple[int, str]], scope: str, deny: DenyRule
 ):
-    """Yield the denied numbers in a line of the paper.
+    """Read a paragraph as prose and attribute hits to their original lines."""
+    if not paragraph:
+        return
+    # Normalize markup with newlines still in place (the substitutions
+    # preserve newlines), then join the lines with spaces. The normalized
+    # offsets identify the original line even if markup was removed there.
+    lines = _prose_text(
+        "\n".join(line.strip() for _, line in paragraph)
+    ).split("\n")
+    starts = [0]
+    for line in lines[:-1]:
+        starts.append(starts[-1] + len(line) + 1)
+    for start, value in _denied_number_matches(
+        " ".join(lines),
+        PROSE_NUMBERS,
+        deny,
+        line_breaks=tuple(offset - 1 for offset in starts[1:]),
+    ):
+        number, source = paragraph[bisect_right(starts, start) - 1]
+        yield Literal(PAPER, scope, value, source.strip(), number)
 
-    The line reads as prose, cell by cell in a Markdown table. Every number
-    in a table cell reads in percentage points, since its table can give
-    the unit in a column header.
-    """
-    cells = line.split("|")
-    if len(cells) > 1:
-        deny = _literal_deny(deny)
-    for index, cell in enumerate(cells):
-        yield from _denied_numbers(
-            _prose_text(cell),
-            PROSE_NUMBERS,
-            deny,
-            wrapped_percent=wrapped_percent and index == len(cells) - 1,
-        )
+
+def _paper_table_literals(line: str, number: int, scope: str, deny: DenyRule):
+    """Read each table cell, including values in percentage points."""
+    for cell in line.split("|"):
+        for value in _denied_numbers(
+            _prose_text(cell), PROSE_NUMBERS, _literal_deny(deny)
+        ):
+            yield Literal(PAPER, scope, value, line.strip(), number)
 
 
 def _json_leaves(data, path: tuple = ()):
@@ -938,18 +1119,71 @@ def _data_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
 
 
 def _paper_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
+    """Scan prose by paragraph, table rows by cell and headings alone."""
     paper_deny = _paper_deny(deny)
-    return list(
-        _text_literals(
-            PAPER,
-            _read_source(PAPER, root),
-            MD_HEADING,
-            PROSE_LINE_STARTS_WITH_PERCENT,
-            lambda line, wrapped: _paper_line_numbers(
-                line, paper_deny, wrapped_percent=wrapped
-            ),
+    lines = _read_source(PAPER, root).splitlines()
+    separators = {
+        number
+        for number, line in enumerate(lines, 1)
+        if "|" in line and MD_TABLE_SEPARATOR.fullmatch(line)
+    }
+    literals = []
+    paragraph: list[tuple[int, str]] = []
+    scope = MODULE
+    fence = ""
+    in_table = False
+
+    def flush():
+        literals.extend(
+            _paper_paragraph_literals(paragraph, scope, paper_deny)
         )
-    )
+        paragraph.clear()
+
+    for number, line in enumerate(lines, 1):
+        fence_match = MD_FENCE.match(line)
+        if fence:
+            if (
+                fence_match
+                and fence_match[1].startswith(fence)
+                and not fence_match[2].strip()
+            ):
+                fence = ""
+            continue
+        if fence_match:
+            flush()
+            fence = fence_match[1]
+            in_table = False
+            continue
+        heading = MD_HEADING.match(line)
+        if heading:
+            flush()
+            scope = heading[1]
+            paragraph.append((number, line))
+            flush()
+            in_table = False
+            continue
+        if not line.strip():
+            flush()
+            in_table = False
+            continue
+        list_item = MD_LIST_ITEM.match(line)
+        if line.lstrip().startswith("|") or (
+            not list_item
+            and "|" in line
+            and (in_table or number in separators or number + 1 in separators)
+        ):
+            flush()
+            literals.extend(
+                _paper_table_literals(line, number, scope, paper_deny)
+            )
+            in_table = in_table or number in separators
+            continue
+        in_table = False
+        if list_item:
+            flush()
+        paragraph.append((number, line))
+    flush()
+    return literals
 
 
 def _hipm_schedules():
@@ -1365,6 +1599,7 @@ def test_json_coincidence_site_matches_exactly_its_count(tmp_path):
     [
         ("[130,185]", [130, 185]),
         ("[2,130]", [130]),
+        ("[32,150]", []),
         ("[1.3,2]", [1.3]),
         ("f(1.3,185)", [1.3, 185]),
     ],
@@ -1381,6 +1616,31 @@ def test_browser_code_scan_ends_numbers_at_commas(tmp_path, code, values):
     literals = _web_literals(_deny_rule(), root)
     assert [(literal.scope, literal.value) for literal in literals] == [
         ("Limits", value) for value in values
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "const xs = [32,150];",
+        "const xs = f(32,150);",
+        "const xs = `${f(32,150)}`;",
+        "const xs = `${{values: [32,150]}.values}`;",
+        "const xs = <p>{[32,150]}</p>;",
+        "const xs = <p values={[32,150]} />;",
+        "const xs = <>{[32,150]}</>;",
+        "// 'not a quote\nconst xs = [32,150];",
+    ],
+)
+def test_browser_code_scan_does_not_group_code_commas(tmp_path, source):
+    root = _tree(tmp_path, {"web/src/Values.jsx": source})
+    # 32150 is a guideline amount, but the code has only 32 and 150.
+    deny = _deny_rule()
+    assert _web_literals(deny, root) == []
+    deny = deny.with_values({32, 150})
+    assert [literal.value for literal in _web_literals(deny, root)] == [
+        32,
+        150,
     ]
 
 
@@ -1432,6 +1692,30 @@ def test_number_conversion_skips_invalid_matches():
     # Even if a text pattern matches a malformed token, the scan continues.
     pattern = re.compile(r"(?P<number>\._|65)")
     assert list(_denied_numbers("._ 65", (pattern,), _deny_rule())) == [65]
+
+
+@pytest.mark.parametrize(
+    "token, value", [("13.e-1", 1.3), ("1_3.e-1", 1.3), ("13.", 13)]
+)
+def test_scanners_read_decimal_points_without_fractional_digits(
+    tmp_path, token, value
+):
+    # Both Python and JavaScript allow an empty fractional part, even
+    # before an exponent. The text scanner must read the entire literal.
+    root = _tree(
+        tmp_path,
+        {
+            "scripts/rules/snap.py": f'X = {token}\nNOTE = "{token}"\n',
+            "web/src/components/Limits.jsx": (
+                f"const snapGrossMultiplier = {token};\n"
+            ),
+        },
+    )
+    deny = _deny_rule() if value == 1.3 else _deny_rule().with_values({13})
+    browser = _web_literals(deny, root)
+    assert [literal.value for literal in browser] == [value]
+    python = _python_tree_literals(deny, root)
+    assert [literal.value for literal in python] == [value, value]
 
 
 @pytest.mark.parametrize(
@@ -1497,6 +1781,10 @@ def test_browser_code_scan_skips_numbers_inside_identifiers():
         'const note = "Four people need $32,150 in 2025";',
         "const note = `Four people need $32,150 in ${year}`;",
         "return <p>Four people need $32,150 in 2025.</p>;",
+        'const note = <p title="$32,150">Amount</p>;',
+        "return <><p>Four people need $32,150.</p></>;",
+        'const note = `${f("$32,150", [32,150])}`;',
+        "const note = `A multiline\n$32,150\namount`;",
     ],
 )
 def test_browser_code_scan_reads_grouped_amounts_in_text(tmp_path, line):
@@ -1513,6 +1801,24 @@ def test_browser_code_scan_reads_grouped_amounts_in_text(tmp_path, line):
     literals = _web_literals(_deny_rule(), root)
     assert [(literal.scope, literal.value) for literal in literals] == [
         ("Fpl", 32150)
+    ]
+
+
+def test_browser_code_scan_keeps_grouped_amounts_in_strings_only(tmp_path):
+    root = _tree(
+        tmp_path,
+        {
+            "web/src/Fpl.jsx": (
+                "const xs = [32,150];\n"
+                'const note = "$31,200";\n'
+                "return <div>{[32,150]}$31,200</div>;\n"
+            )
+        },
+    )
+    literals = _web_literals(_deny_rule(), root)
+    assert [(literal.line, literal.value) for literal in literals] == [
+        (2, 31200),
+        (3, 31200),
     ]
 
 
@@ -1560,6 +1866,78 @@ def test_paper_scan_reads_percentage_points_in_decorated_cells(
     root = _tree(tmp_path, {PAPER: table})
     paper = _paper_literals(_deny_rule(), root)
     assert [(literal.line, literal.value) for literal in paper] == [(3, value)]
+
+
+def test_paper_scan_does_not_treat_math_pipes_as_table_rows(tmp_path):
+    root = _tree(tmp_path, {PAPER: "We used $|S| = 130$ households.\n"})
+    assert _paper_literals(_deny_rule(), root) == []
+
+
+def test_paper_scan_recognizes_table_rows_without_leading_pipes(tmp_path):
+    root = _tree(
+        tmp_path,
+        {
+            PAPER: (
+                "Program | Income limit (% of guideline)\n"
+                "--- | ---:\n"
+                "SNAP | 130\n"
+                "School meals | **185**\n"
+                "\n"
+                "We used $|S| = 130$ households.\n"
+            )
+        },
+    )
+    assert [
+        (literal.line, literal.value)
+        for literal in _paper_literals(_deny_rule(), root)
+    ] == [(3, 130), (4, 185)]
+
+
+@pytest.mark.parametrize(
+    "wrapped",
+    ["130 to\n200 percent of FPG", "130\npct of FPG"],
+)
+def test_paper_scan_reads_wrapped_prose_percentages(tmp_path, wrapped):
+    root = _tree(
+        tmp_path,
+        {PAPER: f"# Policies\n\nSNAP uses\n{wrapped}.\n"},
+    )
+    # The failure belongs to the line where the number starts, not the
+    # first line of the paragraph or the line that marks the unit.
+    assert _paper_literals(_deny_rule(), root) == [
+        Literal(PAPER, "Policies", 1.3, wrapped.splitlines()[0], 4)
+    ]
+
+
+def test_paper_paragraphs_keep_list_continuations_and_stop_at_boundaries(
+    tmp_path,
+):
+    root = _tree(
+        tmp_path,
+        {
+            PAPER: (
+                "A sample size of 130 to\n"
+                "\n"
+                "200 percent is in a new paragraph.\n"
+                "Another count of 130 to\n"
+                "# 200 percent in a heading\n"
+                "- SNAP applies **130** to\n"
+                "  200 percent of FPG.\n"
+                "- A count of 130 to\n"
+                "- 200 percent starts a new list item.\n"
+                "Another count of 130 to\n"
+                "~~~text\n"
+                "200 percent of FPG.\n"
+                "~~~\n"
+                "Another count of 130 to\n"
+                "| 200 percent of FPG |\n"
+            )
+        },
+    )
+    assert [
+        (literal.line, literal.value)
+        for literal in _paper_literals(_deny_rule(), root)
+    ] == [(6, 1.3)]
 
 
 @pytest.mark.parametrize("percent", ["%", "\\%"])
