@@ -13,6 +13,7 @@ import pandas as pd
 
 from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
 from .engine import _align_and_sum_overlay, implicit_cached_overlays
+from .household import HOUSEHOLD_MEMBERSHIP_COLUMNS, household_membership
 from .reference import (
     CE_OTHER_NEEDS_MULTIPLIER,
     CE_REFERENCE_SHARE,
@@ -72,6 +73,8 @@ def generate_stata_do(
     spec: PovertyMeasure, reference_year: int, mode: str = "native"
 ) -> str:
     """Emit a self-contained Stata ``.do`` file (``native`` or ``python_bridge``)."""
+    if spec.is_household_unit:
+        raise ValueError("Stata export does not support household units.")
     if reference_year not in ASEC_RELEASES:
         raise ValueError(f"Unsupported reference year {reference_year}.")
     sy = int(ASEC_RELEASES[reference_year]["survey_year"])
@@ -508,6 +511,10 @@ def build_web_unit_bundle(
     overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> Dict[str, object]:
     """Pack unit-level columnar arrays (incl. TAXSIM & PolicyEngine overlays)."""
+    if df.attrs.get("povcalc_unit") == "household":
+        raise ValueError(
+            "Web export requires the original CPS ASEC SPM units."
+        )
     ref_year = int(df["reference_year"].iloc[0])
     if overlays is None:
         # Frames with one row per person. In a year with PolicyEngine US
@@ -675,6 +682,23 @@ def build_web_unit_bundle(
         .astype(int)
         .tolist(),
     }
+
+    if set(HOUSEHOLD_MEMBERSHIP_COLUMNS).issubset(df.columns):
+        unit_ids, is_reference, _ = household_membership(df)
+        membership = (
+            pd.DataFrame(
+                {
+                    "SPM_ID": df["SPM_ID"],
+                    "hh": unit_ids,
+                    "hh_ref": is_reference,
+                }
+            )
+            .drop_duplicates("SPM_ID")
+            .set_index("SPM_ID")
+            .loc[cohab_w.index]
+        )
+        cohab_cols["hh"] = pd.factorize(membership["hh"])[0].tolist()
+        cohab_cols["hh_ref"] = membership["hh_ref"].astype(int).tolist()
 
     # --- Related-family units (on POV_UNIV == 1, ~60k rows) ---
     rel_df = df[df["POV_UNIV"] == 1]

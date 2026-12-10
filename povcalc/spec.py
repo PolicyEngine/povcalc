@@ -6,7 +6,7 @@ hybrids) is represented as a point in one orthogonal specification space with
 zero measure-named fields:
 
 1. Atomic sharing-unit & universe rules (related subfamilies, cohabiting
-   partners, foster children, unrelated children <15)
+   partners, foster children, unrelated children <15, whole households)
 2. Resources (cash programs, in-kind transfers, taxes, refundable credits,
    nondiscretionary expenses, health-insurance benefits) plus explicit tax
    model and transfer source provenance (Census Tax Model, NBER TAXSIM,
@@ -49,6 +49,7 @@ class PovertyMeasure:
     pool_cohabiting_partners: bool = False
     pool_foster_children: bool = False
     pool_unrelated_children_under_15: bool = False
+    pool_household: bool = False
     exclude_unrelated_children_under_15: bool = True
     # Axis 2a: Cash income sources (all True in standard money income)
     include_social_security: bool = True
@@ -112,6 +113,18 @@ class PovertyMeasure:
     inflation_index: str = "cpi_u"
     threshold_multiplier: float = 1.0
 
+    def __post_init__(self) -> None:
+        if self.pool_household and (
+            not self._pools_spm_members
+            or self.exclude_unrelated_children_under_15
+        ):
+            raise ValueError(
+                "pool_household requires pool_related_subfamilies, "
+                "pool_cohabiting_partners, pool_foster_children, and "
+                "pool_unrelated_children_under_15 to be true and "
+                "exclude_unrelated_children_under_15 to be false."
+            )
+
     @classmethod
     def from_preset(
         cls,
@@ -174,6 +187,18 @@ class PovertyMeasure:
 
     @property
     def is_full_cohabiting_unit(self) -> bool:
+        return not self.is_household_unit and self._pools_spm_members
+
+    @property
+    def is_household_unit(self) -> bool:
+        return self.pool_household
+
+    @property
+    def uses_spm_unit_columns(self) -> bool:
+        return self.is_full_cohabiting_unit or self.is_household_unit
+
+    @property
+    def _pools_spm_members(self) -> bool:
         return (
             self.pool_related_subfamilies
             and self.pool_cohabiting_partners
