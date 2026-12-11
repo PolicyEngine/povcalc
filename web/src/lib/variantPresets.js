@@ -4,7 +4,9 @@ import {
 } from "../engine/povEngine.js";
 
 // The CPS ASEC reference years the app evaluates.
-export const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
+export const YEARS = Object.freeze([
+  2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025,
+]);
 
 // Research variants that apply only to CPS ASEC.
 export const CPS_ONLY_VARIANTS = new Set([
