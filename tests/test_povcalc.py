@@ -1302,6 +1302,9 @@ def _synthetic_households() -> pd.DataFrame:
     )
     return assemble_asec_microdata(
         persons, pd.DataFrame(families), households, year
+    ).assign(
+        A_FAMREL=lambda frame: frame["FAMREL"],
+        A_FAMTYP=lambda frame: frame["FTYPE"],
     )
 
 

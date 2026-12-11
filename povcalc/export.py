@@ -859,7 +859,7 @@ def build_web_unit_bundle(
     split_w = _agg_weights(rel_df, "split_unit_id")
     sgrp = rel_df.groupby("split_unit_id", sort=False)
     split_nper = sgrp["P_SEQ"].count().loc[split_w.index].to_numpy(dtype=int)
-    if "A_FAMREL" in rel_df.columns and (rel_df["A_FAMTYP"] == 3).any():
+    if {"A_FAMREL", "A_FAMTYP"}.issubset(rel_df.columns):
         s_is_kid = ((rel_df["A_AGE"] < 18) & (rel_df["A_FAMREL"] == 3)).astype(
             int
         )

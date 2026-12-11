@@ -265,7 +265,7 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     uid = _resolve_custom_unit_ids(df, spec)
     grp = df.groupby(uid, sort=False)
     nper = grp["P_SEQ"].transform("count").to_numpy(dtype=np.int64)
-    if "A_FAMREL" in df.columns and (df["A_FAMTYP"] == 3).any():
+    if {"A_FAMREL", "A_FAMTYP"}.issubset(df.columns):
         is_kid = (
             (df["A_AGE"].to_numpy() < 18) & (df["A_FAMREL"].to_numpy() == 3)
         ).astype(np.int64)
