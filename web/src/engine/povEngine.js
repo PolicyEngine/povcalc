@@ -985,6 +985,7 @@ export function evaluateBundle(
       : roundHalfEven;
     let baseThresh = 0;
     if (spec.threshold_structure === "orshansky_food_multiplier") {
+      const roundOpm = ancYr ? Math.round : roundThreshold;
       if (!useCohab && !ancYr) {
         baseThresh = u.orsh_thresh[i];
       } else {
@@ -992,10 +993,10 @@ export function evaluateBundle(
         const kd = Math.min(Math.max(Math.min(kidsArr[i], np - 1), 0), 8);
         const eld = np <= 2 && hageArr[i] >= 65 ? 1 : 0;
         const val = orshMat[`${np}|${kd}|${eld}`];
-        baseThresh = ancYr ? roundThreshold(val * infFactor) : val;
+        baseThresh = ancYr ? roundOpm(val * infFactor) : val;
       }
       if (spec.geographic_adjustment !== "none") {
-        baseThresh = roundThreshold(baseThresh * geoMultAt(i));
+        baseThresh = roundOpm(baseThresh * geoMultAt(i));
       }
     } else if (spec.threshold_structure === "administrative_guideline") {
       const sz = Math.max(nperArr[i], 1);
@@ -1018,7 +1019,7 @@ export function evaluateBundle(
         }
       }
       if (ancYr && ancYr !== yr) {
-        baseThresh = roundThreshold(baseThresh * infFactor);
+        baseThresh = Math.round(baseThresh * infFactor);
       }
     } else if (spec.threshold_structure === "component_basket") {
       if (isExactCensusCe) {
@@ -1381,10 +1382,15 @@ end`;
       `CE threshold choices ${ceChoiceKey(spec)} (spm-calculator CE choice ratios)`,
     );
   }
+  const isHhs = spec.threshold_structure === "administrative_guideline";
+  if (isHhs) unsupported.push("HHS poverty guideline thresholds");
   const warnBlock =
     unsupported.length > 0
       ? `*\n* WARNING: Native Stata cannot replicate these options without external tables:\n${unsupported.map((u) => `*   - ${u}`).join("\n")}\n* Switch to "Stata 16+ bridge" or Python povcalc for exact replication.\n`
       : "";
+  if (isHhs) {
+    return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})\n${warnBlock.trimEnd()}`;
+  }
   const useCohab = spec.pool_cohabiting_partners || requiresCohabitingUnit(spec);
   const mult = numericOverride(spec.threshold_multiplier, 1);
   return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})

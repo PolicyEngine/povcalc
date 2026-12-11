@@ -19,6 +19,7 @@ from .engine import (
     _ce_choice_scaled,
     _is_default_bls_ce_basket,
     _pooled_base,
+    _round_half_up,
     ce_choice_ratios,
 )
 from .reference import (
@@ -303,8 +304,16 @@ def evaluate_microcosm_measure(
         ):
             thresh = np.asarray(u["orsh_thresh"], dtype=np.float64)
         else:
-            base_orsh = lookup_opm_thresholds(nper, kids, hage, target_yr)
-            thresh = np.round(base_orsh * inf_fac * geo_mult)
+            thresh = lookup_opm_thresholds(nper, kids, hage, target_yr)
+            if anc_yr is not None:
+                thresh = _round_half_up(thresh * inf_fac)
+            if spec.geographic_adjustment != "none":
+                adjusted = thresh * geo_mult
+                thresh = (
+                    np.round(adjusted)
+                    if anc_yr is None
+                    else _round_half_up(adjusted)
+                )
     elif spec.threshold_structure == "administrative_guideline":
         fpl = load_fpl_guidelines()[target_yr]
         c48 = fpl["contiguous_48_dc"]
@@ -323,9 +332,11 @@ def evaluate_microcosm_measure(
                 float(ak["increment"]),
                 np.where(fips == 15, float(hi["increment"]), inc),
             )
-        thresh = (base_1 + inc * np.maximum(nper - 1, 0)) * inf_fac
+        thresh = base_1 + inc * np.maximum(nper - 1, 0)
         if spec.geographic_adjustment == "acs_rent_index":
             thresh = thresh * geo_mult
+        if anc_yr is not None and anc_yr != yr:
+            thresh = _round_half_up(thresh * inf_fac)
     elif is_exact_pe_spm:
         thresh = np.asarray(u["ce_thresh"], dtype=np.float64)
     else:

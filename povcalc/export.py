@@ -144,6 +144,13 @@ def generate_stata_do(
 
     inc_expr = " + ".join(PERSON_INCOME_COLUMNS)
     use_cohab = spec.is_full_cohabiting_unit
+    # Preserve SPM_GEOADJ precision before rounding an uprated guideline.
+    person_import_options = "case(upper) clear"
+    if (
+        spec.threshold_structure == "administrative_guideline"
+        and spec.geographic_adjustment == "acs_rent_index"
+    ):
+        person_import_options = "case(upper) asdouble clear"
     unsupported: list[str] = []
     if spec.tax_model != "census_tax_model":
         unsupported.append(
@@ -228,7 +235,7 @@ def generate_stata_do(
             "save `hh_state'",
             "",
             "* 3. Person file merged with own family, primary family, and state",
-            f'import delimited using "pppub{yy}.csv", case(upper) clear',
+            f'import delimited using "pppub{yy}.csv", {person_import_options}',
             "gen long FH_SEQ = PH_SEQ",
             "gen long FFPOS  = PF_SEQ",
             "merge m:1 FH_SEQ FFPOS using `fam_all', assert(match using) keep(match) nogen",
@@ -460,13 +467,29 @@ def generate_stata_do(
             [
                 f"gen double _hhs_base = {g['contiguous_48_dc']['base_1']}",
                 f"gen double _hhs_inc  = {g['contiguous_48_dc']['increment']}",
-                f"replace _hhs_base = {g['alaska']['base_1']} if GESTFIPS == 2",
-                f"replace _hhs_inc  = {g['alaska']['increment']} if GESTFIPS == 2",
-                f"replace _hhs_base = {g['hawaii']['base_1']} if GESTFIPS == 15",
-                f"replace _hhs_inc  = {g['hawaii']['increment']} if GESTFIPS == 15",
-                f"gen double alt_threshold = (_hhs_base + _hhs_inc * ({size_col} - 1)) * {mult}",
             ]
         )
+        if spec.geographic_adjustment == "alaska_hawaii":
+            for fips, region in ((2, "alaska"), (15, "hawaii")):
+                lines.extend(
+                    [
+                        f"replace _hhs_base = {g[region]['base_1']} if GESTFIPS == {fips}",
+                        f"replace _hhs_inc  = {g[region]['increment']} if GESTFIPS == {fips}",
+                    ]
+                )
+        lines.append(
+            f"gen double _hhs_guideline = _hhs_base + _hhs_inc * max({size_col} - 1, 0)"
+        )
+        if spec.geographic_adjustment == "acs_rent_index":
+            lines.append(
+                "replace _hhs_guideline = _hhs_guideline * SPM_GEOADJ"
+            )
+        if yr != reference_year:
+            factor = inflation_factor(spec.inflation_index, yr, reference_year)
+            lines.append(
+                f"replace _hhs_guideline = round(_hhs_guideline * {factor!r})"
+            )
+        lines.append(f"gen double alt_threshold = _hhs_guideline * {mult}")
     elif (
         spec.threshold_structure == "component_basket"
         and not spec.include_health_insurance_need
