@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 from dataclasses import asdict, fields, replace
 from pathlib import Path
 
@@ -43,6 +45,7 @@ from povcalc import (
     lookup_fpl_guidelines,
     lookup_opm_thresholds,
     microcosm,
+    reference,
     verify_microdata_identities,
 )
 from povcalc.asec import PERSON_INCOME_COLUMNS, default_asec_zip_path
@@ -51,6 +54,7 @@ from povcalc.engine import (
     PE_TRANSFER_OVERLAY_YEARS,
     _unit_context,
 )
+from povcalc.export import build_web_reference
 from povcalc.household import build_household_frame, household_membership
 from povcalc.reference import (
     DATA_DIR,
@@ -779,22 +783,15 @@ def test_anchored_alaska_threshold_uses_anchor_year_ratio():
         ctx["nper"], ctx["kids"], ctx["hage"], 2021
     ) * inflation_factor(spec.inflation_index, 2021, 2025)
 
-    # CPS rounds the uprated base, then the AK/HI product.
-    cps_2021 = np.round(np.round(anchored) * ratios["2021"]["AK"])[0]
-    cps_2025 = np.round(np.round(anchored) * ratios["2025"]["AK"])[0]
+    # Round the uprated base, then the AK/HI product, half up each time.
+    uprated = np.floor(anchored[0] + 0.5)
+    cps_2021 = np.floor(uprated * ratios["2021"]["AK"] + 0.5)
+    cps_2025 = np.floor(uprated * ratios["2025"]["AK"] + 0.5)
     assert (cps_2021, cps_2025) == (40816, 40813)
     thresholds, _ = compute_thresholds(df, spec, ctx=ctx)
     assert thresholds[0] == cps_2021
 
-    # Microcosm must give the same threshold. It rounds the uprated base and
-    # the AK/HI product in one step, which can differ from CPS and the
-    # browser by $1 in other cells (a known gap the owner tracks outside
-    # this test). In this cell both orders agree, so the expectation is the
-    # CPS value.
-    assert np.round(anchored * ratios["2021"]["AK"])[0] == cps_2021
-    assert np.round(anchored * ratios["2025"]["AK"])[0] == cps_2025
-    # A unit $1 below the 2021-ratio threshold is poor and a unit at it is
-    # not, which pins the threshold to that value.
+    # Probe both sides of CPS's double-rounded, anchor-year threshold.
     bundle = _microcosm_bundle(
         2025,
         fips=[2, 2],
@@ -805,6 +802,245 @@ def test_anchored_alaska_threshold_uses_anchor_year_ratio():
     )
     result = evaluate_microcosm_measure(2025, spec, bundle=bundle)
     assert result["all_pct"] == pytest.approx(50.0)
+
+
+@pytest.fixture
+def anchored_threshold_reference(monkeypatch):
+    guidelines = {
+        "contiguous_48_dc": {"base_1": 10002, "increment": 4000},
+        "alaska": {"base_1": 12002, "increment": 5000},
+        "hawaii": {"base_1": 11002, "increment": 4500},
+    }
+    cells = {
+        (1, 0, False): 10003,
+        (2, 0, False): 10001,
+        (3, 0, False): 10003,
+    }
+    ratios = {
+        "2021": {"AK": 1.25, "HI": 1.125},
+        "2025": {"AK": 1.1, "HI": 1.2},
+    }
+    parameters = {"derived": {"ak_hi_ratio_4p": ratios}}
+    for module in (reference, engine, microcosm):
+        monkeypatch.setattr(
+            module,
+            "load_fpl_guidelines",
+            lambda: dict.fromkeys((2021, 2025), guidelines),
+        )
+    monkeypatch.setattr(
+        reference, "load_opm_threshold_matrices", lambda: {2021: cells}
+    )
+    monkeypatch.setattr(reference, "load_pe_parameters", lambda: parameters)
+    ref_data = build_web_reference()
+    ref_data["fpl_guidelines"] = dict.fromkeys(("2021", "2025"), guidelines)
+    ref_data["opm_thresholds"]["2021"] = {
+        f"{size}|{kids}|{int(elderly)}": value
+        for (size, kids, elderly), value in cells.items()
+    }
+    ref_data["pe_parameters"] = parameters
+    return ref_data
+
+
+@pytest.mark.parametrize(
+    ("preset", "geo", "anchor", "factor", "rent10k", "base"),
+    [
+        pytest.param(
+            "fpl_100pct",
+            "alaska_hawaii",
+            2021,
+            1.125,
+            12500,
+            [13502, 17440, 20252],
+            id="hhs-regional",
+        ),
+        pytest.param(
+            "fpl_100pct",
+            "acs_rent_index",
+            2021,
+            1.125,
+            12500,
+            [11252, 15752, 25315],
+            id="hhs-acs",
+        ),
+        pytest.param(
+            "fpl_100pct",
+            "none",
+            2021,
+            1.125,
+            12500,
+            [11252, 15752, 20252],
+            id="hhs-contiguous",
+        ),
+        pytest.param(
+            "fpl_100pct",
+            "alaska_hawaii",
+            2021,
+            1.25,
+            12500,
+            [15003, 19378, 22503],
+            id="hhs-halves",
+        ),
+        pytest.param(
+            "fpl_100pct",
+            "acs_rent_index",
+            2025,
+            1.125,
+            12500,
+            [10002, 14002, 22502.5],
+            id="hhs-same-year",
+        ),
+        pytest.param(
+            "fpl_100pct",
+            "acs_rent_index",
+            None,
+            1.125,
+            12500,
+            [10002, 14002, 22502.5],
+            id="hhs-unanchored",
+        ),
+        pytest.param(
+            "opm",
+            "alaska_hawaii",
+            2021,
+            1.125,
+            12500,
+            [14066, 12657, 11253],
+            id="opm-regional",
+        ),
+        pytest.param(
+            "opm",
+            "acs_rent_index",
+            2021,
+            1.125,
+            12500,
+            [11253, 11251, 14066],
+            id="opm-acs",
+        ),
+        pytest.param(
+            "opm",
+            "acs_rent_index",
+            2021,
+            1.5,
+            5000,
+            [15005, 15002, 7503],
+            id="opm-halves",
+        ),
+    ],
+)
+def test_anchored_threshold_engine_parity(
+    monkeypatch,
+    anchored_threshold_reference,
+    preset,
+    geo,
+    anchor,
+    factor,
+    rent10k,
+    base,
+):
+    ref_data = anchored_threshold_reference
+    indices = {"cpi_u": {"values": {"2021": 1, "2025": factor}}}
+    monkeypatch.setattr(reference, "load_inflation_indices", lambda: indices)
+    ref_data["inflation_indices"] = indices
+    spec = PovertyMeasure.from_preset(
+        preset,
+        anchor_year=anchor,
+        geographic_adjustment=geo,
+        threshold_multiplier=1.125,
+    )
+    # Two incomes per unit test both sides of the strict poverty boundary.
+    thresholds = np.repeat(np.array(base) * spec.threshold_multiplier, 2)
+    cash = thresholds - np.tile([0.125, 0], 3)
+    fips, nper = [2, 2, 15, 15, 6, 6], [1, 1, 2, 2, 3, 3]
+    kids = [0] * 6
+    df, ctx = _threshold_frame(
+        2025, fips=fips, nper=nper, kids=kids, adults=nper
+    )
+    rent = [10000] * 4 + [rent10k] * 2
+    df["SPM_GEOADJ"] = np.array(rent) / 10000
+    cps, _ = compute_thresholds(df, spec, ctx=ctx)
+    np.testing.assert_array_equal(cps, thresholds)
+    poor = [True, False] * 3
+    assert (cash < cps).tolist() == poor
+
+    bundle = _microcosm_bundle(
+        2025, fips=fips, nper=nper, kids=kids, adults=nper, cash=cash.tolist()
+    )
+    units = bundle["related"]
+    units["geo10k"] = rent
+    node = shutil.which("node")
+    if node is not None:
+        result = subprocess.run(
+            [
+                node,
+                "--input-type=module",
+                "-e",
+                """
+import { readFileSync } from "node:fs";
+import { evaluateBundle } from "./web/src/engine/povEngine.js";
+const { bundle, refData, spec } = JSON.parse(readFileSync(0, "utf8"));
+const result = evaluateBundle(bundle, refData, spec, { includeUnitResults: true });
+console.log(JSON.stringify(result.unit_results));
+""",
+            ],
+            input=json.dumps(
+                {"bundle": bundle, "refData": ref_data, "spec": asdict(spec)}
+            ),
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        browser = json.loads(result.stdout)
+        assert [unit["threshold"] for unit in browser] == cps.tolist()
+        assert [unit["poor"] for unit in browser] == poor
+
+    # Microcosm reports aggregates, so check each pair separately.
+    microcosm_rates = []
+    for index in (0, 2, 4):
+        pair = {
+            key: values[index : index + 2] for key, values in units.items()
+        }
+        result = evaluate_microcosm_measure(
+            2025, spec, bundle={"reference_year": 2025, "related": pair}
+        )
+        microcosm_rates.append(result["all_pct"])
+    assert microcosm_rates == [50.0, 50.0, 50.0]
+    if node is None:
+        pytest.skip("Node is needed to check browser parity")
+
+
+def test_native_stata_hhs_inflates_the_anchor_guideline():
+    spec = PovertyMeasure.from_preset("fpl_138pct_medicaid", anchor_year=2021)
+    native = generate_stata_do(spec, 2025)
+    factor = inflation_factor(spec.inflation_index, 2021, 2025)
+    uprate = f"replace _hhs_guideline = round(_hhs_guideline * {factor!r})"
+    multiply = "gen double alt_threshold = _hhs_guideline * 1.38"
+    assert uprate in native
+    assert native.index(uprate) < native.index(multiply)
+    anchors = load_fpl_guidelines()[2021]["contiguous_48_dc"]
+    assert f"gen double _hhs_base = {anchors['base_1']}" in native
+    for anchor in (None, 2025):
+        same_year = generate_stata_do(replace(spec, anchor_year=anchor), 2025)
+        assert "round(_hhs_guideline" not in same_year
+        assert multiply in same_year
+
+
+@pytest.mark.parametrize("geo", ["none", "alaska_hawaii", "acs_rent_index"])
+def test_native_stata_hhs_uses_selected_geography(geo):
+    spec = PovertyMeasure.from_preset(
+        "fpl_100pct", anchor_year=2021, geographic_adjustment=geo
+    )
+    native = generate_stata_do(spec, 2025)
+    for fips in (2, 15):
+        assert (f"if GESTFIPS == {fips}\n" in native) == (
+            geo == "alaska_hawaii"
+        )
+    rent = "replace _hhs_guideline = _hhs_guideline * SPM_GEOADJ"
+    assert (rent in native) == (geo == "acs_rent_index")
+    if geo == "acs_rent_index":
+        assert "case(upper) asdouble clear" in native
+        assert native.index(rent) < native.index("round(_hhs_guideline")
+    assert "alt_resources < alt_threshold" in native
 
 
 @pytest.mark.parametrize(

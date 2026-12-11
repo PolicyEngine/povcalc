@@ -797,6 +797,12 @@ def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
     )
 
 
+def _round_half_up(values: np.ndarray) -> np.ndarray:
+    """Round threshold dollars as JavaScript's Math.round does."""
+    lower = np.floor(values)
+    return lower + (values - lower >= 0.5)
+
+
 def compute_thresholds(
     df: pd.DataFrame,
     spec: PovertyMeasure,
@@ -832,11 +838,15 @@ def compute_thresholds(
             anc_base = lookup_opm_thresholds(
                 ctx["nper"], ctx["kids"], ctx["hage"], anc_yr
             )
-            base = np.round(anc_base * factor)
+            base = _round_half_up(anc_base * factor)
         if spec.geographic_adjustment != "none":
-            base = np.round(
-                base
-                * _apply_geo_factor(df, spec.geographic_adjustment, base_yr)
+            adjusted = base * _apply_geo_factor(
+                df, spec.geographic_adjustment, base_yr
+            )
+            base = (
+                np.round(adjusted)
+                if anc_yr is None
+                else _round_half_up(adjusted)
             )
 
     elif spec.threshold_structure == "administrative_guideline":
@@ -851,7 +861,7 @@ def compute_thresholds(
             if spec.geographic_adjustment == "acs_rent_index":
                 base = base * df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
         if anc_yr is not None and anc_yr != ref_year:
-            base = np.round(base * factor)
+            base = _round_half_up(base * factor)
 
     elif spec.threshold_structure == "component_basket":
         comp = _component_basket_2a2c(base_yr, spec)

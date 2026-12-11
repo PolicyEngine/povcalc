@@ -10,6 +10,7 @@ import {
   evaluateBundle,
   exportRefusalNotice,
   generatePythonSnippetFromSpec,
+  generateStataSnippetFromSpec,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
   supportedAnchorYear,
@@ -330,4 +331,37 @@ test("Python export refuses years the overlay cache cannot supply", () => {
     generatePythonSnippetFromSpec(base, null, 2024, REF, "microcosm"),
     /evaluate_microcosm_measure\(2024/,
   );
+});
+
+test("native Stata sends HHS guideline measures to the bridge", () => {
+  const base = defaultSpecForPreset("fpl", REF);
+  for (const pool_cohabiting_partners of [false, true]) {
+    const spec = {
+      ...base,
+      anchor_year: 2021,
+      geographic_adjustment: "acs_rent_index",
+      pool_cohabiting_partners,
+    };
+    const native = generateStataSnippetFromSpec(spec, "fpl", 2025, REF);
+    assert.match(native, /WARNING: Native Stata cannot replicate these options/);
+    assert.match(native, /^\*   - .*HHS.*guideline/im);
+    assert.match(native, /Switch to "Stata 16\+ bridge"/);
+    assert.doesNotMatch(native, /^gen byte poor\b/m);
+    assert.doesNotMatch(native, /^summarize poor\b/m);
+  }
+});
+
+test("the Stata bridge keeps the selected HHS anchor and geography", () => {
+  const spec = {
+    ...defaultSpecForPreset("fpl", REF),
+    anchor_year: 2021,
+    geographic_adjustment: "acs_rent_index",
+  };
+  const bridge = generateStataSnippetFromSpec(
+    spec, "fpl", 2025, REF, "cps", "bridge",
+  );
+  assert.match(bridge, /^\* Reproducible Stata 16\+ Python bridge/);
+  assert.match(bridge, /"fpl_100pct"/);
+  assert.match(bridge, /anchor_year=2021/);
+  assert.match(bridge, /geographic_adjustment="acs_rent_index"/);
 });
