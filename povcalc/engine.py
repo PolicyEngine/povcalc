@@ -9,7 +9,6 @@ combinations).
 
 from __future__ import annotations
 
-import math
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -39,7 +38,7 @@ from .reference import (
     lookup_opm_thresholds,
     recover_acs_rent_index,
 )
-from .spec import PovertyMeasure
+from .spec import PovertyMeasure, _validate_threshold_multiplier
 
 TENURE_CODE_TO_KEY: Dict[int, str] = {
     1: "owner_with_mortgage",
@@ -822,15 +821,6 @@ def _round_half_up(values: np.ndarray) -> np.ndarray:
     """Round threshold dollars as JavaScript's Math.round does."""
     lower = np.floor(values)
     return lower + (values - lower >= 0.5)
-
-
-def _validate_threshold_multiplier(value: float) -> float:
-    multiplier = float(value)
-    if not math.isfinite(multiplier) or multiplier < 0:
-        raise ValueError(
-            "threshold_multiplier must be finite and nonnegative."
-        )
-    return multiplier
 
 
 def compute_thresholds(

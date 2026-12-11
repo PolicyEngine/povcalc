@@ -20,7 +20,6 @@ from .engine import (
     _is_default_bls_ce_basket,
     _pooled_base,
     _round_half_up,
-    _validate_threshold_multiplier,
     ce_choice_ratios,
 )
 from .reference import (
@@ -34,7 +33,7 @@ from .reference import (
     lookup_opm_thresholds,
     recover_acs_rent_index,
 )
-from .spec import PovertyMeasure
+from .spec import PovertyMeasure, _validate_threshold_multiplier
 
 MICROCOSM_YEARS = (2024, 2025)
 MICROCOSM_RELEASE = "microcosm-us-2024-national"
@@ -97,6 +96,23 @@ def _betson_three_param(adults: np.ndarray, kids: np.ndarray) -> np.ndarray:
     )
 
 
+def microcosm_uses_cohabiting_unit(spec: PovertyMeasure) -> bool:
+    """Whether Microcosm evaluates ``spec`` on the cohabiting (SPM) unit.
+
+    The browser's evaluateBundle makes the same choice for a Microcosm
+    bundle: any pooling flag, any in-kind benefit, or a work and childcare
+    or child support deduction selects the cohabiting unit (#25).
+    """
+    return bool(
+        spec.pool_cohabiting_partners
+        or spec.pool_foster_children
+        or spec.pool_unrelated_children_under_15
+        or spec.uses_any_inkind_transfer
+        or spec.deduct_work_and_childcare
+        or spec.deduct_child_support_paid
+    )
+
+
 def evaluate_microcosm_measure(
     reference_year: int,
     spec: PovertyMeasure,
@@ -124,14 +140,7 @@ def evaluate_microcosm_measure(
             "Microcosm US does not separately track related subfamilies "
             "(A_FAMTYP == 3); set pool_related_subfamilies=True."
         )
-    use_cohab = (
-        spec.pool_cohabiting_partners
-        or spec.pool_foster_children
-        or spec.pool_unrelated_children_under_15
-        or spec.uses_any_inkind_transfer
-        or spec.deduct_work_and_childcare
-        or spec.deduct_child_support_paid
-    )
+    use_cohab = microcosm_uses_cohabiting_unit(spec)
     u = b["cohabiting"] if use_cohab else b["related"]
 
     w_all = np.asarray(u["w_all"], dtype=np.float64)

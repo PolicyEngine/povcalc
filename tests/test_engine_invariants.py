@@ -32,7 +32,9 @@ from povcalc import (
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
 )
+from povcalc.export import generate_python_snippet, generate_stata_do
 from povcalc.household import _betson_three_parameter_scale
+from povcalc.microcosm import microcosm_uses_cohabiting_unit
 
 YEAR = 2025
 ROOT = Path(__file__).resolve().parents[1]
@@ -531,13 +533,20 @@ def test_microcosm_partner_pooling_without_foster_or_unrelated_children(
         pool_foster_children=True,
         pool_unrelated_children_under_15=True,
     )
+    # Python alone first, so these checks run even without Node.
+    result = evaluate_microcosm_measure(YEAR, partial, bundle)
+    unpooled = evaluate_microcosm_measure(YEAR, PRESETS["opm"], bundle)
+    assert result["all_pct"] == 0.0
+    assert result["n_units"] == 1
+    assert result == evaluate_microcosm_measure(YEAR, full, bundle)
+    assert unpooled["all_pct"] == 100.0
+    assert unpooled["n_units"] == 2
+
     browser_partial, browser_related = browser(
         references, [(bundle, partial), (bundle, PRESETS["opm"])]
     )
-    result = evaluate_microcosm_measure(YEAR, partial, bundle)
-    assert result["all_pct"] == browser_partial["all_pct"] == 0.0
-    assert result == evaluate_microcosm_measure(YEAR, full, bundle)
-    assert result["n_units"] == browser_partial["n_units"] == 1
+    assert browser_partial["all_pct"] == result["all_pct"]
+    assert browser_partial["n_units"] == result["n_units"]
     assert (
         result["universe_thousands"] == browser_partial["universe_thousands"]
     )
@@ -548,9 +557,8 @@ def test_microcosm_partner_pooling_without_foster_or_unrelated_children(
             "poor": False,
         }
     ]
-    unpooled = evaluate_microcosm_measure(YEAR, PRESETS["opm"], bundle)
-    assert unpooled["all_pct"] == browser_related["all_pct"] == 100.0
-    assert unpooled["n_units"] == browser_related["n_units"] == 2
+    assert browser_related["all_pct"] == unpooled["all_pct"]
+    assert browser_related["n_units"] == unpooled["n_units"]
 
 
 @pytest.mark.parametrize(
@@ -559,6 +567,11 @@ def test_microcosm_partner_pooling_without_foster_or_unrelated_children(
         "pool_foster_children",
         "pool_unrelated_children_under_15",
         "include_snap",
+        "include_housing_subsidies",
+        "include_school_lunch",
+        "include_liheap",
+        "include_wic",
+        "include_broadband_subsidies",
         "deduct_work_and_childcare",
         "deduct_child_support_paid",
     ],
@@ -572,10 +585,13 @@ def test_microcosm_uses_cohabiting_unit_for_individual_flags(
         transfer_source="policyengine",
         **{cohabiting_flag: True},
     )
-    (browser_result,) = browser(references, [(bundle, spec)])
+    assert microcosm_uses_cohabiting_unit(spec)
     result = evaluate_microcosm_measure(YEAR, spec, bundle)
-    assert result["all_pct"] == browser_result["all_pct"] == 0.0
-    assert result["n_units"] == browser_result["n_units"] == 1
+    assert result["all_pct"] == 0.0
+    assert result["n_units"] == 1
+    (browser_result,) = browser(references, [(bundle, spec)])
+    assert browser_result["all_pct"] == result["all_pct"]
+    assert browser_result["n_units"] == result["n_units"]
 
 
 @pytest.mark.xfail(
@@ -606,22 +622,49 @@ def test_large_related_family_betson_scale(units, references):
     ]
 
 
-@pytest.mark.parametrize("multiplier", [-1, np.inf, -np.inf, np.nan])
+BAD_MULTIPLIERS = [-1, np.inf, -np.inf, np.nan, "abc", None]
+
+
+@pytest.mark.parametrize("multiplier", BAD_MULTIPLIERS)
+def test_negative_threshold_multiplier_is_rejected(multiplier):
+    with pytest.raises(ValueError, match="threshold_multiplier"):
+        replace(PRESETS["opm"], threshold_multiplier=multiplier)
+
+
+@pytest.mark.parametrize("multiplier", BAD_MULTIPLIERS)
 @pytest.mark.parametrize(
-    "entry_point", ["compute_thresholds", "evaluate_measure", "microcosm"]
+    "entry_point",
+    [
+        "compute_thresholds",
+        "evaluate_measure",
+        "microcosm",
+        "stata_native",
+        "stata_bridge",
+        "python_snippet",
+    ],
 )
-def test_negative_threshold_multiplier_is_rejected(multiplier, entry_point):
+def test_every_entry_point_refuses_a_bad_multiplier(multiplier, entry_point):
+    """Each engine and exporter checks again, for specs built around
+    PovertyMeasure's own check."""
+    spec = replace(PRESETS["opm"])
+    object.__setattr__(spec, "threshold_multiplier", multiplier)
     frame, ctx = _threshold_frame(
         YEAR, fips=[6], nper=[1], kids=[0], adults=[1]
     )
+    calls = {
+        "compute_thresholds": lambda: compute_thresholds(frame, spec, ctx),
+        "evaluate_measure": lambda: evaluate_measure(
+            _synthetic_households(), spec, overlays={}
+        ),
+        "microcosm": lambda: evaluate_microcosm_measure(
+            YEAR, spec, one_unit(1, 0, 0)
+        ),
+        "stata_native": lambda: generate_stata_do(spec, YEAR, "native"),
+        "stata_bridge": lambda: generate_stata_do(spec, YEAR, "python_bridge"),
+        "python_snippet": lambda: generate_python_snippet(spec, YEAR),
+    }
     with pytest.raises(ValueError, match="threshold_multiplier"):
-        spec = replace(PRESETS["opm"], threshold_multiplier=multiplier)
-        if entry_point == "compute_thresholds":
-            compute_thresholds(frame, spec, ctx)
-        elif entry_point == "evaluate_measure":
-            evaluate_measure(_synthetic_households(), spec, overlays={})
-        else:
-            evaluate_microcosm_measure(YEAR, spec, one_unit(1, 0, 0))
+        calls[entry_point]()
 
 
 def test_zero_threshold_multiplier_preserves_strict_poverty_boundary():

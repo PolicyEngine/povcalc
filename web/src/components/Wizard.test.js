@@ -320,11 +320,22 @@ test("a link drops an invalid threshold multiplier with a notice", () => {
     "variant=spm_deep_50pct&pool_household=true&",
   ]) {
     const base = parseLink(`?${named}year=2025`);
-    for (const raw of ["-1", "Infinity", "-Infinity", "NaN", "1e999"]) {
+    const kept = `kept ${Math.round(base.spec.threshold_multiplier * 100)}%`;
+    for (const raw of [
+      "-1",
+      "Infinity",
+      "-Infinity",
+      "NaN",
+      "1e999",
+      "abc",
+      "",
+      "%20",
+    ]) {
       const link = `?${named}year=2025&threshold_multiplier=${raw}`;
       const { notice, ...parsed } = parseLink(link);
       assert.deepEqual({ notice: null, ...parsed }, base, link);
       assert.match(notice, /ignored this link's threshold multiplier/, link);
+      assert.ok(notice.includes(kept), `${link}: ${notice}`);
     }
   }
 

@@ -1416,10 +1416,20 @@ export default function App() {
                 open={openGroups.has("unit")}
                 onToggle={() => toggleGroup("unit")}
               >
-                <label className="check-row">
+                <label
+                  className="check-row"
+                  title={
+                    dataset === "microcosm"
+                      ? "Microcosm US does not separately track related subfamilies."
+                      : undefined
+                  }
+                >
                   <input
                     type="checkbox"
                     checked={spec.pool_related_subfamilies}
+                    // Microcosm has no related subfamilies to split, and
+                    // Python refuses the split there (#25 review).
+                    disabled={dataset === "microcosm"}
                     onChange={(e) => {
                       const on = e.target.checked;
                       setVariantSelect("");

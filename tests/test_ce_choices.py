@@ -36,7 +36,10 @@ from povcalc.export import (
     generate_stata_do,
 )
 from povcalc.household import build_household_frame
-from povcalc.microcosm import evaluate_microcosm_measure
+from povcalc.microcosm import (
+    evaluate_microcosm_measure,
+    microcosm_uses_cohabiting_unit,
+)
 from povcalc.reference import (
     CE_CHOICE_FIELDS,
     load_ce_components,
@@ -621,7 +624,7 @@ def _microcosm_thresholds(bundle: dict, spec) -> list[float]:
     on each unit's cash then finds the smallest cash that is not poor,
     which is the (whole-dollar) threshold.
     """
-    table = "cohabiting" if spec.is_full_cohabiting_unit else "related"
+    table = "cohabiting" if microcosm_uses_cohabiting_unit(spec) else "related"
     n = len(bundle[table]["ten"])
     trial = json.loads(json.dumps(bundle))
     trial[table]["w_all"] = [1000.0 * 2**i for i in range(n)]

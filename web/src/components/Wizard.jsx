@@ -364,9 +364,13 @@ export function parseScenarioQuery(
     } else if (typeof defVal === "number") {
       const n = Number(raw);
       const finite = Number.isFinite(n);
-      if (k === "threshold_multiplier" && (!finite || n < 0)) {
+      // A blank value reads as 0 to Number(), so it counts as invalid too.
+      if (k === "threshold_multiplier" && (!raw.trim() || !finite || n < 0)) {
+        const shown = raw.length > 24 ? `${raw.slice(0, 24)}…` : raw;
         multiplierNotice =
-          "povcalc ignored this link's threshold multiplier because it must be finite and nonnegative.";
+          `A threshold multiplier must be a number of zero or more, so povcalc ` +
+          `ignored this link's threshold multiplier (${shown || "blank"}) ` +
+          `and kept ${Math.round(defVal * 100)}%.`;
         continue;
       }
       if (finite) {

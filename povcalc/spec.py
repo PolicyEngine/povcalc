@@ -22,6 +22,7 @@ zero measure-named fields:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from typing import Dict, Optional
 
@@ -45,6 +46,26 @@ CE_CHOICE_DEFAULT_KEY = "5|1|fcsuti|with_children|47_53|pooled_band"
 _SNAP_GROSS_LIMIT = load_pe_parameters()["values"][
     "gov.usda.snap.income.limit.gross"
 ][str(REFERENCE_YEARS[-1])]
+
+
+def _validate_threshold_multiplier(value: object) -> float:
+    """Return ``value`` as a float, or raise if it is not a number >= 0.
+
+    A negative or nonfinite multiplier gives negative or meaningless
+    thresholds, so every engine and exporter refuses one (#28).
+    """
+    try:
+        multiplier = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"threshold_multiplier must be a number; got {value!r}."
+        ) from None
+    if not math.isfinite(multiplier) or multiplier < 0:
+        raise ValueError(
+            "threshold_multiplier must be finite and nonnegative; "
+            f"got {value!r}."
+        )
+    return multiplier
 
 
 @dataclass(frozen=True)
@@ -140,6 +161,7 @@ class PovertyMeasure:
     ce_tenure: str = "pooled_band"
 
     def __post_init__(self) -> None:
+        _validate_threshold_multiplier(self.threshold_multiplier)
         if self.pool_household and (
             not self._pools_spm_members
             or self.exclude_unrelated_children_under_15
