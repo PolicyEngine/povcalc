@@ -3239,12 +3239,46 @@ APP_LOADER_LINES = {
 }
 
 
+# The year list each loader template's effect must draw its years from.
+APP_LOADER_YEARS = {
+    "units_${yr}.json.gz": ("YEARS", "MICROCOSM_YEARS"),
+    "units_microcosm_${yr}.json.gz": ("MICROCOSM_YEARS", "YEARS"),
+}
+YEAR_LITERAL = re.compile(r"(?<![\w$.])(?:19|20)\d{2}(?![\w$])")
+
+
+def identifier(name):
+    return re.compile(rf"(?<![\w$]){name}(?![\w$])")
+
+
 def check_app_loader_lines(app):
-    """Each loader template appears exactly once, so a second copy elsewhere
-    in App.jsx can't borrow its year list."""
+    """Each loader template appears exactly once, and the effect around it
+    takes its years from its own year list.
+
+    A second copy of a template elsewhere in App.jsx can't borrow the list,
+    and the loop feeding a template can't add a year of its own. Inside the
+    effect, from its ``useEffect(`` to the template, the scan requires the
+    loader's year list, rejects the other loader's list, and rejects any
+    literal year. This is a source check, so it sees only that window.
+    """
     stripped = [line.strip() for line in app.splitlines()]
-    for loader_line in APP_LOADER_LINES:
+    for loader_line, name in APP_LOADER_LINES.items():
         assert stripped.count(loader_line) == 1, loader_line
+        at = app.index(loader_line)
+        start = app.rfind("useEffect(", 0, at)
+        assert start != -1, f"No effect around {loader_line}"
+        window = app[start:at]
+        own, other = APP_LOADER_YEARS[name]
+        literal = YEAR_LITERAL.search(window)
+        assert literal is None, (
+            f"The effect loading {name} has a literal year {literal[0]}"
+        )
+        assert not identifier(other).search(window), (
+            f"The effect loading {name} reads {other}"
+        )
+        assert identifier(own).search(window), (
+            f"The effect loading {name} doesn't read {own}"
+        )
 
 
 def versioned_fetches(path, source, covered, variables):
@@ -3390,12 +3424,48 @@ def test_versioned_fetch_scan_expands_years_only_on_app_loader_lines(
         versioned_fetches(path, "\n" + source, covered, YEAR_VARIABLES)
 
 
+def loader_app(
+    cps_years="[...YEARS].reverse()", mc_years="[...MICROCOSM_YEARS].reverse()"
+):
+    cps, mc = APP_LOADER_LINES
+    return (
+        "useEffect(() => {\n"
+        f"  const order = [cpsBundleStartYear, ...{cps_years}];\n"
+        "  for (const yr of order) fetchGzipJson(\n"
+        f"    {cps}\n"
+        "  );\n"
+        "});\n"
+        "useEffect(() => {\n"
+        f"  for (const yr of {mc_years}) fetchGzipJson(\n"
+        f"    {mc}\n"
+        "  );\n"
+        "});\n"
+    )
+
+
 def test_app_loader_lines_must_each_appear_once():
     lines = list(APP_LOADER_LINES)
-    check_app_loader_lines("\n".join(lines))
-    for app in ("\n".join(lines + lines[:1]), lines[1]):
-        with pytest.raises(AssertionError, match="units_"):
+    check_app_loader_lines(loader_app())
+    for app in (loader_app() + lines[0] + "\n", lines[1]):
+        with pytest.raises(AssertionError, match="units_|effect"):
             check_app_loader_lines(app)
+
+
+@pytest.mark.parametrize(
+    "change, error",
+    [
+        # Issue 11's case: a loop over its own years, split from the template.
+        ({"mc_years": "[2026]"}, "literal year 2026"),
+        ({"cps_years": "[...YEARS, 2026]"}, "literal year 2026"),
+        ({"cps_years": "extraYears"}, "doesn't read YEARS"),
+        ({"cps_years": "[...MICROCOSM_YEARS]"}, "reads MICROCOSM_YEARS"),
+        ({"mc_years": "[...YEARS]"}, "reads YEARS"),
+        ({"mc_years": "extraYears"}, "doesn't read MICROCOSM_YEARS"),
+    ],
+)
+def test_app_loader_effects_take_years_from_their_lists(change, error):
+    with pytest.raises(AssertionError, match=error):
+        check_app_loader_lines(loader_app(**change))
 
 
 def test_versioned_fetch_scan_expands_the_app_loader_lines(web_record):
