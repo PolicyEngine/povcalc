@@ -3625,6 +3625,16 @@ def test_full_scan_reads_years_from_variant_presets(web_record, tmp_path):
     assert "units_2018.json.gz" in scan_browser_data_fetches(
         covered, app_path=app
     )
+    # PolicyEngine/povcalc#20 freezes the lists, across several lines.
+    frozen = write_browser_sources(
+        tmp_path / "frozen",
+        "const MICROCOSM_YEARS = Object.freeze([2024, 2025]);\n"
+        + loader_app(),
+        presets="export const YEARS = Object.freeze([\n  2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025,\n]);\n",
+    )
+    assert "units_microcosm_2024.json.gz" in scan_browser_data_fetches(
+        covered, app_path=frozen
+    )
     twice = write_browser_sources(
         tmp_path / "twice",
         YEAR_CONSTANTS + loader_app(),
@@ -3671,6 +3681,8 @@ def test_ci_compares_a_push_with_its_previous_commit(web_record, tmp_path):
         == "origin/release"
     )
     for event_name in ("pull_request", "pull_request_target"):
+        event = {"GITHUB_EVENT_NAME": event_name, "GITHUB_BASE_REF": "release"}
+        assert ci_base_ref(web_record, event) == "origin/release"
         with pytest.raises(
             web_record.BaseWebDataUnavailable, match="BASE_REF"
         ):
