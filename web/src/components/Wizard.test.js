@@ -337,9 +337,133 @@ test("an anchored variant's link checks the base year too", () => {
     assert.equal(moved.spec.anchor_year, 2024, variant);
     assert.equal(moved.notice, null, variant);
     assert.ok(Number.isFinite(anchoredRate(moved.spec)), variant);
+    // The variant names its base year, so a cleared one keeps it.
     const cleared = parseLink(`${link}null`);
-    assert.equal(cleared.spec.anchor_year, null, variant);
+    assert.equal(cleared.spec.anchor_year, own, variant);
     assert.equal(cleared.notice, null, variant);
+  }
+});
+
+// Every link that names a preset or variant: each top-level preset and each
+// research variant, the four anchored ones among them.
+const NAMED_LINKS = [
+  ...["opm", "spm", "fpl", "hipm"].map((p) => [`preset=${p}`, p]),
+  ...Object.keys(VARIANT_PRESETS).map((v) => [`variant=${v}`, v]),
+];
+
+test("a preset or variant link with an unsupported base year says so", () => {
+  for (const [named, key] of NAMED_LINKS) {
+    const own = (VARIANT_PRESETS[key]?.apply ?? ((ref) =>
+      defaultSpecForPreset(key, ref)))(refData).anchor_year;
+    for (const pool of ["", "&pool_household=true"]) {
+      const without = parseLink(`?${named}${pool}`);
+      for (const raw of ["2026", "2017", "1"]) {
+        const link = `?${named}${pool}&anchor_year=${raw}`;
+        const parsed = parseLink(link);
+        assert.match(parsed.notice ?? "", ANCHOR_NOTICE, link);
+        // The link opens as if it had no base year: the preset or variant,
+        // with its own base year.
+        const { notice: _notice, ...opened } = parsed;
+        const { notice: _none, ...plain } = without;
+        assert.deepEqual(opened, plain, link);
+        assert.equal(parsed.spec.anchor_year, own, link);
+        assert.equal(parsed.spec.pool_household, Boolean(pool), link);
+        if (!pool) {
+          assert.equal(parsed.variantSelect, key in VARIANT_PRESETS ? key : "");
+          assert.equal(parsed.activePreset, key in VARIANT_PRESETS ? null : key);
+        }
+        if (own !== null || !(key in VARIANT_PRESETS)) {
+          assert.ok(Number.isFinite(anchoredRate(parsed.spec)), link);
+        }
+      }
+    }
+  }
+});
+
+test("a named anchored variant keeps its base year when a link clears it", () => {
+  const variant = "spm_anchored_2019_cpi_u";
+  const own = VARIANT_PRESETS[variant].apply(refData);
+  assert.equal(own.anchor_year, 2019);
+  const pooled = parseLink(`?variant=${variant}&pool_household=true`);
+  for (const raw of ["null", "", "0"]) {
+    const link = `?variant=${variant}&pool_household=true&anchor_year=${raw}`;
+    const parsed = parseLink(link);
+    assert.equal(parsed.spec.anchor_year, 2019, link);
+    assert.deepEqual(parsed.spec, pooled.spec, link);
+    // "null" is how links clear a base year; "" and "0" name no base year.
+    if (raw === "null") assert.equal(parsed.notice, null, link);
+    else assert.match(parsed.notice, ANCHOR_NOTICE, link);
+  }
+  // The anchored rate, not the unanchored one.
+  const parsed = parseLink(
+    `?variant=${variant}&pool_household=true&anchor_year=null`,
+  );
+  const unanchored = { ...parsed.spec, anchor_year: null };
+  assert.notEqual(anchoredRate(parsed.spec), anchoredRate(unanchored));
+
+  // Without a named anchored variant, "null" still leaves the thresholds
+  // unanchored.
+  for (const named of ["", "preset=opm&", "variant=spm_no_moop&"]) {
+    const link = `?${named}pool_household=true&anchor_year=null`;
+    const cleared = parseLink(link);
+    assert.equal(cleared.spec.anchor_year, null, link);
+    assert.equal(cleared.notice, null, link);
+  }
+});
+
+test("the household card offers Retry when its bundle failed", () => {
+  const unitStep = (extra) => {
+    const tree = renderWith({ slots: [] }, () =>
+      Wizard({
+        step: 1,
+        setStep: () => {},
+        dataset: "cps",
+        householdOptionLive: true,
+        spec: defaultSpecForPreset("spm", refData),
+        activePreset: "spm",
+        variantSelect: "",
+        variantPresets,
+        years: refData.reference_years,
+        year: 2025,
+        refData,
+        versions: {},
+        selectTopPreset: () => {},
+        selectVariantPreset: () => {},
+        updateToggle: () => {},
+        setSpecBulk: () => {},
+        onReset: () => {},
+        onDone: () => {},
+        ...extra,
+      }),
+    );
+    const [card] = find(tree, (n) => n.props?.title === HOUSEHOLD);
+    const retries = find(
+      tree,
+      (n) => n.type === "button" && /^Retry/.test(text(n.props.children)),
+    );
+    return { card, retries };
+  };
+  const failed =
+    "The CPS ASEC bundle for 2025 did not download, so household pooling " +
+    "is unavailable.";
+  let retried = 0;
+  const { card, retries } = unitStep({
+    householdNote: failed,
+    onRetryHousehold: () => {
+      retried += 1;
+    },
+  });
+  assert.equal(card.props.disabledNote, failed);
+  assert.equal(retries.length, 1);
+  retries[0].props.onClick();
+  assert.equal(retried, 1);
+
+  // Still loading, or loaded: nothing to retry.
+  for (const extra of [
+    { householdNote: "Household pooling requires the CPS ASEC bundle." },
+    { onRetryHousehold: () => {} },
+  ]) {
+    assert.equal(unitStep(extra).retries.length, 0);
   }
 });
 

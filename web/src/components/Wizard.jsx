@@ -294,6 +294,24 @@ export function parseScenarioQuery(
     ? variantPresets[variant].apply(refData)
     : defaultSpecForPreset(validPreset ? preset : "spm", refData);
   const household = params.get("pool_household") === "true";
+  // A base year without threshold tables would crash the engine, so read it
+  // before the preset or variant return: every such link keeps the preset's
+  // or variant's own base year and says why. "null" clears the base year
+  // only when the preset or variant has none: a named anchored variant keeps
+  // its own, as its links did before povcalc checked base years.
+  let anchor = null;
+  if (params.has("anchor_year")) {
+    const raw = params.get("anchor_year");
+    if (raw !== "null") {
+      const supported = supportedAnchorYear(refData, raw);
+      anchor = supported === null ? { unsupported: true } : { year: supported };
+    } else if (base.anchor_year === null) {
+      anchor = { year: null };
+    }
+  }
+  const notice = anchor?.unsupported
+    ? unsupportedAnchorNotice(refData, "it ignored this link's base year")
+    : null;
   if (!household && (validVariant || validPreset)) {
     return {
       tab,
@@ -305,6 +323,7 @@ export function parseScenarioQuery(
       variantSelect: validVariant ? variant : "",
       spec: normalizeEquivalenceScale(base),
       fromUrl: true,
+      notice,
     };
   }
 
@@ -313,22 +332,16 @@ export function parseScenarioQuery(
   // A link that carried only the removed 0.86 share still names a scenario,
   // but leaves the spec at its default (so the SPM preset still applies).
   let legacyShareOnly = false;
-  // A base year without threshold tables would crash the engine, so the
-  // link keeps its other settings and the page says why.
-  let unsupportedAnchor = false;
   for (const [k, defVal] of Object.entries(base)) {
     if (!params.has(k)) continue;
     const raw = params.get(k);
-    // The base year is null or a number depending on the preset, so check it
-    // before the type-based branches.
+    // The base year is null or a number depending on the preset, so it was
+    // read above, before the type-based branches.
     if (k === "anchor_year") {
-      const anchor = raw === "null" ? null : supportedAnchorYear(refData, raw);
-      if (raw !== "null" && anchor === null) {
-        unsupportedAnchor = true;
-        continue;
+      if (anchor && "year" in anchor) {
+        next[k] = anchor.year;
+        changed = true;
       }
-      next[k] = anchor;
-      changed = true;
     } else if (typeof defVal === "boolean") {
       next[k] = raw === "true";
       changed = true;
@@ -352,7 +365,7 @@ export function parseScenarioQuery(
   if (
     !changed &&
     !legacyShareOnly &&
-    !unsupportedAnchor &&
+    !notice &&
     !params.has("year") &&
     !params.has("dataset") &&
     !params.has("tab") &&
@@ -372,9 +385,7 @@ export function parseScenarioQuery(
     // applies it; the Orshansky structure uses its family matrix regardless.
     spec: normalizeEquivalenceScale(next),
     fromUrl: true,
-    notice: unsupportedAnchor
-      ? unsupportedAnchorNotice(refData, "it ignored this link's base year")
-      : null,
+    notice,
   };
 }
 
@@ -384,6 +395,7 @@ export function Wizard({
   dataset = "cps",
   householdNote,
   householdOptionLive = false,
+  onRetryHousehold,
   onSwitchDataset,
   spec,
   activePreset,
@@ -681,6 +693,22 @@ export function Wizard({
                   onClick={() => applyUnitMode("household")}
                 />
               )}
+              {/* The card itself is a button, so the retry sits beside it. */}
+              {householdOptionLive &&
+                dataset !== "microcosm" &&
+                householdNote &&
+                onRetryHousehold && (
+                  <p className="wiz-note">
+                    <button
+                      type="button"
+                      className="text-btn"
+                      style={{ padding: 0, textDecoration: "underline" }}
+                      onClick={onRetryHousehold}
+                    >
+                      Retry the download
+                    </button>
+                  </p>
+                )}
               <OptionCard
                 selected={unitMode === "legal_family"}
                 title="Legal family only (OPM)"

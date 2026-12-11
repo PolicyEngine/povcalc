@@ -363,14 +363,19 @@ export default function App() {
     dataset === "microcosm" ? mcBundleErrors : bundleErrors;
   const activeLoadProgress = dataset === "microcosm" ? mcLoadProgress : loadProgress;
   const activeYears = dataset === "microcosm" ? MICROCOSM_YEARS : YEARS;
+  const retryCpsBundles = () => {
+    setCpsBundleStartYear(year);
+    setCpsBundleRetry((n) => n + 1);
+  };
   const retryBundles = () => {
     if (dataset === "microcosm") {
       setMcBundleRetry((n) => n + 1);
     } else {
-      setCpsBundleStartYear(year);
-      setCpsBundleRetry((n) => n + 1);
+      retryCpsBundles();
     }
   };
+  const yearBundleFailed =
+    bundleState(year, activeBundles, activeBundleErrors) === "failed";
   const householdAvailable = Array.isArray(bundles[year]?.cohabiting?.hh);
   const householdNote = householdAvailable
     ? undefined
@@ -623,6 +628,13 @@ export default function App() {
   }
 
   const yrStr = String(year);
+  const outsidePeWindow =
+    (spec.transfer_source === "policyengine" && year < 2024) ||
+    (spec.tax_model === "policyengine" && year < 2021);
+  // The hero's failed-download state, with its Retry, shows only when no
+  // earlier hero state applies (a failed year has no bundle to pool).
+  const heroShowsBundleFailure =
+    yearBundleFailed && !liveResult && !outsidePeWindow && !modelNotice;
   const officialOpm = summary.presets[yrStr].opm;
   const officialSpm = summary.presets[yrStr].spm;
   const allIndices = Object.entries(refData.inflation_indices);
@@ -882,6 +894,16 @@ export default function App() {
 
       <div className="pov-shell">
 
+      {/* A link can open any tab, so its notice sits above them all. */}
+      {datasetNotice && (
+        <div className="pov-progress-banner" role="status" style={{ justifyContent: "space-between" }}>
+          <span>{datasetNotice}</span>
+          <button type="button" className="text-btn" onClick={() => setDatasetNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* ==================== TAB 1: EXPLORE ==================== */}
       {tab === "explore" && (
         <>
@@ -993,6 +1015,11 @@ export default function App() {
                     dataset={dataset}
                     householdNote={householdNote}
                     householdOptionLive={HOUSEHOLD_OPTION_LIVE}
+                    onRetryHousehold={
+                      bundleState(year, bundles, bundleErrors) === "failed"
+                        ? retryCpsBundles
+                        : undefined
+                    }
                     onSwitchDataset={switchDataset}
                     spec={spec}
                     activePreset={activePreset}
@@ -1618,11 +1645,26 @@ export default function App() {
             </aside>
 
             <main className="results-canvas">
-              {datasetNotice && (
-                <div className="pov-progress-banner" role="status" style={{ justifyContent: "space-between" }}>
-                  <span>{datasetNotice}</span>
-                  <button type="button" className="text-btn" onClick={() => setDatasetNotice(null)}>
-                    Dismiss
+              {/* A preset's rate can come from the summary while its year's
+                  bundle failed; the hero below offers Retry only when it
+                  has no rate to show. */}
+              {yearBundleFailed && !heroShowsBundleFailure && (
+                <div className="pov-progress-banner" role="alert">
+                  <span>
+                    The {dataset === "microcosm" ? "Microcosm" : "CPS ASEC"}{" "}
+                    microdata bundle for {year} did not download, so{" "}
+                    {dataset === "microcosm"
+                      ? "custom settings are"
+                      : "custom settings and household pooling are"}{" "}
+                    unavailable.
+                  </span>
+                  <button
+                    type="button"
+                    className="text-btn"
+                    style={{ padding: 0, textDecoration: "underline" }}
+                    onClick={retryBundles}
+                  >
+                    Retry
                   </button>
                 </div>
               )}
@@ -1703,8 +1745,7 @@ export default function App() {
                 <div className="hero-row" role="status">
                   {householdNote}
                 </div>
-              ) : (spec.transfer_source === "policyengine" && year < 2024) ||
-                (spec.tax_model === "policyengine" && year < 2021) ? (
+              ) : outsidePeWindow ? (
                 <div className="hero-row">
                   <div style={{ padding: "12px 0" }}>
                     <div style={{ fontWeight: 600 }}>
@@ -1731,8 +1772,7 @@ export default function App() {
                 <div className="hero-row" role="status">
                   {modelNotice}
                 </div>
-              ) : bundleState(year, activeBundles, activeBundleErrors) ===
-                "failed" ? (
+              ) : heroShowsBundleFailure ? (
                 <div className="hero-row" role="alert">
                   <div style={{ padding: "12px 0" }}>
                     <div style={{ fontWeight: 600 }}>
