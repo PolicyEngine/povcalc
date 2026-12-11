@@ -1,0 +1,583 @@
+"""Synthetic invariants across the CPS, Microcosm, and browser evaluators."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from dataclasses import asdict, replace
+from itertools import product
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from test_povcalc import (
+    _microcosm_bundle,
+    _synthetic_households,
+    _threshold_frame,
+)
+
+from povcalc import (
+    PRESETS,
+    build_web_unit_bundle,
+    compute_resources,
+    compute_thresholds,
+    evaluate_measure,
+    evaluate_microcosm_measure,
+    load_ce_components,
+    load_fpl_guidelines,
+    load_hipm_benchmarks,
+    load_inflation_indices,
+    load_opm_threshold_matrices,
+    load_spm_base_thresholds,
+)
+from povcalc.household import _betson_three_parameter_scale
+
+YEAR = 2025
+ROOT = Path(__file__).resolve().parents[1]
+STATES = (  # fmt: skip
+    1,
+    2,
+    4,
+    5,
+    6,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    53,
+    54,
+    55,
+    56,
+)
+RACES = ("white", "black", "hispanic", "asian", "other_race")
+RACE_COLUMNS = (
+    "is_white_nh",
+    "is_black_nh",
+    "is_hispanic",
+    "is_asian_nh",
+    "is_other_nh",
+)
+NODE = """
+import { readFileSync } from "node:fs";
+import { evaluateBundle } from "./web/src/engine/povEngine.js";
+import { VARIANT_PRESETS } from "./web/src/lib/variantPresets.js";
+
+const { refData, cases } = JSON.parse(readFileSync(0, "utf8"));
+const results = cases.map(({ bundle, spec }) => {
+  if (typeof spec === "string") spec = VARIANT_PRESETS[spec].apply(refData);
+  const { elapsed_ms, ...result } = evaluateBundle(
+    bundle, refData, spec, { includeUnitResults: true },
+  );
+  return result;
+});
+console.log(JSON.stringify(results));
+"""
+
+
+@pytest.fixture(scope="module")
+def references():
+    path = ROOT / "tests" / "fixtures" / "household_bundle.json"
+    data = json.loads(path.read_text())["refData"]
+    data["inflation_indices"] = load_inflation_indices()
+    year = 2019
+    data["opm_thresholds"][year] = {
+        f"{n}|{k}|{int(old)}": value
+        for (n, k, old), value in load_opm_threshold_matrices()[year].items()
+    }
+    data["ce_components"]["years"][year] = load_ce_components()["years"][
+        str(year)
+    ]
+    data["hipm_benchmarks"]["years"][year] = load_hipm_benchmarks()["years"][
+        str(year)
+    ]
+    data["spm_base_thresholds"][year] = load_spm_base_thresholds()[year]
+    data["fpl_guidelines"][year] = load_fpl_guidelines()[year]
+    return data
+
+
+def browser(references, cases):
+    if shutil.which("node") is None:
+        pytest.skip("Node is required to evaluate the browser engine")
+    payload = {
+        "refData": references,
+        "cases": [
+            {
+                "bundle": bundle,
+                "spec": spec if isinstance(spec, str) else asdict(spec),
+            }
+            for bundle, spec in cases
+        ],
+    }
+    process = subprocess.run(
+        ["node", "--input-type=module", "-e", NODE],
+        input=json.dumps(payload),
+        capture_output=True,
+        check=True,
+        cwd=ROOT,
+        text=True,
+    )
+    return json.loads(process.stdout)
+
+
+@pytest.fixture(scope="module")
+def units():
+    rng = np.random.default_rng(20261211)
+    templates = list(_synthetic_households().groupby("SPM_ID", sort=False))
+    base = load_spm_base_thresholds()[YEAR]
+    matrix = load_opm_threshold_matrices()[YEAR]
+    frames = []
+    for index, state in enumerate(np.repeat(STATES, 4), 1):
+        _, source = templates[rng.integers(len(templates))]
+        frame = source.copy()
+        if index == 1:
+            _, family = next(pair for pair in templates if len(pair[1]) == 2)
+            frame = family.iloc[[0] + [1] * 11].copy()
+        n = len(frame)
+        kids = int((frame["A_AGE"] < 18).sum())
+        age = int(frame["A_AGE"].iloc[0])
+        tenure = index % 3 + 1
+        geo = rng.integers(7500, 14501) / 10000
+        scale = round(
+            _betson_three_parameter_scale(
+                np.array([n - kids]), np.array([kids])
+            )[0],
+            4,
+        )
+        cash = int(rng.integers(-1000, 110000)) if index % 7 else 0
+        frame = frame.assign(
+            PH_SEQ=index,
+            PF_SEQ=1,
+            P_SEQ=np.arange(1, n + 1),
+            SPM_ID=index,
+            opm_unit_id=index,
+            split_unit_id=index,
+            GESTFIPS=state,
+            HRHTYPE=6,
+            PERRP=[40] + [48] * (n - 1),
+            POV_UNIV=1,
+            weight=10 * rng.integers(0, 40, size=n),
+            SPM_HAGE=age,
+            SPM_NUMPER=n,
+            SPM_NUMKIDS=kids,
+            SPM_NUMADULTS=n - kids,
+            SPM_EQUIVSCALE=scale,
+            SPM_GEOADJ=geo,
+            SPM_TENMORTSTATUS=tenure,
+            SPM_POVTHRESHOLD=round(base[tenure] * scale * geo),
+            rec_spm_totval=float(cash),
+            rec_opm_raw21_sum=float(cash),
+            rec_opm_nper=n,
+            rec_opm_relu18=min(kids, 9),
+            rec_opm_relu18_raw=kids,
+            rec_opm_head_age=age,
+            rec_opm_threshold=matrix[
+                min(n, 9), min(kids, 8), n <= 2 and age >= 65
+            ],
+            raw21_income=[cash] + [0] * (n - 1),
+        )
+        races = rng.integers(0, len(RACES), size=n)
+        for number, column in enumerate(RACE_COLUMNS):
+            frame[column] = (races == number).astype(int)
+        # Compare the engines on amounts that the bundle stores losslessly.
+        for column in frame.filter(regex=r"^(opm|hipm)_unit_").columns:
+            frame[column] = frame[column].round()
+        frames.append(frame)
+    return pd.concat(frames, ignore_index=True)
+
+
+def cps_arrays(frame, spec):
+    resources = compute_resources(frame, spec, overlays={})
+    thresholds = compute_thresholds(frame, spec)[0]
+    return resources, thresholds, resources < thresholds
+
+
+def assert_accounting(result, weights, poor, partitions, *, decimals=None):
+    total = weights.sum()
+
+    def rate(mask):
+        denominator = weights[mask].sum()
+        value = (
+            100 * weights[poor & mask].sum() / denominator
+            if denominator
+            else 0
+        )
+        return round(value, decimals) if decimals is not None else value
+
+    assert result["all_pct"] == pytest.approx(
+        rate(np.ones(len(poor), dtype=bool)), abs=1e-10, rel=0
+    )
+    for partition in partitions:
+        assert np.all(np.sum(list(partition.values()), axis=0) == 1)
+        assert (
+            sum(weights[mask & poor].sum() for mask in partition.values())
+            == weights[poor].sum()
+        )
+        for key, mask in partition.items():
+            assert result[f"{key}_pct"] == pytest.approx(
+                rate(mask), abs=1e-10, rel=0
+            )
+    assert 0 <= weights[poor].sum() <= total
+    assert all(
+        0 <= value / 100 <= 1
+        for key, value in result.items()
+        if key.endswith("_pct")
+    )
+
+
+def test_seeded_status_rate_and_accounting(units, references):
+    bundle = build_web_unit_bundle(units, overlays={})
+    cases = list(PRESETS.values())
+    cases += [
+        replace(PRESETS["opm"], pool_related_subfamilies=False),
+        replace(PRESETS["spm"], transfer_source="reported_dollars_only"),
+        replace(PRESETS["spm"], cap_work_and_childcare=False),
+    ]
+    cases += [
+        replace(
+            PRESETS["spm"],
+            threshold_structure=structure,
+            geographic_adjustment=geography,
+            equivalence_scale=scale,
+            housing_tenure_split=split,
+        )
+        for structure, geography, scale, split in product(
+            (
+                "orshansky_food_multiplier",
+                "administrative_guideline",
+                "component_basket",
+            ),
+            ("none", "acs_rent_index", "alaska_hawaii"),
+            ("three_parameter", "nas_two_parameter", "linear_per_person"),
+            (True, False),
+        )
+    ]
+    results = browser(references, [(bundle, spec) for spec in cases] * 2)
+    assert results[: len(cases)] == results[len(cases) :]
+
+    first = ~units["SPM_ID"].duplicated().to_numpy()
+    weights = units["weight"].to_numpy()
+    age = units["A_AGE"].to_numpy()
+    tenure = units["SPM_TENMORTSTATUS"].to_numpy()
+    partitions = [
+        {
+            "child": age < 18,
+            "working_age": (age >= 18) & (age < 65),
+            "older_adult": age >= 65,
+        },
+        {
+            name: units[column].to_numpy() == 1
+            for name, column in zip(RACES, RACE_COLUMNS)
+        },
+        {
+            "owner_with_mortgage": tenure == 1,
+            "owner_without_mortgage": tenure == 2,
+            "renter": tenure == 3,
+        },
+    ]
+    for spec, result in zip(cases, results):
+        resources, thresholds, poor = cps_arrays(units, spec)
+        assert np.isfinite(resources).all(), spec.name
+        assert np.isfinite(thresholds).all() and (thresholds > 0).all(), (
+            spec.name
+        )
+        assert all(
+            np.isfinite(row["resources"])
+            and np.isfinite(row["threshold"])
+            and row["threshold"] > 0
+            for row in result["unit_results"]
+        )
+        assert [row["poor"] for row in result["unit_results"]] == poor[
+            first
+        ].tolist(), spec.name
+        stats = evaluate_measure(units, spec, overlays={})
+        assert stats == evaluate_measure(units, spec, overlays={})
+        assert_accounting(stats, weights, poor, partitions, decimals=4)
+        assert_accounting(result, weights, poor, partitions)
+        raw_rate = weights[poor].sum() / weights.sum()
+        assert result["all_pct"] / 100 == pytest.approx(
+            raw_rate, abs=1e-12, rel=0
+        )
+        count = weights[poor].sum()
+        assert (
+            stats["poor_thousands"] == result["poor_thousands"] == count / 1000
+        )
+        assert (
+            sum(row["poor_w"] for row in result["by_state"].values())
+            == count * 100
+        )
+        for state, row in result["by_state"].items():
+            match = units["GESTFIPS"].to_numpy() == int(state)
+            assert row["poor_w"] == weights[poor & match].sum() * 100
+            assert row["tot_w"] == weights[match].sum() * 100
+
+
+def test_seeded_boundary_monotonicity_and_households(units, references):
+    spec = PRESETS["spm"]
+    households = replace(spec, pool_household=True)
+    larger = replace(spec, threshold_multiplier=1.2)
+    offsets = np.resize(
+        np.array([-0.01, 0, 0.01]), len(units.drop_duplicates("SPM_ID"))
+    )
+    delta = units["SPM_ID"].map(dict(enumerate(offsets, 1))).to_numpy()
+    resources, thresholds, _ = cps_arrays(units, spec)
+    baseline = units.assign(
+        rec_spm_totval=units["rec_spm_totval"] + thresholds - resources + delta
+    )
+    increased = baseline.copy()
+    unit = increased["SPM_ID"] == 1
+    increased.loc[unit, "rec_spm_totval"] += 1
+    transferred = baseline.copy()
+    transferred.loc[unit, "SPM_SNAPSUB"] += 1
+    paired = units.assign(PH_SEQ=(units["PH_SEQ"] + 1) // 2)
+    cases = [
+        (baseline, spec),
+        (baseline, larger),
+        (increased, spec),
+        (transferred, spec),
+        (baseline, households),
+        (paired, spec),
+        (paired, households),
+    ]
+    payload = []
+    for frame, measure in cases:
+        bundle = build_web_unit_bundle(frame, overlays={})
+        # Inject cents after packing to test the comparison at cent boundaries.
+        bundle["cohabiting"]["cash"] = frame.drop_duplicates("SPM_ID")[
+            "rec_spm_totval"
+        ].tolist()
+        payload.append((bundle, measure))
+    browser_results = browser(references, payload)
+    python = [cps_arrays(frame, measure) for frame, measure in cases]
+    before, after, income, transfer, singleton = python[:5]
+    assert np.array_equal(before[2], delta < 0)
+    assert np.all(before[2] <= after[2])
+    for changed in (income, transfer):
+        assert np.all(changed[2] <= before[2])
+        assert np.array_equal(changed[0] - before[0], unit.to_numpy())
+    for original, pooled in zip(before, singleton):
+        np.testing.assert_array_equal(original, pooled)
+    for (frame, measure), (resources, thresholds, poor), result in zip(
+        cases, python, browser_results
+    ):
+        key = "PH_SEQ" if measure.pool_household else "SPM_ID"
+        first = ~frame[key].duplicated().to_numpy()
+        assert [row["poor"] for row in result["unit_results"]] == poor[
+            first
+        ].tolist()
+        np.testing.assert_allclose(
+            [row["resources"] for row in result["unit_results"]],
+            resources[first],
+            atol=1e-10,
+            rtol=0,
+        )
+        assert np.isfinite(thresholds).all()
+    assert browser_results[0] == browser_results[4]
+    assert browser_results[0]["all_pct"] <= browser_results[1]["all_pct"]
+    before, after = browser_results[-2:]
+    assert python[-2][0][~paired["SPM_ID"].duplicated()].sum() == (
+        python[-1][0][~paired["PH_SEQ"].duplicated()].sum()
+    )
+    assert sum(row["resources"] for row in before["unit_results"]) == sum(
+        row["resources"] for row in after["unit_results"]
+    )
+
+    micro_cases = [
+        ("baseline", payload[0][0], spec),
+        ("threshold", payload[1][0], larger),
+        ("income", payload[2][0], spec),
+        ("transfer", payload[3][0], spec),
+    ]
+    for index, (name, bundle, measure) in enumerate(micro_cases):
+        data = {**bundle, "calculated_only": True}
+        observed = evaluate_microcosm_measure(YEAR, measure, data)
+        assert observed == evaluate_microcosm_measure(YEAR, measure, data)
+        for key, value in observed.items():
+            if key.endswith("_pct"):
+                assert 0 <= value / 100 <= 1
+                assert value == pytest.approx(
+                    browser_results[index][key], abs=1e-10, rel=0
+                ), (name, key)
+        assert (
+            observed["poor_thousands"]
+            == browser_results[index]["poor_thousands"]
+        )
+
+
+def one_unit(nper, kids, cash):
+    bundle = _microcosm_bundle(
+        YEAR,
+        fips=[6],
+        nper=[nper],
+        kids=[kids],
+        adults=[nper - kids],
+        cash=[cash],
+    )
+    bundle["related"]["orsh_thresh"] = [
+        load_opm_threshold_matrices()[YEAR][nper, kids, False]
+    ]
+    return bundle
+
+
+@pytest.mark.xfail(
+    strict=True, reason="#26: unanchored browser thresholds round halves up"
+)
+def test_unanchored_opm_half_dollar(references):
+    spec = replace(PRESETS["opm"], geographic_adjustment="acs_rent_index")
+    frame, ctx = _threshold_frame(
+        YEAR, fips=[6], nper=[2], kids=[0], adults=[2]
+    )
+    frame["SPM_GEOADJ"] = 0.75
+    expected = compute_thresholds(frame, spec, ctx)[0][0]
+    sample = one_unit(2, 0, 16168)
+    sample["related"]["geo10k"] = [7500]
+    (result,) = browser(references, [(sample, spec)])
+    assert result["unit_results"] == [
+        {"resources": 16168, "threshold": expected, "poor": 16168 < expected}
+    ]
+
+
+@pytest.mark.xfail(
+    strict=True, reason="#23: browser OPM+ omits the 2021 anchor"
+)
+def test_named_opm_plus_threshold(references):
+    frame, ctx = _threshold_frame(
+        YEAR, fips=[6], nper=[4], kids=[2], adults=[2]
+    )
+    expected = compute_thresholds(frame, PRESETS["opm_plus"], ctx)[0][0]
+    (result,) = browser(references, [(one_unit(4, 2, 32648), "opm_plus")])
+    assert result["unit_results"] == [
+        {"resources": 32648, "threshold": expected, "poor": 32648 < expected}
+    ]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="#24: an unrelated subfamily changes the split-family head",
+)
+def test_split_family_threshold_is_independent_of_other_households():
+    frame = _synthetic_households().iloc[[2, 3, 5]].copy()
+    frame["A_AGE"] = [40, 70, 30]
+    frame["A_FAMREL"] = [1, 2, 1]
+    frame["A_FAMTYP"] = [1, 1, 3]
+    frame["raw21_income"] = [20000, 0, 0]
+    spec = replace(PRESETS["opm"], pool_related_subfamilies=False)
+    alone = cps_arrays(frame.iloc[:2], spec)
+    together = cps_arrays(frame, spec)
+    assert alone[2].tolist() == together[2][:2].tolist()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="#25: Microcosm silently ignores partial partner pooling",
+)
+def test_microcosm_partner_pooling_without_foster_or_unrelated_children():
+    bundle = one_unit(2, 0, 24000)
+    related = _microcosm_bundle(
+        YEAR,
+        fips=[6, 6],
+        nper=[1, 1],
+        kids=[0, 0],
+        adults=[1, 1],
+        cash=[12000, 12000],
+    )["related"]
+    related["orsh_thresh"] = [16749, 16749]
+    bundle["related"] = related
+    partial = replace(PRESETS["opm"], pool_cohabiting_partners=True)
+    full = replace(
+        partial,
+        pool_foster_children=True,
+        pool_unrelated_children_under_15=True,
+    )
+    # A bundle without partial grouping must reject it or yield the same
+    # poverty rate when the extra pooling rules cannot affect membership.
+    try:
+        result = evaluate_microcosm_measure(YEAR, partial, bundle)
+    except ValueError as error:
+        assert any(
+            word in str(error).lower()
+            for word in ("partial", "pool", "cohabiting")
+        )
+        return
+    assert (
+        result["all_pct"]
+        == evaluate_microcosm_measure(YEAR, full, bundle)["all_pct"]
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="#27: packed related-family scales lose the tenth child",
+)
+def test_large_related_family_betson_scale(units, references):
+    frame = units.iloc[:11].assign(
+        rec_opm_nper=11,
+        rec_opm_relu18_raw=10,
+        rec_opm_relu18=9,
+        rec_opm_raw21_sum=66155,
+        SPM_TENMORTSTATUS=3,
+        SPM_GEOADJ=1.0,
+    )
+    spec = replace(
+        PRESETS["opm"],
+        threshold_structure="component_basket",
+        equivalence_scale="three_parameter",
+        housing_tenure_split=True,
+    )
+    _, expected, poor = cps_arrays(frame, spec)
+    bundle = build_web_unit_bundle(frame, overlays={})
+    (result,) = browser(references, [(bundle, spec)])
+    assert result["unit_results"] == [
+        {"resources": 66155, "threshold": expected[0], "poor": bool(poor[0])}
+    ]
+
+
+@pytest.mark.xfail(
+    strict=True, reason="#28: negative multipliers produce negative thresholds"
+)
+def test_negative_threshold_multiplier_is_rejected():
+    frame, ctx = _threshold_frame(
+        YEAR, fips=[6], nper=[1], kids=[0], adults=[1]
+    )
+    with pytest.raises(ValueError, match="multiplier"):
+        spec = replace(PRESETS["opm"], threshold_multiplier=-1)
+        compute_thresholds(frame, spec, ctx)

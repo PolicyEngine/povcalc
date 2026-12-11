@@ -480,3 +480,104 @@ test("a year the ratio file lacks is named, inside or past its span", () => {
     );
   }
 });
+
+function referenceFamilyBundle(year, tenures) {
+  const fill = (value) => tenures.map(() => value);
+  const cohabiting = Object.fromEntries(
+    Object.keys(bundle.cohabiting).map((key) => [key, fill(0)]),
+  );
+  return {
+    reference_year: year,
+    cohabiting: {
+      ...cohabiting,
+      ten: tenures,
+      fips: fill(6),
+      nper: fill(4),
+      adults: fill(2),
+      kids: fill(2),
+      eq10k: fill(10000),
+      geo10k: fill(10000),
+      ce_thresh: tenures.map((code) => refData.spm_base_thresholds[year][code]),
+    },
+  };
+}
+
+test("Live CE choices apply finite ratios and standard errors across the grid", () => {
+  const variants = ratioData.choices.reduce(
+    (specs, { key, options: choices }) => specs.flatMap((spec) =>
+      choices.map(({ value }) => ({ ...spec, ["ce_" + key]: value })),
+    ),
+    [spm],
+  );
+  assert.equal(variants.length, 864);
+  const ratios = {};
+  const standardErrors = {};
+  let seed = 20261211;
+  function draw() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  }
+  for (const spec of variants) {
+    ratios[ceChoiceKey(spec)] = Array.from({ length: 4 }, () => 0.75 + draw() / 2);
+    standardErrors[ceChoiceKey(spec)] = Array.from({ length: 4 }, () => draw() / 10);
+  }
+  ratios[ratioData.baseline_key] = [1, 1, 1, 1];
+  standardErrors[ratioData.baseline_key] = [0, 0, 0, 0];
+  const doc = {
+    ...ratioData,
+    ratios: { 2025: ratios },
+    standard_errors: { 2025: standardErrors },
+    suppressed: {},
+    no_standard_error: {},
+  };
+  assert.equal(isCeRatioDocument(doc), true);
+  const data = { ...refData, ce_choice_ratios: doc };
+  const sample = referenceFamilyBundle(2025, [1, 2, 3]);
+  const names = ["owner_with_mortgage", "owner_without_mortgage", "renter"];
+  const bases = refData.spm_base_thresholds[2025];
+  const mix = refData.ce_components.years[2025].tenure_mix;
+  const pooled = names.reduce((total, name, i) => total + mix[name] * bases[i + 1], 0);
+  for (const spec of variants) {
+    const live = normalizeCeChoices(spec, doc, true);
+    const key = ceChoiceKey(spec);
+    assert.equal(ceChoiceKey(live), key);
+    assert.equal(ceChoiceKey(normalizeCeChoices(spec, doc, false)), doc.baseline_key);
+    if (!usesCeChoices(live)) continue;
+    for (const split of [true, false]) {
+      const choice = { ...live, housing_tenure_split: split };
+      const lookup = ceChoiceRatios(data, 2025, choice);
+      const needed = split ? [1, 2, 3] : ["pooled"];
+      for (const code of needed) {
+        const position = doc.ratio_order.indexOf(names[code - 1] ?? code);
+        assert.equal(lookup.ratios[code], ratios[key][position]);
+        assert.ok(Number.isFinite(lookup.ratios[code]) && lookup.ratios[code] > 0);
+        assert.equal(lookup.standardErrors[code], standardErrors[key][position]);
+        assert.ok(Number.isFinite(lookup.standardErrors[code]) && lookup.standardErrors[code] >= 0);
+      }
+      const result = evaluateBundle(sample, data, choice, options);
+      assert.equal(result.n_units, 3);
+      for (const [i, row] of result.unit_results.entries()) {
+        assert.ok(Number.isFinite(row.threshold) && row.threshold > 0);
+        const base = split ? bases[i + 1] : pooled;
+        const ratio = lookup.ratios[split ? i + 1 : "pooled"];
+        assert.ok(Math.abs(row.threshold - base * ratio) <= 0.5);
+      }
+    }
+  }
+});
+
+test("Live BLS defaults reproduce the published whole-dollar reference thresholds", () => {
+  const names = ["owner_with_mortgage", "owner_without_mortgage", "renter"];
+  for (const year of [2021, 2025]) {
+    const sample = referenceFamilyBundle(year, [1, 2, 3]);
+    const live = normalizeCeChoices(
+      { ...spm, harmonize_ce_methodology: true }, ratioData, true,
+    );
+    const published = refData.ce_components.years[year].published_bls_thresholds_082;
+    const result = evaluateBundle(sample, refData, live, options);
+    assert.deepEqual(
+      result.unit_results.map(({ threshold }) => threshold),
+      names.map((name) => Math.round(published[name])),
+    );
+  }
+});
