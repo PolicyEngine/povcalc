@@ -10,6 +10,7 @@ import {
   unsupportedAnchorNotice,
 } from "../engine/povEngine.js";
 import { applyCeLinkChoices, ceChoiceLabels } from "../lib/ceChoices.js";
+import { YEARS } from "../lib/variantPresets.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -290,9 +291,8 @@ export function parseScenarioQuery(
     : "shapley";
 
   const dataset = "cps";
-  const allowedYears = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
   const yearRaw = Number(params.get("year"));
-  const year = allowedYears.includes(yearRaw) ? yearRaw : 2025;
+  const year = YEARS.includes(yearRaw) ? yearRaw : 2025;
   const variant = params.get("variant");
   const validVariant =
     variant &&

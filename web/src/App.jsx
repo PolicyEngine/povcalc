@@ -34,13 +34,13 @@ import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmark
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
 import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
+import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
 import {
   CPS_ONLY_VARIANTS,
   VARIANT_PRESETS,
   YEARS,
 } from "./lib/variantPresets.js";
 
-const MICROCOSM_YEARS = [2024, 2025];
 const DATA_VERSION = "2026-12-10-v3";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
@@ -277,7 +277,7 @@ export default function App() {
         order,
         (yr, signal) =>
           fetchGzipJson(
-            `${base}data/units_${yr}.json.gz?v=${DATA_VERSION}`,
+            bundleUrl(base, "cps", yr, DATA_VERSION),
             (p) => {
               if (!signal.aborted) {
                 setLoadProgress({ activeYear: yr, ...p });
@@ -334,7 +334,7 @@ export default function App() {
         order,
         (yr, signal) =>
           fetchGzipJson(
-            `${base}data/units_microcosm_${yr}.json.gz?v=${DATA_VERSION}`,
+            bundleUrl(base, "microcosm", yr, DATA_VERSION),
             (p) => {
               if (!signal.aborted) {
                 setMcLoadProgress({ activeYear: yr, ...p });
