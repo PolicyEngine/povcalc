@@ -605,11 +605,14 @@ def _write_ce_fixture(path, monkeypatch):
         }
         for name, spec in _parity_cases().items()
     ]
-    # The boundary case moves a dollar when Python sums the pooled base its
-    # own way, so the fixture checks the summation order end to end.
+    # The boundary case moves a dollar when the pooled base is summed
+    # exactly (as Python 3.12's sum nearly does) instead of left to right,
+    # so the fixture checks the summation order end to end.
     boundary = _parity_cases()["2021-anchored pooled base on a float boundary"]
     with monkeypatch.context() as patch:
-        patch.setattr(engine, "_pooled_base", lambda terms, ratios: sum(terms))
+        patch.setattr(
+            engine, "_pooled_base", lambda terms, ratios: math.fsum(terms)
+        )
         compensated = python_thresholds(boundary)
     assert list(compensated) != next(
         c["thresholds"] for c in cases if c["spec"] == asdict(boundary)

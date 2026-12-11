@@ -263,7 +263,11 @@ test("the summary says the ratio applies before health insurance need", () => {
 
 test("the guided summary names a spec's CE choices in the file's labels", () => {
   const spec = { ...spm, ce_years: 3, ce_band: "40_60" };
-  assert.deepEqual(ceChoiceLabels(spec, ratioData), ["3", "40_60"]);
+  const labelled = structuredClone(ratioData);
+  for (const choice of labelled.choices) {
+    for (const option of choice.options) option.label = `${choice.key} ${option.value}`;
+  }
+  assert.deepEqual(ceChoiceLabels(spec, labelled), ["years 3", "band 40_60"]);
   assert.deepEqual(ceChoiceLabels(spm, ratioData), []);
   assert.deepEqual(ceChoiceLabels(spec, null), ["ce_years=3", "ce_band=40_60"]);
 });
