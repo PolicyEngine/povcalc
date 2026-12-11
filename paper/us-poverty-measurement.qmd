@@ -331,8 +331,8 @@ metro subgroups, evaluating a full year in under 5 ms.
 ::: {.content-visible when-meta="ce_choices_live"}
 ### CE threshold choices
 
-BLS makes five choices before it applies this formula. It pools five years
-of CE Interview data ending with the first quarter of the threshold year,
+BLS makes five choices before it applies this formula. Under its current
+method it pools five years of CE Interview data ending with the first quarter of the threshold year,
 brings each year's spending to the threshold year with its FCSUti price
 index, estimates from consumer units with children, averages over the 47th
 to 53rd percentile range, and takes each tenure group's shelter and
@@ -345,11 +345,12 @@ threshold under BLS's choices, by tenure group and pooled. The run under
 BLS's choices brings spending forward with the replication's composite of
 CPI-U components, which stands in for BLS's posted FCSUti index; the CPI-U
 alternative uses all-items CPI-U. `povcalc` multiplies the
-measure's base threshold for the base year by that ratio before adding any
-health insurance need: under BLS's basket with the tenure split, BLS's
-thresholds as Census applied them in the CPS ASEC; without the split,
-those thresholds pooled across tenure groups; under a harmonized or
-toggled basket, that basket's own threshold. BLS's choices therefore
+threshold a measure would otherwise use for the base year by that ratio
+before adding any health insurance need: under BLS's basket, BLS's
+thresholds as Census applied them in the CPS ASEC (on Microcosm, each
+unit's threshold as PolicyEngine calculates it), pooled across tenure
+groups when the tenure split is off; under a harmonized or toggled basket,
+that basket's own threshold. BLS's choices therefore
 leave every measure's thresholds as they were, and the basket toggles,
 geographic adjustment, equivalence scale, and anchoring apply as before. Because the ratio scales
 the whole threshold, the geographic adjustment keeps the selected basket's
@@ -368,9 +369,10 @@ pooled ratio rests on the range alone, or on every group when each group
 takes its own range, so a combination too thin for tenure-specific
 thresholds can still set a pooled one. A combination is unavailable when
 the cached CE files (2014Q2 to 2025Q1) do not cover its window or when
-none of its ratios survives. The ratios cover the threshold years BLS publishes
-under its current method, so the choices do not apply to 2018 thresholds
-or a 2018 base year. @tbl-ce-choices gives the 2025 change from changing
+none of its ratios survives. The choices apply to threshold years and
+base years from 2020: the CPS ASEC's 2018 and 2019 thresholds follow BLS's
+original method, which used the 30th to 36th percentiles, so a ratio
+measured from BLS's current choices does not apply to them. @tbl-ce-choices gives the 2025 change from changing
 one choice at a time.
 
 CE_TABLE_PLACEHOLDER

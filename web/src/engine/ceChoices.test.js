@@ -355,6 +355,19 @@ test("isCeRatioDocument refuses a file that would crash or mislead the page", ()
     "standard errors left beside an unavailable cell": (d) => {
       d.ratios["2025"][key] = { unavailable: "window outside the files" };
     },
+    "a cell key no link can select": (d) => {
+      const moved = key.replace("47_53", "47-53");
+      d.ratios["2025"][moved] = d.ratios["2025"][key];
+      d.standard_errors["2025"][moved] = d.standard_errors["2025"][key];
+      delete d.ratios["2025"][key];
+      delete d.standard_errors["2025"][key];
+    },
+    "standard errors for a year with no ratios": (d) => {
+      d.standard_errors["2031"] = {};
+    },
+    "a blank reason in a year with no ratios": (d) => {
+      d.suppressed["2031"] = { [key]: " " };
+    },
   };
   // A year whose cells are all unavailable needs no standard-error map.
   const window = {
@@ -365,10 +378,30 @@ test("isCeRatioDocument refuses a file that would crash or mislead the page", ()
     no_standard_error: {},
   };
   assert.equal(isCeRatioDocument(window), true);
+  // So does one whose only listed cell has no ratio left.
+  const nulls = {
+    ...window,
+    ratios: { 2025: { [key]: [null, null, null, null] } },
+    suppressed: { 2025: { [key]: "every value rests on too few interviews" } },
+  };
+  assert.equal(isCeRatioDocument(nulls), true);
   for (const [name, breakIt] of Object.entries(broken)) {
     const doc = structuredClone(ratioData);
     assert.equal(isCeRatioDocument(doc), true, name);
     breakIt(doc);
     assert.equal(isCeRatioDocument(doc), false, name);
   }
+});
+
+test("CE choices refuse 2019, whose thresholds follow BLS's original method", () => {
+  const spec = { ...spm, ce_band: "40_60", anchor_year: 2019 };
+  const notice = ceChoiceRatios(refData, 2019, spec).notice;
+  assert.match(notice, /^povcalc's 2019 thresholds follow BLS's original method/);
+  assert.equal(ceChoiceSummary(refData, 2019, spec), notice);
+  // Unanchored, the reference year decides.
+  assert.match(
+    ceChoiceRatios(refData, 2019, { ...spm, ce_band: "40_60" }).notice,
+    /2019 thresholds follow BLS's original method/,
+  );
+  assert.equal(ceChoiceRatios(refData, 2019, spm), null);
 });

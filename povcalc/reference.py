@@ -244,6 +244,13 @@ def ce_choice_options() -> Dict[str, Tuple[str, ...]]:
     }
 
 
+#: The first threshold year the CE choices apply to. The CPS ASEC's
+#: thresholds for 2018 and 2019 follow BLS's original method (the 30th to
+#: 36th percentiles among them), so a ratio measured from BLS's current
+#: choices does not apply to them.
+FIRST_CE_CHOICE_YEAR = 2020
+
+
 def lookup_ce_choice_ratios(
     year: int, key: str, tenure_split: bool = True
 ) -> Dict[object, Optional[float]]:
@@ -254,6 +261,12 @@ def lookup_ce_choice_ratios(
     naming the reason when a needed ratio is missing, so no caller falls
     back to 1.
     """
+    if year < FIRST_CE_CHOICE_YEAR:
+        raise ValueError(
+            f"povcalc's {year} thresholds follow BLS's original method, "
+            "while the CE choice ratios measure changes from its current "
+            f"method, which sets thresholds from {FIRST_CE_CHOICE_YEAR}."
+        )
     data = load_ce_choice_ratios()
     years = data["ratios"]
     if str(year) not in years:

@@ -118,6 +118,13 @@ export const CE_CHOICE_DEFAULTS = {
   ce_band: "47_53",
   ce_tenure: "pooled_band",
 };
+/**
+ * The first threshold year the CE choices apply to. The CPS ASEC's
+ * thresholds for 2018 and 2019 follow BLS's original method (the 30th to
+ * 36th percentiles among them), so a ratio measured from BLS's current
+ * choices does not apply to them.
+ */
+export const FIRST_CE_CHOICE_YEAR = 2020;
 /** The option values spm-calculator's grid offers, by spec field. */
 export const CE_CHOICE_VALUES = {
   ce_years: ["5", "3", "1"],
@@ -226,6 +233,15 @@ export function ceChoiceRatios(refData, year, spec) {
       notice:
         "The CE choice ratios have not loaded, so povcalc cannot set " +
         "thresholds under these CE choices.",
+    };
+  }
+  if (Number(year) < FIRST_CE_CHOICE_YEAR) {
+    return {
+      notice:
+        `povcalc's ${year} thresholds follow BLS's original method, while ` +
+        "the CE choice ratios measure changes from its current method, " +
+        `which sets thresholds from ${FIRST_CE_CHOICE_YEAR}, so povcalc ` +
+        "cannot set them under these CE choices.",
     };
   }
   const years = Object.keys(data.ratios).map(Number).sort((a, b) => a - b);

@@ -123,8 +123,9 @@ def _change(ratio: float, se: float) -> str:
 def paper_table(document: dict, year: int) -> list[str]:
     """Return the paper's table rows: each one-choice change for ``year``.
 
-    Each cell shows the percent change from BLS's threshold and, in
-    parentheses, its standard error in percentage points.
+    Each cell shows the percent change from the replication's threshold
+    under BLS's current-method choices and, in parentheses, its standard
+    error in percentage points.
     """
     columns = ["renter", "owner_with_mortgage", "owner_without_mortgage"]
     columns.append("pooled")

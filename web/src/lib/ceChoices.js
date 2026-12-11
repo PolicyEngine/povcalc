@@ -148,14 +148,31 @@ export function isCeRatioDocument(doc) {
     return false;
   }
   const section = (name) => doc[name] ?? {};
-  if (!["standard_errors", "suppressed", "no_standard_error"].every((n) => isRecord(section(n)))) {
+  const sections = ["standard_errors", "suppressed", "no_standard_error"];
+  if (
+    !sections.every(
+      (n) => isRecord(section(n)) && Object.keys(section(n)).every((y) => years.includes(y)),
+    )
+  ) {
     return false;
   }
+  // A cell key names one option of each choice, in key order.
+  const isCellKey = (key) => {
+    const parts = key.split("|");
+    return (
+      parts.length === CE_CHOICE_FIELDS.length &&
+      CE_CHOICE_FIELDS.every(([field], i) => CE_CHOICE_VALUES[field].includes(parts[i]))
+    );
+  };
   for (const year of years) {
     const cells = doc.ratios[year];
     if (!isRecord(cells)) return false;
+    if (!Object.keys(cells).every(isCellKey)) return false;
     const listed = Object.keys(cells).filter((key) => Array.isArray(cells[key]));
-    const errors = section("standard_errors")[year] ?? (listed.length ? null : {});
+    // Only a ratio needs a standard error, so a year without one may omit
+    // the map.
+    const anyRatio = listed.some((key) => cells[key].some((v) => v !== null));
+    const errors = section("standard_errors")[year] ?? (anyRatio ? null : {});
     const suppressed = section("suppressed")[year] ?? {};
     const lost = section("no_standard_error")[year] ?? {};
     if (![errors, suppressed, lost].every(isRecord)) return false;
@@ -164,7 +181,7 @@ export function isCeRatioDocument(doc) {
         if (!isRecord(cell) || !isWords(cell.unavailable)) return false;
         continue;
       }
-      const se = errors[key];
+      const se = errors[key] ?? (cell.every((v) => v === null) ? cell : undefined);
       if (cell.length !== CE_RATIO_NAMES.length || !Array.isArray(se) || se.length !== cell.length) {
         return false;
       }

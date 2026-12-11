@@ -387,7 +387,12 @@ def test_unavailable_years_and_cells_raise(ratio_file):
     thresholds, meta = compute_thresholds(df, replace(unsplit, ce_years=1))
     assert meta["ce_choice_ratios"]["2"] is None
     assert (thresholds > compute_thresholds(df, unsplit)[0]).all()
-    with pytest.raises(ValueError, match="2021-2025.*2019"):
+    with pytest.raises(ValueError, match="2021-2025.*2020"):
+        compute_thresholds(df, replace(spm, ce_years=3, anchor_year=2020))
+    # 2019's thresholds follow BLS's original method, whatever the file holds.
+    with pytest.raises(
+        ValueError, match="2019 thresholds follow BLS's original"
+    ):
         compute_thresholds(df, replace(spm, ce_years=3, anchor_year=2019))
 
 
