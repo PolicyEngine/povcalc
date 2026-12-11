@@ -117,7 +117,9 @@ def convert(raw: bytes, commit: str) -> dict:
 def _change(ratio: float, se: float) -> str:
     change = (ratio - 1.0) * 100.0
     sign = "+" if change > 0.05 else "−" if change < -0.05 else ""
-    return f"{sign}{abs(change):.1f}% ({se * 100:.1f})"
+    # A positive standard error under 0.05 points would print as 0.0.
+    error = "<0.1" if 0 < se * 100 < 0.05 else f"{se * 100:.1f}"
+    return f"{sign}{abs(change):.1f}% ({error})"
 
 
 def paper_table(document: dict, year: int) -> list[str]:

@@ -798,6 +798,14 @@ def test_paper_section_goes_live_with_the_app():
     assert "PLACEHOLDER" not in qmd
 
 
+def test_paper_table_never_prints_a_positive_standard_error_as_zero():
+    change = _importer()._change
+    assert change(0.985, 0.0003) == "−1.5% (<0.1)"
+    assert change(1.0004, 0.0004) == "0.0% (<0.1)"
+    assert change(1.0, 0.0) == "0.0% (0.0)"
+    assert change(1.019, 0.005) == "+1.9% (0.5)"
+
+
 def test_paper_table_matches_the_ratio_file():
     data = json.loads(DATA.read_text())
     rows = _importer().paper_table(data, 2025)
