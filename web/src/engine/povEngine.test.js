@@ -8,6 +8,7 @@ import {
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   evaluateBundle,
+  exportRefusalNotice,
   generatePythonSnippetFromSpec,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
@@ -293,7 +294,8 @@ test("Python export lists the tax and transfer overlays separately", () => {
 });
 
 test("Python export refuses years the overlay cache cannot supply", () => {
-  // App.jsx shows overlayCoverageNotice in place of the code for these years.
+  // App.jsx shows this notice, through exportRefusalNotice, in place of the
+  // code for these years.
   const base = defaultSpecForPreset("spm", REF);
   const transfers = { ...base, transfer_source: "policyengine" };
   const taxes = { ...base, tax_model: "policyengine" };
@@ -302,6 +304,12 @@ test("Python export refuses years the overlay cache cannot supply", () => {
     [taxes, [2021, 2022, 2023, 2024, 2025], /tax overlays cover 2021–2025/],
   ]) {
     for (const year of REF.reference_years) {
+      // BLS's CE choices add no notice of their own.
+      assert.equal(
+        exportRefusalNotice(spec, year, REF),
+        overlayCoverageNotice(spec, year),
+        String(year),
+      );
       if (years.includes(year)) {
         assert.equal(overlayCoverageNotice(spec, year), null, String(year));
         assert.doesNotThrow(

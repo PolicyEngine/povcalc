@@ -244,10 +244,11 @@ def ce_choice_options() -> Dict[str, Tuple[str, ...]]:
     }
 
 
-#: The first threshold year the CE choices apply to. The CPS ASEC's
-#: thresholds for 2018 and 2019 follow BLS's original method (the 30th to
-#: 36th percentiles among them), so a ratio measured from BLS's current
-#: choices does not apply to them.
+#: The first threshold year the CE choices apply to, under every basket:
+#: the first year whose published CPS ASEC thresholds follow BLS's current
+#: choices. The 2018 and 2019 thresholds Census applied in the CPS ASEC
+#: follow BLS's original method (the 30th to 36th percentiles among its
+#: differences).
 FIRST_CE_CHOICE_YEAR = 2020
 
 
@@ -263,17 +264,18 @@ def lookup_ce_choice_ratios(
     """
     if year < FIRST_CE_CHOICE_YEAR:
         raise ValueError(
-            f"povcalc's {year} thresholds follow BLS's original method, "
-            "while the CE choice ratios measure changes from its current "
-            f"method, which sets thresholds from {FIRST_CE_CHOICE_YEAR}."
+            "CE choices apply to threshold years from "
+            f"{FIRST_CE_CHOICE_YEAR}, the first year whose published CPS "
+            "ASEC thresholds follow BLS's current choices, so povcalc "
+            f"cannot set {year} thresholds under these CE choices."
         )
     data = load_ce_choice_ratios()
     years = data["ratios"]
     if str(year) not in years:
-        first, last = min(years, key=int), max(years, key=int)
         raise ValueError(
-            f"CE threshold choices cover threshold years {first}-{last}; "
-            f"they have no ratios for {year}."
+            "The CE choice ratio file has no ratios for threshold year "
+            f"{year}, so povcalc cannot set thresholds under these CE "
+            "choices."
         )
     cell = years[str(year)].get(key)
     if cell is None:

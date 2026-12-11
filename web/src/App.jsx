@@ -4,13 +4,13 @@ import {
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   evaluateBundle,
+  exportRefusalNotice,
   fetchGzipJson,
   fplIncomeLimitOptions,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
   normalizeCeChoices,
   normalizeEquivalenceScale,
-  overlayCoverageNotice,
   requiresCohabitingUnit,
   snapGrossIncomeLimit,
 } from "./engine/povEngine.js";
@@ -615,8 +615,10 @@ export default function App() {
     return () => obs.disconnect();
   }, [tab, Boolean(liveResult)]);
 
-  // Neither export can run for a year the overlay cache cannot supply.
-  const exportNotice = spec ? overlayCoverageNotice(spec, year, dataset) : null;
+  // Neither export can run for a year the overlay cache cannot supply, or
+  // under CE choices the engines refuse for the thresholds' base year.
+  const exportNotice =
+    spec && refData ? exportRefusalNotice(spec, year, refData, dataset) : null;
   const codeText = useMemo(() => {
     if (!spec || !refData) return "";
     if (exportNotice) return null;
@@ -1017,6 +1019,7 @@ export default function App() {
                   <WizardSummary
                     dataset={dataset}
                     spec={spec}
+                    baseYear={spec.anchor_year ?? year}
                     activePreset={activePreset}
                     variantSelect={variantSelect}
                     variantPresets={availableVariantPresets}

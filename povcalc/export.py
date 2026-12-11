@@ -11,7 +11,11 @@ import numpy as np
 import pandas as pd
 
 from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
-from .engine import _align_and_sum_overlay, load_cached_overlays
+from .engine import (
+    _align_and_sum_overlay,
+    ce_choice_ratios,
+    load_cached_overlays,
+)
 from .household import HOUSEHOLD_MEMBERSHIP_COLUMNS, household_membership
 from .reference import (
     CE_OTHER_NEEDS_MULTIPLIER,
@@ -55,8 +59,25 @@ def build_web_reference() -> dict:
     }
 
 
+def _check_ce_choices(spec: PovertyMeasure, reference_year: int) -> None:
+    """Raise ``ValueError`` when the engines refuse ``spec``'s CE choices.
+
+    The ratios scale the thresholds' base year: the anchor year, or the
+    reference year unanchored, as in ``compute_thresholds``. Code exported
+    for a year or cell without them would raise when run.
+    """
+    base_year = (
+        reference_year if spec.anchor_year is None else spec.anchor_year
+    )
+    ce_choice_ratios(base_year, spec)
+
+
 def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
-    """Return a reproducible Python snippet for ``spec``."""
+    """Return a reproducible Python snippet for ``spec``.
+
+    Raises ``ValueError`` for CE choices the engines refuse.
+    """
+    _check_ce_choices(spec, reference_year)
     return (
         f"from povcalc import PovertyMeasure, evaluate_measure, "
         f"load_asec_microdata, verify_microdata_identities\n\n"
@@ -76,6 +97,7 @@ def generate_stata_do(
         raise ValueError("Stata export does not support household units.")
     if reference_year not in ASEC_RELEASES:
         raise ValueError(f"Unsupported reference year {reference_year}.")
+    _check_ce_choices(spec, reference_year)
     sy = int(ASEC_RELEASES[reference_year]["survey_year"])
     yy = f"{sy % 100:02d}"
 

@@ -11,6 +11,7 @@ import {
   ceChoiceRatios,
   defaultSpecForPreset,
   evaluateBundle,
+  exportRefusalNotice,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
   normalizeCeChoices,
@@ -86,9 +87,10 @@ test("CE choices without ratios leave the year unavailable", () => {
   const anchored = { ...spec, anchor_year: 2021 };
   const outside = evaluateBundle(bundle, only2025, anchored);
   assert.equal(outside.ce_choices_available, false);
-  assert.match(
+  assert.equal(
     unavailableModelNotice(outside, anchored, 2025),
-    /cover threshold years 2025–2025, so povcalc cannot set 2021/,
+    "The CE choice ratio file has no ratios for threshold year 2021, so " +
+      "povcalc cannot set thresholds under these CE choices.",
   );
 
   const reasons = structuredClone(refData);
@@ -228,15 +230,69 @@ test("the Python export writes string fields as Python literals", () => {
 
 test("exports carry or flag CE choices", () => {
   const spec = { ...spm, ce_years: 3, ce_band: "40_60" };
-  const python = generatePythonSnippetFromSpec(spec, null, 2025, refData);
+  // The exports check the cell, so the file needs this one.
+  const data = structuredClone(refData);
+  data.ce_choice_ratios.ratios["2025"][ceChoiceKey(spec)] = [1, 1, 1, 1];
+  const python = generatePythonSnippetFromSpec(spec, null, 2025, data);
   assert.match(python, /ce_years=3,/);
   assert.match(python, /ce_band="40_60",/);
-  const native = generateStataSnippetFromSpec(spec, null, 2025, refData);
+  const native = generateStataSnippetFromSpec(spec, null, 2025, data);
   assert.match(native, /CE threshold choices 3\|1\|fcsuti\|with_children\|40_60/);
   const bridge = generateStataSnippetFromSpec(
-    spec, null, 2025, refData, "cps", "bridge",
+    spec, null, 2025, data, "cps", "bridge",
   );
   assert.match(bridge, /ce_band="40_60",/);
+});
+
+test("exports refuse the CE choices the engine refuses, by base year", () => {
+  const three = { ...spm, ce_years: 3 };
+  const noLag = { ...spm, ce_lag: 0 };
+  const data = structuredClone(refData);
+  data.ce_choice_ratios.ratios["2025"][ceChoiceKey(noLag)] = {
+    unavailable:
+      "window 2021Q2-2026Q1 lies outside the cached CE files (2014Q2-2025Q1)",
+  };
+  // [spec, reference year, dataset, the thresholds' base year]
+  for (const [spec, year, dataset, base] of [
+    [three, 2019, "cps", 2019],
+    [{ ...three, anchor_year: 2019 }, 2025, "cps", 2019],
+    [{ ...three, anchor_year: 2019 }, 2025, "microcosm", 2019],
+    [noLag, 2025, "cps", 2025],
+    // A suppressed tenure ratio.
+    [{ ...spm, ce_years: 1 }, 2025, "cps", 2025],
+  ]) {
+    const { notice } = ceChoiceRatios(data, base, spec);
+    const label = `${ceChoiceKey(spec)} ${dataset} ${year}`;
+    assert.ok(notice, label);
+    assert.equal(exportRefusalNotice(spec, year, data, dataset), notice, label);
+    assert.throws(
+      () => generatePythonSnippetFromSpec(spec, null, year, data, dataset),
+      { message: notice },
+      label,
+    );
+    for (const mode of ["native", "bridge"]) {
+      assert.throws(
+        () => generateStataSnippetFromSpec(spec, null, year, data, dataset, mode),
+        { message: notice },
+        label,
+      );
+    }
+  }
+  // A base the file covers applies them to an older reference year.
+  const based = { ...three, anchor_year: 2021 };
+  assert.equal(exportRefusalNotice(based, 2019, data), null);
+  assert.match(
+    generatePythonSnippetFromSpec(based, null, 2019, data),
+    /ce_years=3,/,
+  );
+  // BLS's choices export for 2019 without the ratio file.
+  const { ce_choice_ratios: _, ...withoutRatios } = refData;
+  const anchored = { ...spm, anchor_year: 2019 };
+  assert.equal(exportRefusalNotice(anchored, 2025, withoutRatios), null);
+  assert.match(
+    generatePythonSnippetFromSpec(spm, "spm", 2019, withoutRatios),
+    /PovertyMeasure\.from_preset\("spm"\)/,
+  );
 });
 
 test("a cell a replicate weight emptied says why in readers' words", () => {
@@ -393,15 +449,34 @@ test("isCeRatioDocument refuses a file that would crash or mislead the page", ()
   }
 });
 
-test("CE choices refuse 2019, whose thresholds follow BLS's original method", () => {
+test("CE choices refuse base years before 2020 under every basket", () => {
+  const refusal = (year) =>
+    "CE choices apply to threshold years from 2020, the first year whose " +
+    "published CPS ASEC thresholds follow BLS's current choices, so povcalc " +
+    `cannot set ${year} thresholds under these CE choices.`;
   const spec = { ...spm, ce_band: "40_60", anchor_year: 2019 };
   const notice = ceChoiceRatios(refData, 2019, spec).notice;
-  assert.match(notice, /^povcalc's 2019 thresholds follow BLS's original method/);
+  assert.equal(notice, refusal(2019));
   assert.equal(ceChoiceSummary(refData, 2019, spec), notice);
   // Unanchored, the reference year decides.
-  assert.match(
-    ceChoiceRatios(refData, 2019, { ...spm, ce_band: "40_60" }).notice,
-    /2019 thresholds follow BLS's original method/,
-  );
+  const unanchored = { ...spm, ce_band: "40_60" };
+  assert.equal(ceChoiceRatios(refData, 2019, unanchored).notice, refusal(2019));
+  assert.equal(ceChoiceRatios(refData, 2018, unanchored).notice, refusal(2018));
+  // The harmonized basket builds 2019 from BLS's revised components, so the
+  // notice states the rule, not a method for povcalc's 2019 thresholds.
+  const harmonized = { ...unanchored, harmonize_ce_methodology: true };
+  assert.equal(ceChoiceRatios(refData, 2019, harmonized).notice, refusal(2019));
   assert.equal(ceChoiceRatios(refData, 2019, spm), null);
+});
+
+test("a year the ratio file lacks is named, inside or past its span", () => {
+  // The fixture's file holds 2021 and 2025, so 2023 sits inside its span.
+  const spec = { ...spm, ce_band: "40_60" };
+  for (const year of [2023, 2026]) {
+    assert.equal(
+      ceChoiceRatios(refData, year, spec).notice,
+      `The CE choice ratio file has no ratios for threshold year ${year}, ` +
+        "so povcalc cannot set thresholds under these CE choices.",
+    );
+  }
 });

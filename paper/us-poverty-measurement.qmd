@@ -346,11 +346,13 @@ BLS's choices brings spending forward with the replication's composite of
 CPI-U components, which stands in for BLS's posted FCSUti index; the CPI-U
 alternative uses all-items CPI-U. `povcalc` multiplies the
 threshold a measure would otherwise use for the base year by that ratio
-before adding any health insurance need: under BLS's basket, BLS's
-thresholds as Census applied them in the CPS ASEC (on Microcosm, each
-unit's threshold as PolicyEngine calculates it), pooled across tenure
-groups when the tenure split is off; under a harmonized or toggled basket,
-that basket's own threshold. BLS's choices therefore
+before adding any health insurance need. Under BLS's basket the scaled
+threshold starts from BLS's thresholds as Census applied them in the CPS
+ASEC, pooled across tenure groups when the tenure split is off, except on
+Microcosm's SPM units with the ACS rent index or no geographic adjustment,
+where it starts from each unit's threshold as PolicyEngine calculates it.
+Under a harmonized or toggled basket it is that basket's own threshold.
+BLS's choices therefore
 leave every measure's thresholds as they were, and the basket toggles,
 geographic adjustment, equivalence scale, and anchoring apply as before. Because the ratio scales
 the whole threshold, the geographic adjustment keeps the selected basket's
@@ -369,10 +371,11 @@ pooled ratio rests on the range alone, or on every group when each group
 takes its own range, so a combination too thin for tenure-specific
 thresholds can still set a pooled one. A combination is unavailable when
 the cached CE files (2014Q2 to 2025Q1) do not cover its window or when
-none of its ratios survives. The choices apply to threshold years and
-base years from 2020: the CPS ASEC's 2018 and 2019 thresholds follow BLS's
-original method, which used the 30th to 36th percentiles, so a ratio
-measured from BLS's current choices does not apply to them. @tbl-ce-choices gives the 2025 change from changing
+none of its ratios survives. The 2018 and 2019 thresholds Census applied
+in the CPS ASEC follow BLS's original method, which used the 30th to 36th
+percentiles. The choices apply, under every basket, to threshold years and
+base years from 2020, the first year whose published CPS ASEC thresholds
+follow BLS's current choices. @tbl-ce-choices gives the 2025 change from changing
 one choice at a time.
 
 CE_TABLE_PLACEHOLDER

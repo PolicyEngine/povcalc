@@ -331,6 +331,8 @@ def test_default_choices_never_read_the_ratio_file(monkeypatch):
         thresholds, meta = compute_thresholds(df, spec)
         assert "ce_choices" not in meta
         assert np.isfinite(thresholds).all()
+        # Nor do the exports, even for 2019.
+        assert "evaluate_measure" in generate_python_snippet(spec, 2019)
 
 
 @pytest.mark.parametrize("case", _basket_specs())
@@ -387,13 +389,25 @@ def test_unavailable_years_and_cells_raise(ratio_file):
     thresholds, meta = compute_thresholds(df, replace(unsplit, ce_years=1))
     assert meta["ce_choice_ratios"]["2"] is None
     assert (thresholds > compute_thresholds(df, unsplit)[0]).all()
-    with pytest.raises(ValueError, match="2021-2025.*2020"):
-        compute_thresholds(df, replace(spm, ce_years=3, anchor_year=2020))
-    # 2019's thresholds follow BLS's original method, whatever the file holds.
-    with pytest.raises(
-        ValueError, match="2019 thresholds follow BLS's original"
-    ):
-        compute_thresholds(df, replace(spm, ce_years=3, anchor_year=2019))
+    # The file holds 2021 and 2025, so 2020 falls before its span and 2023
+    # inside it; the message names the missing year either way.
+    for year in (2020, 2023):
+        with pytest.raises(
+            ValueError, match=f"no ratios for threshold year {year},"
+        ):
+            compute_thresholds(df, replace(spm, ce_years=3, anchor_year=year))
+    # CE choices start in 2020 whatever the file or the basket holds; the
+    # harmonized basket builds 2019 from BLS's revised components.
+    refusal = re.escape(
+        "CE choices apply to threshold years from 2020, the first year "
+        "whose published CPS ASEC thresholds follow BLS's current choices, "
+        "so povcalc cannot set 2019 thresholds under these CE choices."
+    )
+    for preset in ("spm", "spm_consistent_2026"):
+        with pytest.raises(ValueError, match=refusal):
+            compute_thresholds(
+                df, replace(PRESETS[preset], ce_years=3, anchor_year=2019)
+            )
 
 
 def test_specs_reject_choices_povcalc_cannot_honor(ratio_file):
@@ -440,12 +454,43 @@ def test_microcosm_applies_the_ratios(ratio_file):
 
 
 def test_exports_carry_or_flag_the_choices(ratio_file):
-    ratio_file(SYNTHETIC)
+    # The exports check the cell, so the file needs this one.
+    both = "3|1|fcsuti|with_children|40_60|pooled_band"
+    ratio_file({**SYNTHETIC, both: SYNTHETIC[BAND]})
     spec = replace(PRESETS["spm"], ce_years=3, ce_band="40_60")
     snippet = generate_python_snippet(spec, 2025)
     assert "ce_years=3" in snippet and "ce_band='40_60'" in snippet
     native = generate_stata_do(spec, 2025)
     assert "CE threshold choices 3|1|fcsuti|with_children|40_60" in native
+
+
+def test_exports_refuse_the_choices_the_engines_refuse(ratio_file):
+    window = "the cached CE files do not cover its window"
+    ratio_file({**SYNTHETIC, BAND: {"unavailable": window}})
+    spm = PRESETS["spm"]
+    three = replace(spm, ce_years=3)
+    # The thresholds' base year decides, as in compute_thresholds: the
+    # reference year unanchored, or the anchor year. The file holds 2019
+    # cells, but the choices apply from 2020.
+    for spec, year, base_year in (
+        (three, 2019, 2019),
+        (replace(three, anchor_year=2019), 2025, 2019),
+        (replace(spm, ce_band="40_60"), 2025, 2025),
+        (replace(spm, ce_years=1), 2025, 2025),
+    ):
+        with pytest.raises(ValueError) as refused:
+            engine.ce_choice_ratios(base_year, spec)
+        reason = re.escape(str(refused.value))
+        with pytest.raises(ValueError, match=reason):
+            generate_python_snippet(spec, year)
+        for mode in ("native", "python_bridge"):
+            with pytest.raises(ValueError, match=reason):
+                generate_stata_do(spec, year, mode=mode)
+    # A 2020 base applies them to an older reference year.
+    based = replace(three, anchor_year=2020)
+    assert "ce_years=3" in generate_python_snippet(based, 2019)
+    bridge = generate_stata_do(based, 2019, mode="python_bridge")
+    assert "ce_years=3" in bridge
 
 
 # Python and browser parity.

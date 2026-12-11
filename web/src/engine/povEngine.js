@@ -119,10 +119,11 @@ export const CE_CHOICE_DEFAULTS = {
   ce_tenure: "pooled_band",
 };
 /**
- * The first threshold year the CE choices apply to. The CPS ASEC's
- * thresholds for 2018 and 2019 follow BLS's original method (the 30th to
- * 36th percentiles among them), so a ratio measured from BLS's current
- * choices does not apply to them.
+ * The first threshold year the CE choices apply to, under every basket:
+ * the first year whose published CPS ASEC thresholds follow BLS's current
+ * choices. The 2018 and 2019 thresholds Census applied in the CPS ASEC
+ * follow BLS's original method (the 30th to 36th percentiles among its
+ * differences).
  */
 export const FIRST_CE_CHOICE_YEAR = 2020;
 /** The option values spm-calculator's grid offers, by spec field. */
@@ -238,20 +239,18 @@ export function ceChoiceRatios(refData, year, spec) {
   if (Number(year) < FIRST_CE_CHOICE_YEAR) {
     return {
       notice:
-        `povcalc's ${year} thresholds follow BLS's original method, while ` +
-        "the CE choice ratios measure changes from its current method, " +
-        `which sets thresholds from ${FIRST_CE_CHOICE_YEAR}, so povcalc ` +
-        "cannot set them under these CE choices.",
+        `CE choices apply to threshold years from ${FIRST_CE_CHOICE_YEAR}, ` +
+        "the first year whose published CPS ASEC thresholds follow BLS's " +
+        `current choices, so povcalc cannot set ${year} thresholds under ` +
+        "these CE choices.",
     };
   }
-  const years = Object.keys(data.ratios).map(Number).sort((a, b) => a - b);
   const cells = data.ratios[String(year)];
   if (!cells) {
     return {
       notice:
-        `The CE choice ratios cover threshold years ${years[0]}–` +
-        `${years.at(-1)}, so povcalc cannot set ${year} thresholds under ` +
-        "these CE choices.",
+        `The CE choice ratio file has no ratios for threshold year ${year}, ` +
+        "so povcalc cannot set thresholds under these CE choices.",
     };
   }
   const cell = cells[ceChoiceKey(spec)];
@@ -1245,6 +1244,20 @@ export function overlayCoverageNotice(spec, year, dataset = "cps") {
   return null;
 }
 
+/**
+ * Say why no export can reproduce ``spec`` for reference ``year``: an
+ * overlay povcalc cannot load, or CE choices the engines refuse for the
+ * thresholds' base year (the anchor year, or ``year`` unanchored). Null
+ * when the exported code can run.
+ */
+export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
+  return (
+    overlayCoverageNotice(spec, year, dataset) ??
+    ceChoiceRatios(refData, spec.anchor_year || year, spec)?.notice ??
+    null
+  );
+}
+
 export function generatePythonSnippetFromSpec(
   spec,
   activePreset,
@@ -1252,6 +1265,9 @@ export function generatePythonSnippetFromSpec(
   refData,
   dataset = "cps",
 ) {
+  // Code for a scenario the engines refuse would raise when run.
+  const refusal = exportRefusalNotice(spec, year, refData, dataset);
+  if (refusal) throw new Error(refusal);
   const baseName = activePreset || "spm";
   const baseDef = defaultSpecForPreset(baseName, refData);
   const effectiveSpec =
@@ -1288,8 +1304,6 @@ from povcalc import PovertyMeasure, evaluate_microcosm_measure
 spec = ${body}
 print(evaluate_microcosm_measure(${year}, spec))`;
   }
-  const coverage = overlayCoverageNotice(spec, year, dataset);
-  if (coverage) throw new Error(coverage);
   // The tax and transfer overlays are separate files; list each one needed.
   const overlays = [];
   if (spec.tax_model === "taxsim") {

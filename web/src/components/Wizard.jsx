@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   CE_CHOICE_FIELDS,
+  ceChoiceRatios,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   fplIncomeLimitOptions,
@@ -337,22 +338,28 @@ export function parseScenarioQuery(
       notice: [anchorNotice, ce.notice].filter(Boolean).join(" ") || null,
     };
   };
+  // A named link opens as its preset or variant and, apart from the
+  // notices above, ignores the link's other fields. CE choices make the
+  // spec the preset's or variant's no longer, so such a link opens, and
+  // links, as a custom measure instead: the loop below applies the link's
+  // base year and other fields to the preset's or variant's spec, as it
+  // does for a link that names neither.
   if (!household && (validVariant || validPreset)) {
     const ce = withCe(base);
-    // CE choices make the spec the preset's or variant's no longer, so the
-    // page shows it, and links it, as a custom measure.
-    return {
-      tab,
-      breakdown,
-      decompMode,
-      dataset,
-      year,
-      activePreset: validVariant || ce.moved ? null : preset,
-      variantSelect: validVariant && !ce.moved ? variant : "",
-      spec: normalizeEquivalenceScale(ce.spec),
-      fromUrl: true,
-      notice: ce.notice,
-    };
+    if (!ce.moved) {
+      return {
+        tab,
+        breakdown,
+        decompMode,
+        dataset,
+        year,
+        activePreset: validVariant ? null : preset,
+        variantSelect: validVariant ? variant : "",
+        spec: normalizeEquivalenceScale(ce.spec),
+        fromUrl: true,
+        notice: ce.notice,
+      };
+    }
   }
 
   const next = { ...base };
@@ -1437,6 +1444,7 @@ export function Wizard({
 export function WizardSummary({
   dataset = "cps",
   spec,
+  baseYear,
   activePreset,
   variantSelect,
   variantPresets,
@@ -1481,6 +1489,13 @@ export function WizardSummary({
     refData?.inflation_indices?.[spec.inflation_index]?.label ||
     spec.inflation_index;
   const scale = effectiveEquivalenceScale(spec);
+  // CE choices stay selected when the thresholds' base year (the anchor
+  // year, or the reference year unanchored) or their cell refuses them, so
+  // the summary says why beside them, as the results do.
+  const ceNotice =
+    refData && baseYear != null
+      ? ceChoiceRatios(refData, baseYear, spec)?.notice
+      : null;
 
   return (
     <div className="wiz-summary">
@@ -1653,6 +1668,7 @@ export function WizardSummary({
                 </strong>
               </div>
             )}
+          {ceNotice && <p className="wiz-note">{ceNotice}</p>}
           <div className="wiz-summary-row">
             <span>Geography</span>
             <strong>

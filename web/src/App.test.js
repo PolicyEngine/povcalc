@@ -12,7 +12,11 @@ import { gzipSync } from "node:zlib";
 
 import { build } from "esbuild";
 
-import { defaultSpecForPreset, evaluateBundle } from "./engine/povEngine.js";
+import {
+  ceChoiceRatios,
+  defaultSpecForPreset,
+  evaluateBundle,
+} from "./engine/povEngine.js";
 
 const data = (name) =>
   readFileSync(new URL(`../public/data/${name}`, import.meta.url), "utf8");
@@ -430,6 +434,102 @@ test("with the CE option live, a link's CE choices load the ratios and apply", a
   );
   const [notice] = find(hero, (n) => n.props?.role === "status" && /CE choices/.test(text(n)));
   assert.match(text(notice), /no 2025 threshold: .*outside the cached CE files/);
+  page.unmount();
+});
+
+test("with the CE option live, a named link's CE choices keep its base year", async () => {
+  // CE choices make the SPM preset a custom measure, so the page keeps the
+  // link's 2019 base year and refuses the choices there instead of showing
+  // an unanchored rate.
+  const { page, until } = open(
+    "?preset=spm&anchor_year=2019&ce_years=3",
+    () => fixture.bundle,
+    live,
+  );
+  await until(loaded, "the page");
+  await until(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (
+      !params.has("preset") &&
+      params.get("anchor_year") === "2019" &&
+      params.get("ce_years") === "3"
+    );
+  }, "the rewritten link");
+  const reference = JSON.parse(DATA["reference.json"]);
+  const refusal = evaluateBundle(
+    fixture.bundle,
+    { ...reference, ce_choice_ratios: CE_RATIOS },
+    { ...defaultSpecForPreset("spm", reference), ce_years: 3, anchor_year: 2019 },
+  ).ce_choices_notice;
+  assert.match(refusal, /\b2019\b/);
+  const refusals = (t) =>
+    find(t, (n) => n.props?.role === "status" && text(n).includes(refusal));
+  await until((t) => refusals(t).length > 0, "the 2019 refusal");
+  assert.equal(ceLinkNotices(page.tree).length, 0);
+  page.unmount();
+});
+
+test("with the CE option live, a 2019 base's refusal shows in the summary and the exports", async () => {
+  const reference = JSON.parse(DATA["reference.json"]);
+  const { notice } = ceChoiceRatios(
+    { ...reference, ce_choice_ratios: CE_RATIOS },
+    2019,
+    { ...defaultSpecForPreset("spm", reference), ce_years: 3 },
+  );
+  assert.ok(notice);
+  const { page, until } = open(
+    "?anchor_year=2019&ce_years=3",
+    () => fixture.bundle,
+    live,
+  );
+  let tree = await until(loaded, "the page");
+  // The guided summary keeps the choices and says why they do not apply.
+  const [summary] = find(
+    tree,
+    (n) => typeof n.type === "function" && n.type.name === "WizardSummary",
+  );
+  assert.equal(summary.props.baseYear, 2019);
+  const shown = summary.type(summary.props);
+  assert.equal(
+    find(shown, (n) => n.type === "span" && text(n) === "CE choices").length,
+    1,
+  );
+  const notes = (props) =>
+    find(summary.type(props), (n) => n.props?.className === "wiz-note").map(text);
+  assert.deepEqual(notes(summary.props), [notice]);
+  // A base year the ratios cover, or BLS's choices, need no notice.
+  assert.deepEqual(notes({ ...summary.props, baseYear: 2025 }), []);
+  assert.deepEqual(
+    notes({ ...summary.props, spec: { ...summary.props.spec, ce_years: 5 } }),
+    [],
+  );
+  // The drawer shows the same notice in place of code for each export.
+  const drawer = (t) => find(t, (n) => n.props?.className === "drawer")[0];
+  const active = (t, label) =>
+    buttons(drawer(t), new RegExp(`^${label}$`)).some(
+      (b) => b.props.className === "active",
+    );
+  const refused = (t) =>
+    find(drawer(t), (n) => n.type === "pre").length === 0 &&
+    find(drawer(t), (n) => n.props?.className === "wiz-note")
+      .map(text)
+      .join("") === notice &&
+    buttons(drawer(t), /^Copy$/)[0]?.props.disabled === true;
+  buttons(tree, /^Export Python \/ Stata code/)[0].props.onClick();
+  tree = await until(
+    (t) => active(t, "Python") && refused(t),
+    "the Python refusal",
+  );
+  buttons(drawer(tree), /^Stata$/)[0].props.onClick();
+  tree = await until(
+    (t) => active(t, "Stata") && refused(t),
+    "the native Stata refusal",
+  );
+  buttons(drawer(tree), /^Python bridge$/)[0].props.onClick();
+  await until(
+    (t) => active(t, "Python bridge") && refused(t),
+    "the bridge refusal",
+  );
   page.unmount();
 });
 

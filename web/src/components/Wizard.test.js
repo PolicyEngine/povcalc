@@ -465,6 +465,101 @@ test("a named link with CE choices opens as a custom measure", () => {
   assert.equal(same.notice, null);
 });
 
+test("a named link's CE choices keep the link's base year and fields", () => {
+  // CE choices turn the SPM preset into a custom measure, so the link reads
+  // as it would without preset=spm: the 2019 base year stays, and the
+  // engine refuses choices measured from BLS's current method there.
+  const named = parseCe("?preset=spm&anchor_year=2019&ce_years=3");
+  assert.deepEqual(named, parseCe("?anchor_year=2019&ce_years=3"));
+  assert.equal(named.spec.anchor_year, 2019);
+  assert.equal(named.spec.ce_years, 3);
+  assert.equal(named.activePreset, null);
+  assert.equal(named.notice, null);
+  const link = new URLSearchParams(
+    buildScenarioQuery(named.spec, named.activePreset, named.variantSelect, 2025, ceRef),
+  );
+  assert.equal(link.get("anchor_year"), "2019");
+  assert.equal(link.get("ce_years"), "3");
+  const refused = evaluateBundle(fixture.bundle, ceRef, named.spec);
+  assert.equal(refused.ce_choices_available, false);
+  assert.match(refused.ce_choices_notice, /\b2019\b/);
+  assert.match(refused.ce_choices_notice, /\b2020\b/);
+
+  // A 2021 base year stays too, and the choices apply to it.
+  for (const name of [
+    "preset=spm",
+    "variant=spm_no_geoadj",
+    "variant=spm_anchored_2019_cpi_u",
+  ]) {
+    const query = `?${name}&anchor_year=2021&ce_years=3`;
+    const parsed = parseCe(query);
+    assert.equal(parsed.spec.anchor_year, 2021, query);
+    assert.equal(parsed.spec.ce_years, 3, query);
+    assert.equal(parsed.activePreset, null, query);
+    assert.equal(parsed.variantSelect, "", query);
+    assert.equal(parsed.notice, null, query);
+    const result = evaluateBundle(fixture.bundle, ceRef, parsed.spec);
+    assert.notEqual(result.ce_choices_available, false, query);
+    assert.ok(Number.isFinite(result.all_pct), query);
+  }
+  assert.deepEqual(
+    parseCe("?preset=spm&anchor_year=2021&ce_years=3"),
+    parseCe("?anchor_year=2021&ce_years=3"),
+  );
+
+  // An anchored variant keeps its own 2019 base year, which "null" does not
+  // clear, so the engine refuses the choices there.
+  for (const extra of ["", "&anchor_year=null"]) {
+    const query = `?variant=spm_anchored_2019_cpi_u${extra}&ce_years=3`;
+    const parsed = parseCe(query);
+    assert.equal(parsed.spec.anchor_year, 2019, query);
+    assert.equal(
+      evaluateBundle(fixture.bundle, ceRef, parsed.spec).ce_choices_available,
+      false,
+      query,
+    );
+  }
+
+  // The link's other fields apply as they would without the preset, and an
+  // unsupported base year leaves the preset's and says so.
+  const fields = parseCe("?preset=spm&ce_years=3&include_snap=false");
+  assert.deepEqual(fields, parseCe("?ce_years=3&include_snap=false"));
+  assert.equal(fields.spec.include_snap, false);
+  const unsupported = parseCe("?preset=spm&anchor_year=2026&ce_years=3");
+  assert.equal(unsupported.spec.anchor_year, null);
+  assert.equal(unsupported.spec.ce_years, 3);
+  assert.match(unsupported.notice, ANCHOR_NOTICE);
+});
+
+test("a named link ignores its base year unless CE choices change the measure", () => {
+  // As before CE choices, a preset or variant link opens as that preset or
+  // variant whatever base year it names, with the CE option off or live.
+  for (const [name] of NAMED_LINKS) {
+    for (const parse of [parseLink, (query) => parseCe(query)]) {
+      const plain = parse(`?${name}`);
+      for (const raw of ["2019", "2021", "null"]) {
+        const query = `?${name}&anchor_year=${raw}`;
+        assert.deepEqual(parse(query), plain, query);
+      }
+    }
+  }
+  const spm = parseCe("?preset=spm&anchor_year=2019");
+  assert.equal(spm.activePreset, "spm");
+  assert.deepEqual(spm.spec, CE_SPM);
+  assert.equal(spm.notice, null);
+  // So does a link whose CE choices leave the measure at BLS's.
+  for (const [query, live, preset] of [
+    ["?preset=spm&anchor_year=2019&ce_years=5", true, "spm"],
+    ["?preset=spm&anchor_year=2019&ce_years=3", false, "spm"],
+    ["?preset=opm&anchor_year=2019&ce_band=40_60", true, "opm"],
+  ]) {
+    const parsed = parseCe(query, live);
+    assert.deepEqual(parsed, parseCe(query.replace("&anchor_year=2019", ""), live), query);
+    assert.equal(parsed.activePreset, preset, query);
+    assert.notEqual(parsed.spec.anchor_year, 2019, query);
+  }
+});
+
 test("a link's CE choices a measure cannot honor open with BLS's and say so", () => {
   const cases = [
     // [query, live, ratio file, dropped, notice]
