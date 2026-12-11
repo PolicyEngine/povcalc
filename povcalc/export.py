@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from dataclasses import fields
 from pathlib import Path
 from typing import Dict, Mapping, Optional
 
@@ -11,9 +12,14 @@ import numpy as np
 import pandas as pd
 
 from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
-from .engine import _align_and_sum_overlay, load_cached_overlays
+from .engine import (
+    _align_and_sum_overlay,
+    ce_choice_ratios,
+    load_cached_overlays,
+)
 from .household import HOUSEHOLD_MEMBERSHIP_COLUMNS, household_membership
 from .reference import (
+    CE_CHOICE_FIELDS,
     CE_OTHER_NEEDS_MULTIPLIER,
     CE_REFERENCE_SHARE,
     REFERENCE_YEARS,
@@ -55,14 +61,46 @@ def build_web_reference() -> dict:
     }
 
 
+def _check_ce_choices(spec: PovertyMeasure, reference_year: int) -> None:
+    """Raise ``ValueError`` when the engines refuse ``spec``'s CE choices.
+
+    The ratios scale the thresholds' base year: the anchor year, or the
+    reference year unanchored, as in ``compute_thresholds``. Code exported
+    for a year or cell without them would raise when run.
+    """
+    base_year = (
+        reference_year if spec.anchor_year is None else spec.anchor_year
+    )
+    ce_choice_ratios(base_year, spec)
+
+
+def _spec_literal(spec: PovertyMeasure) -> str:
+    """``repr(spec)`` without CE choice fields left at BLS's choices.
+
+    Code for BLS's choices then runs on a povcalc without CE choices too.
+    """
+    ce_fields = {name for name, _ in CE_CHOICE_FIELDS}
+    parts = [
+        f"{f.name}={getattr(spec, f.name)!r}"
+        for f in fields(spec)
+        if f.repr
+        and not (f.name in ce_fields and getattr(spec, f.name) == f.default)
+    ]
+    return f"{type(spec).__name__}({', '.join(parts)})"
+
+
 def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
-    """Return a reproducible Python snippet for ``spec``."""
+    """Return a reproducible Python snippet for ``spec``.
+
+    Raises ``ValueError`` for CE choices the engines refuse.
+    """
+    _check_ce_choices(spec, reference_year)
     return (
         f"from povcalc import PovertyMeasure, evaluate_measure, "
         f"load_asec_microdata, verify_microdata_identities\n\n"
         f"df = load_asec_microdata({reference_year})\n"
         f"assert verify_microdata_identities(df).all_core_zero\n\n"
-        f"spec = {spec!r}\n"
+        f"spec = {_spec_literal(spec)}\n"
         f"result = evaluate_measure(df, spec)\n"
         f"print(result)\n"
     )
@@ -76,6 +114,7 @@ def generate_stata_do(
         raise ValueError("Stata export does not support household units.")
     if reference_year not in ASEC_RELEASES:
         raise ValueError(f"Unsupported reference year {reference_year}.")
+    _check_ce_choices(spec, reference_year)
     sy = int(ASEC_RELEASES[reference_year]["survey_year"])
     yy = f"{sy % 100:02d}"
 
@@ -91,7 +130,7 @@ def generate_stata_do(
             f")\n"
             f"df = load_asec_microdata({reference_year})\n"
             f"assert verify_microdata_identities(df).all_core_zero\n"
-            f"spec = {spec!r}\n"
+            f"spec = {_spec_literal(spec)}\n"
             f"res = evaluate_measure(df, spec)\n"
             f"for k, v in res.items():\n"
             f"    print(f'{{k}}: {{v}}')\n"
@@ -133,6 +172,11 @@ def generate_stata_do(
             > 1e-9
         ):
             unsupported.append("custom BLS CE component shares/toggles")
+        if spec.uses_ce_choices:
+            unsupported.append(
+                f"CE threshold choices {spec.ce_choice_key} "
+                "(spm-calculator CE choice ratios)"
+            )
     if (
         spec.geographic_adjustment == "alaska_hawaii"
         and spec.threshold_structure != "administrative_guideline"

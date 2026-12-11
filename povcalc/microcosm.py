@@ -15,7 +15,12 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 
-from .engine import _is_default_bls_ce_basket
+from .engine import (
+    _ce_choice_scaled,
+    _is_default_bls_ce_basket,
+    _pooled_base,
+    ce_choice_ratios,
+)
 from .reference import (
     alaska_hawaii_factors,
     inflation_factor,
@@ -274,9 +279,15 @@ def evaluate_microcosm_measure(
     use_harmonized = spec.harmonize_ce_methodology or (
         not _is_default_bls_ce_basket(spec)
     )
+    ce_ratios = (
+        ce_choice_ratios(target_yr, spec)
+        if spec.threshold_structure == "component_basket"
+        else None
+    )
     is_exact_pe_spm = (
         spec.threshold_structure == "component_basket"
         and not use_harmonized
+        and ce_ratios is None
         and use_cohab
         and spec.geographic_adjustment == "acs_rent_index"
         and spec.housing_tenure_split
@@ -374,7 +385,15 @@ def evaluate_microcosm_measure(
             ref_base = np.empty(len(ten), dtype=np.float64)
             sh_arr = np.empty(len(ten), dtype=np.float64)
             for tc in (1, 2, 3):
-                ref_base[ten == tc] = total_by_ten[tc] * inf_fac
+                ref_base[ten == tc] = (
+                    _ce_choice_scaled(
+                        total_by_ten[tc],
+                        ce_ratios,
+                        tc,
+                        spec.housing_tenure_split,
+                    )
+                    * inf_fac
+                )
                 sh_arr[ten == tc] = h_share_by_ten[tc]
             geo_h = (
                 sh_arr * mgi + (1.0 - sh_arr)
@@ -386,15 +405,25 @@ def evaluate_microcosm_measure(
             mix = ce_yr["tenure_mix"]
             base_c = ce_bases[yr]
             base_t = ce_bases[target_yr]
-            asec_pool = sum(
-                mix[_TENURE_CODE_TO_KEY[tc]] * base_t[tc] for tc in (1, 2, 3)
+            asec_pool = _pooled_base(
+                [
+                    mix[_TENURE_CODE_TO_KEY[tc]] * base_t[tc]
+                    for tc in (1, 2, 3)
+                ],
+                ce_ratios,
             )
             ref_base = np.empty(len(ten), dtype=np.float64)
             cur_base = np.empty(len(ten), dtype=np.float64)
             for tc in (1, 2, 3):
                 val = (
-                    base_t[tc] if spec.housing_tenure_split else asec_pool
-                ) * inf_fac
+                    _ce_choice_scaled(
+                        base_t[tc] if spec.housing_tenure_split else asec_pool,
+                        ce_ratios,
+                        tc,
+                        spec.housing_tenure_split,
+                    )
+                    * inf_fac
+                )
                 ref_base[ten == tc] = val
                 cur_base[ten == tc] = base_c[tc]
             if use_cohab and spec.geographic_adjustment in (

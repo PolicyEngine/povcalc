@@ -46,6 +46,12 @@ DATA_SKIPS = {
     "povcalc/data/receipt_2021_2025.json": (
         "Model output that scripts/build_all_artifacts.py writes; over 1 MB."
     ),
+    "povcalc/data/ce_choice_ratios.json": (
+        "spm-calculator model output (CE replication threshold ratios) that "
+        "scripts/import_ce_choice_ratios.py copies from a pinned receipt; "
+        "thousands of ratios near 1.1 to 1.2 fall within the AK/HI "
+        "tolerance by chance."
+    ),
 }
 # The file types that pass the unread-file check in each tree that can hold
 # policy data: the value scan reads JSON and the code scans read Python and
@@ -79,6 +85,11 @@ HIPM = "Package C4 will migrate HIPM policy inputs."
 HIPM_PAPER = "Package C6 will rebuild the paper after the HIPM migration."
 OVERLAY = "Package C2 will replace the Social Security age split."
 COINCIDENCE = "Published poverty threshold equal to an HHS guideline amount."
+CE_TABLE = (
+    "A standard error in percentage points in the CE choices table, which "
+    "scripts/import_ce_choice_ratios.py writes from spm-calculator's "
+    "ratios; it equals a policy value by chance."
+)
 OPM_THRESHOLDS = "povcalc/data/opm_thresholds_2021_2025.json"
 SPM_THRESHOLDS = "povcalc/data/spm_base_thresholds.json"
 FPL_MEDICAID = "fpl_138pct_medicaid"
@@ -330,6 +341,13 @@ KNOWN_FAILURES = [
     ],
     ExceptionSite(
         PAPER, "Limitations and future work", 0.412, "New York's", HIPM_PAPER
+    ),
+    ExceptionSite(
+        PAPER,
+        "CE threshold choices",
+        1.3,
+        "| 45th to 55th percentile | +0.1% (0.3) | −0.1% (0.3) | +0.8% (1.3) |",
+        CE_TABLE,
     ),
     ExceptionSite(
         PAPER,

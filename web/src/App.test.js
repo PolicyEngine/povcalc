@@ -12,21 +12,39 @@ import { gzipSync } from "node:zlib";
 
 import { build } from "esbuild";
 
-import { defaultSpecForPreset, evaluateBundle } from "./engine/povEngine.js";
+import {
+  ceChoiceRatios,
+  defaultSpecForPreset,
+  evaluateBundle,
+} from "./engine/povEngine.js";
 
 const data = (name) =>
   readFileSync(new URL(`../public/data/${name}`, import.meta.url), "utf8");
-const DATA = {
-  "summary.json": data("summary.json"),
-  "reference.json": data("reference.json"),
-  "admin_benchmarks_2024.json": data("admin_benchmarks_2024.json"),
-};
 const fixture = JSON.parse(
   readFileSync(
     new URL("../../tests/fixtures/household_bundle.json", import.meta.url),
     "utf8",
   ),
 );
+// The synthetic ratio file tests/test_ce_choices.py writes, so these tests
+// do not move when spm-calculator rebuilds the real one. No lag has no 2025
+// window in the cached CE files.
+const CE_RATIOS = JSON.parse(
+  readFileSync(
+    new URL("../../tests/fixtures/ce_choices_bundle.json", import.meta.url),
+    "utf8",
+  ),
+).refData.ce_choice_ratios;
+CE_RATIOS.ratios["2025"]["5|0|fcsuti|with_children|47_53|pooled_band"] = {
+  unavailable:
+    "window 2021Q2-2026Q1 lies outside the cached CE files (2014Q2-2025Q1)",
+};
+const DATA = {
+  "summary.json": data("summary.json"),
+  "reference.json": data("reference.json"),
+  "admin_benchmarks_2024.json": data("admin_benchmarks_2024.json"),
+  "ce_choice_ratios.json": JSON.stringify(CE_RATIOS),
+};
 
 const RUNTIME = `
 let root = null;
@@ -108,7 +126,10 @@ export function mount(Component) {
 export default { createElement, Fragment, useEffect, useMemo, useRef, useState };
 `;
 
-const { App, mount } = await (async () => {
+// Compiles App.jsx with the CE threshold choices' flag set to ``ceLive``,
+// whatever the source says, so each harness tests what it names before and
+// after a release flips the flag.
+async function compile(ceLive) {
   const result = await build({
     stdin: {
       contents:
@@ -127,6 +148,18 @@ const { App, mount } = await (async () => {
     plugins: [{
       name: "stubs",
       setup(b) {
+        b.onLoad({ filter: /App\.jsx$/ }, async (a) => {
+          const source = readFileSync(a.path, "utf8");
+          const flag = /const CE_CHOICES_LIVE = (true|false);/;
+          assert.match(source, flag);
+          return {
+            loader: "jsx",
+            contents: source.replace(
+              flag,
+              `const CE_CHOICES_LIVE = ${Boolean(ceLive)};`,
+            ),
+          };
+        });
         b.onResolve({ filter: /^react$/ }, () => ({
           path: "react", namespace: "stub",
         }));
@@ -151,7 +184,11 @@ const { App, mount } = await (async () => {
   });
   const code = Buffer.from(result.outputFiles[0].text).toString("base64");
   return import(`data:text/javascript;base64,${code}`);
-})();
+}
+// Each build carries its own React stand-in, so each App mounts with its own.
+const standard = await compile(false);
+const { App, mount } = standard;
+const live = await compile(true);
 
 function text(node) {
   if (node == null || typeof node === "boolean") return "";
@@ -175,7 +212,7 @@ const buttons = (node, label) =>
 
 // Opens App at ``search``. ``bundle(year, attempt)`` answers each microdata
 // request: a JSON bundle to serve gzipped, or null for an HTTP 500.
-function open(search, bundle = () => null) {
+function open(search, bundle = () => null, harness = standard) {
   const requests = [];
   globalThis.fetch = async (url) => {
     const path = String(url).split("?")[0];
@@ -203,7 +240,7 @@ function open(search, bundle = () => null) {
       },
     },
   };
-  const page = mount(App);
+  const page = harness.mount(harness.App);
   return {
     page,
     requests,
@@ -252,6 +289,249 @@ for (const tab of ["explore", "decompose", "inflation", "audit", "paper"]) {
     page.unmount();
   });
 }
+
+const ceLinkNotices = (tree) =>
+  find(
+    tree,
+    (n) => n.props?.role === "status" && /link's.*CE threshold choice|CE threshold choices.*link's/.test(text(n)),
+  );
+
+test("while the CE option is off, a link's CE choices open with BLS's", async () => {
+  const { page, requests, until } = open(
+    "?ce_years=3&ce_band=40_60&include_snap=false&anchor_year=2026",
+  );
+  const tree = await until(loaded, "the page");
+  // The page rewrites the link without the CE choices and keeps the rest.
+  await until(
+    () => window.location.search === "?include_snap=false",
+    "the rewritten link",
+  );
+  assert.ok(!requests.some((path) => path.endsWith("ce_choice_ratios.json")));
+  // One notice names the ignored base year and the ignored CE choices.
+  const [notice] = ceLinkNotices(tree);
+  assert.match(text(notice), NOTICE);
+  assert.match(
+    text(notice),
+    /does not offer CE threshold choices yet, so it ignored this link's CE threshold choices \(ce_years=3, ce_band=40_60\)/,
+  );
+  page.unmount();
+});
+
+test("with the CE option live, a link's unoffered CE value says so", async () => {
+  const { page, until } = open("?ce_band=99&include_snap=false", () => null, live);
+  const tree = await until(loaded, "the page");
+  await until(
+    () => window.location.search === "?include_snap=false",
+    "the rewritten link",
+  );
+  const [notice] = ceLinkNotices(tree);
+  assert.match(
+    text(notice),
+    /does not offer this link's CE threshold choice \(ce_band=99\) for this measure, so it used BLS's choice there\./,
+  );
+  page.unmount();
+});
+
+for (const [link, dropped] of [
+  ["?ce_years=3.0&include_snap=false", "ce_years=3.0"],
+  ["?ce_lag=&include_snap=false", "ce_lag="],
+]) {
+  test(`with the CE option live, ${link} is not a CE choice`, async () => {
+    const { page, until } = open(link, () => null, live);
+    const tree = await until(loaded, "the page");
+    await until(
+      () => window.location.search === "?include_snap=false",
+      "the rewritten link",
+    );
+    // The rewritten link drops the value, so the spec kept BLS's choice.
+    const [notice] = ceLinkNotices(tree);
+    assert.ok(notice, link);
+    assert.ok(text(notice).includes(`(${dropped})`), text(notice));
+    page.unmount();
+  });
+}
+
+for (const [name, harness] of [["off", standard], ["live", live]]) {
+  test(`with the CE option ${name}, a link of only CE junk still says so`, async () => {
+    const { page, until } = open("?ce_years=abc", () => null, harness);
+    const tree = await until(loaded, "the page");
+    const [notice] = ceLinkNotices(tree);
+    assert.ok(notice, "the CE link notice");
+    assert.ok(text(notice).includes("(ce_years=abc)"), text(notice));
+    page.unmount();
+  });
+}
+
+test("with the CE option live, a malformed ratio file counts as not loaded", async () => {
+  const saved = DATA["ce_choice_ratios.json"];
+  DATA["ce_choice_ratios.json"] = JSON.stringify({ ratios: {} });
+  try {
+    const { page, until } = open("?ce_years=3", () => null, live);
+    const tree = await until(loaded, "the page");
+    const [notice] = ceLinkNotices(tree);
+    assert.match(text(notice), /ratios did not load/);
+    page.unmount();
+  } finally {
+    DATA["ce_choice_ratios.json"] = saved;
+  }
+});
+
+test("with the CE option live, a link's CE choice scales the rate", async () => {
+  const { page, until } = open("?ce_years=3", () => fixture.bundle, live);
+  const reference = JSON.parse(DATA["reference.json"]);
+  const spm = defaultSpecForPreset("spm", reference);
+  const withRatios = { ...reference, ce_choice_ratios: CE_RATIOS };
+  const rate = evaluateBundle(
+    fixture.bundle,
+    withRatios,
+    { ...spm, ce_years: 3 },
+  ).all_pct;
+  const bls = evaluateBundle(fixture.bundle, reference, spm).all_pct;
+  assert.notEqual(rate, bls);
+  const tree = await until(
+    (t) =>
+      find(t, (n) => n.props?.className === "hero-number").some(
+        (n) => text(n) === `${rate.toFixed(2)}%`,
+      ),
+    "the CE-scaled rate",
+  );
+  assert.equal(window.location.search, "?ce_years=3");
+  assert.equal(ceLinkNotices(tree).length, 0);
+  page.unmount();
+});
+
+test("with the CE option live, a failed ratio fetch leaves the page up", async () => {
+  const saved = DATA["ce_choice_ratios.json"];
+  delete DATA["ce_choice_ratios.json"];
+  try {
+    const { page, until } = open("?ce_years=3", () => null, live);
+    const tree = await until(loaded, "the page");
+    const [notice] = ceLinkNotices(tree);
+    assert.match(text(notice), /ratios did not load, so the Explorer ignored this link's CE threshold choices \(ce_years=3\)/);
+    // No CE controls without the ratios.
+    assert.equal(find(tree, (n) => typeof n.type === "function" && n.type.name === "CeChoiceControls").length, 0);
+    page.unmount();
+  } finally {
+    DATA["ce_choice_ratios.json"] = saved;
+  }
+});
+
+test("with the CE option live, a link's CE choices load the ratios and apply", async () => {
+  const { page, requests, until } = open(
+    "?ce_lag=0",
+    () => fixture.bundle,
+    live,
+  );
+  await until(loaded, "the page");
+  assert.ok(requests.some((path) => path.endsWith("ce_choice_ratios.json")));
+  assert.equal(window.location.search, "?ce_lag=0");
+  assert.equal(ceLinkNotices(page.tree).length, 0);
+  // CE files end in 2025Q1, so no lag has no 2025 threshold: the hero says
+  // why instead of showing BLS's rate.
+  const hero = await until(
+    (t) => find(t, (n) => n.props?.role === "status" && /CE choices/.test(text(n))).length,
+    "the CE notice",
+  );
+  const [notice] = find(hero, (n) => n.props?.role === "status" && /CE choices/.test(text(n)));
+  assert.match(text(notice), /no 2025 threshold: .*outside the cached CE files/);
+  page.unmount();
+});
+
+test("with the CE option live, a named link's CE choices keep its base year", async () => {
+  // CE choices make the SPM preset a custom measure, so the page keeps the
+  // link's 2019 base year and refuses the choices there instead of showing
+  // an unanchored rate.
+  const { page, until } = open(
+    "?preset=spm&anchor_year=2019&ce_years=3",
+    () => fixture.bundle,
+    live,
+  );
+  await until(loaded, "the page");
+  await until(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (
+      !params.has("preset") &&
+      params.get("anchor_year") === "2019" &&
+      params.get("ce_years") === "3"
+    );
+  }, "the rewritten link");
+  const reference = JSON.parse(DATA["reference.json"]);
+  const refusal = evaluateBundle(
+    fixture.bundle,
+    { ...reference, ce_choice_ratios: CE_RATIOS },
+    { ...defaultSpecForPreset("spm", reference), ce_years: 3, anchor_year: 2019 },
+  ).ce_choices_notice;
+  assert.match(refusal, /\b2019\b/);
+  const refusals = (t) =>
+    find(t, (n) => n.props?.role === "status" && text(n).includes(refusal));
+  await until((t) => refusals(t).length > 0, "the 2019 refusal");
+  assert.equal(ceLinkNotices(page.tree).length, 0);
+  page.unmount();
+});
+
+test("with the CE option live, a 2019 base's refusal shows in the summary and the exports", async () => {
+  const reference = JSON.parse(DATA["reference.json"]);
+  const { notice } = ceChoiceRatios(
+    { ...reference, ce_choice_ratios: CE_RATIOS },
+    2019,
+    { ...defaultSpecForPreset("spm", reference), ce_years: 3 },
+  );
+  assert.ok(notice);
+  const { page, until } = open(
+    "?anchor_year=2019&ce_years=3",
+    () => fixture.bundle,
+    live,
+  );
+  let tree = await until(loaded, "the page");
+  // The guided summary keeps the choices and says why they do not apply.
+  const [summary] = find(
+    tree,
+    (n) => typeof n.type === "function" && n.type.name === "WizardSummary",
+  );
+  assert.equal(summary.props.baseYear, 2019);
+  const shown = summary.type(summary.props);
+  assert.equal(
+    find(shown, (n) => n.type === "span" && text(n) === "CE choices").length,
+    1,
+  );
+  const notes = (props) =>
+    find(summary.type(props), (n) => n.props?.className === "wiz-note").map(text);
+  assert.deepEqual(notes(summary.props), [notice]);
+  // A base year the ratios cover, or BLS's choices, need no notice.
+  assert.deepEqual(notes({ ...summary.props, baseYear: 2025 }), []);
+  assert.deepEqual(
+    notes({ ...summary.props, spec: { ...summary.props.spec, ce_years: 5 } }),
+    [],
+  );
+  // The drawer shows the same notice in place of code for each export.
+  const drawer = (t) => find(t, (n) => n.props?.className === "drawer")[0];
+  const active = (t, label) =>
+    buttons(drawer(t), new RegExp(`^${label}$`)).some(
+      (b) => b.props.className === "active",
+    );
+  const refused = (t) =>
+    find(drawer(t), (n) => n.type === "pre").length === 0 &&
+    find(drawer(t), (n) => n.props?.className === "wiz-note")
+      .map(text)
+      .join("") === notice &&
+    buttons(drawer(t), /^Copy$/)[0]?.props.disabled === true;
+  buttons(tree, /^Export Python \/ Stata code/)[0].props.onClick();
+  tree = await until(
+    (t) => active(t, "Python") && refused(t),
+    "the Python refusal",
+  );
+  buttons(drawer(tree), /^Stata$/)[0].props.onClick();
+  tree = await until(
+    (t) => active(t, "Stata") && refused(t),
+    "the native Stata refusal",
+  );
+  buttons(drawer(tree), /^Python bridge$/)[0].props.onClick();
+  await until(
+    (t) => active(t, "Python bridge") && refused(t),
+    "the bridge refusal",
+  );
+  page.unmount();
+});
 
 const wizardIn = (t) =>
   find(t, (n) => typeof n.type === "function" && n.type.name === "Wizard")[0];

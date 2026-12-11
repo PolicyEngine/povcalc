@@ -70,11 +70,11 @@ export function createElement(type, props, ...children) {
 export default { createElement, Fragment, useMemo, useRef, useState };
 `;
 
-const { Wizard, parseScenarioQuery, renderWith } = await (async () => {
+const { Wizard, buildScenarioQuery, parseScenarioQuery, renderWith } = await (async () => {
   const result = await build({
     stdin: {
       contents:
-        'export { Wizard, parseScenarioQuery } from "./Wizard.jsx";\n' +
+        'export { Wizard, buildScenarioQuery, parseScenarioQuery } from "./Wizard.jsx";\n' +
         'export { renderWith } from "react";',
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
     },
@@ -411,6 +411,191 @@ test("a named anchored variant keeps its base year when a link clears it", () =>
   }
 });
 
+// CE threshold choices in links, with the synthetic ratio file
+// tests/test_ce_choices.py writes.
+const ceRef = {
+  ...refData,
+  ce_choice_ratios: JSON.parse(
+    readFileSync(
+      new URL("../../../tests/fixtures/ce_choices_bundle.json", import.meta.url),
+      "utf8",
+    ),
+  ).refData.ce_choice_ratios,
+};
+const parseCe = (query, live = true, ref = ceRef) =>
+  parseScenarioQuery(query, ref, VARIANT_PRESETS, CPS_ONLY_VARIANTS, {
+    ceLive: live,
+  });
+const CE_SPM = defaultSpecForPreset("spm", ceRef);
+
+test("a link's CE choices survive a round trip through the page's link", () => {
+  for (const query of [
+    "ce_years=3&ce_band=40_60",
+    "ce_lag=2&ce_price_index=cpi_u&ce_sample=all_units",
+    "ce_tenure=own_band&include_snap=false",
+  ]) {
+    const parsed = parseCe(`?${query}`);
+    assert.equal(parsed.notice, null, query);
+    assert.equal(parsed.activePreset, null, query);
+    for (const [key, value] of new URLSearchParams(query)) {
+      assert.equal(String(parsed.spec[key]), value, key);
+    }
+    assert.equal(typeof parsed.spec.ce_years, "number");
+    assert.equal(typeof parsed.spec.ce_lag, "number");
+    const link = buildScenarioQuery(
+      parsed.spec, parsed.activePreset, parsed.variantSelect, 2025, ceRef,
+    );
+    assert.deepEqual(parseCe(`?${link}`).spec, parsed.spec, query);
+  }
+});
+
+test("a named link with CE choices opens as a custom measure", () => {
+  const parsed = parseCe("?variant=spm_no_geoadj&ce_years=3");
+  const variant = VARIANT_PRESETS.spm_no_geoadj.apply(ceRef);
+  assert.deepEqual(parsed.spec, { ...variant, ce_years: 3 });
+  assert.equal(parsed.variantSelect, "");
+  assert.equal(parsed.activePreset, null);
+  assert.equal(parsed.notice, null);
+  const link = buildScenarioQuery(parsed.spec, null, "", 2025, ceRef);
+  assert.match(link, /ce_years=3/);
+  assert.deepEqual(parseCe(`?${link}`).spec, parsed.spec);
+  // BLS's own choice leaves the preset as it was.
+  const same = parseCe("?preset=spm&ce_years=5");
+  assert.equal(same.activePreset, "spm");
+  assert.equal(same.notice, null);
+});
+
+test("a named link's CE choices keep the link's base year and fields", () => {
+  // CE choices turn the SPM preset into a custom measure, so the link reads
+  // as it would without preset=spm: the 2019 base year stays, and the
+  // engine refuses choices measured from BLS's current method there.
+  const named = parseCe("?preset=spm&anchor_year=2019&ce_years=3");
+  assert.deepEqual(named, parseCe("?anchor_year=2019&ce_years=3"));
+  assert.equal(named.spec.anchor_year, 2019);
+  assert.equal(named.spec.ce_years, 3);
+  assert.equal(named.activePreset, null);
+  assert.equal(named.notice, null);
+  const link = new URLSearchParams(
+    buildScenarioQuery(named.spec, named.activePreset, named.variantSelect, 2025, ceRef),
+  );
+  assert.equal(link.get("anchor_year"), "2019");
+  assert.equal(link.get("ce_years"), "3");
+  const refused = evaluateBundle(fixture.bundle, ceRef, named.spec);
+  assert.equal(refused.ce_choices_available, false);
+  assert.match(refused.ce_choices_notice, /\b2019\b/);
+  assert.match(refused.ce_choices_notice, /\b2020\b/);
+
+  // A 2021 base year stays too, and the choices apply to it.
+  for (const name of [
+    "preset=spm",
+    "variant=spm_no_geoadj",
+    "variant=spm_anchored_2019_cpi_u",
+  ]) {
+    const query = `?${name}&anchor_year=2021&ce_years=3`;
+    const parsed = parseCe(query);
+    assert.equal(parsed.spec.anchor_year, 2021, query);
+    assert.equal(parsed.spec.ce_years, 3, query);
+    assert.equal(parsed.activePreset, null, query);
+    assert.equal(parsed.variantSelect, "", query);
+    assert.equal(parsed.notice, null, query);
+    const result = evaluateBundle(fixture.bundle, ceRef, parsed.spec);
+    assert.notEqual(result.ce_choices_available, false, query);
+    assert.ok(Number.isFinite(result.all_pct), query);
+  }
+  assert.deepEqual(
+    parseCe("?preset=spm&anchor_year=2021&ce_years=3"),
+    parseCe("?anchor_year=2021&ce_years=3"),
+  );
+
+  // An anchored variant keeps its own 2019 base year, which "null" does not
+  // clear, so the engine refuses the choices there.
+  for (const extra of ["", "&anchor_year=null"]) {
+    const query = `?variant=spm_anchored_2019_cpi_u${extra}&ce_years=3`;
+    const parsed = parseCe(query);
+    assert.equal(parsed.spec.anchor_year, 2019, query);
+    assert.equal(
+      evaluateBundle(fixture.bundle, ceRef, parsed.spec).ce_choices_available,
+      false,
+      query,
+    );
+  }
+
+  // The link's other fields apply as they would without the preset, and an
+  // unsupported base year leaves the preset's and says so.
+  const fields = parseCe("?preset=spm&ce_years=3&include_snap=false");
+  assert.deepEqual(fields, parseCe("?ce_years=3&include_snap=false"));
+  assert.equal(fields.spec.include_snap, false);
+  const unsupported = parseCe("?preset=spm&anchor_year=2026&ce_years=3");
+  assert.equal(unsupported.spec.anchor_year, null);
+  assert.equal(unsupported.spec.ce_years, 3);
+  assert.match(unsupported.notice, ANCHOR_NOTICE);
+});
+
+test("a named link ignores its base year unless CE choices change the measure", () => {
+  // As before CE choices, a preset or variant link opens as that preset or
+  // variant whatever base year it names, with the CE option off or live.
+  for (const [name] of NAMED_LINKS) {
+    for (const parse of [parseLink, (query) => parseCe(query)]) {
+      const plain = parse(`?${name}`);
+      for (const raw of ["2019", "2021", "null"]) {
+        const query = `?${name}&anchor_year=${raw}`;
+        assert.deepEqual(parse(query), plain, query);
+      }
+    }
+  }
+  const spm = parseCe("?preset=spm&anchor_year=2019");
+  assert.equal(spm.activePreset, "spm");
+  assert.deepEqual(spm.spec, CE_SPM);
+  assert.equal(spm.notice, null);
+  // So does a link whose CE choices leave the measure at BLS's.
+  for (const [query, live, preset] of [
+    ["?preset=spm&anchor_year=2019&ce_years=5", true, "spm"],
+    ["?preset=spm&anchor_year=2019&ce_years=3", false, "spm"],
+    ["?preset=opm&anchor_year=2019&ce_band=40_60", true, "opm"],
+  ]) {
+    const parsed = parseCe(query, live);
+    assert.deepEqual(parsed, parseCe(query.replace("&anchor_year=2019", ""), live), query);
+    assert.equal(parsed.activePreset, preset, query);
+    assert.notEqual(parsed.spec.anchor_year, 2019, query);
+  }
+});
+
+test("a link's CE choices a measure cannot honor open with BLS's and say so", () => {
+  const cases = [
+    // [query, live, ratio file, dropped, notice]
+    ["?ce_years=3", false, ceRef, "ce_years=3", /does not offer CE threshold choices yet/],
+    ["?ce_years=3", true, refData, "ce_years=3", /ratios did not load/],
+    ["?preset=opm&ce_band=40_60", true, ceRef, "ce_band=40_60", /for this measure, so it used BLS's choice there/],
+    ["?variant=fpl_130&ce_years=1&ce_lag=2", true, ceRef, "ce_years=1, ce_lag=2", /BLS's choices there/],
+    ["?ce_years=3.0", true, ceRef, "ce_years=3.0", /for this measure/],
+    ["?ce_years=03", true, ceRef, "ce_years=03", /for this measure/],
+    ["?ce_years=%203", true, ceRef, "ce_years= 3", /for this measure/],
+    ["?ce_lag=", true, ceRef, "ce_lag=", /for this measure/],
+    ["?ce_band=99", true, ceRef, "ce_band=99", /for this measure/],
+    ["?ce_years=abc", false, ceRef, "ce_years=abc", /not offer CE threshold choices yet/],
+  ];
+  for (const [query, live, ref, dropped, notice] of cases) {
+    const parsed = parseCe(query, live, ref);
+    assert.ok(parsed, query);
+    assert.ok(parsed.notice.includes(`(${dropped})`), `${query}: ${parsed.notice}`);
+    assert.match(parsed.notice, notice, query);
+    for (const field of ["ce_years", "ce_lag", "ce_band"]) {
+      assert.equal(parsed.spec[field], CE_SPM[field], `${query} ${field}`);
+    }
+  }
+  // Each dropped value leaves the others: ce_band=40_60 stays.
+  const mixed = parseCe("?ce_band=40_60&ce_lag=");
+  assert.equal(mixed.spec.ce_band, "40_60");
+  assert.equal(mixed.spec.ce_lag, 1);
+  assert.match(mixed.notice, /\(ce_lag=\)/);
+  assert.doesNotMatch(mixed.notice, /ce_band/);
+  // BLS's choices alone name nothing to drop.
+  assert.equal(parseCe("?ce_years=5", false), null);
+  // A long value is cut short in the notice.
+  const long = parseCe(`?ce_band=${"x".repeat(60)}`);
+  assert.ok(long.notice.includes(`ce_band=${"x".repeat(24)}…`));
+});
+
 test("the household card offers Retry when its bundle failed", () => {
   const unitStep = (extra) => {
     const tree = renderWith({ slots: [] }, () =>
@@ -552,4 +737,31 @@ test("the household card describes the thresholds the engine applies", () => {
     ref.opm_thresholds[year]["3|1|0"],
   );
   assert.notEqual(result.unit_results[1].threshold, units.ce_thresh[1]);
+});
+
+test("a named link's own fields decide whether its CE choices apply", () => {
+  // The link's component basket lets its CE choice apply to the OPM preset,
+  // so the link opens as that custom measure.
+  const built = parseCe("?preset=opm&threshold_structure=component_basket&ce_years=3");
+  assert.equal(built.activePreset, null);
+  assert.equal(built.spec.threshold_structure, "component_basket");
+  assert.equal(built.spec.ce_years, 3);
+  assert.deepEqual(
+    built,
+    parseCe("?preset=opm&ce_years=3&threshold_structure=component_basket"),
+  );
+  // The link's Orshansky structure rules its CE choice out, so the link
+  // opens as the named SPM preset, ignoring its other fields as before,
+  // and says the choice was dropped.
+  const ruled = parseCe(
+    "?preset=spm&threshold_structure=orshansky_food_multiplier&ce_years=3",
+  );
+  assert.equal(ruled.activePreset, "spm");
+  assert.equal(ruled.spec.ce_years, 5);
+  assert.equal(ruled.spec.threshold_structure, "component_basket");
+  assert.match(ruled.notice, /for this measure/);
+  // A plain named link with no CE choices opens exactly as before.
+  const plain = parseCe("?preset=opm&threshold_structure=component_basket");
+  assert.equal(plain.activePreset, "opm");
+  assert.equal(plain.notice, null);
 });
