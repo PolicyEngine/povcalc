@@ -347,12 +347,13 @@ CPI-U components, which stands in for BLS's posted FCSUti index; the CPI-U
 alternative uses all-items CPI-U. `povcalc` multiplies the
 threshold a measure would otherwise use for the base year by that ratio
 before adding any health insurance need. Under BLS's basket `povcalc`
-gets that threshold as it would without CE choices: for SPM units under
-the ACS rent index or no geographic adjustment it rescales each unit's
-stored threshold (Census's in the CPS ASEC, PolicyEngine's on Microcosm),
-and for related families, households and the Alaska and Hawaii schedule
-it builds one from the CPS ASEC's base thresholds, the equivalence scale
-and the geographic adjustment. Either way the ratio moves the unit's
+gets that threshold as it would without CE choices. Under the ACS rent
+index or no geographic adjustment it rescales each SPM unit's or
+household's stored threshold: Census's in the CPS ASEC (for a household
+of several SPM units, the one `povcalc` builds from the base thresholds
+when it pools them) or PolicyEngine's on Microcosm. For related families
+and the Alaska and Hawaii schedule it builds one from the CPS ASEC's base
+thresholds, the equivalence scale and the geographic adjustment. Either way the ratio moves the unit's
 tenure base, or the bases pooled across tenure groups when the tenure
 split is off. Under a harmonized or toggled basket it is that basket's
 own threshold.
