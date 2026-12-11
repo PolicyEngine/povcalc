@@ -4,6 +4,8 @@ import {
   effectiveEquivalenceScale,
   fplIncomeLimitOptions,
   normalizeEquivalenceScale,
+  supportedAnchorYear,
+  unsupportedAnchorNotice,
 } from "../engine/povEngine.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
@@ -292,6 +294,24 @@ export function parseScenarioQuery(
     ? variantPresets[variant].apply(refData)
     : defaultSpecForPreset(validPreset ? preset : "spm", refData);
   const household = params.get("pool_household") === "true";
+  // A base year without threshold tables would crash the engine, so read it
+  // before the preset or variant return: every such link keeps the preset's
+  // or variant's own base year and says why. "null" clears the base year
+  // only when the preset or variant has none: a named anchored variant keeps
+  // its own, as its links did before povcalc checked base years.
+  let anchor = null;
+  if (params.has("anchor_year")) {
+    const raw = params.get("anchor_year");
+    if (raw !== "null") {
+      const supported = supportedAnchorYear(refData, raw);
+      anchor = supported === null ? { unsupported: true } : { year: supported };
+    } else if (base.anchor_year === null) {
+      anchor = { year: null };
+    }
+  }
+  const notice = anchor?.unsupported
+    ? unsupportedAnchorNotice(refData, "it ignored this link's base year")
+    : null;
   if (!household && (validVariant || validPreset)) {
     return {
       tab,
@@ -303,6 +323,7 @@ export function parseScenarioQuery(
       variantSelect: validVariant ? variant : "",
       spec: normalizeEquivalenceScale(base),
       fromUrl: true,
+      notice,
     };
   }
 
@@ -314,7 +335,14 @@ export function parseScenarioQuery(
   for (const [k, defVal] of Object.entries(base)) {
     if (!params.has(k)) continue;
     const raw = params.get(k);
-    if (typeof defVal === "boolean") {
+    // The base year is null or a number depending on the preset, so it was
+    // read above, before the type-based branches.
+    if (k === "anchor_year") {
+      if (anchor && "year" in anchor) {
+        next[k] = anchor.year;
+        changed = true;
+      }
+    } else if (typeof defVal === "boolean") {
       next[k] = raw === "true";
       changed = true;
     } else if (typeof defVal === "number") {
@@ -328,9 +356,6 @@ export function parseScenarioQuery(
         next[k] = n;
         changed = true;
       }
-    } else if (k === "anchor_year") {
-      next[k] = raw === "null" ? null : Number(raw) || null;
-      changed = true;
     } else if (raw) {
       next[k] = raw;
       changed = true;
@@ -340,6 +365,7 @@ export function parseScenarioQuery(
   if (
     !changed &&
     !legacyShareOnly &&
+    !notice &&
     !params.has("year") &&
     !params.has("dataset") &&
     !params.has("tab") &&
@@ -359,6 +385,7 @@ export function parseScenarioQuery(
     // applies it; the Orshansky structure uses its family matrix regardless.
     spec: normalizeEquivalenceScale(next),
     fromUrl: true,
+    notice,
   };
 }
 
@@ -368,6 +395,7 @@ export function Wizard({
   dataset = "cps",
   householdNote,
   householdOptionLive = false,
+  onRetryHousehold,
   onSwitchDataset,
   spec,
   activePreset,
@@ -391,6 +419,12 @@ export function Wizard({
   const [showCashDetails, setShowCashDetails] = useState(false);
   const savedCohabFlagsRef = useRef(null);
   const savedMoopBeforeHipmRef = useRef(true);
+  // A new preset or a reset starts from that preset's defaults, so settings
+  // saved under the last one must not come back later.
+  function forgetSavedFlags() {
+    savedCohabFlagsRef.current = null;
+    savedMoopBeforeHipmRef.current = true;
+  }
   const clampedStep = Math.max(0, Math.min(step, WIZARD_STEPS.length - 1));
   const current = WIZARD_STEPS[clampedStep];
   const isLast = clampedStep === WIZARD_STEPS.length - 1;
@@ -537,6 +571,7 @@ export function Wizard({
                     description={card.description}
                     info={card.info}
                     onClick={() => {
+                      forgetSavedFlags();
                       if (card.kind === "top") {
                         selectTopPreset(card.id);
                       } else {
@@ -558,7 +593,9 @@ export function Wizard({
                 value={variantSelect}
                 placeholder="Choose a research variant…"
                 onValueChange={(k) => {
-                  if (k) selectVariantPreset(k);
+                  if (!k) return;
+                  forgetSavedFlags();
+                  selectVariantPreset(k);
                 }}
                 options={Object.entries(variantPresets).map(([k, v]) => ({
                   value: k,
@@ -640,16 +677,38 @@ export function Wizard({
                       "the poverty measure toward the household as the " +
                       "sharing unit.",
                     method:
-                      "Adds up the SPM resources of every SPM unit in a " +
-                      "CPS ASEC household (PH_SEQ) and sets one threshold " +
-                      "from the household's size and composition, using " +
-                      "the SPM formula. Group-quarters households are not " +
-                      "pooled.",
+                      "Adds up the selected resources of every SPM unit in " +
+                      "a CPS ASEC household (PH_SEQ) and applies the " +
+                      "selected threshold rules to the whole household's " +
+                      "size and composition, with the age, tenure and " +
+                      "location of the householder's SPM unit. Under the " +
+                      "default SPM settings, a household with one SPM unit " +
+                      "keeps its published threshold, and a household with " +
+                      "several SPM units gets one threshold from its " +
+                      "combined size and composition, with the " +
+                      "householder's tenure and geographic adjustment. " +
+                      "Group-quarters households are not pooled.",
                   }}
                   disabledNote={householdNote}
                   onClick={() => applyUnitMode("household")}
                 />
               )}
+              {/* The card itself is a button, so the retry sits beside it. */}
+              {householdOptionLive &&
+                dataset !== "microcosm" &&
+                householdNote &&
+                onRetryHousehold && (
+                  <p className="wiz-note">
+                    <button
+                      type="button"
+                      className="text-btn"
+                      style={{ padding: 0, textDecoration: "underline" }}
+                      onClick={onRetryHousehold}
+                    >
+                      Retry the download
+                    </button>
+                  </p>
+                )}
               <OptionCard
                 selected={unitMode === "legal_family"}
                 title="Legal family only (OPM)"
@@ -1291,7 +1350,10 @@ export function Wizard({
             type="button"
             className="text-btn"
             style={{ fontSize: "0.78rem", flexShrink: 0 }}
-            onClick={onReset}
+            onClick={() => {
+              forgetSavedFlags();
+              onReset();
+            }}
             title="Reset wizard to default CPS ASEC SPM baseline"
           >
             Reset

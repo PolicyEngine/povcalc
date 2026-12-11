@@ -1,0 +1,555 @@
+// Drives the real Wizard.jsx under node:test. esbuild compiles it with a small
+// hook runtime in place of React and stubs the UI-kit wrappers, so a test can
+// call the same handlers a mounted Wizard would. The parent handlers below
+// mirror App.jsx's selectTopPreset, selectVariantPreset, setSpecBulk and
+// resetWizard; the Wizard stays mounted across Back, the step pills and Reset.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { build } from "esbuild";
+
+import {
+  aggregateHouseholdUnits,
+  defaultSpecForPreset,
+  evaluateBundle,
+  requiresCohabitingUnit,
+} from "../engine/povEngine.js";
+import { CPS_ONLY_VARIANTS, VARIANT_PRESETS } from "../lib/variantPresets.js";
+
+const refData = JSON.parse(
+  readFileSync(
+    new URL("../../public/data/reference.json", import.meta.url),
+    "utf8",
+  ),
+);
+const fixture = JSON.parse(
+  readFileSync(
+    new URL("../../../tests/fixtures/household_bundle.json", import.meta.url),
+    "utf8",
+  ),
+);
+
+// Hook slots live on a mounted instance, so each session is a fresh Wizard.
+const HOOKS = `
+let instance = null;
+export function renderWith(target, render) {
+  instance = target;
+  instance.index = 0;
+  try {
+    return render();
+  } finally {
+    instance = null;
+  }
+}
+function slot(init) {
+  const i = instance.index++;
+  if (!(i in instance.slots)) instance.slots[i] = init();
+  return instance.slots[i];
+}
+export function useState(initial) {
+  const s = slot(() => ({
+    value: typeof initial === "function" ? initial() : initial,
+  }));
+  return [s.value, (next) => {
+    s.value = typeof next === "function" ? next(s.value) : next;
+  }];
+}
+export function useRef(initial) {
+  return slot(() => ({ current: initial }));
+}
+export function useMemo(compute) {
+  instance.index++;
+  return compute();
+}
+export const Fragment = "Fragment";
+export function createElement(type, props, ...children) {
+  return { type, props: { ...props, children } };
+}
+export default { createElement, Fragment, useMemo, useRef, useState };
+`;
+
+const { Wizard, parseScenarioQuery, renderWith } = await (async () => {
+  const result = await build({
+    stdin: {
+      contents:
+        'export { Wizard, parseScenarioQuery } from "./Wizard.jsx";\n' +
+        'export { renderWith } from "react";',
+      resolveDir: fileURLToPath(new URL(".", import.meta.url)),
+    },
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    jsx: "transform",
+    write: false,
+    logLevel: "silent",
+    plugins: [{
+      name: "stubs",
+      setup(b) {
+        b.onResolve({ filter: /^react$/ }, () => ({
+          path: "react", namespace: "stub",
+        }));
+        b.onResolve({ filter: /(InfoTip|PeSelect)\.jsx$/ }, (a) => ({
+          path: a.path, namespace: "stub",
+        }));
+        b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({
+          loader: "js",
+          contents: a.path === "react"
+            ? HOOKS
+            : "export const InfoTip = () => null;\n" +
+              "export const PeSelect = () => null;",
+        }));
+      },
+    }],
+  });
+  const code = Buffer.from(result.outputFiles[0].text).toString("base64");
+  return import(`data:text/javascript;base64,${code}`);
+})();
+
+function text(node) {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node !== "object") return String(node);
+  if (Array.isArray(node)) return node.map(text).join("");
+  return text(node.props?.children);
+}
+
+function find(node, match, out = []) {
+  if (node == null || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    for (const child of node) find(child, match, out);
+    return out;
+  }
+  if (match(node)) out.push(node);
+  return find(node.props?.children, match, out);
+}
+
+const variantPresets = {
+  opm_copy: {
+    label: "OPM copy",
+    apply: (ref) => defaultSpecForPreset("opm", ref),
+  },
+};
+
+function guidedSession() {
+  const app = {
+    spec: defaultSpecForPreset("spm", refData),
+    activePreset: "spm",
+    variantSelect: "",
+    step: 0,
+  };
+  const mounted = { slots: [] };
+  const setSpec = (next) => {
+    app.spec = typeof next === "function" ? next(app.spec) : next;
+  };
+  const props = () => ({
+    step: app.step,
+    setStep: (s) => {
+      app.step = s;
+    },
+    dataset: "cps",
+    householdOptionLive: true,
+    spec: app.spec,
+    activePreset: app.activePreset,
+    variantSelect: app.variantSelect,
+    variantPresets,
+    years: refData.reference_years,
+    year: 2025,
+    refData,
+    versions: {},
+    selectTopPreset: (preset) => {
+      app.variantSelect = "";
+      app.activePreset = preset;
+      setSpec(defaultSpecForPreset(preset, refData));
+    },
+    selectVariantPreset: (key) => {
+      app.variantSelect = key;
+      app.activePreset = null;
+      setSpec(variantPresets[key].apply(refData));
+    },
+    updateToggle: () => {},
+    setSpecBulk: (updater) => {
+      app.variantSelect = "";
+      app.activePreset = null;
+      setSpec((prev) => {
+        const next = typeof updater === "function" ? updater(prev) : updater;
+        if (requiresCohabitingUnit(next)) {
+          next.pool_cohabiting_partners = true;
+          next.pool_foster_children = true;
+          next.pool_unrelated_children_under_15 = true;
+          next.exclude_unrelated_children_under_15 = false;
+        }
+        return next;
+      });
+    },
+    onReset: () => {
+      app.variantSelect = "";
+      app.activePreset = "spm";
+      setSpec(defaultSpecForPreset("spm", refData));
+      app.step = 0;
+    },
+    canReset: true,
+    onDone: () => {},
+  });
+  const render = () => renderWith(mounted, () => Wizard(props()));
+  return {
+    app,
+    render,
+    // A string clicks the one card or button with that title or text; an
+    // object picks a research variant from the select.
+    act(step) {
+      const tree = render();
+      if (typeof step === "object") {
+        const [select] = find(tree, (n) => n.props?.id === "wiz-variant-select");
+        select.props.onValueChange(step.variant);
+        return;
+      }
+      const hits = find(tree, (n) =>
+        (n.props?.title === step && typeof n.props.onClick === "function") ||
+        (n.type === "button" && text(n.props.children).trim() === step),
+      );
+      assert.equal(hits.length, 1, `one control labelled ${step}`);
+      hits[0].props.onClick();
+    },
+  };
+}
+
+function specAfter(steps) {
+  const session = guidedSession();
+  for (const step of steps) session.act(step);
+  return session.app.spec;
+}
+
+const OPM = "Official Poverty Measure (OPM)";
+const HIPM = "Health-Inclusive Poverty (HIPM)";
+const NEXT = "Next →";
+const BACK = "← Back";
+const RESET = "Reset";
+const LEGAL = "Legal family only (OPM)";
+const HOUSEHOLD = "Whole household";
+const EXTENDED = "Extended sharing unit (SPM)";
+const HEALTH = "Health-inclusive accounting (HIPM)";
+
+for (const unit of [HOUSEHOLD, EXTENDED]) {
+  test(`a new preset starts from its own defaults (${unit})`, () => {
+    const fresh = specAfter([OPM, NEXT, unit]);
+    for (const leave of [BACK, RESET]) {
+      const spec = specAfter([NEXT, LEGAL, leave, OPM, NEXT, unit]);
+      assert.deepEqual(spec, fresh, `${leave} then OPM`);
+    }
+  });
+}
+
+test("a research variant starts from its own defaults", () => {
+  const variant = { variant: "opm_copy" };
+  const fresh = specAfter([variant, NEXT, HOUSEHOLD]);
+  const spec = specAfter([NEXT, LEGAL, BACK, variant, NEXT, HOUSEHOLD]);
+  assert.deepEqual(spec, fresh);
+});
+
+test("a new preset forgets the MOOP setting saved under the last one", () => {
+  const fresh = specAfter([HIPM, "4. Expenses", HEALTH]);
+  assert.equal(fresh.deduct_medical_oop, true);
+  const spec = specAfter([
+    OPM, "4. Expenses", HEALTH, "1. Start", HIPM, "4. Expenses", HEALTH,
+  ]);
+  assert.deepEqual(spec, fresh);
+});
+
+test("widening the unit within one preset restores its flags", () => {
+  const spm = defaultSpecForPreset("spm", refData);
+  const spec = specAfter([NEXT, LEGAL, HOUSEHOLD]);
+  for (const key of [
+    "transfer_source",
+    "include_housing_subsidies",
+    "include_school_lunch",
+    "include_wic",
+    "include_broadband_subsidies",
+    "deduct_work_and_childcare",
+    "deduct_child_support_paid",
+  ]) {
+    assert.equal(spec[key], spm[key], key);
+  }
+});
+
+// App.jsx parses links with these same presets.
+const parseLink = (query, ref = refData) =>
+  parseScenarioQuery(query, ref, VARIANT_PRESETS, CPS_ONLY_VARIANTS);
+const ANCHOR_NOTICE = /threshold tables for base years 2018–2025 only/;
+const anchoredRate = (spec) => {
+  const result = evaluateBundle(fixture.bundle, refData, spec);
+  assert.notEqual(result.anchor_year_available, false);
+  return result.all_pct;
+};
+
+test("a link's unsupported base year opens with a notice, not a crash", () => {
+  const parse = parseLink;
+  const evaluate = anchoredRate;
+  const notice = ANCHOR_NOTICE;
+
+  const household = parse("?pool_household=true&anchor_year=2026");
+  assert.equal(household.spec.pool_household, true);
+  assert.equal(household.spec.anchor_year, null);
+  assert.match(household.notice, notice);
+  assert.ok(Number.isFinite(evaluate(household.spec)));
+
+  for (const raw of ["2026", "2017", "1", "2019.5", "abc", ""]) {
+    const parsed = parse(`?anchor_year=${raw}`);
+    assert.equal(parsed.spec.anchor_year, null, raw);
+    assert.equal(parsed.activePreset, "spm", raw);
+    assert.match(parsed.notice, notice, raw);
+    assert.ok(Number.isFinite(evaluate(parsed.spec)), raw);
+  }
+
+  for (const year of refData.reference_years) {
+    const parsed = parse(`?pool_household=true&anchor_year=${year}`);
+    assert.equal(parsed.spec.anchor_year, year);
+    assert.equal(parsed.notice, null);
+    assert.ok(Number.isFinite(evaluate(parsed.spec)), String(year));
+  }
+  const cleared = parse("?pool_household=true&anchor_year=null");
+  assert.equal(cleared.spec.anchor_year, null);
+  assert.equal(cleared.notice, null);
+});
+
+test("an anchored variant's link checks the base year too", () => {
+  const anchored = Object.keys(VARIANT_PRESETS).filter(
+    (key) => VARIANT_PRESETS[key].apply(refData).anchor_year !== null,
+  );
+  assert.deepEqual(anchored, [
+    "spm_anchored_2019_cpi_u",
+    "spm_anchored_2019_pce",
+    "spm_anchored_cpi_u",
+    "spm_anchored_pce",
+  ]);
+  for (const variant of anchored) {
+    // The variant's own base year is a number, not null.
+    const own = VARIANT_PRESETS[variant].apply(refData).anchor_year;
+    const link = `?variant=${variant}&pool_household=true&anchor_year=`;
+    for (const raw of ["2026", "2017", "1"]) {
+      const parsed = parseLink(link + raw);
+      assert.equal(parsed.spec.pool_household, true, link + raw);
+      assert.equal(parsed.spec.anchor_year, own, link + raw);
+      assert.match(parsed.notice, ANCHOR_NOTICE, link + raw);
+      assert.ok(Number.isFinite(anchoredRate(parsed.spec)), link + raw);
+    }
+    const moved = parseLink(`${link}2024`);
+    assert.equal(moved.spec.anchor_year, 2024, variant);
+    assert.equal(moved.notice, null, variant);
+    assert.ok(Number.isFinite(anchoredRate(moved.spec)), variant);
+    // The variant names its base year, so a cleared one keeps it.
+    const cleared = parseLink(`${link}null`);
+    assert.equal(cleared.spec.anchor_year, own, variant);
+    assert.equal(cleared.notice, null, variant);
+  }
+});
+
+// Every link that names a preset or variant: each top-level preset and each
+// research variant, the four anchored ones among them.
+const NAMED_LINKS = [
+  ...["opm", "spm", "fpl", "hipm"].map((p) => [`preset=${p}`, p]),
+  ...Object.keys(VARIANT_PRESETS).map((v) => [`variant=${v}`, v]),
+];
+
+test("a preset or variant link with an unsupported base year says so", () => {
+  for (const [named, key] of NAMED_LINKS) {
+    const own = (VARIANT_PRESETS[key]?.apply ?? ((ref) =>
+      defaultSpecForPreset(key, ref)))(refData).anchor_year;
+    for (const pool of ["", "&pool_household=true"]) {
+      const without = parseLink(`?${named}${pool}`);
+      for (const raw of ["2026", "2017", "1"]) {
+        const link = `?${named}${pool}&anchor_year=${raw}`;
+        const parsed = parseLink(link);
+        assert.match(parsed.notice ?? "", ANCHOR_NOTICE, link);
+        // The link opens as if it had no base year: the preset or variant,
+        // with its own base year.
+        const { notice: _notice, ...opened } = parsed;
+        const { notice: _none, ...plain } = without;
+        assert.deepEqual(opened, plain, link);
+        assert.equal(parsed.spec.anchor_year, own, link);
+        assert.equal(parsed.spec.pool_household, Boolean(pool), link);
+        if (!pool) {
+          assert.equal(parsed.variantSelect, key in VARIANT_PRESETS ? key : "");
+          assert.equal(parsed.activePreset, key in VARIANT_PRESETS ? null : key);
+        }
+        if (own !== null || !(key in VARIANT_PRESETS)) {
+          assert.ok(Number.isFinite(anchoredRate(parsed.spec)), link);
+        }
+      }
+    }
+  }
+});
+
+test("a named anchored variant keeps its base year when a link clears it", () => {
+  const variant = "spm_anchored_2019_cpi_u";
+  const own = VARIANT_PRESETS[variant].apply(refData);
+  assert.equal(own.anchor_year, 2019);
+  const pooled = parseLink(`?variant=${variant}&pool_household=true`);
+  for (const raw of ["null", "", "0"]) {
+    const link = `?variant=${variant}&pool_household=true&anchor_year=${raw}`;
+    const parsed = parseLink(link);
+    assert.equal(parsed.spec.anchor_year, 2019, link);
+    assert.deepEqual(parsed.spec, pooled.spec, link);
+    // "null" is how links clear a base year; "" and "0" name no base year.
+    if (raw === "null") assert.equal(parsed.notice, null, link);
+    else assert.match(parsed.notice, ANCHOR_NOTICE, link);
+  }
+  // The anchored rate, not the unanchored one.
+  const parsed = parseLink(
+    `?variant=${variant}&pool_household=true&anchor_year=null`,
+  );
+  const unanchored = { ...parsed.spec, anchor_year: null };
+  assert.notEqual(anchoredRate(parsed.spec), anchoredRate(unanchored));
+
+  // Without a named anchored variant, "null" still leaves the thresholds
+  // unanchored.
+  for (const named of ["", "preset=opm&", "variant=spm_no_moop&"]) {
+    const link = `?${named}pool_household=true&anchor_year=null`;
+    const cleared = parseLink(link);
+    assert.equal(cleared.spec.anchor_year, null, link);
+    assert.equal(cleared.notice, null, link);
+  }
+});
+
+test("the household card offers Retry when its bundle failed", () => {
+  const unitStep = (extra) => {
+    const tree = renderWith({ slots: [] }, () =>
+      Wizard({
+        step: 1,
+        setStep: () => {},
+        dataset: "cps",
+        householdOptionLive: true,
+        spec: defaultSpecForPreset("spm", refData),
+        activePreset: "spm",
+        variantSelect: "",
+        variantPresets,
+        years: refData.reference_years,
+        year: 2025,
+        refData,
+        versions: {},
+        selectTopPreset: () => {},
+        selectVariantPreset: () => {},
+        updateToggle: () => {},
+        setSpecBulk: () => {},
+        onReset: () => {},
+        onDone: () => {},
+        ...extra,
+      }),
+    );
+    const [card] = find(tree, (n) => n.props?.title === HOUSEHOLD);
+    const retries = find(
+      tree,
+      (n) => n.type === "button" && /^Retry/.test(text(n.props.children)),
+    );
+    return { card, retries };
+  };
+  const failed =
+    "The CPS ASEC bundle for 2025 did not download, so household pooling " +
+    "is unavailable.";
+  let retried = 0;
+  const { card, retries } = unitStep({
+    householdNote: failed,
+    onRetryHousehold: () => {
+      retried += 1;
+    },
+  });
+  assert.equal(card.props.disabledNote, failed);
+  assert.equal(retries.length, 1);
+  retries[0].props.onClick();
+  assert.equal(retried, 1);
+
+  // Still loading, or loaded: nothing to retry.
+  for (const extra of [
+    { householdNote: "Household pooling requires the CPS ASEC bundle." },
+    { onRetryHousehold: () => {} },
+  ]) {
+    assert.equal(unitStep(extra).retries.length, 0);
+  }
+});
+
+test("the base-year notice names the years the tables cover", () => {
+  // The fixture's reference tables cover 2021 and 2025 and list no
+  // reference years, so the notice must read the tables themselves.
+  const parsed = parseLink("?anchor_year=2024", fixture.refData);
+  assert.equal(parsed.spec.anchor_year, null);
+  assert.equal(
+    parsed.notice,
+    "povcalc has threshold tables for base years 2021 and 2025 only, so " +
+      "it ignored this link's base year.",
+  );
+  assert.equal(parseLink("?anchor_year=2021", fixture.refData).notice, null);
+
+  const gap = structuredClone(refData);
+  delete gap.fpl_guidelines["2020"];
+  const gapped = parseLink("?anchor_year=2020", gap);
+  assert.equal(gapped.spec.anchor_year, null);
+  assert.match(
+    gapped.notice,
+    /base years 2018–2019 and 2021–2025 only, so it ignored/,
+  );
+});
+
+test("the household card describes the thresholds the engine applies", () => {
+  const method = (preset) => {
+    const session = guidedSession();
+    session.act(preset);
+    session.act(NEXT);
+    const [card] = find(session.render(), (n) => n.props?.title === HOUSEHOLD);
+    return card.props.info.method;
+  };
+  for (const preset of [OPM, HIPM, "Supplemental Poverty Measure (SPM)"]) {
+    const copy = method(preset);
+    assert.doesNotMatch(copy, /SPM formula|SPM resources/, preset);
+    assert.match(copy, /selected resources of every SPM unit/, preset);
+    assert.match(copy, /applies the selected threshold rules/, preset);
+    assert.match(
+      copy,
+      /Under the default SPM settings, a household with one SPM unit keeps its published threshold,/,
+      preset,
+    );
+    assert.match(copy, /Group-quarters households are not pooled\.$/, preset);
+  }
+
+  // Fixture households 2–5 hold one SPM unit each (units 4–7). The default
+  // SPM keeps their published thresholds; other SPM settings recompute them,
+  // so the copy names the default settings.
+  const { bundle, refData: ref } = fixture;
+  const spmDefault = defaultSpecForPreset("spm", ref);
+  const singleThresholds = (spec) =>
+    evaluateBundle(bundle, ref, { ...spec, pool_household: true }, {
+      includeUnitResults: true,
+    }).unit_results.slice(2).map((unit) => unit.threshold);
+  const published = bundle.cohabiting.ce_thresh.slice(4);
+  assert.deepEqual(singleThresholds(spmDefault), published);
+  for (const spec of [
+    { ...spmDefault, anchor_year: 2021 },
+    { ...spmDefault, geographic_adjustment: "none" },
+    defaultSpecForPreset("hipm", ref),
+  ]) {
+    assert.notDeepEqual(singleThresholds(spec), published);
+  }
+
+  // Fixture household 1 pools two SPM units. Under the OPM it gets the OPM
+  // matrix threshold for its combined size, not the pooled SPM threshold.
+  const year = bundle.reference_year;
+  const units = aggregateHouseholdUnits(
+    bundle.cohabiting,
+    ref.spm_base_thresholds[year],
+  );
+  const opm = {
+    ...defaultSpecForPreset("opm", ref),
+    pool_cohabiting_partners: true,
+    pool_foster_children: true,
+    pool_unrelated_children_under_15: true,
+    exclude_unrelated_children_under_15: false,
+    pool_household: true,
+  };
+  const result = evaluateBundle(bundle, ref, opm, { includeUnitResults: true });
+  // Three people, one a child: the matrix has no elderly cell at that size.
+  assert.deepEqual([units.nper[1], units.kids[1]], [3, 1]);
+  assert.equal(
+    result.unit_results[1].threshold,
+    ref.opm_thresholds[year]["3|1|0"],
+  );
+  assert.notEqual(result.unit_results[1].threshold, units.ce_thresh[1]);
+});

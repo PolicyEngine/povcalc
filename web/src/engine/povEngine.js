@@ -33,6 +33,59 @@ export function getInflationFactor(refData, indexName, fromYear, toYear) {
   return idx.values[String(toYear)] / idx.values[String(fromYear)];
 }
 
+/**
+ * List the base years that every table evaluateBundle reads for an anchored
+ * threshold covers, in order.
+ */
+export function supportedAnchorYears(refData) {
+  const [first, ...rest] = [
+    refData.opm_thresholds,
+    refData.fpl_guidelines,
+    refData.spm_base_thresholds,
+    refData.ce_components?.years,
+    (refData.hipm_benchmarks || refData.ppm_benchmarks)?.years,
+    refData.pe_parameters?.derived?.ak_hi_ratio_4p,
+  ];
+  return Object.keys(first || {})
+    .filter(
+      (key) =>
+        /^\d+$/.test(key) &&
+        first[key] != null &&
+        rest.every((table) => table?.[key] != null),
+    )
+    .map(Number)
+    .sort((a, b) => a - b);
+}
+
+/** Return ``raw`` as an anchor year if povcalc supports it, or null. */
+export function supportedAnchorYear(refData, raw) {
+  const year = Number(raw);
+  if (!Number.isInteger(year)) return null;
+  return supportedAnchorYears(refData).includes(year) ? year : null;
+}
+
+/**
+ * Say which base years povcalc can anchor thresholds to and ``outcome`` for
+ * a base year outside them.
+ */
+export function unsupportedAnchorNotice(refData, outcome) {
+  const runs = [];
+  for (const year of supportedAnchorYears(refData)) {
+    const run = runs.at(-1);
+    if (run && year === run[1] + 1) run[1] = year;
+    else runs.push([year, year]);
+  }
+  const labels = runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`));
+  if (labels.length === 0) {
+    return `povcalc has no threshold tables for a base year, so ${outcome}.`;
+  }
+  const coverage =
+    labels.length === 1
+      ? labels[0]
+      : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+  return `povcalc has threshold tables for base years ${coverage} only, so ${outcome}.`;
+}
+
 export function snapGrossIncomeLimit(refData, year) {
   return refData.pe_parameters.values["gov.usda.snap.income.limit.gross"][year];
 }
@@ -372,6 +425,21 @@ export function evaluateBundle(
   const t0 = performance.now();
   const yr = bundle.reference_year ?? bundle.year;
   const yrStr = String(yr);
+  const ancYr = spec.anchor_year;
+  // Without the base year's tables the thresholds cannot be set, so report
+  // the year unavailable instead of reading tables that are not there.
+  if (ancYr && supportedAnchorYear(refData, ancYr) === null) {
+    return {
+      reference_year: yr,
+      n_units: 0,
+      anchor_year_available: false,
+      anchor_year_notice: unsupportedAnchorNotice(
+        refData,
+        `it cannot anchor thresholds to ${ancYr}`,
+      ),
+      elapsed_ms: Math.round((performance.now() - t0) * 10) / 10,
+    };
+  }
   const isCalculatedOnly = Boolean(bundle.calculated_only);
   const useHousehold = Boolean(spec.pool_household);
   const householdUnitAvailable =
@@ -422,7 +490,6 @@ export function evaluateBundle(
   const hageArr = u.hage;
   const geo10k = u.geo10k;
 
-  const ancYr = spec.anchor_year;
   const targetYrStr = String(ancYr || yr);
   const infFactor = ancYr
     ? getInflationFactor(refData, spec.inflation_index, ancYr, yr)
@@ -928,6 +995,32 @@ export async function fetchGzipJson(url, onProgress) {
   return JSON.parse(new TextDecoder("utf-8").decode(buf));
 }
 
+// Mirror PE_TAX_OVERLAY_YEARS and PE_TRANSFER_OVERLAY_YEARS in
+// povcalc/engine.py, which gate the overlays load_cached_overlays reads.
+export const PE_TAX_OVERLAY_YEARS = [2021, 2022, 2023, 2024, 2025];
+export const PE_TRANSFER_OVERLAY_YEARS = [2024, 2025];
+
+/** Say why povcalc cannot load a PolicyEngine US overlay for ``year``. */
+export function overlayCoverageNotice(spec, year, dataset = "cps") {
+  if (dataset !== "cps") return null;
+  const missing = (kind, years) =>
+    `PolicyEngine US ${kind} overlays cover ${years[0]}–${years.at(-1)}, ` +
+    `so povcalc cannot load one for ${year}.`;
+  if (
+    spec.transfer_source === "policyengine" &&
+    !PE_TRANSFER_OVERLAY_YEARS.includes(year)
+  ) {
+    return missing("transfer", PE_TRANSFER_OVERLAY_YEARS);
+  }
+  if (
+    spec.tax_model === "policyengine" &&
+    !PE_TAX_OVERLAY_YEARS.includes(year)
+  ) {
+    return missing("tax", PE_TAX_OVERLAY_YEARS);
+  }
+  return null;
+}
+
 export function generatePythonSnippetFromSpec(
   spec,
   activePreset,
@@ -971,12 +1064,27 @@ from povcalc import PovertyMeasure, evaluate_microcosm_measure
 spec = ${body}
 print(evaluate_microcosm_measure(${year}, spec))`;
   }
-  const needsOverlay =
-    spec.tax_model !== "census_tax_model" ||
-    spec.transfer_source === "policyengine";
-  const ovNote = needsOverlay
-    ? `# Prerequisite: precompute ${spec.tax_model !== "census_tax_model" ? spec.tax_model : "policyengine"} overlay via scripts/build_${spec.tax_model === "taxsim" ? "taxsim" : "policyengine"}_overlays.py\n`
-    : "";
+  const coverage = overlayCoverageNotice(spec, year, dataset);
+  if (coverage) throw new Error(coverage);
+  // The tax and transfer overlays are separate files; list each one needed.
+  const overlays = [];
+  if (spec.tax_model === "taxsim") {
+    overlays.push(
+      `NBER TAXSIM 35 tax overlay (taxsim_${year}.csv.gz) via scripts/build_taxsim_overlays.py`,
+    );
+  } else if (spec.tax_model === "policyengine") {
+    overlays.push(
+      `PolicyEngine US tax overlay (policyengine_tax_${year}.csv.gz) via scripts/build_policyengine_overlays.py`,
+    );
+  }
+  if (spec.transfer_source === "policyengine") {
+    overlays.push(
+      `PolicyEngine US transfer overlay (policyengine_transfer_${year}.csv.gz) via scripts/build_policyengine_overlays.py`,
+    );
+  }
+  const ovNote = overlays
+    .map((overlay) => `# Prerequisite: precompute the ${overlay}\n`)
+    .join("");
   return `${ovNote}from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata, verify_microdata_identities
 
 df = load_asec_microdata(${year}, download=True)

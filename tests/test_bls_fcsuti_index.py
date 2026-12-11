@@ -175,14 +175,6 @@ SWEEP_FILES = [
 ]
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason=(
-        "the next full scripts/build_all_artifacts.py run, on a base that "
-        "includes bls_fcsuti, adds its sweep rows; remove this mark then"
-    ),
-)
 @pytest.mark.parametrize("path", SWEEP_FILES, ids=lambda p: p.name)
 @pytest.mark.parametrize(
     "key", ["inflation_sweeps_from_2019", "inflation_sweeps_from_2021"]

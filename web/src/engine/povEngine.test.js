@@ -8,8 +8,12 @@ import {
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   evaluateBundle,
+  generatePythonSnippetFromSpec,
   normalizeEquivalenceScale,
+  overlayCoverageNotice,
+  supportedAnchorYear,
 } from "./povEngine.js";
+import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
 
 const REF = JSON.parse(
   readFileSync(new URL("../../public/data/reference.json", import.meta.url), "utf8"),
@@ -202,4 +206,120 @@ test("an anchored Alaska threshold uses the anchor year's AK/HI ratio", () => {
     cash: [at2021 - 1, at2021],
   });
   assert.equal(evaluateBundle(bundle, REF, spec).all_pct, 50);
+});
+
+test("an anchor year needs every reference table for that base year", () => {
+  // parseScenarioQuery drops a link's base year that fails this check, and
+  // the engine reports such a year unavailable.
+  const spm = defaultSpecForPreset("spm", REF);
+  const bundle = unitBundle(2025, {
+    fips: [6], nper: [4], kids: [2], adults: [2], cash: [31234],
+  });
+  for (const year of REF.reference_years) {
+    assert.equal(supportedAnchorYear(REF, String(year)), year);
+    assert.equal(supportedAnchorYear(REF, year), year);
+    const anchored = { ...spm, anchor_year: year };
+    assert.ok(Number.isFinite(evaluateBundle(bundle, REF, anchored).all_pct));
+  }
+  for (const raw of ["2026", "2017", "1", "2019.5", "abc", "", "null"]) {
+    assert.equal(supportedAnchorYear(REF, raw), null, raw);
+  }
+});
+
+test("an unsupported base year leaves the headline unavailable", () => {
+  const spm = defaultSpecForPreset("spm", REF);
+  const bundle = unitBundle(2025, {
+    fips: [6], nper: [4], kids: [2], adults: [2], cash: [31234],
+  });
+  for (const anchor of [2026, 2017, 1, "abc"]) {
+    for (const poolHousehold of [false, true]) {
+      const spec = { ...spm, anchor_year: anchor, pool_household: poolHousehold };
+      const label = `${anchor}, pool_household=${poolHousehold}`;
+      const result = evaluateBundle(bundle, REF, spec);
+      const notice =
+        "povcalc has threshold tables for base years 2018–2025 only, so it " +
+        `cannot anchor thresholds to ${anchor}.`;
+      assert.equal(result.anchor_year_available, false, label);
+      assert.equal(result.anchor_year_notice, notice, label);
+      assert.equal(headlineResult(result), null, label);
+      assert.equal(unavailableModelNotice(result, spec, 2025), notice, label);
+    }
+  }
+
+  const supported = evaluateBundle(bundle, REF, { ...spm, anchor_year: 2019 });
+  assert.equal(supported.anchor_year_available, undefined);
+  assert.equal(headlineResult(supported), supported);
+  assert.equal(unavailableModelNotice(supported, spm, 2025), null);
+
+  // The notice reads the same tables as the check, gaps included.
+  const gap = structuredClone(REF);
+  delete gap.ce_components.years["2020"];
+  assert.equal(supportedAnchorYear(gap, 2020), null);
+  assert.equal(
+    evaluateBundle(bundle, gap, { ...spm, anchor_year: 2020 })
+      .anchor_year_notice,
+    "povcalc has threshold tables for base years 2018–2019 and 2021–2025 " +
+      "only, so it cannot anchor thresholds to 2020.",
+  );
+});
+
+test("Python export lists the tax and transfer overlays separately", () => {
+  const base = defaultSpecForPreset("spm", REF);
+  const spec = {
+    ...base,
+    pool_household: true,
+    tax_model: "taxsim",
+    transfer_source: "policyengine",
+  };
+  const py = generatePythonSnippetFromSpec(spec, null, 2025, REF);
+  assert.match(
+    py,
+    /taxsim_2025\.csv\.gz\) via scripts\/build_taxsim_overlays\.py/,
+  );
+  assert.match(
+    py,
+    /policyengine_transfer_2025\.csv\.gz\) via scripts\/build_policyengine_overlays\.py/,
+  );
+  assert.doesNotMatch(py, /policyengine_tax_2025/);
+  const both = generatePythonSnippetFromSpec(
+    { ...spec, tax_model: "policyengine" }, null, 2025, REF,
+  );
+  assert.match(both, /policyengine_tax_2025\.csv\.gz/);
+  assert.match(both, /policyengine_transfer_2025\.csv\.gz/);
+  assert.doesNotMatch(
+    generatePythonSnippetFromSpec(base, "spm", 2025, REF),
+    /Prerequisite/,
+  );
+});
+
+test("Python export refuses years the overlay cache cannot supply", () => {
+  // App.jsx shows overlayCoverageNotice in place of the code for these years.
+  const base = defaultSpecForPreset("spm", REF);
+  const transfers = { ...base, transfer_source: "policyengine" };
+  const taxes = { ...base, tax_model: "policyengine" };
+  for (const [spec, years, message] of [
+    [transfers, [2024, 2025], /transfer overlays cover 2024–2025/],
+    [taxes, [2021, 2022, 2023, 2024, 2025], /tax overlays cover 2021–2025/],
+  ]) {
+    for (const year of REF.reference_years) {
+      if (years.includes(year)) {
+        assert.equal(overlayCoverageNotice(spec, year), null, String(year));
+        assert.doesNotThrow(
+          () => generatePythonSnippetFromSpec(spec, null, year, REF),
+        );
+      } else {
+        assert.match(overlayCoverageNotice(spec, year), message);
+        assert.throws(
+          () => generatePythonSnippetFromSpec(spec, null, year, REF),
+          message,
+        );
+      }
+    }
+  }
+  // Microcosm builds its own PolicyEngine US results for 2024 and 2025.
+  assert.equal(overlayCoverageNotice(transfers, 2024, "microcosm"), null);
+  assert.match(
+    generatePythonSnippetFromSpec(base, null, 2024, REF, "microcosm"),
+    /evaluate_microcosm_measure\(2024/,
+  );
 });
