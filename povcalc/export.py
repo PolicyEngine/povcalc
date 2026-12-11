@@ -13,6 +13,8 @@ import pandas as pd
 
 from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
 from .engine import (
+    TAX_OVERLAY_COLUMNS,
+    TRANSFER_OVERLAY_COLUMNS,
     _align_and_sum_overlay,
     ce_choice_ratios,
     load_cached_overlays,
@@ -1029,38 +1031,20 @@ def build_web_unit_bundle(
         )
         take_pos = pos_map.loc[unit_index].to_numpy(dtype=np.int64)
 
-        tax_cols = (
-            "fedtax_bc",
-            "eitc",
-            "actc",
-            "other_credits",
-            "sttax",
-            "fica",
-        )
         tax_short = ("fedtax_bc", "eitc", "actc", "oth_cred", "sttax", "fica")
         for ov_key, prefix in (("taxsim", "ts_"), ("policyengine_tax", "pe_")):
             if ov_key in ov:
                 summed = _align_and_sum_overlay(
-                    frame, ov[ov_key], uid, tax_cols
+                    frame, ov[ov_key], uid, TAX_OVERLAY_COLUMNS
                 )
-                for col, short in zip(tax_cols, tax_short):
+                for col, short in zip(TAX_OVERLAY_COLUMNS, tax_short):
                     arr = summed.get(col)
                     if arr is not None:
                         target[f"{prefix}{short}"] = (
-                            np.round(arr[take_pos]).astype(int).tolist()
+                            arr[take_pos].astype(int).tolist()
                         )
 
         if "policyengine_transfer" in ov:
-            tr_cols = (
-                "ssi",
-                "tanf",
-                "snap",
-                "housing",
-                "school_lunch",
-                "liheap",
-                "wic",
-                "broadband",
-            )
             tr_short = (
                 "ssi",
                 "tanf",
@@ -1072,14 +1056,15 @@ def build_web_unit_bundle(
                 "bb",
             )
             summed = _align_and_sum_overlay(
-                frame, ov["policyengine_transfer"], uid, tr_cols
+                frame,
+                ov["policyengine_transfer"],
+                uid,
+                TRANSFER_OVERLAY_COLUMNS,
             )
-            for col, short in zip(tr_cols, tr_short):
+            for col, short in zip(TRANSFER_OVERLAY_COLUMNS, tr_short):
                 arr = summed.get(col)
                 if arr is not None:
-                    target[f"pe_{short}"] = (
-                        np.round(arr[take_pos]).astype(int).tolist()
-                    )
+                    target[f"pe_{short}"] = arr[take_pos].astype(int).tolist()
 
     _pack_overlay_cols(df, "SPM_ID", cohab_w.index, cohab_cols)
     _pack_overlay_cols(rel_df, "opm_unit_id", rel_w.index, rel_cols)

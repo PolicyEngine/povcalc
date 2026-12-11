@@ -1593,8 +1593,6 @@ def test_household_bundle_membership():
 
 def _write_household_fixture(path):
     df = _synthetic_households()
-    # Keep fractional HIPM and overlay amounts in the Python results.
-    # The exporter rounds the source SPM units to whole dollars.
     overlays = _household_overlays(df)
     bundle = build_web_unit_bundle(df, overlays=overlays)
     pooled = build_household_frame(df)
@@ -1619,10 +1617,17 @@ def _write_household_fixture(path):
             }
         )
 
+    data = {"bundle": bundle, "refData": _household_ref_data(), "cases": cases}
+    path.write_text(
+        json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8"
+    )
+
+
+def _household_ref_data():
     years = (2021, 2025)
     cpi = load_inflation_indices()["cpi_u"]
     hipm = load_hipm_benchmarks()["years"]
-    ref_data = {
+    return {
         "spm_base_thresholds": {
             y: load_spm_base_thresholds()[y] for y in years
         },
@@ -1655,10 +1660,6 @@ def _write_household_fixture(path):
         "pe_parameters": load_pe_parameters(),
         "methods": load_methods(),
     }
-    data = {"bundle": bundle, "refData": ref_data, "cases": cases}
-    path.write_text(
-        json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8"
-    )
 
 
 def test_household_browser_fixture_is_current(tmp_path):
@@ -1666,6 +1667,163 @@ def test_household_browser_fixture_is_current(tmp_path):
     _write_household_fixture(fresh)
     committed = Path(__file__).with_name("fixtures") / fresh.name
     assert fresh.read_bytes() == committed.read_bytes()
+
+
+def test_browser_poverty_at_whole_dollar_boundaries():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required to run the browser engine")
+    df = _synthetic_households()
+    ref_data = _household_ref_data()
+    fpl = ref_data["fpl_guidelines"][2025]["contiguous_48_dc"]
+    one = fpl["base_1"]
+    two = one + fpl["increment"]
+    # In one-person units these incomes plus the SNAP overlay land 0.4 and
+    # 0.6 dollars either side of the FPL, and on an exact half in each
+    # direction. The first household pools two SPM units with $0.60 each.
+    df["raw21_income"] = [one - 1, two - one, two - 1, 0, one - 1] + [one] * 4
+    for unit, cash in (
+        ("SPM_ID", "rec_spm_totval"),
+        ("opm_unit_id", "rec_opm_raw21_sum"),
+    ):
+        df[cash] = df.groupby(unit)["raw21_income"].transform("sum")
+
+    # The two members of the second household's first SPM unit each
+    # receive $0.30, so rounding either person separately loses a dollar.
+    cents = np.array([0.6, 0.6, 0.3, 0.3, 0.4, 0.4, 0.6, 0.5, -0.5])
+    for field, value in (
+        ("hin", 2.5),
+        ("hib", 10 + cents),
+        ("prem", 4.5),
+        ("nonprem_moop", 3.5),
+    ):
+        person = f"hipm_person_{field}"
+        df[person] = value
+        df[f"hipm_unit_{field}"] = df.groupby("SPM_ID")[person].transform(
+            "sum"
+        )
+        df[f"opm_unit_{field}"] = df.groupby("opm_unit_id")[person].transform(
+            "sum"
+        )
+
+    keys = df[["PH_SEQ", "P_SEQ"]]
+    tax = keys.assign(fedtax_bc=-cents)
+    overlays = {
+        "taxsim": tax,
+        "policyengine_tax": tax,
+        "policyengine_transfer": keys.assign(snap=cents, ssi=0, tanf=0),
+    }
+    bundle = build_web_unit_bundle(df, overlays=overlays)
+    # Pin the writer's half-even rule and the sum of two $0.30 payments.
+    assert bundle["cohabiting"]["pe_snap"] == [1, 1, 1, 0, 0, 1, 0, 0]
+    assert bundle["cohabiting"]["ts_fedtax_bc"] == [-1, -1, -1, 0, 0, -1, 0, 0]
+    related = replace(PRESETS["fpl_100pct"], geographic_adjustment="none")
+    cohabiting = replace(
+        related,
+        pool_cohabiting_partners=True,
+        pool_foster_children=True,
+        pool_unrelated_children_under_15=True,
+        exclude_unrelated_children_under_15=False,
+    )
+    modes = {
+        "related": related,
+        "split related": replace(related, pool_related_subfamilies=False),
+        "cohabiting": cohabiting,
+        "household": replace(cohabiting, pool_household=True),
+    }
+    adjustments = {
+        "HIPM": dict(
+            include_health_insurance_benefit=True,
+            include_health_insurance_need=True,
+        ),
+        "TAXSIM": dict(tax_model="taxsim", include_federal_income_tax=True),
+        "PolicyEngine tax": dict(
+            tax_model="policyengine", include_federal_income_tax=True
+        ),
+        "PolicyEngine transfers": dict(
+            transfer_source="policyengine", include_snap=True
+        ),
+    }
+    specs = {
+        f"{mode}, {model}": replace(spec, **flags)
+        for mode, spec in modes.items()
+        for model, flags in adjustments.items()
+    }
+    browser = subprocess.run(
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            """
+            import { readFileSync } from 'node:fs';
+            import { evaluateBundle } from './web/src/engine/povEngine.js';
+            const { bundle, refData, specs } = JSON.parse(readFileSync(0));
+            const results = Object.fromEntries(Object.entries(specs).map(
+                ([name, spec]) => [name, evaluateBundle(
+                    bundle, refData, spec, { includeUnitResults: true },
+                )],
+            ));
+            console.log(JSON.stringify(results));
+            """,
+        ],
+        cwd=REPO,
+        input=json.dumps(
+            {
+                "bundle": bundle,
+                "refData": ref_data,
+                "specs": {name: asdict(spec) for name, spec in specs.items()},
+            }
+        ),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    results = json.loads(browser.stdout)
+    status_differences = []
+    amount_differences = []
+    rate_differences = []
+    for name, spec in specs.items():
+        units = _unit_context(df, spec)["unit_id"]
+        first = ~units.duplicated().to_numpy()
+        resources = compute_resources(df, spec, overlays=overlays)[first]
+        thresholds = compute_thresholds(df, spec)[0][first]
+        result = results[name]
+        assert result["tax_model_available"]
+        assert result["transfer_source_available"]
+        actual = result["unit_results"]
+        assert len(actual) == len(resources), name
+        differences = np.count_nonzero(
+            (resources < thresholds) != [unit["poor"] for unit in actual]
+        )
+        if differences:
+            status_differences.append(f"{name}: {differences} units")
+        if any(
+            not np.array_equal(values, [unit[field] for unit in actual])
+            for field, values in (
+                ("resources", resources),
+                ("threshold", thresholds),
+            )
+        ):
+            amount_differences.append(name)
+        expected_rate = evaluate_measure(df, spec, overlays=overlays)[
+            "all_pct"
+        ]
+        if result["all_pct"] != pytest.approx(expected_rate, abs=0.0001):
+            rate_differences.append(name)
+
+    assert not status_differences, "\n".join(status_differences)
+    assert not amount_differences, amount_differences
+    assert not rate_differences, rate_differences
+
+
+def test_policyengine_transfer_rejects_unbundled_columns():
+    df = _synthetic_households()
+    spec = replace(PRESETS["opm"], transfer_source="policyengine")
+    transfer = df[["PH_SEQ", "P_SEQ"]].assign(ss=10, ui=0, wc=20, csp_rec=30)
+    with pytest.raises(ValueError) as error:
+        compute_resources(df, spec, overlays={"transfer": transfer})
+    for column in ("ss", "ui", "wc", "csp_rec"):
+        assert re.search(rf"\b{column}\b", str(error.value))
 
 
 def test_real_asec_2025_if_cached():
