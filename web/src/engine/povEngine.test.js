@@ -294,6 +294,61 @@ test("Python export lists the tax and transfer overlays separately", () => {
   );
 });
 
+const TAX_FLAGS = [
+  "include_federal_income_tax",
+  "include_eitc",
+  "include_refundable_ctc",
+  "include_other_refundable_credits",
+  "include_state_income_tax",
+  "include_payroll_tax",
+];
+const spmWithoutTaxes = {
+  ...defaultSpecForPreset("spm", REF),
+  ...Object.fromEntries(TAX_FLAGS.map((flag) => [flag, false])),
+};
+
+for (const taxModel of ["taxsim", "policyengine"]) {
+  test(`Python export omits the unused ${taxModel} tax prerequisite`, () => {
+    const spec = {
+      ...spmWithoutTaxes,
+      tax_model: taxModel,
+      transfer_source: "policyengine",
+    };
+    const py = generatePythonSnippetFromSpec(spec, "spm", 2025, REF);
+    assert.doesNotMatch(py, /tax overlay/);
+    assert.match(py, /policyengine_transfer_2025\.csv\.gz/);
+  });
+}
+
+test("Python export needs PolicyEngine taxes only when a tax flag is on", () => {
+  const spec = { ...spmWithoutTaxes, tax_model: "policyengine" };
+  for (const year of [2018, 2019, 2020]) {
+    for (const flag of TAX_FLAGS) {
+      assert.throws(
+        () =>
+          generatePythonSnippetFromSpec({ ...spec, [flag]: true }, "spm", year, REF),
+        /tax overlays cover 2021–2025/,
+        flag,
+      );
+    }
+    const bundle = unitBundle(year, {
+      fips: [6], nper: [4], kids: [2], adults: [2], cash: [31234],
+    });
+    const result = evaluateBundle(bundle, REF, spec);
+    assert.equal(result.tax_model_available, false);
+    assert.equal(headlineResult(result), null);
+
+    const transferSpec = { ...spec, transfer_source: "policyengine" };
+    const transferNotice = exportRefusalNotice(transferSpec, year, REF);
+    assert.match(transferNotice, /transfer overlays cover 2024–2025/);
+    assert.doesNotMatch(transferNotice, /tax overlays/);
+    assert.equal(exportRefusalNotice(spec, year, REF), null);
+    const py = generatePythonSnippetFromSpec(spec, "spm", year, REF);
+    assert.match(py, /tax_model="policyengine"/);
+    for (const flag of TAX_FLAGS) assert.match(py, new RegExp(`${flag}=False`));
+  }
+});
+
 test("Python export refuses years the overlay cache cannot supply", () => {
   // App.jsx shows this notice, through exportRefusalNotice, in place of the
   // code for these years.
@@ -364,4 +419,28 @@ test("the Stata bridge keeps the selected HHS anchor and geography", () => {
   assert.match(bridge, /"fpl_100pct"/);
   assert.match(bridge, /anchor_year=2021/);
   assert.match(bridge, /geographic_adjustment="acs_rent_index"/);
+});
+
+test("coverage notices name every missing PolicyEngine US overlay", () => {
+  const spec = {
+    ...defaultSpecForPreset("spm", REF),
+    tax_model: "policyengine",
+    transfer_source: "policyengine",
+  };
+  const taxWindow = /tax overlays cover 2021–2025/;
+  const transferWindow = /transfer overlays cover 2024–2025/;
+  for (const year of REF.reference_years) {
+    const notice = overlayCoverageNotice(spec, year);
+    assert.equal(exportRefusalNotice(spec, year, REF), notice);
+    if (year < 2024) {
+      assert.match(notice, transferWindow);
+      if (year < 2021) {
+        assert.match(notice, taxWindow);
+      } else {
+        assert.doesNotMatch(notice, taxWindow);
+      }
+    } else {
+      assert.equal(notice, null);
+    }
+  }
 });

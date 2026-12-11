@@ -26,7 +26,8 @@ function tracker() {
   };
 }
 
-const fetchYear = (year) => fetchGzipJson(`/data/units_${year}.json.gz`);
+const fetchYear = (year, signal) =>
+  fetchGzipJson(`/data/units_${year}.json.gz`, undefined, signal);
 
 test("a failed bundle download is recorded and a retry loads it", async (t) => {
   const requests = [];
@@ -59,33 +60,80 @@ test("a failed bundle download is recorded and a retry loads it", async (t) => {
   );
 });
 
+test("a retry aborts the in-flight fetch and fetches each remaining year once", async (t) => {
+  const requests = [];
+  let finishFirstFetch;
+  t.mock.method(globalThis, "fetch", (url, { signal } = {}) => {
+    const year = Number(url.match(/units_(\d+)/)[1]);
+    requests.push({ year, signal });
+    const response = () =>
+      new Response(gzipSync(JSON.stringify({ reference_year: year })));
+    if (requests.length === 1) {
+      return new Promise((resolve, reject) => {
+        finishFirstFetch = () => resolve(response());
+        signal?.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    }
+    return Promise.resolve(response());
+  });
+  const { bundles, errors, handlers } = tracker();
+  const years = [2025, 2024];
+  const controller = new AbortController();
+  const firstLoad = loadBundleYears(years, fetchYear, {
+    ...handlers,
+    signal: controller.signal,
+  });
+
+  controller.abort();
+  const firstFetchAborted = requests[0].signal?.aborted ?? false;
+  const retry = loadBundleYears(years, fetchYear, {
+    ...handlers,
+    signal: new AbortController().signal,
+  });
+  // Let the first run finish even if it failed to pass the signal to fetch.
+  finishFirstFetch();
+  await Promise.all([firstLoad, retry]);
+
+  assert.deepEqual(
+    { firstFetchAborted, retryYears: requests.slice(1).map(({ year }) => year) },
+    { firstFetchAborted: true, retryYears: years },
+  );
+  assert.deepEqual(bundles, {
+    2025: { reference_year: 2025 },
+    2024: { reference_year: 2024 },
+  });
+  assert.deepEqual(errors, { 2025: null, 2024: null });
+});
+
 test("a cancelled load reports neither a bundle nor a failure", async () => {
-  let cancelled = false;
+  const failedLoad = new AbortController();
   const seen = [];
   await loadBundleYears(
     [2025, 2024],
     async (year) => {
       seen.push(`fetch ${year}`);
-      cancelled = true;
+      failedLoad.abort();
       throw new Error("aborted");
     },
     {
-      isCancelled: () => cancelled,
+      signal: failedLoad.signal,
       onLoaded: (year) => seen.push(`loaded ${year}`),
       onFailed: (year) => seen.push(`failed ${year}`),
     },
   );
   assert.deepEqual(seen, ["fetch 2025"]);
 
-  cancelled = false;
+  const successfulLoad = new AbortController();
   const loaded = [];
   await loadBundleYears(
     [2025],
     async () => {
-      cancelled = true;
+      successfulLoad.abort();
       return {};
     },
-    { isCancelled: () => cancelled, onLoaded: (year) => loaded.push(year) },
+    { signal: successfulLoad.signal, onLoaded: (year) => loaded.push(year) },
   );
   assert.deepEqual(loaded, []);
 });
