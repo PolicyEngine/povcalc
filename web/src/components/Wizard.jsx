@@ -4,6 +4,8 @@ import {
   effectiveEquivalenceScale,
   fplIncomeLimitOptions,
   normalizeEquivalenceScale,
+  supportedAnchorYear,
+  unsupportedAnchorNotice,
 } from "../engine/povEngine.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
@@ -311,10 +313,23 @@ export function parseScenarioQuery(
   // A link that carried only the removed 0.86 share still names a scenario,
   // but leaves the spec at its default (so the SPM preset still applies).
   let legacyShareOnly = false;
+  // A base year without threshold tables would crash the engine, so the
+  // link keeps its other settings and the page says why.
+  let unsupportedAnchor = false;
   for (const [k, defVal] of Object.entries(base)) {
     if (!params.has(k)) continue;
     const raw = params.get(k);
-    if (typeof defVal === "boolean") {
+    // The base year is null or a number depending on the preset, so check it
+    // before the type-based branches.
+    if (k === "anchor_year") {
+      const anchor = raw === "null" ? null : supportedAnchorYear(refData, raw);
+      if (raw !== "null" && anchor === null) {
+        unsupportedAnchor = true;
+        continue;
+      }
+      next[k] = anchor;
+      changed = true;
+    } else if (typeof defVal === "boolean") {
       next[k] = raw === "true";
       changed = true;
     } else if (typeof defVal === "number") {
@@ -328,9 +343,6 @@ export function parseScenarioQuery(
         next[k] = n;
         changed = true;
       }
-    } else if (k === "anchor_year") {
-      next[k] = raw === "null" ? null : Number(raw) || null;
-      changed = true;
     } else if (raw) {
       next[k] = raw;
       changed = true;
@@ -340,6 +352,7 @@ export function parseScenarioQuery(
   if (
     !changed &&
     !legacyShareOnly &&
+    !unsupportedAnchor &&
     !params.has("year") &&
     !params.has("dataset") &&
     !params.has("tab") &&
@@ -359,6 +372,9 @@ export function parseScenarioQuery(
     // applies it; the Orshansky structure uses its family matrix regardless.
     spec: normalizeEquivalenceScale(next),
     fromUrl: true,
+    notice: unsupportedAnchor
+      ? unsupportedAnchorNotice(refData, "it ignored this link's base year")
+      : null,
   };
 }
 
@@ -391,6 +407,12 @@ export function Wizard({
   const [showCashDetails, setShowCashDetails] = useState(false);
   const savedCohabFlagsRef = useRef(null);
   const savedMoopBeforeHipmRef = useRef(true);
+  // A new preset or a reset starts from that preset's defaults, so settings
+  // saved under the last one must not come back later.
+  function forgetSavedFlags() {
+    savedCohabFlagsRef.current = null;
+    savedMoopBeforeHipmRef.current = true;
+  }
   const clampedStep = Math.max(0, Math.min(step, WIZARD_STEPS.length - 1));
   const current = WIZARD_STEPS[clampedStep];
   const isLast = clampedStep === WIZARD_STEPS.length - 1;
@@ -537,6 +559,7 @@ export function Wizard({
                     description={card.description}
                     info={card.info}
                     onClick={() => {
+                      forgetSavedFlags();
                       if (card.kind === "top") {
                         selectTopPreset(card.id);
                       } else {
@@ -558,7 +581,9 @@ export function Wizard({
                 value={variantSelect}
                 placeholder="Choose a research variant…"
                 onValueChange={(k) => {
-                  if (k) selectVariantPreset(k);
+                  if (!k) return;
+                  forgetSavedFlags();
+                  selectVariantPreset(k);
                 }}
                 options={Object.entries(variantPresets).map(([k, v]) => ({
                   value: k,
@@ -640,11 +665,17 @@ export function Wizard({
                       "the poverty measure toward the household as the " +
                       "sharing unit.",
                     method:
-                      "Adds up the SPM resources of every SPM unit in a " +
-                      "CPS ASEC household (PH_SEQ) and sets one threshold " +
-                      "from the household's size and composition, using " +
-                      "the SPM formula. Group-quarters households are not " +
-                      "pooled.",
+                      "Adds up the selected resources of every SPM unit in " +
+                      "a CPS ASEC household (PH_SEQ) and applies the " +
+                      "selected threshold rules to the whole household's " +
+                      "size and composition, with the age, tenure and " +
+                      "location of the householder's SPM unit. Under the " +
+                      "default SPM settings, a household with one SPM unit " +
+                      "keeps its published threshold, and a household with " +
+                      "several SPM units gets one threshold from its " +
+                      "combined size and composition, with the " +
+                      "householder's tenure and geographic adjustment. " +
+                      "Group-quarters households are not pooled.",
                   }}
                   disabledNote={householdNote}
                   onClick={() => applyUnitMode("household")}
@@ -1291,7 +1322,10 @@ export function Wizard({
             type="button"
             className="text-btn"
             style={{ fontSize: "0.78rem", flexShrink: 0 }}
-            onClick={onReset}
+            onClick={() => {
+              forgetSavedFlags();
+              onReset();
+            }}
             title="Reset wizard to default CPS ASEC SPM baseline"
           >
             Reset

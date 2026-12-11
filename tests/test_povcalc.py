@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from dataclasses import asdict, fields, replace
 from pathlib import Path
 
@@ -45,7 +46,11 @@ from povcalc import (
     verify_microdata_identities,
 )
 from povcalc.asec import PERSON_INCOME_COLUMNS, default_asec_zip_path
-from povcalc.engine import _unit_context
+from povcalc.engine import (
+    PE_TAX_OVERLAY_YEARS,
+    PE_TRANSFER_OVERLAY_YEARS,
+    _unit_context,
+)
 from povcalc.household import build_household_frame, household_membership
 from povcalc.reference import (
     DATA_DIR,
@@ -1629,3 +1634,19 @@ def test_fcsuti_rates_reproduce_from_cached_asec(monkeypatch):
         f"and {rates[('bls_fcsuti_11mo', 'spm', 2021)]:.2f}% from a 2021 "
         "base."
     ) in text
+
+
+@pytest.mark.parametrize(
+    ("name", "years"),
+    [
+        ("PE_TAX_OVERLAY_YEARS", PE_TAX_OVERLAY_YEARS),
+        ("PE_TRANSFER_OVERLAY_YEARS", PE_TRANSFER_OVERLAY_YEARS),
+    ],
+)
+def test_browser_export_gates_overlay_years_like_python(name, years):
+    """The browser refuses an export for years load_cached_overlays skips."""
+    engine_js = REPO / "web" / "src" / "engine" / "povEngine.js"
+    source = engine_js.read_text(encoding="utf-8")
+    match = re.search(rf"export const {name} = \[([^\]]*)\];", source)
+    assert match is not None, name
+    assert tuple(int(y) for y in match.group(1).split(",")) == years

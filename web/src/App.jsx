@@ -9,6 +9,7 @@ import {
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
   normalizeEquivalenceScale,
+  overlayCoverageNotice,
   requiresCohabitingUnit,
   snapGrossIncomeLimit,
 } from "./engine/povEngine.js";
@@ -28,20 +29,19 @@ import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
 import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
+import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
+import {
+  CPS_ONLY_VARIANTS,
+  VARIANT_PRESETS,
+  YEARS,
+} from "./lib/variantPresets.js";
 
-const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 const MICROCOSM_YEARS = [2024, 2025];
 const DATA_VERSION = "2026-12-10-v2";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
 const HOUSEHOLD_OPTION_LIVE = true;
-const CPS_ONLY_VARIANTS = new Set([
-  "spm_reported_transfers",
-  "spm_taxsim",
-  "spm_pe_tax",
-  "spm_pe_all",
-]);
 
 const TOP_PRESETS = [
   ["opm", "OPM"],
@@ -49,170 +49,6 @@ const TOP_PRESETS = [
   ["fpl", "HHS FPL"],
   ["hipm", "HIPM"],
 ];
-
-const VARIANT_PRESETS = {
-  opm_plus: {
-    label: "OPM+ (Cash + In-Kind vs. Orshansky)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("opm", refData),
-      pool_cohabiting_partners: true,
-      pool_foster_children: true,
-      pool_unrelated_children_under_15: true,
-      exclude_unrelated_children_under_15: false,
-      include_snap: true,
-      include_housing_subsidies: true,
-      include_school_lunch: true,
-      include_liheap: true,
-      include_wic: true,
-      include_broadband_subsidies: true,
-    }),
-  },
-  spm_consistent_2026: {
-    label: "Consistent 2026-Methodology SPM (0.82-share, 2019R–2025)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      harmonize_ce_methodology: true,
-    }),
-  },
-  spm_deep_50pct: {
-    label: "Deep SPM Poverty (50% of SPM)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      threshold_multiplier: 0.5,
-    }),
-  },
-  spm_200pct: {
-    label: "Near-Poverty SPM (200% of SPM)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      threshold_multiplier: 2.0,
-    }),
-  },
-  opm_deep_50pct: {
-    label: "Deep OPM Poverty (50% of OPM)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("opm", refData),
-      threshold_multiplier: 0.5,
-    }),
-  },
-  opm_200pct: {
-    label: "Near-Poverty OPM (200% of OPM)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("opm", refData),
-      threshold_multiplier: 2.0,
-    }),
-  },
-  spm_anchored_2019_cpi_u: {
-    label: "Anchored SPM (2019 base, CPI-U)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      anchor_year: 2019,
-      inflation_index: "cpi_u",
-    }),
-  },
-  spm_anchored_2019_pce: {
-    label: "Anchored SPM (2019 base, BEA PCE)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      anchor_year: 2019,
-      inflation_index: "pce",
-    }),
-  },
-  spm_anchored_cpi_u: {
-    label: "Anchored SPM (2021 base, CPI-U)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      anchor_year: 2021,
-      inflation_index: "cpi_u",
-    }),
-  },
-  spm_anchored_pce: {
-    label: "Anchored SPM (2021 base, BEA PCE)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      anchor_year: 2021,
-      inflation_index: "pce",
-    }),
-  },
-  spm_no_geoadj: {
-    label: "SPM without geographic adj. (NGA)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      geographic_adjustment: "none",
-    }),
-  },
-  spm_no_moop: {
-    label: "SPM excluding medical expenses",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      deduct_medical_oop: false,
-    }),
-  },
-  fpl_130: {
-    label: "HHS FPL (SNAP gross)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("fpl", refData),
-      threshold_multiplier: snapGrossIncomeLimit(refData, YEARS.at(-1)),
-    }),
-  },
-  fpl_200: {
-    label: "200% HHS FPL (AK/HI adjusted)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("fpl", refData),
-      threshold_multiplier: 2.0,
-    }),
-  },
-  spm_nas: {
-    label: "SPM with 1995 NAS equivalence scale",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      equivalence_scale: "nas_two_parameter",
-    }),
-  },
-  spm_ce_cash_only: {
-    label: "SPM without in-kind in CE threshold",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      ce_include_inkind: false,
-    }),
-  },
-  spm_ce_no_internet: {
-    label: "SPM without internet in CE threshold",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      ce_include_internet: false,
-    }),
-  },
-  spm_reported_transfers: {
-    label: "SPM with reported dollar transfers only",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      transfer_source: "reported_dollars_only",
-    }),
-  },
-  spm_taxsim: {
-    label: "SPM with NBER TAXSIM 35 taxes",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      tax_model: "taxsim",
-    }),
-  },
-  spm_pe_tax: {
-    label: "SPM with PolicyEngine US taxes (2021–2025)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      tax_model: "policyengine",
-    }),
-  },
-  spm_pe_all: {
-    label: "SPM with PolicyEngine US taxes & transfers (2024–2025)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      tax_model: "policyengine",
-      transfer_source: "policyengine",
-    }),
-  },
-};
 
 function fmtDelta(v) {
   return `${v >= 0 ? "+" : ""}${v.toFixed(2)} pp`;
@@ -306,7 +142,13 @@ export default function App() {
   const [loadProgress, setLoadProgress] = useState(null);
   const [mcLoadProgress, setMcLoadProgress] = useState(null);
   const [cpsBundleStartYear, setCpsBundleStartYear] = useState(null);
-  const mcFetchStartedRef = useRef(false);
+  // A failed download marks its year unavailable until a retry loads it.
+  const [bundleErrors, setBundleErrors] = useState({});
+  const [mcBundleErrors, setMcBundleErrors] = useState({});
+  const [cpsBundleRetry, setCpsBundleRetry] = useState(0);
+  const [mcBundleRetry, setMcBundleRetry] = useState(0);
+  const loadedCpsYearsRef = useRef(new Set());
+  const loadedMcYearsRef = useRef(new Set());
   const [error, setError] = useState(null);
   const [datasetNotice, setDatasetNotice] = useState(null);
 
@@ -372,6 +214,7 @@ export default function App() {
           setActivePreset(parsed.activePreset);
           setVariantSelect(parsed.variantSelect);
           setWizardComplete(true);
+          if (parsed.notice) setDatasetNotice(parsed.notice);
         }
         setSpec(parsed?.spec ?? defaultSpecForPreset("spm", ref));
         setSummary(sum);
@@ -405,36 +248,49 @@ export default function App() {
     if (!summary || cpsBundleStartYear === null) return;
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
+    // A retry fetches only the years that have not loaded.
     const order = [
       cpsBundleStartYear,
       ...[...YEARS].reverse().filter((yr) => yr !== cpsBundleStartYear),
-    ];
+    ].filter((yr) => !loadedCpsYearsRef.current.has(yr));
     (async () => {
-      for (const yr of order) {
-        if (cancelled) return;
-        setLoadProgress({
-          activeYear: yr,
-          stage: "downloading",
-          loaded: 0,
-          total: 0,
-          pct: 0,
-        });
-        try {
-          const b = await fetchGzipJson(
+      await loadBundleYears(
+        order,
+        (yr) =>
+          fetchGzipJson(
             `${base}data/units_${yr}.json.gz?v=${DATA_VERSION}`,
             (p) => {
               if (!cancelled) {
                 setLoadProgress({ activeYear: yr, ...p });
               }
             },
-          );
-          if (!cancelled) {
+          ),
+        {
+          isCancelled: () => cancelled,
+          onStart: (yr) => {
+            setLoadProgress({
+              activeYear: yr,
+              stage: "downloading",
+              loaded: 0,
+              total: 0,
+              pct: 0,
+            });
+            setBundleErrors((prev) =>
+              prev[yr] ? { ...prev, [yr]: null } : prev,
+            );
+          },
+          onLoaded: (yr, b) => {
+            loadedCpsYearsRef.current.add(yr);
             setBundles((prev) => ({ ...prev, [yr]: b }));
-          }
-        } catch {
-          // Non-fatal for background years
-        }
-      }
+          },
+          onFailed: (yr, err) => {
+            setBundleErrors((prev) => ({
+              ...prev,
+              [yr]: String(err?.message || err),
+            }));
+          },
+        },
+      );
       if (!cancelled) {
         setLoadProgress(null);
       }
@@ -442,42 +298,57 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [summary, cpsBundleStartYear]);
+  }, [summary, cpsBundleStartYear, cpsBundleRetry]);
 
   const needsMcBundles =
     dataset === "microcosm" && !activePreset && !variantSelect;
 
   useEffect(() => {
-    if (!summary || !needsMcBundles || mcFetchStartedRef.current) return;
-    mcFetchStartedRef.current = true;
+    if (!summary || !needsMcBundles) return;
+    const order = [...MICROCOSM_YEARS]
+      .reverse()
+      .filter((yr) => !loadedMcYearsRef.current.has(yr));
+    if (order.length === 0) return;
     let cancelled = false;
     const base = import.meta.env.BASE_URL || "/";
     (async () => {
-      for (const yr of [...MICROCOSM_YEARS].reverse()) {
-        if (cancelled) return;
-        setMcLoadProgress({
-          activeYear: yr,
-          stage: "downloading",
-          loaded: 0,
-          total: 0,
-          pct: 0,
-        });
-        try {
-          const b = await fetchGzipJson(
+      await loadBundleYears(
+        order,
+        (yr) =>
+          fetchGzipJson(
             `${base}data/units_microcosm_${yr}.json.gz?v=${DATA_VERSION}`,
             (p) => {
               if (!cancelled) {
                 setMcLoadProgress({ activeYear: yr, ...p });
               }
             },
-          );
-          if (!cancelled) {
+          ),
+        {
+          isCancelled: () => cancelled,
+          onStart: (yr) => {
+            setMcLoadProgress({
+              activeYear: yr,
+              stage: "downloading",
+              loaded: 0,
+              total: 0,
+              pct: 0,
+            });
+            setMcBundleErrors((prev) =>
+              prev[yr] ? { ...prev, [yr]: null } : prev,
+            );
+          },
+          onLoaded: (yr, b) => {
+            loadedMcYearsRef.current.add(yr);
             setMcBundles((prev) => ({ ...prev, [yr]: b }));
-          }
-        } catch {
-          // Non-fatal; summary presets still display
-        }
-      }
+          },
+          onFailed: (yr, err) => {
+            setMcBundleErrors((prev) => ({
+              ...prev,
+              [yr]: String(err?.message || err),
+            }));
+          },
+        },
+      );
       if (!cancelled) {
         setMcLoadProgress(null);
       }
@@ -485,17 +356,29 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [summary, needsMcBundles]);
+  }, [summary, needsMcBundles, mcBundleRetry]);
 
   const activeBundles = dataset === "microcosm" ? mcBundles : bundles;
+  const activeBundleErrors =
+    dataset === "microcosm" ? mcBundleErrors : bundleErrors;
   const activeLoadProgress = dataset === "microcosm" ? mcLoadProgress : loadProgress;
   const activeYears = dataset === "microcosm" ? MICROCOSM_YEARS : YEARS;
+  const retryBundles = () => {
+    if (dataset === "microcosm") {
+      setMcBundleRetry((n) => n + 1);
+    } else {
+      setCpsBundleStartYear(year);
+      setCpsBundleRetry((n) => n + 1);
+    }
+  };
   const householdAvailable = Array.isArray(bundles[year]?.cohabiting?.hh);
   const householdNote = householdAvailable
     ? undefined
     : bundles[year]
       ? "Household pooling is unavailable in this year's bundle."
-      : "Household pooling requires the CPS ASEC bundle.";
+      : bundleErrors[year]
+        ? `The CPS ASEC bundle for ${year} did not download, so household pooling is unavailable.`
+        : "Household pooling requires the CPS ASEC bundle.";
   const availableVariantPresets = useMemo(() => {
     if (!refData) return {};
     const snapPercent = Math.round(
@@ -617,13 +500,17 @@ export default function App() {
     });
   };
 
+  // A preset or a reset starts from its own defaults, so the All controls
+  // rail must not restore cohabiting-unit flags saved under the last one.
   const selectTopPreset = (preset) => {
+    savedCohabRef.current = null;
     setVariantSelect("");
     setActivePreset(preset);
     setSpec(defaultSpecForPreset(preset, refData));
   };
 
   const resetWizard = () => {
+    savedCohabRef.current = null;
     setDataset("cps");
     setYear(2025);
     setDatasetNotice("");
@@ -636,6 +523,7 @@ export default function App() {
 
   const selectVariantPreset = (key) => {
     if (!key || !VARIANT_PRESETS[key]) return;
+    savedCohabRef.current = null;
     setVariantSelect(key);
     setActivePreset(null);
     const nextSpec = VARIANT_PRESETS[key].apply(refData);
@@ -699,14 +587,17 @@ export default function App() {
     return () => obs.disconnect();
   }, [tab, Boolean(liveResult)]);
 
+  // Neither export can run for a year the overlay cache cannot supply.
+  const exportNotice = spec ? overlayCoverageNotice(spec, year, dataset) : null;
   const codeText = useMemo(() => {
     if (!spec || !refData) return "";
+    if (exportNotice) return null;
     if (codeTab === "python") {
       return generatePythonSnippetFromSpec(spec, activePreset, year, refData, dataset);
     }
     if (spec.pool_household) return null;
     return generateStataSnippetFromSpec(spec, activePreset, year, refData, dataset, stataMode);
-  }, [codeTab, stataMode, spec, activePreset, year, refData, dataset]);
+  }, [codeTab, stataMode, spec, activePreset, year, refData, dataset, exportNotice]);
 
   if (error) {
     return (
@@ -1840,6 +1731,26 @@ export default function App() {
                 <div className="hero-row" role="status">
                   {modelNotice}
                 </div>
+              ) : bundleState(year, activeBundles, activeBundleErrors) ===
+                "failed" ? (
+                <div className="hero-row" role="alert">
+                  <div style={{ padding: "12px 0" }}>
+                    <div style={{ fontWeight: 600 }}>
+                      The {dataset === "microcosm" ? "Microcosm" : "CPS ASEC"}{" "}
+                      microdata bundle for {year} did not download.
+                    </div>
+                    <div className="hero-caption" style={{ marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="text-btn"
+                        style={{ padding: 0, textDecoration: "underline" }}
+                        onClick={retryBundles}
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  </div>
+                </div>
               ) : (
                 <div className="hero-row">
                   <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 0" }}>
@@ -2051,7 +1962,8 @@ export default function App() {
                   <pre className="code-box">{codeText}</pre>
                 ) : (
                   <p className="wiz-note">
-                    Stata export does not support whole-household pooling.
+                    {exportNotice ??
+                      "Stata export does not support whole-household pooling."}
                   </p>
                 ))}
               </div>
