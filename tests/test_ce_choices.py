@@ -473,7 +473,11 @@ def _parity_cases():
         "Households, band 40-60": replace(
             spm, pool_household=True, ce_band="40_60"
         ),
-        "Related families, band 40-60": replace(
+        # The synthetic CPS units each hold one family, so the related and
+        # cohabiting tables agree there and this case checks the
+        # related-family spec's arithmetic; the Microcosm case, with its own
+        # related table, checks that the related table is the one read.
+        "Related-family spec, band 40-60": replace(
             spm,
             pool_cohabiting_partners=False,
             pool_foster_children=False,

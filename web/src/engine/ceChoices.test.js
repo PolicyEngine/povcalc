@@ -113,7 +113,7 @@ test("a suppressed tenure ratio blocks the tenure split, not the pooled threshol
   );
   const unsplit = { ...spec, housing_tenure_split: false };
   assert.notEqual(headlineResult(evaluateBundle(bundle, refData, unsplit)), null);
-  assert.match(ceChoiceSummary(refData, 2025, unsplit), /^Moves BLS's 2025 threshold by \+3\.9%/);
+  assert.match(ceChoiceSummary(refData, 2025, unsplit), /^Moves the 2025 base threshold by \+3\.9%/);
   assert.match(ceChoiceSummary(refData, 2025, spec), /no 2025 tenure thresholds/);
 });
 
@@ -203,20 +203,27 @@ test("the CE summary gives each tenure's change and standard error", () => {
   const spec = { ...spm, ce_band: "40_60" };
   assert.equal(
     ceChoiceSummary(refData, 2025, spec),
-    "Moves BLS's 2025 thresholds for renters +7.3%, standard error 1.0 points; " +
+    "Moves the 2025 base thresholds for renters +7.3%, standard error 1.0 points; " +
       "owners with a mortgage −5.9%, standard error 1.0 points; " +
       "owners without one +10.9%, standard error 1.0 points.",
   );
   assert.equal(
     ceChoiceSummary(refData, 2025, { ...spec, housing_tenure_split: false }),
-    "Moves BLS's 2025 threshold by +1.9%, standard error 1.0 points.",
+    "Moves the 2025 base threshold by +1.9%, standard error 1.0 points.",
   );
   assert.equal(ceChoiceSummary(refData, 2025, spm), null);
-  // Away from BLS's basket the thresholds are no longer BLS's.
+  // Away from BLS's basket the ratio scales that basket's own base.
   assert.match(
     ceChoiceSummary(refData, 2025, { ...spec, ce_include_internet: false }),
-    /^Moves the 2025 thresholds for renters \+7\.3%/,
+    /^Moves the 2025 base thresholds for renters \+7\.3%/,
   );
+});
+
+test("the Python export writes string fields as Python literals", () => {
+  const spec = { ...spm, ce_band: "40_60", inflation_index: 'a"b' };
+  const python = generatePythonSnippetFromSpec(spec, null, 2025, refData);
+  assert.match(python, /ce_band="40_60",/);
+  assert.match(python, /inflation_index="a\\"b",/);
 });
 
 test("exports carry or flag CE choices", () => {
@@ -257,7 +264,7 @@ test("the summary says the ratio applies before health insurance need", () => {
   };
   assert.match(
     ceChoiceSummary(refData, 2025, spec),
-    /^Moves (BLS's|the) 2025 threshold before health insurance need by /,
+    /^Moves the 2025 base threshold before health insurance need by /,
   );
 });
 
@@ -310,7 +317,54 @@ test("isCeRatioDocument refuses a file that would crash or mislead the page", ()
     "a malformed no-standard-error map": (d) => {
       d.no_standard_error["2025"][key] = "renter";
     },
+    "a padded years option": (d) => {
+      d.choices.find((c) => c.key === "years").options.push({ value: "03", label: "3" });
+    },
+    "a NaN years option": (d) => {
+      d.choices.find((c) => c.key === "years").options[1].value = "NaN";
+    },
+    "a band value with a quote": (d) => {
+      d.choices.find((c) => c.key === "band").options[1].value = '45"55';
+    },
+    "BLS's band missing": (d) => {
+      const band = d.choices.find((c) => c.key === "band");
+      band.options = band.options.filter((o) => o.value !== "47_53");
+    },
+    "BLS's band twice": (d) => {
+      const band = d.choices.find((c) => c.key === "band");
+      band.options[1] = { value: "47_53", label: "again" };
+    },
+    "a blank label": (d) => {
+      d.choices[0].options[0].label = " ";
+    },
+    "the key order joined": (d) => {
+      d.key_order = [d.key_order.join("|")];
+    },
+    "a ratio of 1e308": (d) => {
+      d.ratios["2025"][key][0] = 1e308;
+    },
+    "a standard error of 1e308": (d) => {
+      d.standard_errors["2025"][key][0] = 1e308;
+    },
+    "a standard error for no cell": (d) => {
+      d.standard_errors["2025"]["9|9|x|y|z|w"] = [0.01, 0.01, 0.01, 0.01];
+    },
+    "a blank unavailable reason": (d) => {
+      d.ratios["2025"][key] = { unavailable: " " };
+    },
+    "standard errors left beside an unavailable cell": (d) => {
+      d.ratios["2025"][key] = { unavailable: "window outside the files" };
+    },
   };
+  // A year whose cells are all unavailable needs no standard-error map.
+  const window = {
+    ...structuredClone(ratioData),
+    ratios: { 2025: { [key]: { unavailable: "window outside the files" } } },
+    standard_errors: {},
+    suppressed: {},
+    no_standard_error: {},
+  };
+  assert.equal(isCeRatioDocument(window), true);
   for (const [name, breakIt] of Object.entries(broken)) {
     const doc = structuredClone(ratioData);
     assert.equal(isCeRatioDocument(doc), true, name);

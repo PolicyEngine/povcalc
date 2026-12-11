@@ -1,14 +1,14 @@
 import {
   CE_CHOICE_DEFAULTS,
   CE_CHOICE_FIELDS,
+  CE_CHOICE_VALUES,
   ceChoiceRatios,
-  isDefaultBlsCeBasket,
   normalizeCeChoices,
   usesCeChoices,
 } from "../engine/povEngine.js";
 
-// A ratio as a signed percent change from BLS's threshold; a change that
-// rounds to 0.0% carries no sign.
+// A ratio as a signed percent change from the threshold under BLS's
+// choices; a change that rounds to 0.0% carries no sign.
 export function ratioChange(ratio) {
   const change = (ratio - 1) * 100;
   const shown = Math.abs(change).toFixed(1);
@@ -89,25 +89,48 @@ const CE_RATIO_NAMES = [
   "owner_without_mortgage",
   "pooled",
 ];
+// Real ratios run from about 0.67 to 1.35 and standard errors to about
+// 0.06; the bounds leave room while keeping threshold arithmetic finite.
+const RATIO_BOUNDS = [0.25, 4];
+const MAX_STANDARD_ERROR = 1;
 const isRecord = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+const isWords = (value) => typeof value === "string" && value.trim() !== "";
 const isRatio = (value) =>
-  typeof value === "number" && Number.isFinite(value) && value > 0;
+  typeof value === "number" &&
+  value >= RATIO_BOUNDS[0] &&
+  value <= RATIO_BOUNDS[1];
 const isError = (value) =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0;
+  typeof value === "number" && value >= 0 && value < MAX_STANDARD_ERROR;
+const sameList = (a, b) =>
+  Array.isArray(a) && a.length === b.length && a.every((x, i) => x === b[i]);
+
+// Whether one choice record offers exactly the grid's options for
+// ``field``, each once, with a label in words.
+function isChoiceRecord(choice, field) {
+  if (!isWords(choice.label) || !Array.isArray(choice.options)) return false;
+  if (!choice.options.every((o) => isRecord(o) && isWords(o.label))) return false;
+  const values = choice.options.map((o) => o.value);
+  const wanted = CE_CHOICE_VALUES[field];
+  return (
+    values.length === wanted.length &&
+    new Set(values).size === values.length &&
+    wanted.every((value) => values.includes(value))
+  );
+}
 
 // Whether ``doc`` is a ratio file the page can use. The controls, the link
-// parser and the engine read every choice, cell, standard error and
-// reason, so a file that would crash or mislead any of them counts as not
-// loaded: every choice once, with string options; every cell four ratios
-// or nulls, or a reason it is unavailable; a standard error beside every
-// ratio and nowhere else; and a reason, in words, for every null.
+// parser, the engine and the exports read every choice, cell, standard
+// error and reason, so a file that would crash or mislead any of them
+// counts as not loaded: the grid's key order; each choice once, offering
+// exactly the grid's options with labels; each listed cell four ratios in
+// a plausible range or nulls, each ratio with a standard error and each
+// null with a reason; each other cell a reason it is unavailable; and no
+// standard error or reason for a cell that is not listed.
 export function isCeRatioDocument(doc) {
   if (!isRecord(doc)) return false;
   const keys = CE_CHOICE_FIELDS.map(([, key]) => key);
-  if (!Array.isArray(doc.key_order) || doc.key_order.join("|") !== keys.join("|")) {
-    return false;
-  }
+  if (!sameList(doc.key_order, keys)) return false;
   if (
     !Array.isArray(doc.ratio_order) ||
     doc.ratio_order.length !== CE_RATIO_NAMES.length ||
@@ -116,63 +139,51 @@ export function isCeRatioDocument(doc) {
     return false;
   }
   if (!Array.isArray(doc.choices) || doc.choices.length !== keys.length) return false;
-  const seen = new Set();
-  for (const choice of doc.choices) {
-    if (!isRecord(choice) || !keys.includes(choice.key) || seen.has(choice.key)) {
-      return false;
-    }
-    seen.add(choice.key);
-    if (typeof choice.label !== "string") return false;
-    if (
-      !Array.isArray(choice.options) ||
-      choice.options.length === 0 ||
-      !choice.options.every(
-        (option) =>
-          isRecord(option) &&
-          typeof option.value === "string" &&
-          typeof option.label === "string",
-      )
-    ) {
-      return false;
-    }
+  for (const [field, key] of CE_CHOICE_FIELDS) {
+    const records = doc.choices.filter((c) => isRecord(c) && c.key === key);
+    if (records.length !== 1 || !isChoiceRecord(records[0], field)) return false;
   }
   const years = isRecord(doc.ratios) ? Object.keys(doc.ratios) : [];
   if (years.length === 0 || !years.every((year) => /^\d{4}$/.test(year))) {
     return false;
   }
-  const reasons = (section, year) =>
-    section === undefined ? {} : isRecord(section) ? section[year] ?? {} : null;
+  const section = (name) => doc[name] ?? {};
+  if (!["standard_errors", "suppressed", "no_standard_error"].every((n) => isRecord(section(n)))) {
+    return false;
+  }
   for (const year of years) {
     const cells = doc.ratios[year];
-    const errors = doc.standard_errors?.[year];
-    const suppressed = reasons(doc.suppressed, year);
-    const lost = reasons(doc.no_standard_error, year);
-    if (!isRecord(cells) || !isRecord(errors) || !isRecord(suppressed) || !isRecord(lost)) {
-      return false;
-    }
+    if (!isRecord(cells)) return false;
+    const listed = Object.keys(cells).filter((key) => Array.isArray(cells[key]));
+    const errors = section("standard_errors")[year] ?? (listed.length ? null : {});
+    const suppressed = section("suppressed")[year] ?? {};
+    const lost = section("no_standard_error")[year] ?? {};
+    if (![errors, suppressed, lost].every(isRecord)) return false;
     for (const [key, cell] of Object.entries(cells)) {
-      if (isRecord(cell)) {
-        if (typeof cell.unavailable !== "string" || !cell.unavailable) return false;
+      if (!Array.isArray(cell)) {
+        if (!isRecord(cell) || !isWords(cell.unavailable)) return false;
         continue;
       }
-      if (!Array.isArray(cell) || cell.length !== CE_RATIO_NAMES.length) return false;
       const se = errors[key];
-      if (!Array.isArray(se) || se.length !== cell.length) return false;
+      if (cell.length !== CE_RATIO_NAMES.length || !Array.isArray(se) || se.length !== cell.length) {
+        return false;
+      }
       for (const [i, ratio] of cell.entries()) {
         if (ratio === null ? se[i] !== null : !isRatio(ratio) || !isError(se[i])) {
           return false;
         }
       }
-      if (cell.includes(null) && typeof suppressed[key] !== "string") return false;
+      if (cell.includes(null) && !isWords(suppressed[key])) return false;
     }
-    if (!Object.values(suppressed).every((reason) => typeof reason === "string")) {
+    const isListed = (key) => listed.includes(key);
+    if (!Object.keys(errors).every(isListed)) return false;
+    if (!Object.entries(suppressed).every(([key, why]) => isListed(key) && isWords(why))) {
       return false;
     }
     if (
-      !Object.values(lost).every(
-        (names) =>
-          isRecord(names) &&
-          Object.values(names).every((reason) => typeof reason === "string"),
+      !Object.entries(lost).every(
+        ([key, names]) =>
+          isListed(key) && isRecord(names) && Object.values(names).every(isWords),
       )
     ) {
       return false;
@@ -195,10 +206,11 @@ export function ceChoiceLabels(spec, ratioData) {
   });
 }
 
-// Say how the chosen cell moves the thresholds for ``year``, with the
-// replicate standard error, or why it cannot. The thresholds are BLS's
-// only under BLS's own basket, and the ratio scales them before any health
-// insurance need is added.
+// Say how the chosen cell moves the measure's base thresholds for
+// ``year``, with the replicate standard error, or why it cannot. The ratio
+// scales whatever base the measure uses (BLS's thresholds as Census
+// applied them, a pooled, harmonized or toggled basket's) before any
+// health insurance need is added.
 export function ceChoiceSummary(refData, year, spec) {
   if (!usesCeChoices(spec)) return null;
   const result = ceChoiceRatios(refData, year, spec);
@@ -207,21 +219,16 @@ export function ceChoiceSummary(refData, year, spec) {
   const { ratios, standardErrors } = result;
   const se = (key) =>
     standardErrors ? `, standard error ${(standardErrors[key] * 100).toFixed(1)} points` : "";
-  const whose =
-    isDefaultBlsCeBasket(spec, refData.methods) &&
-    !spec.harmonize_ce_methodology
-      ? "BLS's"
-      : "the";
   const before = spec.include_health_insurance_need
     ? " before health insurance need"
     : "";
   if (!spec.housing_tenure_split) {
-    return `Moves ${whose} ${year} threshold${before} by ${ratioChange(ratios.pooled)}${se("pooled")}.`;
+    return `Moves the ${year} base threshold${before} by ${ratioChange(ratios.pooled)}${se("pooled")}.`;
   }
   const parts = [
     ["renters", 3],
     ["owners with a mortgage", 1],
     ["owners without one", 2],
   ].map(([label, code]) => `${label} ${ratioChange(ratios[code])}${se(code)}`);
-  return `Moves ${whose} ${year} thresholds${before} for ${parts.join("; ")}.`;
+  return `Moves the ${year} base thresholds${before} for ${parts.join("; ")}.`;
 }

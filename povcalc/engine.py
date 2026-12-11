@@ -745,7 +745,8 @@ def ce_choice_ratios(
     """Return the CE choice ratios for threshold ``year``, or None at BLS's choices.
 
     The dict maps tenure codes 1-3 and ``"pooled"`` to the ratio that scales
-    BLS's threshold. It raises ``ValueError`` when the year or cell has none.
+    the measure's base threshold. It raises ``ValueError`` when the year or
+    cell has none.
     """
     if not spec.uses_ce_choices:
         return None

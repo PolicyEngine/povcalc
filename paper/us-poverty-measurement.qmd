@@ -344,12 +344,14 @@ year from 2019 to 2025, and divides each combination's threshold by its
 threshold under BLS's choices, by tenure group and pooled. The run under
 BLS's choices brings spending forward with the replication's composite of
 CPI-U components, which stands in for BLS's posted FCSUti index; the CPI-U
-alternative uses all-items CPI-U. `povcalc` multiplies the selected
-basket's base threshold for the base year, which under BLS's basket is
-BLS's published threshold, by that ratio before adding any health
-insurance need, so BLS's choices give BLS's thresholds exactly, and the
-basket toggles, geographic adjustment, equivalence scale, and anchoring
-apply as before. Because the ratio scales
+alternative uses all-items CPI-U. `povcalc` multiplies the
+measure's base threshold for the base year by that ratio before adding any
+health insurance need: under BLS's basket with the tenure split, BLS's
+thresholds as Census applied them in the CPS ASEC; without the split,
+those thresholds pooled across tenure groups; under a harmonized or
+toggled basket, that basket's own threshold. BLS's choices therefore
+leave every measure's thresholds as they were, and the basket toggles,
+geographic adjustment, equivalence scale, and anchoring apply as before. Because the ratio scales
 the whole threshold, the geographic adjustment keeps the selected basket's
 housing share even when a choice moves shelter spending. The ratio
 measures the replication's response to a choice, not BLS's: the
@@ -378,7 +380,7 @@ from `spm-calculator`'s out-of-pocket CE replication (commit
 `CE_COMMIT_PLACEHOLDER`). Each cell gives the replication's threshold under
 the alternative over its threshold under BLS's choices, as a percent
 change, with its balanced repeated replication standard error in
-percentage points in parentheses. `povcalc` multiplies BLS's published
+percentage points in parentheses. `povcalc` multiplies a measure's base
 threshold by this ratio. A dash marks a value the cached CE files cannot
 cover, that rests on fewer than CE_MIN_PLACEHOLDER interviews, or that has
 no standard error. {#tbl-ce-choices}

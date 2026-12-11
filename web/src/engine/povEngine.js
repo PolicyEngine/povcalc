@@ -118,6 +118,15 @@ export const CE_CHOICE_DEFAULTS = {
   ce_band: "47_53",
   ce_tenure: "pooled_band",
 };
+/** The option values spm-calculator's grid offers, by spec field. */
+export const CE_CHOICE_VALUES = {
+  ce_years: ["5", "3", "1"],
+  ce_lag: ["1", "2", "0"],
+  ce_price_index: ["fcsuti", "cpi_u"],
+  ce_sample: ["with_children", "two_children", "all_units"],
+  ce_band: ["47_53", "45_55", "40_60", "30_36"],
+  ce_tenure: ["pooled_band", "own_band", "rent_free_renters", "rent_free_owners"],
+};
 
 /** Return the CE choice cell key, e.g. ``5|1|fcsuti|...``. */
 export function ceChoiceKey(spec) {
@@ -203,8 +212,8 @@ function ceSuppressionReason(reason) {
 }
 
 /**
- * Return the CE choice ratios that scale BLS's thresholds for threshold
- * ``year``: ``{ ratios, standardErrors }`` keyed by tenure code (1-3) and
+ * Return the CE choice ratios that scale a measure's base thresholds for
+ * threshold ``year``: ``{ ratios, standardErrors }`` keyed by tenure code (1-3) and
  * ``pooled``; ``{ notice }`` when the year or cell has none; or null at
  * BLS's choices or outside the component basket.
  */
@@ -618,7 +627,7 @@ export function evaluateBundle(
   }
   // Thresholds under non-BLS CE choices need that cell's ratios for the
   // base year; without them, report the year unavailable instead of
-  // falling back to BLS's thresholds.
+  // falling back to the thresholds under BLS's choices.
   const ceChoices = ceChoiceRatios(refData, ancYr || yr, spec);
   if (ceChoices?.notice) {
     return {
@@ -1238,7 +1247,7 @@ export function generatePythonSnippetFromSpec(
     if (v !== baseDef[k]) {
       const val =
         typeof v === "string"
-          ? `"${v}"`
+          ? JSON.stringify(v)
           : typeof v === "boolean"
             ? v
               ? "True"

@@ -123,8 +123,8 @@ class PovertyMeasure:
     threshold_multiplier: float = 1.0
     # The CE threshold choices BLS makes, kept last so positional calls
     # written before they existed still work. Away from BLS's choices, the
-    # component basket scales BLS's threshold by spm-calculator's ratio for
-    # the chosen cell (reference.load_ce_choice_ratios).
+    # component basket scales its base threshold by spm-calculator's ratio
+    # for the chosen cell (reference.load_ce_choice_ratios).
     # Years of CE interviews: 5 | 3 | 1.
     ce_years: int = 5
     # Where the window ends: 1, in Q1 of the threshold year (BLS); 2, in Q1
