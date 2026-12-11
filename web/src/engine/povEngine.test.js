@@ -16,6 +16,7 @@ import {
   supportedAnchorYear,
 } from "./povEngine.js";
 import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
+import { VARIANT_PRESETS } from "../lib/variantPresets.js";
 
 const REF = JSON.parse(
   readFileSync(new URL("../../public/data/reference.json", import.meta.url), "utf8"),
@@ -210,6 +211,58 @@ test("an anchored Alaska threshold uses the anchor year's AK/HI ratio", () => {
   assert.equal(evaluateBundle(bundle, REF, spec).all_pct, 50);
 });
 
+test("anchored OPM and HHS keep half-up rounding before health need", () => {
+  const ref = structuredClone(REF);
+  ref.opm_thresholds[2021]["4|2|0"] = 1003;
+  ref.fpl_guidelines[2021].contiguous_48_dc = { base_1: 1003, increment: 0 };
+  ref.inflation_indices.cpi_u.values[2021] = 2;
+  ref.inflation_indices.cpi_u.values[2025] = 3;
+  const health = (ref.hipm_benchmarks || ref.ppm_benchmarks).years;
+  health[2021].aca_silver_40_monthly = health[2025].aca_silver_40_monthly;
+
+  const bundle = unitBundle(2025, {
+    fips: [6], nper: [4], kids: [2], adults: [2], cash: [1506],
+  });
+  bundle.related.geo10k = [5000];
+  bundle.related.hin = [1];
+  const [opm, fpl] = ["opm", "fpl"].map((preset) => ({
+    ...defaultSpecForPreset(preset, ref), anchor_year: 2021,
+  }));
+  const unit = (spec) => evaluateBundle(
+    bundle, ref, spec, { includeUnitResults: true },
+  ).unit_results[0];
+
+  // Inflation gives 1504.5 → 1505, then OPM geography gives 752.5 → 753.
+  assert.equal(
+    unit({ ...opm, geographic_adjustment: "acs_rent_index" }).threshold, 753,
+  );
+  assert.equal(unit(fpl).threshold, 1505);
+  // Health need adds 1.5 to 1505 and rounds the total to the even dollar.
+  assert.deepEqual(unit({ ...opm, include_health_insurance_need: true }), {
+    resources: 1506, threshold: 1506, poor: false,
+  });
+});
+
+test("recomputed CE thresholds round both half-dollar ties to even before scaling", () => {
+  const bundle = unitBundle(2025, {
+    fips: [6, 6], nper: [4, 4], kids: [2, 2], adults: [2, 2],
+    cash: [8025, 8025],
+  });
+  bundle.cohabiting.ce_thresh = [32101, 32103];
+  bundle.cohabiting.geo10k = [20000, 20000];
+  const spec = {
+    ...defaultSpecForPreset("spm", REF),
+    geographic_adjustment: "none",
+    threshold_multiplier: 0.5,
+  };
+  const result = evaluateBundle(bundle, REF, spec, { includeUnitResults: true });
+  assert.deepEqual(result.unit_results, [
+    { resources: 8025, threshold: 8025, poor: false },
+    { resources: 8025, threshold: 8026, poor: true },
+  ]);
+  assert.equal(result.all_pct, 50);
+});
+
 test("an anchor year needs every reference table for that base year", () => {
   // parseScenarioQuery drops a link's base year that fails this check, and
   // the engine reports such a year unavailable.
@@ -226,6 +279,23 @@ test("an anchor year needs every reference table for that base year", () => {
   for (const raw of ["2026", "2017", "1", "2019.5", "abc", "", "null"]) {
     assert.equal(supportedAnchorYear(REF, raw), null, raw);
   }
+});
+
+test("named OPM+ reports its 2021 base year unavailable when tables are missing", () => {
+  const ref = structuredClone(REF);
+  delete ref.opm_thresholds[2021];
+  const spec = VARIANT_PRESETS.opm_plus.apply(ref);
+  assert.equal(spec.anchor_year, 2021);
+  assert.equal(spec.inflation_index, "cpi_u");
+  assert.equal(supportedAnchorYear(ref, spec.anchor_year), null);
+
+  const bundle = unitBundle(2025, {
+    fips: [6], nper: [4], kids: [2], adults: [2], cash: [32648],
+  });
+  const result = evaluateBundle(bundle, ref, spec);
+  assert.equal(result.anchor_year_available, false);
+  assert.equal(headlineResult(result), null);
+  assert.match(result.anchor_year_notice, /cannot anchor thresholds to 2021/);
 });
 
 test("an unsupported base year leaves the headline unavailable", () => {

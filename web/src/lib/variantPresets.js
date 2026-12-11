@@ -22,6 +22,8 @@ export const VARIANT_PRESETS = {
     label: "OPM+ (Cash + In-Kind vs. Orshansky)",
     apply: (refData) => ({
       ...defaultSpecForPreset("opm", refData),
+      anchor_year: 2021,
+      inflation_index: "cpi_u",
       pool_cohabiting_partners: true,
       pool_foster_children: true,
       pool_unrelated_children_under_15: true,

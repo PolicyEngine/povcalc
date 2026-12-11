@@ -66,7 +66,7 @@ test("Household stand-ins round from the unrounded Betson scale", () => {
   assert.deepEqual(units.ce_thresh, [19611, 5000]);
 });
 
-test("Alternate thresholds round ties to even for pooled households", () => {
+test("Unanchored OPM rounds ties to even for pooled and single-unit households", () => {
   const halfGeo = structuredClone(bundle);
   halfGeo.cohabiting.geo10k.fill(5000);
   const reference = structuredClone(refData);
@@ -80,7 +80,7 @@ test("Alternate thresholds round ties to even for pooled households", () => {
   const result = evaluateBundle(halfGeo, reference, spec, options);
   assert.deepEqual(
     result.unit_results.map(({ threshold }) => threshold),
-    [10000, 10000, 10001, 10001, 10001, 10001],
+    [10000, 10000, 10000, 10000, 10000, 10000],
   );
 });
 
