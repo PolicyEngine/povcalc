@@ -977,15 +977,11 @@ export function evaluateBundle(
 
     const ten = tenArr[i];
 
-    // 2. Threshold. Python rounds with np.round (half to even). Under CE
-    // choices every rounding here does the same, so a ratio that lands a
-    // threshold on an exact half rounds as Python does.
-    const roundThreshold = pooledScales?.[i] === undefined && ceRatios === null
-      ? Math.round
-      : roundHalfEven;
+    // 2. Threshold
     let baseThresh = 0;
     if (spec.threshold_structure === "orshansky_food_multiplier") {
-      const roundOpm = ancYr ? Math.round : roundThreshold;
+      // Python rounds anchored OPM inflation and geography half up.
+      const roundOpm = ancYr ? Math.round : roundHalfEven;
       if (!useCohab && !ancYr) {
         baseThresh = u.orsh_thresh[i];
       } else {
@@ -1031,7 +1027,7 @@ export function evaluateBundle(
           const sh = comp.housingShareByTenure[ten];
           gCustom = sh * mgiMultAt(i) + (1.0 - sh);
         }
-        baseThresh = roundThreshold(targetB * eqScaleAt(i) * gCustom);
+        baseThresh = roundHalfEven(targetB * eqScaleAt(i) * gCustom);
       } else {
         const targetB = ceRefBaseByTen[ten];
         if (
@@ -1049,16 +1045,16 @@ export function evaluateBundle(
             const spmEq = spmEqAt(i);
             if (spmEq > 0) t *= eqScaleAt(i) / spmEq;
           }
-          baseThresh = roundThreshold(t);
+          baseThresh = roundHalfEven(t);
         } else {
-          baseThresh = roundThreshold(targetB * eqScaleAt(i) * geoMultAt(i));
+          baseThresh = roundHalfEven(targetB * eqScaleAt(i) * geoMultAt(i));
         }
       }
     }
 
     // Optional orthogonal Health Insurance Need
     if (spec.include_health_insurance_need) {
-      baseThresh = roundThreshold(baseThresh + u.hin[i] * healthNeedScale);
+      baseThresh = roundHalfEven(baseThresh + u.hin[i] * healthNeedScale);
     }
 
     const thresh = baseThresh * mult;

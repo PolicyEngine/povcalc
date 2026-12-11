@@ -458,11 +458,6 @@ def one_unit(nper, kids, cash):
     return bundle
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="#26: unanchored browser thresholds round halves up",
-)
 def test_unanchored_opm_half_dollar(references):
     spec = replace(PRESETS["opm"], geographic_adjustment="acs_rent_index")
     frame, ctx = _threshold_frame(
@@ -478,11 +473,6 @@ def test_unanchored_opm_half_dollar(references):
     ]
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="#23: browser OPM+ omits the 2021 anchor",
-)
 def test_named_opm_plus_threshold(references):
     frame, ctx = _threshold_frame(
         YEAR, fips=[6], nper=[4], kids=[2], adults=[2]

@@ -317,6 +317,7 @@ test("an anchored variant's link checks the base year too", () => {
     (key) => VARIANT_PRESETS[key].apply(refData).anchor_year !== null,
   );
   assert.deepEqual(anchored, [
+    "opm_plus",
     "spm_anchored_2019_cpi_u",
     "spm_anchored_2019_pce",
     "spm_anchored_cpi_u",
@@ -344,8 +345,7 @@ test("an anchored variant's link checks the base year too", () => {
   }
 });
 
-// Every link that names a preset or variant: each top-level preset and each
-// research variant, the four anchored ones among them.
+// Every link that names a top-level preset or research variant.
 const NAMED_LINKS = [
   ...["opm", "spm", "fpl", "hipm"].map((p) => [`preset=${p}`, p]),
   ...Object.keys(VARIANT_PRESETS).map((v) => [`variant=${v}`, v]),
