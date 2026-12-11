@@ -2725,12 +2725,19 @@ def ci_base_ref(web_record, env=None):
 
     A pull request compares with its base branch. A push compares with the
     commit before the push, not with origin/main, which is the pushed commit
-    itself by then. A push without a previous commit fails closed.
+    itself by then. A push without a previous commit, or a pull request
+    without a base branch, fails closed. Outside GitHub Actions the check
+    compares with origin/$GITHUB_BASE_REF, or origin/main.
     """
     env = os.environ if env is None else env
-    if env.get("GITHUB_BASE_REF"):
+    event_name = env.get("GITHUB_EVENT_NAME")
+    if event_name in ("pull_request", "pull_request_target"):
+        if not env.get("GITHUB_BASE_REF"):
+            raise web_record.BaseWebDataUnavailable(
+                f"The {event_name} event has no GITHUB_BASE_REF."
+            )
         return f"origin/{env['GITHUB_BASE_REF']}"
-    if env.get("GITHUB_EVENT_NAME") == "push":
+    if event_name == "push":
         try:
             event = json.loads(
                 Path(env["GITHUB_EVENT_PATH"]).read_text("utf-8")
@@ -2752,17 +2759,33 @@ def ci_base_ref(web_record, env=None):
                 "to compare data with."
             )
         return before
-    return "origin/main"
+    return f"origin/{env.get('GITHUB_BASE_REF') or 'main'}"
 
 
 def check_web_data_against_base_for_ci(web_record, env=None, **kwargs):
+    env = os.environ if env is None else env
     try:
         base_ref = ci_base_ref(web_record, env)
         web_record.require_web_data_version_bump(base_ref, **kwargs)
     except web_record.BaseWebDataUnavailable as err:
-        if "CI" in os.environ:
+        if "CI" in env:
             pytest.fail(str(err))
         pytest.skip(str(err))
+
+
+def ci_check_outcome(web_record, env, **kwargs):
+    """Run one CI comparison; return ("pass" | "skip" | "fail", message).
+
+    pytest.raises(pytest.fail.Exception) would let a skip through as a
+    skipped test, so the tests compare outcomes instead.
+    """
+    try:
+        check_web_data_against_base_for_ci(web_record, env, **kwargs)
+    except pytest.skip.Exception as err:
+        return "skip", str(err)
+    except pytest.fail.Exception as err:
+        return "fail", str(err)
+    return "pass", ""
 
 
 def test_committed_web_data_has_version_bump_against_base(web_record):
@@ -3022,19 +3045,20 @@ def test_unlisted_nested_web_data_change_requires_version_bump(
     assert name in str(err.value)
 
 
-def test_ci_requires_readable_base_ref(
-    web_record, synthetic_base_repo, monkeypatch
-):
+def test_ci_requires_readable_base_ref(web_record, synthetic_base_repo):
+    # Each call passes its own event metadata, so the test behaves the same
+    # on a push, a pull request or a local run.
     root, *_ = synthetic_base_repo
-    monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
-    check_web_data_against_base_for_ci(web_record, repo=root)
-    monkeypatch.setenv("GITHUB_BASE_REF", "missing")
-    monkeypatch.delenv("CI", raising=False)
-    with pytest.raises(pytest.skip.Exception, match="origin/missing"):
-        check_web_data_against_base_for_ci(web_record, repo=root)
-    monkeypatch.setenv("CI", "true")
-    with pytest.raises(pytest.fail.Exception, match="origin/missing"):
-        check_web_data_against_base_for_ci(web_record, repo=root)
+    check_web_data_against_base_for_ci(web_record, {}, repo=root)
+    pull = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "main"}
+    check_web_data_against_base_for_ci(web_record, pull, repo=root)
+    missing = {"GITHUB_BASE_REF": "missing"}
+    outcome, message = ci_check_outcome(web_record, missing, repo=root)
+    assert outcome == "skip" and "origin/missing" in message
+    outcome, message = ci_check_outcome(
+        web_record, dict(missing, CI="true"), repo=root
+    )
+    assert outcome == "fail" and "origin/missing" in message
 
 
 def test_summary_digest_is_canonical_and_excludes_the_record(web_record):
@@ -3244,7 +3268,12 @@ APP_LOADER_YEARS = {
     "units_${yr}.json.gz": ("YEARS", "MICROCOSM_YEARS"),
     "units_microcosm_${yr}.json.gz": ("MICROCOSM_YEARS", "YEARS"),
 }
-YEAR_LITERAL = re.compile(r"(?<![\w$.])(?:19|20)\d{2}(?![\w$])")
+# Any JavaScript number literal: decimal with separators, exponent or
+# fraction, hex, octal, binary, BigInt. Loader effects may use only 0.
+NUMBER_LITERAL = re.compile(
+    r"(?<![\w$.])(?:0[xXoObB][\da-fA-F_]+|\d[\d_]*(?:\.[\d_]*)?"
+    r"(?:[eE][+-]?\d+)?|\.\d[\d_]*(?:[eE][+-]?\d+)?)n?(?![\w$])"
+)
 
 
 def identifier(name):
@@ -3258,8 +3287,12 @@ def check_app_loader_lines(app):
     A second copy of a template elsewhere in App.jsx can't borrow the list,
     and the loop feeding a template can't add a year of its own. Inside the
     effect, from its ``useEffect(`` to the template, the scan requires the
-    loader's year list, rejects the other loader's list, and rejects any
-    literal year. This is a source check, so it sees only that window.
+    loader's year list, rejects the other loader's list, and rejects every
+    number literal but 0, so neither a year nor arithmetic on the list can
+    add one. The CPS loader also puts ``cpsBundleStartYear`` first, so every
+    ``setCpsBundleStartYear`` call must pass ``year`` and its state must
+    start at ``null``. This is a source check, not a parser: a year could
+    still arrive through ``year`` itself or a list defined outside the effect.
     """
     stripped = [line.strip() for line in app.splitlines()]
     for loader_line, name in APP_LOADER_LINES.items():
@@ -3269,9 +3302,9 @@ def check_app_loader_lines(app):
         assert start != -1, f"No effect around {loader_line}"
         window = app[start:at]
         own, other = APP_LOADER_YEARS[name]
-        literal = YEAR_LITERAL.search(window)
-        assert literal is None, (
-            f"The effect loading {name} has a literal year {literal[0]}"
+        literals = sorted(set(NUMBER_LITERAL.findall(window)) - {"0"})
+        assert not literals, (
+            f"The effect loading {name} has number literals {literals}"
         )
         assert not identifier(other).search(window), (
             f"The effect loading {name} reads {other}"
@@ -3279,9 +3312,18 @@ def check_app_loader_lines(app):
         assert identifier(own).search(window), (
             f"The effect loading {name} doesn't read {own}"
         )
+    setters = re.findall(r"(?<![\w$])setCpsBundleStartYear\(([^)]*)\)", app)
+    assert setters and set(setters) == {"year"}, (
+        f"setCpsBundleStartYear is called with {sorted(set(setters))}, not year"
+    )
+    initial = re.findall(
+        r"\[cpsBundleStartYear,\s*setCpsBundleStartYear\]\s*=\s*useState\(([^)]*)\)",
+        app,
+    )
+    assert initial == ["null"], f"cpsBundleStartYear starts at {initial}"
 
 
-def versioned_fetches(path, source, covered, variables):
+def versioned_fetches(path, source, covered, variables, app=APP_JSX):
     """Account for each DATA_VERSION token, not just known URL patterns.
 
     This is a conservative source scan, not a JavaScript parser. A new
@@ -3294,11 +3336,11 @@ def versioned_fetches(path, source, covered, variables):
         line = source[start : end if end != -1 else len(source)]
         lineno = source.count("\n", 0, start) + 1
         where = f"{path}:{lineno}: {line.strip()}"
-        if path == APP_JSX and re.fullmatch(
+        if path == app and re.fullmatch(
             r'const DATA_VERSION = "[^"\n]+";', line
         ):
             continue  # The constant's definition is not a fetch.
-        if path == APP_JSX and line.strip() in {
+        if path == app and line.strip() in {
             "const paperWebHref = `${base}papers/web/index.html?v=${DATA_VERSION}`;",
             "const paperPdfHref = `${base}papers/us-poverty-measurement.pdf?v=${DATA_VERSION}`;",
         }:
@@ -3319,7 +3361,7 @@ def versioned_fetches(path, source, covered, variables):
         match = re.search(r"(?:^|[/}])data/(.+)$", url)
         assert match, f"Unrecognized DATA_VERSION use: {where}"
         name = match[1]
-        loader = path == APP_JSX and APP_LOADER_LINES.get(line.strip()) == name
+        loader = path == app and APP_LOADER_LINES.get(line.strip()) == name
         names = (
             {name.replace("${yr}", str(yr)) for yr in variables[name]}
             if loader and name in variables
@@ -3333,23 +3375,37 @@ def versioned_fetches(path, source, covered, variables):
     return fetched
 
 
-def test_record_covers_every_versioned_browser_data_fetch(web_record):
-    """Expand versioned data URLs in every browser source module."""
-    app = APP_JSX.read_text(encoding="utf-8")
+def year_list(src_root, app, name):
+    """Read a year list from App.jsx or, as on main, lib/variantPresets.js."""
+    sources = [app]
+    presets = src_root / "lib" / "variantPresets.js"
+    if presets.exists():
+        sources.append(presets.read_text(encoding="utf-8"))
+    found = [
+        match
+        for source in sources
+        for match in re.findall(
+            rf"(?:^|\n)\s*(?:export\s+)?const {name} = (?:Object\.freeze\()?\[([^\]]+)\]",
+            source,
+        )
+    ]
+    assert len(found) == 1, f"{name} defined {len(found)} times"
+    return [int(value) for value in found[0].split(",") if value.strip()]
 
-    def years(name):
-        match = re.search(rf"const {name} = \[([^\]]+)\]", app)
-        assert match, name
-        return [int(value) for value in match[1].split(",") if value.strip()]
 
+def scan_browser_data_fetches(covered, src_root=None, app_path=APP_JSX):
+    """Return the versioned data files every browser source module fetches."""
+    src_root = app_path.parent if src_root is None else src_root
+    app = app_path.read_text(encoding="utf-8")
     variables = {
-        "units_${yr}.json.gz": years("YEARS"),
-        "units_microcosm_${yr}.json.gz": years("MICROCOSM_YEARS"),
+        "units_${yr}.json.gz": year_list(src_root, app, "YEARS"),
+        "units_microcosm_${yr}.json.gz": year_list(
+            src_root, app, "MICROCOSM_YEARS"
+        ),
     }
     check_app_loader_lines(app)
-    covered = {*web_record.web_data_names(), "summary.json"}
     fetched = set()
-    for path in APP_JSX.parent.rglob("*"):
+    for path in src_root.rglob("*"):
         if path.suffix not in {
             ".js",
             ".jsx",
@@ -3363,10 +3419,20 @@ def test_record_covers_every_versioned_browser_data_fetch(web_record):
             continue
         fetched.update(
             versioned_fetches(
-                path, path.read_text(encoding="utf-8"), covered, variables
+                path,
+                path.read_text(encoding="utf-8"),
+                covered,
+                variables,
+                app=app_path,
             )
         )
-    assert fetched == covered
+    return fetched
+
+
+def test_record_covers_every_versioned_browser_data_fetch(web_record):
+    """Expand versioned data URLs in every browser source module."""
+    covered = {*web_record.web_data_names(), "summary.json"}
+    assert scan_browser_data_fetches(covered) == covered
 
 
 @pytest.mark.parametrize(
@@ -3424,13 +3490,23 @@ def test_versioned_fetch_scan_expands_years_only_on_app_loader_lines(
         versioned_fetches(path, "\n" + source, covered, YEAR_VARIABLES)
 
 
+LOADER_STATE = (
+    "const [cpsBundleStartYear, setCpsBundleStartYear] = useState(null);\n"
+    "const pick = () => setCpsBundleStartYear(year);\n"
+)
+
+
 def loader_app(
-    cps_years="[...YEARS].reverse()", mc_years="[...MICROCOSM_YEARS].reverse()"
+    cps_years="[...YEARS].reverse()",
+    mc_years="[...MICROCOSM_YEARS].reverse()",
+    state=LOADER_STATE,
+    loaders=None,
 ):
-    cps, mc = APP_LOADER_LINES
+    cps, mc = APP_LOADER_LINES if loaders is None else loaders
     return (
-        "useEffect(() => {\n"
+        state + "useEffect(() => {\n"
         f"  const order = [cpsBundleStartYear, ...{cps_years}];\n"
+        "  if (order.length === 0) return;\n"
         "  for (const yr of order) fetchGzipJson(\n"
         f"    {cps}\n"
         "  );\n"
@@ -3444,10 +3520,19 @@ def loader_app(
 
 
 def test_app_loader_lines_must_each_appear_once():
-    lines = list(APP_LOADER_LINES)
+    cps, mc = APP_LOADER_LINES
     check_app_loader_lines(loader_app())
-    for app in (loader_app() + lines[0] + "\n", lines[1]):
-        with pytest.raises(AssertionError, match="units_|effect"):
+    for app in (
+        loader_app() + cps + "\n",
+        loader_app() + mc + "\n",
+        loader_app(
+            loaders=(cps, "`${base}data/other.json?v=${DATA_VERSION}`,")
+        ),
+        loader_app(
+            loaders=("`${base}data/other.json?v=${DATA_VERSION}`,", mc)
+        ),
+    ):
+        with pytest.raises(AssertionError, match="units_"):
             check_app_loader_lines(app)
 
 
@@ -3455,17 +3540,98 @@ def test_app_loader_lines_must_each_appear_once():
     "change, error",
     [
         # Issue 11's case: a loop over its own years, split from the template.
-        ({"mc_years": "[2026]"}, "literal year 2026"),
-        ({"cps_years": "[...YEARS, 2026]"}, "literal year 2026"),
+        ({"mc_years": "[2026]"}, "2026"),
+        ({"cps_years": "[...YEARS, 2026]"}, "2026"),
+        # The review's bypasses of a year-only check.
+        (
+            {
+                "mc_years": "[...MICROCOSM_YEARS, Math.max(...MICROCOSM_YEARS) + 1].reverse()"
+            },
+            r"\['1'\]",
+        ),
+        (
+            {"mc_years": "[...MICROCOSM_YEARS].reverse().concat(2_026)"},
+            "2_026",
+        ),
+        ({"cps_years": "[...YEARS, 0x7EA]"}, "0x7EA"),
+        ({"cps_years": "[...YEARS, 2026n]"}, "2026n"),
+        ({"cps_years": "[...YEARS, 2.026e3]"}, "2.026e3"),
         ({"cps_years": "extraYears"}, "doesn't read YEARS"),
         ({"cps_years": "[...MICROCOSM_YEARS]"}, "reads MICROCOSM_YEARS"),
         ({"mc_years": "[...YEARS]"}, "reads YEARS"),
         ({"mc_years": "extraYears"}, "doesn't read MICROCOSM_YEARS"),
+        # The CPS loader puts cpsBundleStartYear first.
+        (
+            {"state": LOADER_STATE.replace("Year(year)", "Year(2026)")},
+            "setCpsBundleStartYear is called with",
+        ),
+        (
+            {"state": LOADER_STATE + "setCpsBundleStartYear(nextYear);\n"},
+            "setCpsBundleStartYear is called with",
+        ),
+        (
+            {
+                "state": LOADER_STATE.replace(
+                    "useState(null)", "useState(2026)"
+                )
+            },
+            "starts at",
+        ),
+        ({"state": ""}, "setCpsBundleStartYear is called with"),
     ],
 )
 def test_app_loader_effects_take_years_from_their_lists(change, error):
     with pytest.raises(AssertionError, match=error):
         check_app_loader_lines(loader_app(**change))
+
+
+def write_browser_sources(root, app, presets=None):
+    (root / "lib").mkdir(parents=True)
+    (root / "App.jsx").write_text(app)
+    if presets is not None:
+        (root / "lib" / "variantPresets.js").write_text(presets)
+    return root / "App.jsx"
+
+
+YEAR_CONSTANTS = (
+    "const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];\n"
+    "const MICROCOSM_YEARS = [2024, 2025];\n"
+)
+
+
+def test_full_scan_checks_the_loader_effects(web_record, tmp_path):
+    covered = {*web_record.web_data_names(), "summary.json"}
+    good = write_browser_sources(
+        tmp_path / "good", YEAR_CONSTANTS + loader_app()
+    )
+    assert scan_browser_data_fetches(covered, app_path=good) == {
+        f"units_{yr}.json.gz" for yr in range(2018, 2026)
+    } | {"units_microcosm_2024.json.gz", "units_microcosm_2025.json.gz"}
+    bad = write_browser_sources(
+        tmp_path / "bad", YEAR_CONSTANTS + loader_app(mc_years="[2026]")
+    )
+    with pytest.raises(AssertionError, match="2026"):
+        scan_browser_data_fetches(covered, app_path=bad)
+
+
+def test_full_scan_reads_years_from_variant_presets(web_record, tmp_path):
+    """Main defines YEARS in lib/variantPresets.js and imports it."""
+    covered = {*web_record.web_data_names(), "summary.json"}
+    app = write_browser_sources(
+        tmp_path / "main",
+        "const MICROCOSM_YEARS = [2024, 2025];\n" + loader_app(),
+        presets="export const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];\n",
+    )
+    assert "units_2018.json.gz" in scan_browser_data_fetches(
+        covered, app_path=app
+    )
+    twice = write_browser_sources(
+        tmp_path / "twice",
+        YEAR_CONSTANTS + loader_app(),
+        presets="export const YEARS = [2018];\n",
+    )
+    with pytest.raises(AssertionError, match="YEARS defined 2 times"):
+        scan_browser_data_fetches(covered, app_path=twice)
 
 
 def test_versioned_fetch_scan_expands_the_app_loader_lines(web_record):
@@ -3491,7 +3657,24 @@ def test_ci_compares_a_push_with_its_previous_commit(web_record, tmp_path):
         "GITHUB_EVENT_PATH": str(event),
     }
     assert ci_base_ref(web_record, pull) == "origin/main"
+    assert (
+        ci_base_ref(web_record, dict(pull, GITHUB_BASE_REF="release"))
+        == "origin/release"
+    )
+    # A push ignores a stray GITHUB_BASE_REF.
+    assert (
+        ci_base_ref(web_record, dict(push, GITHUB_BASE_REF="main")) == before
+    )
     assert ci_base_ref(web_record, {}) == "origin/main"
+    assert (
+        ci_base_ref(web_record, {"GITHUB_BASE_REF": "release"})
+        == "origin/release"
+    )
+    for event_name in ("pull_request", "pull_request_target"):
+        with pytest.raises(
+            web_record.BaseWebDataUnavailable, match="BASE_REF"
+        ):
+            ci_base_ref(web_record, {"GITHUB_EVENT_NAME": event_name})
 
 
 @pytest.mark.parametrize(
@@ -3517,8 +3700,8 @@ def test_ci_push_without_a_previous_commit_fails_closed(
         ci_base_ref(web_record, push)
     with pytest.raises(web_record.BaseWebDataUnavailable):
         ci_base_ref(web_record, {"GITHUB_EVENT_NAME": "push"})
-    with pytest.raises(pytest.fail.Exception):
-        check_web_data_against_base_for_ci(web_record, dict(push, CI="true"))
+    outcome, _ = ci_check_outcome(web_record, dict(push, CI="true"))
+    assert outcome == "fail"
 
 
 def test_ci_push_check_uses_the_previous_commit(
