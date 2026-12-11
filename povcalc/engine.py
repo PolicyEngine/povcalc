@@ -17,6 +17,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from .asec import FAMILY_CODE_COLUMNS, UNRECORDED_FAMILY_CODE
 from .household import (
     SOURCE_SPM_ID,
     _betson_three_parameter_scale,
@@ -175,6 +176,40 @@ def _unit_mode(spec: PovertyMeasure) -> str:
     return "custom"
 
 
+def _custom_unit_head_inputs(
+    df: pd.DataFrame, uid
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Per person: 1 if they count as a child, and their age if they can head.
+
+    A unit whose members all have recorded family codes counts children by
+    relationship (A_FAMREL 3, under 18) and takes its head from A_FAMREL 0
+    or 1. Any other unit counts everyone under 18 and takes its oldest
+    member. Deciding per unit keeps one household's codes from changing
+    another's threshold (#24). A missing column counts as unrecorded, as
+    assemble_asec_microdata marks it.
+    """
+    codes = {}
+    for col in FAMILY_CODE_COLUMNS:
+        codes[col] = (
+            pd.to_numeric(df[col], errors="coerce")
+            .fillna(UNRECORDED_FAMILY_CODE)
+            .to_numpy(dtype=np.int64)
+            if col in df.columns
+            else np.full(len(df), UNRECORDED_FAMILY_CODE, dtype=np.int64)
+        )
+    famrel = codes["A_FAMREL"]
+    recorded = (
+        pd.Series((codes["A_FAMTYP"] >= 0) & (famrel >= 0), index=df.index)
+        .groupby(uid, sort=False)
+        .transform("all")
+        .to_numpy(dtype=bool)
+    )
+    age = df["A_AGE"].to_numpy(dtype=np.int64)
+    is_kid = np.where(recorded, (age < 18) & (famrel == 3), age < 18)
+    head_age = np.where(recorded & ~np.isin(famrel, (0, 1)), -1, age)
+    return is_kid.astype(np.int64), head_age
+
+
 def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     """Return unit-aggregated demographics and resource columns for ``spec``."""
     df = _frame_for_spec(df, spec)
@@ -265,21 +300,13 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     uid = _resolve_custom_unit_ids(df, spec)
     grp = df.groupby(uid, sort=False)
     nper = grp["P_SEQ"].transform("count").to_numpy(dtype=np.int64)
-    if {"A_FAMREL", "A_FAMTYP"}.issubset(df.columns):
-        is_kid = (
-            (df["A_AGE"].to_numpy() < 18) & (df["A_FAMREL"].to_numpy() == 3)
-        ).astype(np.int64)
-        is_head = df["A_FAMREL"].isin([0, 1])
-        hage = (
-            df["A_AGE"]
-            .where(is_head, -1)
-            .groupby(uid)
-            .transform("max")
-            .to_numpy(dtype=np.int64)
-        )
-    else:
-        is_kid = (df["A_AGE"].to_numpy() < 18).astype(np.int64)
-        hage = grp["A_AGE"].transform("max").to_numpy(dtype=np.int64)
+    is_kid, head_age = _custom_unit_head_inputs(df, uid)
+    hage = (
+        pd.Series(head_age, index=df.index)
+        .groupby(uid)
+        .transform("max")
+        .to_numpy(dtype=np.int64)
+    )
     kids_raw = (
         pd.Series(is_kid, index=df.index)
         .groupby(uid)

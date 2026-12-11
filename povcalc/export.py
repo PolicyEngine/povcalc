@@ -16,6 +16,7 @@ from .engine import (
     TAX_OVERLAY_COLUMNS,
     TRANSFER_OVERLAY_COLUMNS,
     _align_and_sum_overlay,
+    _custom_unit_head_inputs,
     ce_choice_ratios,
     load_cached_overlays,
 )
@@ -859,22 +860,17 @@ def build_web_unit_bundle(
     split_w = _agg_weights(rel_df, "split_unit_id")
     sgrp = rel_df.groupby("split_unit_id", sort=False)
     split_nper = sgrp["P_SEQ"].count().loc[split_w.index].to_numpy(dtype=int)
-    if {"A_FAMREL", "A_FAMTYP"}.issubset(rel_df.columns):
-        s_is_kid = ((rel_df["A_AGE"] < 18) & (rel_df["A_FAMREL"] == 3)).astype(
-            int
-        )
-        s_is_head = rel_df["A_FAMREL"].isin([0, 1])
-        s_hage = (
-            rel_df["A_AGE"]
-            .where(s_is_head, -1)
-            .groupby(rel_df["split_unit_id"], sort=False)
-            .max()
-            .loc[split_w.index]
-            .to_numpy(dtype=int)
-        )
-    else:
-        s_is_kid = (rel_df["A_AGE"] < 18).astype(int)
-        s_hage = sgrp["A_AGE"].max().loc[split_w.index].to_numpy(dtype=int)
+    s_kid_flags, s_head_age = _custom_unit_head_inputs(
+        rel_df, rel_df["split_unit_id"]
+    )
+    s_is_kid = pd.Series(s_kid_flags, index=rel_df.index)
+    s_hage = (
+        pd.Series(s_head_age, index=rel_df.index)
+        .groupby(rel_df["split_unit_id"], sort=False)
+        .max()
+        .loc[split_w.index]
+        .to_numpy(dtype=int)
+    )
     split_kids_raw = (
         s_is_kid.groupby(rel_df["split_unit_id"], sort=False)
         .sum()

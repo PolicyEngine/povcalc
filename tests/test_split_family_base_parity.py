@@ -60,7 +60,9 @@ def test_split_family_outputs_match_base_with_related_subfamilies():
         "poor": (resources < thresholds).tolist(),
         "bundle_sha256": sha256(bundle_json.encode()).hexdigest(),
     }
-    # Captured on 114bee6f2664c02417a2132c252cafa233abdc17.
+    # Captured on 114bee6; povcalc/ is unchanged from there to 4922aca, the
+    # base of this fix. The frame has a related subfamily, so base and fix
+    # both take the relationship rule.
     assert actual == {
         "head_age": [40, 20, 20, 70, 10, 35, 40, 20],
         "kids": [0, 1, 1, 0, 0, 0, 0, 1],

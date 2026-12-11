@@ -217,6 +217,11 @@ PERSON_CORE_COLUMNS: Tuple[str, ...] = (
     "SPM_POOR",
 ) + PERSON_INCOME_COLUMNS
 
+# Family type and relationship to the family reference person. A source
+# without them gets UNRECORDED_FAMILY_CODE, which no CPS code uses.
+FAMILY_CODE_COLUMNS: Tuple[str, ...] = ("A_FAMTYP", "A_FAMREL")
+UNRECORDED_FAMILY_CODE = -1
+
 OPTIONAL_PERSON_COLUMNS: Tuple[str, ...] = (
     "PEMCPREM",
     "SPM_BBSUBVAL",
@@ -365,7 +370,12 @@ def assemble_asec_microdata(
     out = out.copy()
     for opt_col in OPTIONAL_PERSON_COLUMNS:
         if opt_col not in out.columns:
-            out[opt_col] = 0
+            # -1 marks family type and relationship as not recorded, so the
+            # custom-unit head rule falls back to age (#24); 0 is a real
+            # A_FAMREL code ("not in a family").
+            out[opt_col] = (
+                UNRECORDED_FAMILY_CODE if opt_col in FAMILY_CODE_COLUMNS else 0
+            )
     for default_zero in (
         "COV",
         "MCARE",
