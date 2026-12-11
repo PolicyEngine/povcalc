@@ -92,16 +92,7 @@ for (const { name, spec, expected } of cases) {
     assert.equal(pooled.transfer_source_available, true);
     assert.equal(pooled.unit_results.length, expected.length);
     for (const [i, actual] of pooled.unit_results.entries()) {
-      // The bundle rounds HIPM and overlay amounts per source SPM unit.
-      const tolerance = 0.5 * groups[i].length;
-      const want = expected[i];
-      for (const field of ["resources", "threshold"]) {
-        assert.ok(
-          Math.abs(actual[field] - want[field]) <= tolerance,
-          `Household ${i} ${field}: ${actual[field]} vs ${want[field]}`,
-        );
-      }
-      assert.equal(actual.poor, want.poor, `Household ${i} poverty status`);
+      assert.deepEqual(actual, expected[i], `Household ${i}`);
     }
 
     const { w_all: weights } = aggregateHouseholdUnits(
@@ -129,19 +120,6 @@ for (const { name, spec, expected } of cases) {
     }
   });
 }
-
-test("Parity fixture retains fractional health and overlay amounts", () => {
-  for (const name of ["HIPM", "TAXSIM", "PolicyEngine tax and transfers"]) {
-    const { spec, expected } = cases.find((c) => c.name === name);
-    const { unit_results: actual } = evaluateBundle(
-      bundle, refData, spec, options,
-    );
-    assert.ok(
-      expected.some((unit, i) => unit.resources !== actual[i].resources),
-      `${name} must exercise whole-dollar bundle rounding`,
-    );
-  }
-});
 
 test("Older and Microcosm bundles report household mode unavailable", () => {
   const { spec } = cases[0];

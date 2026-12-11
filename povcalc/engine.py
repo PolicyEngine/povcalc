@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .household import (
+    SOURCE_SPM_ID,
     _betson_three_parameter_scale,
     build_household_frame,
 )
@@ -55,12 +56,8 @@ TAX_OVERLAY_COLUMNS: Tuple[str, ...] = (
 )
 
 TRANSFER_OVERLAY_COLUMNS: Tuple[str, ...] = (
-    "ss",
     "ssi",
     "tanf",
-    "ui",
-    "wc",
-    "csp_rec",
     "snap",
     "housing",
     "school_lunch",
@@ -68,6 +65,7 @@ TRANSFER_OVERLAY_COLUMNS: Tuple[str, ...] = (
     "wic",
     "broadband",
 )
+UNSUPPORTED_TRANSFER_OVERLAY_COLUMNS = ("ss", "ui", "wc", "csp_rec")
 
 
 def default_overlay_cache_dir() -> Path:
@@ -372,7 +370,7 @@ def _align_and_sum_overlay(
     unit_id: pd.Series,
     columns: Sequence[str],
 ) -> Dict[str, np.ndarray]:
-    """Align a person-level overlay DataFrame to ``df`` and sum by ``unit_id``."""
+    """Align a person overlay and round unit totals to whole dollars."""
     if {"PH_SEQ", "P_SEQ"}.issubset(overlay.columns):
         merged = df[["PH_SEQ", "P_SEQ"]].merge(
             overlay, on=["PH_SEQ", "P_SEQ"], how="left", validate="one_to_one"
@@ -384,16 +382,26 @@ def _align_and_sum_overlay(
             "Overlay DataFrame must either match len(df) row-for-row or include "
             "('PH_SEQ', 'P_SEQ') person join keys."
         )
+    # The browser pools the whole-dollar source SPM amounts in households.
+    source_id = unit_id
+    is_household = df.attrs.get("povcalc_unit") == "household"
+    if is_household:
+        source_id = df[SOURCE_SPM_ID]
+        first_in_spm = ~source_id.duplicated()
+
     out: Dict[str, np.ndarray] = {}
     for col in columns:
         if col in merged.columns:
             vals = merged[col].fillna(0.0).to_numpy(dtype=np.float64)
-            out[col] = (
+            rounded = np.round(
                 pd.Series(vals, index=df.index)
-                .groupby(unit_id)
+                .groupby(source_id)
                 .transform("sum")
-                .to_numpy(dtype=np.float64)
             )
+            if is_household:
+                rounded = rounded.where(first_in_spm, 0.0)
+                rounded = rounded.groupby(unit_id).transform("sum")
+            out[col] = rounded.to_numpy(dtype=np.float64)
     return out
 
 
@@ -509,12 +517,20 @@ def _resolve_transfer_vectors(
             f"with columns {TRANSFER_OVERLAY_COLUMNS}, or use "
             "transfer_source='reported_receipt' / 'reported_dollars_only'."
         )
+    unsupported = [
+        col for col in UNSUPPORTED_TRANSFER_OVERLAY_COLUMNS if col in ov_df
+    ]
+    if unsupported:
+        raise ValueError(
+            "PolicyEngine transfer overlay has unsupported columns "
+            + ", ".join(unsupported)
+            + ". Remove them to use the reported amounts."
+        )
     aligned = _align_and_sum_overlay(
         df, ov_df, ctx["unit_id"], TRANSFER_OVERLAY_COLUMNS
     )
     cash_out = {
-        k: aligned.get(k, reported_cash[k])
-        for k in ("ss", "ssi", "tanf", "ui", "wc", "csp_rec")
+        k: aligned.get(k, reported) for k, reported in reported_cash.items()
     }
     inkind_out = {
         k: aligned.get(k, zeros)
@@ -613,7 +629,11 @@ def compute_resources(
 
     # Health-insurance benefit (HIPM approximation: benchmark HIB minus actual premiums PHIP_VAL+PEMCPREM and capped non-premium MOOP)
     if spec.include_health_insurance_benefit:
-        total += (ctx["hib"] - ctx["prem"]) - ctx["nonprem_moop"]
+        total += (
+            np.round(ctx["hib"])
+            - np.round(ctx["prem"])
+            - np.round(ctx["nonprem_moop"])
+        )
 
     return total
 
@@ -979,7 +999,7 @@ def compute_thresholds(
                 float(anc_cfg["aca_silver_40_monthly"])
                 / float(yr_cfg["aca_silver_40_monthly"])
             ) * factor
-        base = np.round(base + ctx["hin"] * h_scale)
+        base = np.round(base + np.round(ctx["hin"]) * h_scale)
 
     return base * float(spec.threshold_multiplier), meta
 

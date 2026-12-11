@@ -8,8 +8,15 @@ import pandas as pd
 from .reference import load_spm_base_thresholds
 
 HOUSEHOLD_MEMBERSHIP_COLUMNS = ("PH_SEQ", "SPM_ID", "PERRP", "HRHTYPE")
+SOURCE_SPM_ID = "_source_spm_id"
 COMPOSITION_COLUMNS = ("SPM_NUMPER", "SPM_NUMKIDS", "SPM_NUMADULTS")
 REFERENCE_COLUMNS = ("SPM_HAGE", "SPM_TENMORTSTATUS", "SPM_GEOADJ", "GESTFIPS")
+HIPM_UNIT_COLUMNS = (
+    "hipm_unit_hin",
+    "hipm_unit_hib",
+    "hipm_unit_prem",
+    "hipm_unit_nonprem_moop",
+)
 MONEY_COLUMNS = (
     "rec_spm_totval",
     "spm_ss",
@@ -37,10 +44,7 @@ MONEY_COLUMNS = (
     "SPM_CHILDCAREXPNS",
     "SPM_MEDXPNS",
     "SPM_CHILDSUPPD",
-    "hipm_unit_hin",
-    "hipm_unit_hib",
-    "hipm_unit_prem",
-    "hipm_unit_nonprem_moop",
+    *HIPM_UNIT_COLUMNS,
 )
 
 
@@ -133,9 +137,8 @@ def build_household_frame(df: pd.DataFrame) -> pd.DataFrame:
 
     Sum published amounts once per SPM unit, including work and child
     care, housing subsidies and HIPM amounts after their original caps.
-    Python retains fractional HIPM and overlay amounts. The browser
-    bundle rounds each SPM unit's amounts to dollars before pooling, so
-    each pooled amount can differ by up to 50 cents per source SPM unit.
+    Round HIPM amounts per source SPM unit before pooling, as the browser
+    bundle does. Keep the source SPM IDs for processing person overlays.
     """
     if df.attrs.get("povcalc_unit") == "household":
         return df
@@ -147,6 +150,8 @@ def build_household_frame(df: pd.DataFrame) -> pd.DataFrame:
     first_in_spm = ~df["SPM_ID"].duplicated().to_numpy()
     spm_groups = unit_id[first_in_spm]
     spm_units = df.loc[first_in_spm, sum_cols]
+    hipm_cols = list(HIPM_UNIT_COLUMNS)
+    spm_units[hipm_cols] = np.round(spm_units[hipm_cols])
     groups = spm_units.groupby(spm_groups, sort=False)
     pooled = groups.sum(min_count=1)
     counts = groups.size()
@@ -174,6 +179,7 @@ def build_household_frame(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     out[sum_cols] = pooled.loc[unit_id].set_axis(out.index)
     out[ref_cols] = attrs.loc[unit_id].set_axis(out.index)
+    out[SOURCE_SPM_ID] = df["SPM_ID"]
     out["SPM_ID"] = unit_id
     out.attrs["povcalc_unit"] = "household"
     out.attrs["householder_fallback_count"] = fallbacks
