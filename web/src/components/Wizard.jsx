@@ -8,7 +8,7 @@ import {
   supportedAnchorYear,
   unsupportedAnchorNotice,
 } from "../engine/povEngine.js";
-import { applyCeLinkChoices } from "../lib/ceChoices.js";
+import { applyCeLinkChoices, ceChoiceLabels } from "../lib/ceChoices.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -1644,6 +1644,15 @@ export function WizardSummary({
               </strong>
             </div>
           )}
+          {spec.threshold_structure === "component_basket" &&
+            ceChoiceLabels(spec, refData?.ce_choice_ratios).length > 0 && (
+              <div className="wiz-summary-row">
+                <span>CE choices</span>
+                <strong>
+                  {ceChoiceLabels(spec, refData?.ce_choice_ratios).join("; ")}
+                </strong>
+              </div>
+            )}
           <div className="wiz-summary-row">
             <span>Geography</span>
             <strong>

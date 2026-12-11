@@ -341,12 +341,15 @@ lets users change each choice without rebuilding BLS's thresholds from CE
 microdata. `spm-calculator` reruns its out-of-pocket CE Interview
 replication under every combination of choices, 864 for each threshold
 year from 2019 to 2025, and divides each combination's threshold by its
-threshold under BLS's choices, by tenure group and pooled. Both runs bring
-spending forward with the replication's composite of CPI-U components,
-which stands in for BLS's posted FCSUti index. `povcalc` multiplies BLS's
-published threshold for the base year by that ratio, so BLS's choices give
-BLS's thresholds exactly, and the basket toggles, geographic adjustment,
-equivalence scale, and anchoring apply as before. Because the ratio scales
+threshold under BLS's choices, by tenure group and pooled. The run under
+BLS's choices brings spending forward with the replication's composite of
+CPI-U components, which stands in for BLS's posted FCSUti index; the CPI-U
+alternative uses all-items CPI-U. `povcalc` multiplies the selected
+basket's base threshold for the base year, which under BLS's basket is
+BLS's published threshold, by that ratio before adding any health
+insurance need, so BLS's choices give BLS's thresholds exactly, and the
+basket toggles, geographic adjustment, equivalence scale, and anchoring
+apply as before. Because the ratio scales
 the whole threshold, the geographic adjustment keeps the selected basket's
 housing share even when a choice moves shelter spending. The ratio
 measures the replication's response to a choice, not BLS's: the

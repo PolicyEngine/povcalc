@@ -231,7 +231,9 @@ export function ceChoiceRatios(refData, year, spec) {
   }
   const cell = cells[ceChoiceKey(spec)];
   if (!Array.isArray(cell)) {
-    const reason = cell?.unavailable || "the ratio file has no such cell";
+    const reason = cell?.unavailable
+      ? ceSuppressionReason(cell.unavailable)
+      : "the ratio file has no such cell";
     return {
       notice: `These CE choices have no ${year} threshold: ${reason}.`,
     };

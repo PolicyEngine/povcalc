@@ -24,7 +24,7 @@ from test_povcalc import (
     _synthetic_households,
 )
 
-from povcalc import PRESETS, PovertyMeasure, reference
+from povcalc import PRESETS, PovertyMeasure, engine, reference
 from povcalc.engine import (
     TENURE_CODE_TO_KEY,
     _pooled_base,
@@ -80,8 +80,14 @@ SUPPRESSED = "owner_without_mortgage rests on 19 interviews (fewer than 30)"
 # exact binary form, so it checks float order too.
 HALF = "5|1|fcsuti|with_children|45_55|pooled_band"
 HALF_RENTER = 1.015625
+# Under this pooled ratio a 2021-anchored renter's threshold is 17,167.5
+# with Python's compensated sum of the 2021 pooled base and 17,167.4999...
+# with a left-to-right one, so the two round to different dollars.
+SUM_ORDER = "5|1|fcsuti|with_children|30_36|pooled_band"
+SUM_ORDER_POOLED = 0.977252012132404
 SYNTHETIC = {
     HALF: [HALF_RENTER, 0.9412, 1.1093, 1.0187],
+    SUM_ORDER: [0.9621, 1.0412, 0.9733, SUM_ORDER_POOLED],
     BAND: [1.0731, 0.9412, 1.1093, 1.0187],
     ONE_YEAR: [1.0623, 0.9707, None, 1.0391],
     THREE_YEARS: [
@@ -461,6 +467,27 @@ def _parity_cases():
         "2021-anchored band 40-60 without tenure split": replace(
             spm, anchor_year=2021, ce_band="40_60", housing_tenure_split=False
         ),
+        "2021-anchored pooled base on a float boundary": replace(
+            spm, anchor_year=2021, ce_band="30_36", housing_tenure_split=False
+        ),
+        "Households, band 40-60": replace(
+            spm, pool_household=True, ce_band="40_60"
+        ),
+        "Related families, band 40-60": replace(
+            spm,
+            pool_cohabiting_partners=False,
+            pool_foster_children=False,
+            pool_unrelated_children_under_15=False,
+            include_snap=False,
+            include_housing_subsidies=False,
+            include_school_lunch=False,
+            include_liheap=False,
+            include_wic=False,
+            include_broadband_subsidies=False,
+            deduct_work_and_childcare=False,
+            deduct_child_support_paid=False,
+            ce_band="40_60",
+        ),
         "No geography, own bands": replace(
             spm, geographic_adjustment="none", ce_tenure="own_band"
         ),
@@ -504,6 +531,12 @@ def _microcosm_parity_bundle() -> dict:
     ]
     for column in ("w_child", "w_old", "w_unins"):
         units[column] = [0.0] * n
+    # Related families get their own table, the same units in reverse, so a
+    # spec that reads the wrong table reads other units.
+    bundle["related"] = {
+        column: list(reversed(values)) for column, values in units.items()
+    }
+    bundle["cohabiting"] = units
     bundle["calculated_only"] = True
     return bundle
 
@@ -516,15 +549,14 @@ def _microcosm_thresholds(bundle: dict, spec) -> list[float]:
     on each unit's cash then finds the smallest cash that is not poor,
     which is the (whole-dollar) threshold.
     """
-    units = bundle["related"]
-    n = len(units["ten"])
+    table = "cohabiting" if spec.is_full_cohabiting_unit else "related"
+    n = len(bundle[table]["ten"])
     trial = json.loads(json.dumps(bundle))
-    trial["related"]["w_all"] = [1000.0 * 2**i for i in range(n)]
-    trial["cohabiting"] = trial["related"]
+    trial[table]["w_all"] = [1000.0 * 2**i for i in range(n)]
     low, high = [0] * n, [400_000] * n
     while any(h - lo > 1 for lo, h in zip(low, high)):
         middle = [(lo + h) // 2 for lo, h in zip(low, high)]
-        trial["related"]["cash"] = [float(m) for m in middle]
+        trial[table]["cash"] = [float(m) for m in middle]
         stats = evaluate_microcosm_measure(2025, spec, bundle=trial)
         # The totals carry the bundle's weight scale; the share does not.
         poor = round(
@@ -557,16 +589,31 @@ def _write_ce_fixture(path, monkeypatch):
         for thresh, ten in zip(units["ce_thresh"], units["ten"])
         if ten == 3
     )
+    households = build_household_frame(df)
+    first_household = ~households["SPM_ID"].duplicated().to_numpy()
+
+    def python_thresholds(spec):
+        if spec.pool_household:
+            return compute_thresholds(households, spec)[0][first_household]
+        return compute_thresholds(df, spec)[0][first]
+
     cases = [
         {
             "name": name,
             "spec": asdict(spec),
-            "thresholds": [
-                float(t) for t in compute_thresholds(df, spec)[0][first]
-            ],
+            "thresholds": [float(t) for t in python_thresholds(spec)],
         }
         for name, spec in _parity_cases().items()
     ]
+    # The boundary case moves a dollar when Python sums the pooled base its
+    # own way, so the fixture checks the summation order end to end.
+    boundary = _parity_cases()["2021-anchored pooled base on a float boundary"]
+    with monkeypatch.context() as patch:
+        patch.setattr(engine, "_pooled_base", lambda terms, ratios: sum(terms))
+        compensated = python_thresholds(boundary)
+    assert list(compensated) != next(
+        c["thresholds"] for c in cases if c["spec"] == asdict(boundary)
+    )
     years = (2021, 2025)
     cpi = load_inflation_indices()["cpi_u"]
     hipm = load_hipm_benchmarks()["years"]

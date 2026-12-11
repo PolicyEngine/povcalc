@@ -34,9 +34,11 @@ from .reference import (
     load_pe_parameters,
 )
 
-# BLS's choices: five years of CE interviews ending a year before the
-# threshold year, BLS's FCSUti price index, consumer units with children, the
-# 47th to 53rd percentiles and one band shared by the three tenure groups.
+# BLS's choices: five years of CE interviews ending in the first quarter of
+# the threshold year, the FCSUti price index (in spm-calculator's
+# replication, its composite of CPI-U components), consumer units with
+# children, the 47th to 53rd percentiles and one band shared by the three
+# tenure groups.
 CE_CHOICE_DEFAULT_KEY = "5|1|fcsuti|with_children|47_53|pooled_band"
 
 # Presets store a single multiplier. Use the latest supported guideline year.

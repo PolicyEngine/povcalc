@@ -17,7 +17,11 @@ import {
   usesCeChoices,
 } from "./povEngine.js";
 import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
-import { ceChoiceSummary } from "../lib/ceChoices.js";
+import {
+  ceChoiceLabels,
+  ceChoiceSummary,
+  isCeRatioDocument,
+} from "../lib/ceChoices.js";
 
 const { bundle, refData, cases, microcosm } = JSON.parse(
   readFileSync(
@@ -226,4 +230,87 @@ test("exports carry or flag CE choices", () => {
     spec, null, 2025, refData, "cps", "bridge",
   );
   assert.match(bridge, /ce_band="40_60",/);
+});
+
+test("a cell a replicate weight emptied says why in readers' words", () => {
+  const key = "5|1|fcsuti|two_children|47_53|pooled_band";
+  const gone = structuredClone(refData);
+  gone.ce_choice_ratios.ratios["2025"][key] = {
+    unavailable:
+      "renter, owner_with_mortgage, owner_without_mortgage and pooled have " +
+      "no standard error (replicate 1: no units in the sample)",
+  };
+  const spec = { ...spm, ce_sample: "two_children" };
+  assert.equal(
+    unavailableModelNotice(evaluateBundle(bundle, gone, spec), spec, 2025),
+    "These CE choices have no 2025 threshold: a CE replicate weight leaves " +
+      "renters, owners with a mortgage, owners without a mortgage and the " +
+      "pooled threshold without a standard error.",
+  );
+});
+
+test("the summary says the ratio applies before health insurance need", () => {
+  const spec = {
+    ...defaultSpecForPreset("hipm", refData),
+    ce_band: "40_60",
+    housing_tenure_split: false,
+  };
+  assert.match(
+    ceChoiceSummary(refData, 2025, spec),
+    /^Moves (BLS's|the) 2025 threshold before health insurance need by /,
+  );
+});
+
+test("the guided summary names a spec's CE choices in the file's labels", () => {
+  const spec = { ...spm, ce_years: 3, ce_band: "40_60" };
+  assert.deepEqual(ceChoiceLabels(spec, ratioData), ["3", "40_60"]);
+  assert.deepEqual(ceChoiceLabels(spm, ratioData), []);
+  assert.deepEqual(ceChoiceLabels(spec, null), ["ce_years=3", "ce_band=40_60"]);
+});
+
+test("isCeRatioDocument refuses a file that would crash or mislead the page", () => {
+  assert.equal(isCeRatioDocument(ratioData), true);
+  const key = "1|1|fcsuti|with_children|47_53|pooled_band";
+  const broken = {
+    "a null choice": (d) => d.choices.push(null),
+    "a choice twice": (d) => d.choices.push(d.choices[0]),
+    "a choice without options": (d) => delete d.choices[0].options,
+    "numeric option values": (d) => {
+      d.choices[0].options = d.choices[0].options.map((o) => ({
+        ...o,
+        value: Number(o.value),
+      }));
+    },
+    "a primitive option": (d) => d.choices[0].options.push(5),
+    "no years": (d) => {
+      d.ratios = {};
+    },
+    "a three-value cell": (d) => d.ratios["2025"][key].pop(),
+    "a ratio of zero": (d) => {
+      d.ratios["2025"][key][0] = 0;
+    },
+    "an unavailable cell without a reason": (d) => {
+      d.ratios["2025"][key] = { unavailable: "" };
+    },
+    "no standard errors": (d) => delete d.standard_errors,
+    "a ratio with a null standard error": (d) => {
+      d.standard_errors["2025"][key][0] = null;
+    },
+    "a standard error beside a null": (d) => {
+      d.standard_errors["2025"][key][2] = 0.01;
+    },
+    "a null without a reason": (d) => delete d.suppressed["2025"][key],
+    "a reason that is not words": (d) => {
+      d.suppressed["2025"][key] = { renter: 27 };
+    },
+    "a malformed no-standard-error map": (d) => {
+      d.no_standard_error["2025"][key] = "renter";
+    },
+  };
+  for (const [name, breakIt] of Object.entries(broken)) {
+    const doc = structuredClone(ratioData);
+    assert.equal(isCeRatioDocument(doc), true, name);
+    breakIt(doc);
+    assert.equal(isCeRatioDocument(doc), false, name);
+  }
 });
