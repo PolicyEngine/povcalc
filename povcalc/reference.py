@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 
@@ -189,6 +189,102 @@ def load_ce_components() -> Dict[str, object]:
     components["default_reference_share"] = CE_REFERENCE_SHARE
     components["default_other_needs_multiplier"] = CE_OTHER_NEEDS_MULTIPLIER
     return components
+
+
+# Spec fields for the five CE threshold choices, in the ratio file's key order.
+CE_CHOICE_FIELDS: Tuple[Tuple[str, str], ...] = (
+    ("ce_years", "years"),
+    ("ce_lag", "lag"),
+    ("ce_price_index", "price_index"),
+    ("ce_sample", "sample"),
+    ("ce_band", "band"),
+    ("ce_tenure", "tenure"),
+)
+# The ratio file's name for tenure codes 1 (owner with mortgage), 2 (owner
+# without mortgage) and 3 (renter), and for the pooled threshold.
+CE_RATIO_NAMES: Dict[object, str] = {
+    1: "owner_with_mortgage",
+    2: "owner_without_mortgage",
+    3: "renter",
+    "pooled": "pooled",
+}
+
+
+@lru_cache(maxsize=1)
+def load_ce_choice_ratios() -> Dict[str, object]:
+    """Return spm-calculator's CE choice ratios (threshold years 2019-2025).
+
+    Each available cell holds the out-of-pocket CE replication's threshold
+    under that cell's choices over its threshold under BLS's choices, by
+    tenure and pooled. ``scripts/import_ce_choice_ratios.py`` writes the
+    file from a pinned spm-calculator receipt.
+    """
+    path = DATA_DIR / "ce_choice_ratios.json"
+    ratios = json.loads(path.read_text(encoding="utf-8"))
+    keys = [key for _, key in CE_CHOICE_FIELDS]
+    if ratios["key_order"] != keys:
+        raise ValueError(
+            f"ce_choice_ratios.json key order {ratios['key_order']} "
+            f"differs from {keys}."
+        )
+    names = sorted(CE_RATIO_NAMES.values())
+    if sorted(ratios["ratio_order"]) != names:
+        raise ValueError(
+            f"ce_choice_ratios.json ratio order {ratios['ratio_order']} "
+            f"does not name {names}."
+        )
+    return ratios
+
+
+def ce_choice_options() -> Dict[str, Tuple[str, ...]]:
+    """Return each CE choice's option values, default first, by ratio key."""
+    return {
+        choice["key"]: tuple(option["value"] for option in choice["options"])
+        for choice in load_ce_choice_ratios()["choices"]
+    }
+
+
+def lookup_ce_choice_ratios(
+    year: int, key: str, tenure_split: bool = True
+) -> Dict[object, Optional[float]]:
+    """Return ``key``'s ratios for threshold ``year`` by tenure code and pooled.
+
+    With ``tenure_split`` the three tenure ratios must exist; without it, the
+    pooled ratio. A ratio the file suppresses is None. Raises ``ValueError``
+    naming the reason when a needed ratio is missing, so no caller falls
+    back to 1.
+    """
+    data = load_ce_choice_ratios()
+    years = data["ratios"]
+    if str(year) not in years:
+        first, last = min(years, key=int), max(years, key=int)
+        raise ValueError(
+            f"CE threshold choices cover threshold years {first}-{last}; "
+            f"they have no ratios for {year}."
+        )
+    cell = years[str(year)].get(key)
+    if cell is None:
+        raise ValueError(f"Unknown CE choice cell {key!r}.")
+    if isinstance(cell, dict):
+        raise ValueError(
+            f"CE choices {key!r} are unavailable for {year}: "
+            f"{cell['unavailable']}"
+        )
+    position = {name: i for i, name in enumerate(data["ratio_order"])}
+    ratios = {
+        code: None
+        if cell[position[name]] is None
+        else float(cell[position[name]])
+        for code, name in CE_RATIO_NAMES.items()
+    }
+    needed = (1, 2, 3) if tenure_split else ("pooled",)
+    if any(ratios[code] is None for code in needed):
+        reason = data.get("suppressed", {}).get(str(year), {}).get(key, "")
+        raise ValueError(
+            f"CE choices {key!r} have no {year} "
+            f"{'tenure' if tenure_split else 'pooled'} ratios: {reason}"
+        )
+    return ratios
 
 
 def lookup_opm_thresholds(

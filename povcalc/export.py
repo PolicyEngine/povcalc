@@ -133,6 +133,11 @@ def generate_stata_do(
             > 1e-9
         ):
             unsupported.append("custom BLS CE component shares/toggles")
+        if spec.uses_ce_choices:
+            unsupported.append(
+                f"CE threshold choices {spec.ce_choice_key} "
+                "(spm-calculator CE choice ratios)"
+            )
     if (
         spec.geographic_adjustment == "alaska_hawaii"
         and spec.threshold_structure != "administrative_guideline"

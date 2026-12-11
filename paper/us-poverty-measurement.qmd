@@ -328,6 +328,53 @@ streamed lazily only when users leave precomputed presets) within **0.0027 pp**
 overall and **0.0135 pp** across race, age, tenure, insurance, depth, and
 metro subgroups, evaluating a full year in under 5 ms.
 
+::: {.content-visible when-meta="ce_choices_live"}
+### CE threshold choices
+
+BLS makes five choices before it applies this formula. It pools five years
+of CE Interview data ending with the first quarter of the threshold year,
+brings each year's spending to the threshold year with its FCSUti price
+index, estimates from consumer units with children, averages over the 47th
+to 53rd percentile range, and takes each tenure group's shelter and
+utilities mean from that group's units within the pooled range. `povcalc`
+lets users change each choice without rebuilding BLS's thresholds from CE
+microdata. `spm-calculator` reruns its out-of-pocket CE Interview
+replication under every combination of choices, 864 for each threshold
+year from 2019 to 2025, and divides each combination's threshold by its
+threshold under BLS's choices, by tenure group and pooled. `povcalc`
+multiplies BLS's published threshold for the base year by that ratio, so
+BLS's choices give BLS's thresholds exactly, and the basket toggles,
+geographic adjustment, equivalence scale, and anchoring apply as before.
+Because the ratio scales the whole threshold, the geographic adjustment
+keeps BLS's housing share even when a choice moves shelter spending.
+The ratio measures the replication's response to a choice, not BLS's: the
+replication leaves out home internet and BLS's in-kind benefit imputations
+and sits up to about 2.8 percent from BLS's published thresholds, and its
+ratios come from the full basket whatever basket toggles a user sets.
+Standard errors come from the CE's 44 balanced repeated replication
+weights. A combination is unavailable, never set to BLS's threshold, when
+the cached CE files (2014Q2 to 2025Q1) do not cover its window. A ratio is
+missing when it rests on fewer than CE_MIN_PLACEHOLDER interviews: a tenure
+ratio rests on its group's interviews, while the pooled ratio rests on the
+whole range (or on every group, when each group takes its own range), so a
+combination too thin for tenure-specific thresholds can still set a pooled
+one. The ratios cover the threshold years BLS publishes
+under its current method, so the choices do not apply to 2018 thresholds
+or a 2018 base year. @tbl-ce-choices gives the 2025 change from changing
+one choice at a time.
+
+CE_TABLE_PLACEHOLDER
+
+: Change in 2025 SPM thresholds from changing one of BLS's CE choices,
+from `spm-calculator`'s out-of-pocket CE replication (commit
+`CE_COMMIT_PLACEHOLDER`). Each cell gives the replication's threshold under
+the alternative over its threshold under BLS's choices, as a percent
+change, with its balanced repeated replication standard error in
+percentage points in parentheses. `povcalc` multiplies BLS's published
+threshold by this ratio. A dash marks a value the cached CE files cannot
+cover or that rests on fewer than CE_MIN_PLACEHOLDER interviews. {#tbl-ce-choices}
+:::
+
 ## External validation vs. published Census Bureau reports
 
 Table 2 compares `povcalc` CPS ASEC outputs directly against published Census

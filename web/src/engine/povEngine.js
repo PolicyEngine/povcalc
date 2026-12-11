@@ -100,6 +100,133 @@ export function fplIncomeLimitOptions(refData, year) {
   };
 }
 
+// The five CE threshold choices BLS makes, as povcalc's PovertyMeasure
+// defaults them; ``ratioKey`` names each in ce_choice_ratios.json.
+export const CE_CHOICE_FIELDS = [
+  ["ce_years", "years"],
+  ["ce_lag", "lag"],
+  ["ce_price_index", "price_index"],
+  ["ce_sample", "sample"],
+  ["ce_band", "band"],
+  ["ce_tenure", "tenure"],
+];
+export const CE_CHOICE_DEFAULTS = {
+  ce_years: 5,
+  ce_lag: 1,
+  ce_price_index: "fcsuti",
+  ce_sample: "with_children",
+  ce_band: "47_53",
+  ce_tenure: "pooled_band",
+};
+
+/** Return the CE choice cell key, e.g. ``5|1|fcsuti|...``. */
+export function ceChoiceKey(spec) {
+  return CE_CHOICE_FIELDS.map(
+    ([field]) => String(spec[field] ?? CE_CHOICE_DEFAULTS[field]),
+  ).join("|");
+}
+
+/** True if any CE threshold choice differs from BLS's. */
+export function usesCeChoices(spec) {
+  return ceChoiceKey(spec) !== ceChoiceKey(CE_CHOICE_DEFAULTS);
+}
+
+/**
+ * Return ``spec`` with BLS's CE choices wherever povcalc cannot honor the
+ * spec's: when the option is off (``live`` false), outside the component
+ * basket, or for a value the ratio file does not offer. Returns ``spec``
+ * itself when nothing changes.
+ */
+export function normalizeCeChoices(spec, ratioData, live) {
+  if (!usesCeChoices(spec)) return spec;
+  const options = Object.fromEntries(
+    (ratioData?.choices || []).map((choice) => [
+      choice.key,
+      choice.options.map((option) => option.value),
+    ]),
+  );
+  const keep =
+    live && ratioData && spec.threshold_structure === "component_basket";
+  const next = { ...spec };
+  let changed = false;
+  for (const [field, ratioKey] of CE_CHOICE_FIELDS) {
+    const valid = keep && options[ratioKey]?.includes(String(spec[field]));
+    const value = valid
+      ? spec[field]
+      : CE_CHOICE_DEFAULTS[field];
+    if (value !== spec[field]) {
+      next[field] = value;
+      changed = true;
+    }
+  }
+  return changed ? next : spec;
+}
+
+/**
+ * Return the CE choice ratios that scale BLS's thresholds for threshold
+ * ``year``: ``{ ratios, standardErrors }`` keyed by tenure code (1-3) and
+ * ``pooled``; ``{ notice }`` when the year or cell has none; or null at
+ * BLS's choices or outside the component basket.
+ */
+export function ceChoiceRatios(refData, year, spec) {
+  if (spec.threshold_structure !== "component_basket") return null;
+  if (!usesCeChoices(spec)) return null;
+  const data = refData.ce_choice_ratios;
+  if (!data) {
+    return {
+      notice:
+        "The CE choice ratios have not loaded, so povcalc cannot set " +
+        "thresholds under these CE choices.",
+    };
+  }
+  const years = Object.keys(data.ratios).map(Number).sort((a, b) => a - b);
+  const cells = data.ratios[String(year)];
+  if (!cells) {
+    return {
+      notice:
+        `The CE choice ratios cover threshold years ${years[0]}–` +
+        `${years.at(-1)}, so povcalc cannot set ${year} thresholds under ` +
+        "these CE choices.",
+    };
+  }
+  const cell = cells[ceChoiceKey(spec)];
+  if (!Array.isArray(cell)) {
+    const reason = cell?.unavailable || "the ratio file has no such cell";
+    return {
+      notice: `These CE choices have no ${year} threshold: ${reason}.`,
+    };
+  }
+  const position = Object.fromEntries(
+    data.ratio_order.map((name, i) => [name, i]),
+  );
+  const byTenure = (values) =>
+    Array.isArray(values)
+      ? {
+          1: values[position.owner_with_mortgage],
+          2: values[position.owner_without_mortgage],
+          3: values[position.renter],
+          pooled: values[position.pooled],
+        }
+      : null;
+  const ratios = byTenure(cell);
+  // The file suppresses (nulls) a ratio that rests on too few interviews;
+  // the spec needs the three tenure ratios, or the pooled one unsplit.
+  const needed = spec.housing_tenure_split ? [1, 2, 3] : ["pooled"];
+  if (needed.some((code) => typeof ratios[code] !== "number")) {
+    const reason =
+      data.suppressed?.[String(year)]?.[ceChoiceKey(spec)] ||
+      "the ratio file suppresses them";
+    const which = spec.housing_tenure_split ? "tenure" : "pooled";
+    return {
+      notice: `These CE choices have no ${year} ${which} thresholds: ${reason}.`,
+    };
+  }
+  return {
+    ratios,
+    standardErrors: byTenure(data.standard_errors?.[String(year)]?.[ceChoiceKey(spec)]),
+  };
+}
+
 export function defaultSpecForPreset(preset, refData) {
   const afterTaxDefaults = {
     pool_related_subfamilies: true,
@@ -141,6 +268,7 @@ export function defaultSpecForPreset(preset, refData) {
     ce_reference_share: refData.methods.ce_reference_share.value,
     harmonize_ce_methodology: false,
     other_needs_multiplier: refData.methods.ce_other_needs_multiplier.value,
+    ...CE_CHOICE_DEFAULTS,
     include_health_insurance_need: false,
     geographic_adjustment: "acs_rent_index",
     housing_tenure_split: true,
@@ -440,6 +568,24 @@ export function evaluateBundle(
       elapsed_ms: Math.round((performance.now() - t0) * 10) / 10,
     };
   }
+  // Thresholds under non-BLS CE choices need that cell's ratios for the
+  // base year; without them, report the year unavailable instead of
+  // falling back to BLS's thresholds.
+  const ceChoices = ceChoiceRatios(refData, ancYr || yr, spec);
+  if (ceChoices?.notice) {
+    return {
+      reference_year: yr,
+      n_units: 0,
+      ce_choices_available: false,
+      ce_choices_notice: ceChoices.notice,
+      elapsed_ms: Math.round((performance.now() - t0) * 10) / 10,
+    };
+  }
+  const ceRatios = ceChoices?.ratios ?? null;
+  const ceScaled = (value, tCode) =>
+    ceRatios === null
+      ? value
+      : value * ceRatios[spec.housing_tenure_split ? tCode : "pooled"];
   const isCalculatedOnly = Boolean(bundle.calculated_only);
   const useHousehold = Boolean(spec.pool_household);
   const householdUnitAvailable =
@@ -541,11 +687,13 @@ export function evaluateBundle(
       comp.mix.renter * ceBaseTarget["3"];
     for (const tCode of [1, 2, 3]) {
       if (useHarmonizedCe) {
-        ceRefBaseByTen[tCode] = comp.totalByTenure[tCode] * infFactor;
+        ceRefBaseByTen[tCode] =
+          ceScaled(comp.totalByTenure[tCode], tCode) * infFactor;
       } else if (spec.housing_tenure_split) {
-        ceRefBaseByTen[tCode] = ceBaseTarget[String(tCode)] * infFactor;
+        ceRefBaseByTen[tCode] =
+          ceScaled(ceBaseTarget[String(tCode)], tCode) * infFactor;
       } else {
-        ceRefBaseByTen[tCode] = asecPooledTarget * infFactor;
+        ceRefBaseByTen[tCode] = ceScaled(asecPooledTarget, tCode) * infFactor;
       }
     }
   }
@@ -559,6 +707,7 @@ export function evaluateBundle(
     spec.threshold_structure === "component_basket" &&
     !useHarmonizedCe &&
     defaultBlsCeBasket &&
+    ceRatios === null &&
     useCohab &&
     spec.geographic_adjustment === "acs_rent_index" &&
     spec.housing_tenure_split &&
@@ -1137,6 +1286,11 @@ end`;
     (spec.harmonize_ce_methodology || !isDefaultBlsCeBasket(spec, refData.methods))
   ) {
     unsupported.push("custom BLS CE component basket / shares");
+  }
+  if (spec.threshold_structure === "component_basket" && usesCeChoices(spec)) {
+    unsupported.push(
+      `CE threshold choices ${ceChoiceKey(spec)} (spm-calculator CE choice ratios)`,
+    );
   }
   const warnBlock =
     unsupported.length > 0

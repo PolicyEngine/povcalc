@@ -216,7 +216,9 @@ def test_explorer_note_is_the_plain_caption():
 def test_paper_tables_carry_labels_not_typed_numbers():
     text = PAPER.read_text()
     assert not re.search(r"^: Table \d+:", text, re.M)
-    assert len(re.findall(r"\{#tbl-[a-z-]+\}", text)) == 6
+    # Six tables, plus the CE choices table that shows only when that
+    # option is live.
+    assert len(re.findall(r"\{#tbl-[a-z-]+\}", text)) == 7
 
 
 def test_app_reads_benchmarks_instead_of_literals():

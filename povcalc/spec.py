@@ -26,11 +26,18 @@ from dataclasses import dataclass, replace
 from typing import Dict, Optional
 
 from .reference import (
+    CE_CHOICE_FIELDS,
     CE_OTHER_NEEDS_MULTIPLIER,
     CE_REFERENCE_SHARE,
     REFERENCE_YEARS,
+    ce_choice_options,
     load_pe_parameters,
 )
+
+# BLS's choices: five years of CE interviews ending a year before the
+# threshold year, BLS's FCSUti price index, consumer units with children, the
+# 47th to 53rd percentiles and one band shared by the three tenure groups.
+CE_CHOICE_DEFAULT_KEY = "5|1|fcsuti|with_children|47_53|pooled_band"
 
 # Presets store a single multiplier. Use the latest supported guideline year.
 _SNAP_GROSS_LIMIT = load_pe_parameters()["values"][
@@ -99,6 +106,21 @@ class PovertyMeasure:
     # If True, use harmonized July 2026 BLS 0.82-share FCSUti CE thresholds directly across all years (2019R-2025)
     other_needs_multiplier: float = CE_OTHER_NEEDS_MULTIPLIER
     # Multiplier for non-basket necessities (1.20 = 20% allowance; 1.15-1.25 NAS range)
+    # The five CE threshold choices BLS makes. Away from these defaults, the
+    # component basket scales BLS's threshold by spm-calculator's CE ratio for
+    # the chosen cell (reference.load_ce_choice_ratios).
+    # Years of CE interviews: 5 | 3 | 1.
+    ce_years: int = 5
+    # Years between the window's end and the threshold year: 1 | 2 | 0.
+    ce_lag: int = 1
+    # Index bringing CE years to the threshold year: "fcsuti" | "cpi_u".
+    ce_price_index: str = "fcsuti"
+    # "with_children" | "two_children" | "all_units"
+    ce_sample: str = "with_children"
+    # Percentile band: "47_53" | "45_55" | "40_60" | "30_36".
+    ce_band: str = "47_53"
+    # "pooled_band" | "own_band" | "rent_free_renters" | "rent_free_owners"
+    ce_tenure: str = "pooled_band"
     include_health_insurance_need: bool = False
     geographic_adjustment: str = "none"
     # "none" | "acs_rent_index" | "alaska_hawaii"
@@ -124,6 +146,32 @@ class PovertyMeasure:
                 "pool_unrelated_children_under_15 to be true and "
                 "exclude_unrelated_children_under_15 to be false."
             )
+        if self.uses_ce_choices:
+            if self.threshold_structure != "component_basket":
+                raise ValueError(
+                    "CE threshold choices apply only to the component_basket "
+                    "threshold structure."
+                )
+            options = ce_choice_options()
+            for field, key in CE_CHOICE_FIELDS:
+                value = str(getattr(self, field))
+                if value not in options[key]:
+                    raise ValueError(
+                        f"{field}={getattr(self, field)!r} is not one of "
+                        f"{list(options[key])}."
+                    )
+
+    @property
+    def ce_choice_key(self) -> str:
+        """Return the CE choice cell key, e.g. ``5|1|fcsuti|...``."""
+        return "|".join(
+            str(getattr(self, field)) for field, _ in CE_CHOICE_FIELDS
+        )
+
+    @property
+    def uses_ce_choices(self) -> bool:
+        """True if any CE threshold choice differs from BLS's."""
+        return self.ce_choice_key != CE_CHOICE_DEFAULT_KEY
 
     @classmethod
     def from_preset(

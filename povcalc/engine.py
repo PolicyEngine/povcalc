@@ -32,6 +32,7 @@ from .reference import (
     load_hipm_benchmarks,
     load_inflation_indices,
     load_spm_base_thresholds,
+    lookup_ce_choice_ratios,
     lookup_fpl_guidelines,
     lookup_opm_thresholds,
     recover_acs_rent_index,
@@ -738,6 +739,33 @@ def _component_basket_2a2c(
     }
 
 
+def ce_choice_ratios(
+    year: int, spec: PovertyMeasure
+) -> Optional[Dict[object, float]]:
+    """Return the CE choice ratios for threshold ``year``, or None at BLS's choices.
+
+    The dict maps tenure codes 1-3 and ``"pooled"`` to the ratio that scales
+    BLS's threshold. It raises ``ValueError`` when the year or cell has none.
+    """
+    if not spec.uses_ce_choices:
+        return None
+    return lookup_ce_choice_ratios(
+        year, spec.ce_choice_key, spec.housing_tenure_split
+    )
+
+
+def _ce_choice_scaled(
+    value: float,
+    ratios: Optional[Dict[object, float]],
+    t_code: int,
+    tenure_split: bool,
+) -> float:
+    """Scale a 2A2C base by its tenure's CE ratio, or the pooled one unsplit."""
+    if ratios is None:
+        return value
+    return value * ratios[t_code if tenure_split else "pooled"]
+
+
 def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
     return (
         spec.ce_include_clothing
@@ -808,6 +836,12 @@ def compute_thresholds(
 
     elif spec.threshold_structure == "component_basket":
         comp = _component_basket_2a2c(base_yr, spec)
+        ce_ratios = ce_choice_ratios(base_yr, spec)
+        if ce_ratios is not None:
+            meta["ce_choices"] = spec.ce_choice_key
+            meta["ce_choice_ratios"] = {
+                str(k): v for k, v in ce_ratios.items()
+            }
         tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
 
         def _custom_basket_geo(
@@ -830,6 +864,7 @@ def compute_thresholds(
         )
         exact_census_ce = (
             not use_harmonized
+            and ce_ratios is None
             and spec.uses_spm_unit_columns
             and spec.geographic_adjustment == "acs_rent_index"
             and spec.housing_tenure_split
@@ -843,7 +878,12 @@ def compute_thresholds(
             # avoiding any 0.83/0.82 double-counting or 2019 pre-ITWG distortion.
             ref_base = np.empty(len(df), dtype=np.float64)
             for t_code in (1, 2, 3):
-                ref_base[tenure == t_code] = comp["total_by_tenure"][t_code]
+                ref_base[tenure == t_code] = _ce_choice_scaled(
+                    comp["total_by_tenure"][t_code],
+                    ce_ratios,
+                    t_code,
+                    spec.housing_tenure_split,
+                )
             eq = _equivalence_scale_for_unit(ctx, spec)
             geo = _custom_basket_geo(comp["housing_share_by_tenure"])
             base = np.round(ref_base * factor * eq * geo)
@@ -861,7 +901,9 @@ def compute_thresholds(
                     if spec.housing_tenure_split
                     else asec_pooled
                 )
-                ref_base[tenure == t_code] = val
+                ref_base[tenure == t_code] = _ce_choice_scaled(
+                    val, ce_ratios, t_code, spec.housing_tenure_split
+                )
             ref_base = ref_base * factor
 
             if spec.uses_spm_unit_columns and spec.geographic_adjustment in (

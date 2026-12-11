@@ -20,6 +20,7 @@ const DATA = {
   "summary.json": data("summary.json"),
   "reference.json": data("reference.json"),
   "admin_benchmarks_2024.json": data("admin_benchmarks_2024.json"),
+  "ce_choice_ratios.json": data("ce_choice_ratios.json"),
 };
 const fixture = JSON.parse(
   readFileSync(
@@ -108,7 +109,9 @@ export function mount(Component) {
 export default { createElement, Fragment, useEffect, useMemo, useRef, useState };
 `;
 
-const { App, mount } = await (async () => {
+// Compiles App.jsx; ``ceLive`` turns the CE threshold choices on, as a
+// release would, without editing the source.
+async function compile(ceLive = false) {
   const result = await build({
     stdin: {
       contents:
@@ -127,6 +130,17 @@ const { App, mount } = await (async () => {
     plugins: [{
       name: "stubs",
       setup(b) {
+        if (ceLive) {
+          b.onLoad({ filter: /App\.jsx$/ }, async (a) => {
+            const source = readFileSync(a.path, "utf8");
+            const flag = "const CE_CHOICES_LIVE = false;";
+            assert.ok(source.includes(flag));
+            return {
+              loader: "jsx",
+              contents: source.replace(flag, "const CE_CHOICES_LIVE = true;"),
+            };
+          });
+        }
         b.onResolve({ filter: /^react$/ }, () => ({
           path: "react", namespace: "stub",
         }));
@@ -151,7 +165,11 @@ const { App, mount } = await (async () => {
   });
   const code = Buffer.from(result.outputFiles[0].text).toString("base64");
   return import(`data:text/javascript;base64,${code}`);
-})();
+}
+// Each build carries its own React stand-in, so each App mounts with its own.
+const standard = await compile();
+const { App, mount } = standard;
+const live = await compile(true);
 
 function text(node) {
   if (node == null || typeof node === "boolean") return "";
@@ -175,7 +193,7 @@ const buttons = (node, label) =>
 
 // Opens App at ``search``. ``bundle(year, attempt)`` answers each microdata
 // request: a JSON bundle to serve gzipped, or null for an HTTP 500.
-function open(search, bundle = () => null) {
+function open(search, bundle = () => null, harness = standard) {
   const requests = [];
   globalThis.fetch = async (url) => {
     const path = String(url).split("?")[0];
@@ -203,7 +221,7 @@ function open(search, bundle = () => null) {
       },
     },
   };
-  const page = mount(App);
+  const page = harness.mount(harness.App);
   return {
     page,
     requests,
@@ -252,6 +270,82 @@ for (const tab of ["explore", "decompose", "inflation", "audit", "paper"]) {
     page.unmount();
   });
 }
+
+const ceLinkNotices = (tree) =>
+  find(
+    tree,
+    (n) => n.props?.role === "status" && /link's.*CE threshold choices|CE threshold choices.*link's/.test(text(n)),
+  );
+
+test("while the CE option is off, a link's CE choices open with BLS's", async () => {
+  const { page, requests, until } = open(
+    "?ce_years=3&ce_band=40_60&include_snap=false&anchor_year=2026",
+  );
+  const tree = await until(loaded, "the page");
+  // The page rewrites the link without the CE choices and keeps the rest.
+  await until(
+    () => window.location.search === "?include_snap=false",
+    "the rewritten link",
+  );
+  assert.ok(!requests.some((path) => path.endsWith("ce_choice_ratios.json")));
+  // One notice names the ignored base year and the ignored CE choices.
+  const [notice] = ceLinkNotices(tree);
+  assert.match(text(notice), NOTICE);
+  assert.match(
+    text(notice),
+    /does not offer CE threshold choices yet, so it ignored this link's \(ce_years=3, ce_band=40_60\)/,
+  );
+  page.unmount();
+});
+
+test("with the CE option live, a link's unoffered CE value says so", async () => {
+  const { page, until } = open("?ce_band=99&include_snap=false", () => null, live);
+  const tree = await until(loaded, "the page");
+  await until(
+    () => window.location.search === "?include_snap=false",
+    "the rewritten link",
+  );
+  const [notice] = ceLinkNotices(tree);
+  assert.match(text(notice), /does not offer this link's CE threshold choices \(ce_band=99\)/);
+  page.unmount();
+});
+
+test("with the CE option live, a failed ratio fetch leaves the page up", async () => {
+  const saved = DATA["ce_choice_ratios.json"];
+  delete DATA["ce_choice_ratios.json"];
+  try {
+    const { page, until } = open("?ce_years=3", () => null, live);
+    const tree = await until(loaded, "the page");
+    const [notice] = ceLinkNotices(tree);
+    assert.match(text(notice), /ratios did not load, so the Explorer ignored this link's CE threshold choices \(ce_years=3\)/);
+    // No CE controls without the ratios.
+    assert.equal(find(tree, (n) => typeof n.type === "function" && n.type.name === "CeChoiceControls").length, 0);
+    page.unmount();
+  } finally {
+    DATA["ce_choice_ratios.json"] = saved;
+  }
+});
+
+test("with the CE option live, a link's CE choices load the ratios and apply", async () => {
+  const { page, requests, until } = open(
+    "?ce_lag=0",
+    () => fixture.bundle,
+    live,
+  );
+  await until(loaded, "the page");
+  assert.ok(requests.some((path) => path.endsWith("ce_choice_ratios.json")));
+  assert.equal(window.location.search, "?ce_lag=0");
+  assert.equal(ceLinkNotices(page.tree).length, 0);
+  // CE files end in 2025Q1, so no lag has no 2025 threshold: the hero says
+  // why instead of showing BLS's rate.
+  const hero = await until(
+    (t) => find(t, (n) => n.props?.role === "status" && /CE choices/.test(text(n))).length,
+    "the CE notice",
+  );
+  const [notice] = find(hero, (n) => n.props?.role === "status" && /CE choices/.test(text(n)));
+  assert.match(text(notice), /no 2025 threshold: .*outside the cached CE files/);
+  page.unmount();
+});
 
 const wizardIn = (t) =>
   find(t, (n) => typeof n.type === "function" && n.type.name === "Wizard")[0];

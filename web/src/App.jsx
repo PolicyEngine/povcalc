@@ -8,6 +8,7 @@ import {
   fplIncomeLimitOptions,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
+  normalizeCeChoices,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
   requiresCohabitingUnit,
@@ -24,6 +25,8 @@ import {
   buildScenarioQuery,
   parseScenarioQuery,
 } from "./components/Wizard.jsx";
+import { CeChoiceControls } from "./components/CeChoices.jsx";
+import { ceChoiceLinkNotice } from "./lib/ceChoices.js";
 import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
@@ -37,11 +40,16 @@ import {
 } from "./lib/variantPresets.js";
 
 const MICROCOSM_YEARS = [2024, 2025];
-const DATA_VERSION = "2026-12-10-v2";
+const DATA_VERSION = "2026-12-10-v3";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
 const HOUSEHOLD_OPTION_LIVE = true;
+// Shows the five CE threshold choices (years, lag, price index, sample,
+// percentile band and tenure groups) and loads spm-calculator's ratio file
+// for them. While false the app never fetches the ratios, and a shared link
+// carrying CE choices opens with BLS's choices instead.
+const CE_CHOICES_LIVE = false;
 
 const TOP_PRESETS = [
   ["opm", "OPM"],
@@ -192,9 +200,17 @@ export default function App() {
       fetch(`${base}data/reference.json?v=${DATA_VERSION}`).then(
         (r) => r.json(),
       ),
+      // A failed ratio fetch leaves the page up: CE choices then say the
+      // ratios have not loaded, and links open with BLS's choices.
+      CE_CHOICES_LIVE
+        ? fetch(`${base}data/ce_choice_ratios.json?v=${DATA_VERSION}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        : null,
     ])
-      .then(([sum, ref]) => {
+      .then(([sum, ref, ceRatios]) => {
         if (cancelled) return;
+        if (ceRatios) ref.ce_choice_ratios = ceRatios;
         const parsed = parseScenarioQuery(
           window.location.search,
           ref,
@@ -204,6 +220,22 @@ export default function App() {
         if (parsed?.spec?.pool_household && !HOUSEHOLD_OPTION_LIVE) {
           parsed.spec = { ...parsed.spec, pool_household: false };
           parsed.activePreset = null;
+        }
+        if (parsed?.spec) {
+          parsed.spec = normalizeCeChoices(
+            parsed.spec,
+            ref.ce_choice_ratios,
+            CE_CHOICES_LIVE,
+          );
+          const ceNotice = ceChoiceLinkNotice(
+            window.location.search,
+            parsed.spec,
+            CE_CHOICES_LIVE,
+            Boolean(ref.ce_choice_ratios),
+          );
+          if (ceNotice) {
+            parsed.notice = [parsed.notice, ceNotice].filter(Boolean).join(" ");
+          }
         }
         if (parsed) {
           if (parsed.tab) setTab(parsed.tab);
@@ -494,7 +526,12 @@ export default function App() {
       // Leaving the HHS structure replaces the HHS guideline scale with the
       // linear per-person scale for the component basket; the Orshansky
       // structure uses its family matrix whatever the scale.
-      const next = normalizeEquivalenceScale({ ...prev, [key]: value });
+      // Leaving the component basket restores BLS's CE choices.
+      const next = normalizeCeChoices(
+        normalizeEquivalenceScale({ ...prev, [key]: value }),
+        refData.ce_choice_ratios,
+        CE_CHOICES_LIVE,
+      );
       if (requiresCohabitingUnit(next)) {
         next.pool_cohabiting_partners = true;
         next.pool_foster_children = true;
@@ -1156,6 +1193,14 @@ export default function App() {
                       />
                       Housing tenure split
                     </label>
+                    {CE_CHOICES_LIVE && refData.ce_choice_ratios && (
+                      <CeChoiceControls
+                        spec={spec}
+                        refData={refData}
+                        year={spec.anchor_year ?? year}
+                        onChange={updateToggle}
+                      />
+                    )}
                   </>
                 )}
                 <div className="field">

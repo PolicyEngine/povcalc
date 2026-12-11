@@ -46,6 +46,12 @@ DATA_SKIPS = {
     "povcalc/data/receipt_2021_2025.json": (
         "Model output that scripts/build_all_artifacts.py writes; over 1 MB."
     ),
+    "povcalc/data/ce_choice_ratios.json": (
+        "spm-calculator model output (CE replication threshold ratios) that "
+        "scripts/import_ce_choice_ratios.py copies from a pinned receipt; "
+        "thousands of ratios near 1.1 to 1.2 fall within the AK/HI "
+        "tolerance by chance."
+    ),
 }
 # The file types that pass the unread-file check in each tree that can hold
 # policy data: the value scan reads JSON and the code scans read Python and
