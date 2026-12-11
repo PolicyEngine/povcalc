@@ -2717,9 +2717,47 @@ def test_legacy_pin_matches_committed_web_data(web_record):
     assert committed["sha256"] == web_record.LEGACY_WEB_DATA["sha256"]
 
 
-def check_web_data_against_base_for_ci(web_record, **kwargs):
-    base_ref = f"origin/{os.environ.get('GITHUB_BASE_REF') or 'main'}"
+ZERO_SHA = "0" * 40
+
+
+def ci_base_ref(web_record, env=None):
+    """Return the commit CI compares committed data with.
+
+    A pull request compares with its base branch. A push compares with the
+    commit before the push, not with origin/main, which is the pushed commit
+    itself by then. A push without a previous commit fails closed.
+    """
+    env = os.environ if env is None else env
+    if env.get("GITHUB_BASE_REF"):
+        return f"origin/{env['GITHUB_BASE_REF']}"
+    if env.get("GITHUB_EVENT_NAME") == "push":
+        try:
+            event = json.loads(
+                Path(env["GITHUB_EVENT_PATH"]).read_text("utf-8")
+            )
+        except (KeyError, OSError, ValueError) as err:
+            raise web_record.BaseWebDataUnavailable(
+                f"Cannot read the push event payload: {err!r}"
+            ) from err
+        before = event.get("before") if isinstance(event, dict) else None
+        if not isinstance(before, str) or not re.fullmatch(
+            r"[0-9a-f]{40}", before
+        ):
+            raise web_record.BaseWebDataUnavailable(
+                f"The push event has no previous commit sha: {before!r}"
+            )
+        if before == ZERO_SHA:
+            raise web_record.BaseWebDataUnavailable(
+                "The push created the branch, so there is no previous commit "
+                "to compare data with."
+            )
+        return before
+    return "origin/main"
+
+
+def check_web_data_against_base_for_ci(web_record, env=None, **kwargs):
     try:
+        base_ref = ci_base_ref(web_record, env)
         web_record.require_web_data_version_bump(base_ref, **kwargs)
     except web_record.BaseWebDataUnavailable as err:
         if "CI" in os.environ:
@@ -3189,6 +3227,26 @@ def concatenated_url_prefix(before):
     return "".join(reversed(pieces))
 
 
+# The bundle loaders in App.jsx fetch these templates for each year in YEARS
+# and MICROCOSM_YEARS. The scan cannot see where a template's yr comes from,
+# so it expands ${yr} only on these exact lines, each of which must appear
+# once in App.jsx. Any other ${yr} URL stays unexpanded and fails.
+APP_LOADER_LINES = {
+    "`${base}data/units_${yr}.json.gz?v=${DATA_VERSION}`,": "units_${yr}.json.gz",
+    "`${base}data/units_microcosm_${yr}.json.gz?v=${DATA_VERSION}`,": (
+        "units_microcosm_${yr}.json.gz"
+    ),
+}
+
+
+def check_app_loader_lines(app):
+    """Each loader template appears exactly once, so a second copy elsewhere
+    in App.jsx can't borrow its year list."""
+    stripped = [line.strip() for line in app.splitlines()]
+    for loader_line in APP_LOADER_LINES:
+        assert stripped.count(loader_line) == 1, loader_line
+
+
 def versioned_fetches(path, source, covered, variables):
     """Account for each DATA_VERSION token, not just known URL patterns.
 
@@ -3227,9 +3285,10 @@ def versioned_fetches(path, source, covered, variables):
         match = re.search(r"(?:^|[/}])data/(.+)$", url)
         assert match, f"Unrecognized DATA_VERSION use: {where}"
         name = match[1]
+        loader = path == APP_JSX and APP_LOADER_LINES.get(line.strip()) == name
         names = (
             {name.replace("${yr}", str(yr)) for yr in variables[name]}
-            if name in variables
+            if loader and name in variables
             else {name}
         )
         assert names <= covered, (
@@ -3253,6 +3312,7 @@ def test_record_covers_every_versioned_browser_data_fetch(web_record):
         "units_${yr}.json.gz": years("YEARS"),
         "units_microcosm_${yr}.json.gz": years("MICROCOSM_YEARS"),
     }
+    check_app_loader_lines(app)
     covered = {*web_record.web_data_names(), "summary.json"}
     fetched = set()
     for path in APP_JSX.parent.rglob("*"):
@@ -3295,6 +3355,130 @@ def test_versioned_fetch_scan_rejects_uncovered_uses(
     with pytest.raises(AssertionError, match=error) as exc:
         versioned_fetches(Path("module.js"), "\n" + source, covered, {})
     assert f"module.js:2: {source}" in str(exc.value)
+
+
+YEAR_VARIABLES = {
+    "units_${yr}.json.gz": list(range(2018, 2026)),
+    "units_microcosm_${yr}.json.gz": [2024, 2025],
+}
+
+
+@pytest.mark.parametrize(
+    "path, source",
+    [
+        # A loop over its own year list in App.jsx.
+        (
+            APP_JSX,
+            "for (const yr of [2026]) fetch(`${base}data/units_${yr}.json.gz?v=${DATA_VERSION}`)",
+        ),
+        # The loader's own line, but in another module.
+        (
+            Path("module.js"),
+            "`${base}data/units_${yr}.json.gz?v=${DATA_VERSION}`,",
+        ),
+        (
+            Path("module.js"),
+            "`${base}data/units_microcosm_${yr}.json.gz?v=${DATA_VERSION}`,",
+        ),
+    ],
+)
+def test_versioned_fetch_scan_expands_years_only_on_app_loader_lines(
+    web_record, path, source
+):
+    covered = {*web_record.web_data_names(), "summary.json"}
+    with pytest.raises(AssertionError, match=r"\$\{yr\}"):
+        versioned_fetches(path, "\n" + source, covered, YEAR_VARIABLES)
+
+
+def test_app_loader_lines_must_each_appear_once():
+    lines = list(APP_LOADER_LINES)
+    check_app_loader_lines("\n".join(lines))
+    for app in ("\n".join(lines + lines[:1]), lines[1]):
+        with pytest.raises(AssertionError, match="units_"):
+            check_app_loader_lines(app)
+
+
+def test_versioned_fetch_scan_expands_the_app_loader_lines(web_record):
+    covered = {*web_record.web_data_names(), "summary.json"}
+    fetched = versioned_fetches(
+        APP_JSX, "\n" + "\n".join(APP_LOADER_LINES), covered, YEAR_VARIABLES
+    )
+    assert fetched == {f"units_{yr}.json.gz" for yr in range(2018, 2026)} | {
+        "units_microcosm_2024.json.gz",
+        "units_microcosm_2025.json.gz",
+    }
+
+
+def test_ci_compares_a_push_with_its_previous_commit(web_record, tmp_path):
+    event = tmp_path / "event.json"
+    before = "a" * 40
+    event.write_text(json.dumps({"before": before, "after": "b" * 40}))
+    push = {"GITHUB_EVENT_NAME": "push", "GITHUB_EVENT_PATH": str(event)}
+    assert ci_base_ref(web_record, push) == before
+    pull = {
+        "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_BASE_REF": "main",
+        "GITHUB_EVENT_PATH": str(event),
+    }
+    assert ci_base_ref(web_record, pull) == "origin/main"
+    assert ci_base_ref(web_record, {}) == "origin/main"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"before": ZERO_SHA},
+        {"before": None},
+        {},
+        {"before": "abc"},
+        [],
+        "not json",
+    ],
+)
+def test_ci_push_without_a_previous_commit_fails_closed(
+    web_record, tmp_path, payload
+):
+    event = tmp_path / "event.json"
+    event.write_text(
+        payload if isinstance(payload, str) else json.dumps(payload)
+    )
+    push = {"GITHUB_EVENT_NAME": "push", "GITHUB_EVENT_PATH": str(event)}
+    with pytest.raises(web_record.BaseWebDataUnavailable):
+        ci_base_ref(web_record, push)
+    with pytest.raises(web_record.BaseWebDataUnavailable):
+        ci_base_ref(web_record, {"GITHUB_EVENT_NAME": "push"})
+    with pytest.raises(pytest.fail.Exception):
+        check_web_data_against_base_for_ci(web_record, dict(push, CI="true"))
+
+
+def test_ci_push_check_uses_the_previous_commit(
+    web_record, synthetic_base_repo, tmp_path
+):
+    """On a push, data changed since the previous commit needs a bump, even
+    though origin/main already points at the pushed commit."""
+    import subprocess
+
+    root, web, app, years, summary, commit = synthetic_base_repo
+    before = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    (web / "admin_benchmarks_2024.json").write_bytes(b"new benchmarks")
+    candidate = web_record.update_web_data_record(
+        summary, web, "v5", years=years
+    )
+    (web / "summary.json").write_text(json.dumps(candidate))
+    commit("Change data and keep DATA_VERSION", base="main")
+
+    # Comparing with origin/main, now the pushed commit, lets it through.
+    web_record.require_web_data_version_bump("origin/main", repo=root)
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"before": before}))
+    push = {"GITHUB_EVENT_NAME": "push", "GITHUB_EVENT_PATH": str(event)}
+    with pytest.raises(SystemExit, match="Bump DATA_VERSION"):
+        check_web_data_against_base_for_ci(web_record, push, repo=root)
 
 
 def test_versioned_fetch_scan_accepts_concatenation(web_record):
