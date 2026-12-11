@@ -14,7 +14,12 @@ export const BUNDLE_YEARS = Object.freeze({
 
 /** One dataset's bundle URL for one listed year; throws for any other. */
 export function bundleUrl(base, dataset, year, version) {
-  if (!Object.hasOwn(BUNDLE_YEARS, dataset)) {
+  // A string only, so the list checked and the file named are the same
+  // dataset's: ["cps"] would pass the "cps" lookup but not === "cps".
+  if (
+    typeof dataset !== "string" ||
+    !Object.prototype.hasOwnProperty.call(BUNDLE_YEARS, dataset)
+  ) {
     throw new RangeError(`No microdata bundles for dataset ${dataset}`);
   }
   if (!BUNDLE_YEARS[dataset].includes(year)) {

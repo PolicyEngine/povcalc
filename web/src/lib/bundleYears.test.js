@@ -35,6 +35,10 @@ test("bundleUrl refuses a year or dataset without a bundle", () => {
     ["taxsim", 2025],
     ["toString", 2025],
     ["__proto__", 2025],
+    ["constructor", 2025],
+    [["cps"], 2018],
+    [{ toString: () => "cps" }, 2018],
+    [new String("cps"), 2018],
   ]) {
     assert.throws(() => bundleUrl("/", dataset, year, "v1"), RangeError);
   }
@@ -78,7 +82,9 @@ test("loadBundleYears reports an unlisted year as a failed download", async () =
   assert.deepEqual(failed, { 2026: "No cps bundle for 2026" });
 });
 
-// The fetch lines App.jsx had before bundleUrl, which a merge could bring back.
+// A tripwire for the fetch lines App.jsx had before bundleUrl, which a merge
+// could bring back. It reads text, so it catches a data/units_ path written
+// as one string; bundleUrl's own check is what refuses an unlisted year.
 const BUNDLE_PATH = /data\/units_/;
 const SOURCE = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/;
 const TEST_FILE = /\.test\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/;
