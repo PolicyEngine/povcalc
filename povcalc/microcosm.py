@@ -100,8 +100,9 @@ def microcosm_uses_cohabiting_unit(spec: PovertyMeasure) -> bool:
     """Whether Microcosm evaluates ``spec`` on the cohabiting (SPM) unit.
 
     The browser's evaluateBundle makes the same choice for a Microcosm
-    bundle: any pooling flag, any in-kind benefit, or a work and childcare
-    or child support deduction selects the cohabiting unit (#25).
+    bundle: pooling cohabiting partners, foster children or unrelated
+    children under 15, any in-kind benefit, or a work and childcare or
+    child support deduction selects the cohabiting unit (#25).
     """
     return bool(
         spec.pool_cohabiting_partners

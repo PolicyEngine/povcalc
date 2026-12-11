@@ -364,15 +364,22 @@ export function parseScenarioQuery(
     } else if (typeof defVal === "number") {
       const n = Number(raw);
       const finite = Number.isFinite(n);
-      // A blank value reads as 0 to Number(), so it counts as invalid too.
-      if (k === "threshold_multiplier" && (!raw.trim() || !finite || n < 0)) {
-        const shown = raw.length > 24 ? `${raw.slice(0, 24)}…` : raw;
+      // Number() reads a blank value as 0, so a blank counts as invalid.
+      const blank = !raw.trim();
+      if (k === "threshold_multiplier" && (blank || !finite || n < 0)) {
+        const shown = blank
+          ? "blank"
+          : raw.length > 24
+            ? `${raw.slice(0, 24)}…`
+            : raw;
         multiplierNotice =
           `A threshold multiplier must be a number of zero or more, so povcalc ` +
-          `ignored this link's threshold multiplier (${shown || "blank"}) ` +
+          `ignored this link's threshold multiplier (${shown}) ` +
           `and kept ${Math.round(defVal * 100)}%.`;
         continue;
       }
+      // Other numeric fields keep their default when the link leaves them blank.
+      if (blank) continue;
       if (finite) {
         // Old links may carry the removed 0.86 share: keep the default share.
         if (k === "ce_reference_share" && ![defVal, 0.83].includes(n)) {

@@ -23,6 +23,7 @@ zero measure-named fields:
 from __future__ import annotations
 
 import math
+import numbers
 from dataclasses import dataclass, replace
 from typing import Dict, Optional
 
@@ -54,12 +55,15 @@ def _validate_threshold_multiplier(value: object) -> float:
     A negative or nonfinite multiplier gives negative or meaningless
     thresholds, so every engine and exporter refuses one (#28).
     """
-    try:
-        multiplier = float(value)
-    except (TypeError, ValueError):
+    # bool is an int subclass, and a string would reach the exports as text.
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
         raise ValueError(
             f"threshold_multiplier must be a number; got {value!r}."
-        ) from None
+        )
+    try:
+        multiplier = float(value)
+    except OverflowError:
+        multiplier = math.inf
     if not math.isfinite(multiplier) or multiplier < 0:
         raise ValueError(
             "threshold_multiplier must be finite and nonnegative; "

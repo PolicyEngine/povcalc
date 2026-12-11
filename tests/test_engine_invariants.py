@@ -622,7 +622,7 @@ def test_large_related_family_betson_scale(units, references):
     ]
 
 
-BAD_MULTIPLIERS = [-1, np.inf, -np.inf, np.nan, "abc", None]
+BAD_MULTIPLIERS = [-1, np.inf, -np.inf, np.nan, 10**400, "2", True, None]
 
 
 @pytest.mark.parametrize("multiplier", BAD_MULTIPLIERS)

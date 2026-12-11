@@ -336,12 +336,30 @@ test("a link drops an invalid threshold multiplier with a notice", () => {
       assert.deepEqual({ notice: null, ...parsed }, base, link);
       assert.match(notice, /ignored this link's threshold multiplier/, link);
       assert.ok(notice.includes(kept), `${link}: ${notice}`);
+      if (!decodeURIComponent(raw).trim()) {
+        assert.ok(notice.includes("(blank)"), `${link}: ${notice}`);
+      }
     }
   }
 
   const both = parseLink("?anchor_year=2026&threshold_multiplier=-1");
   assert.match(both.notice, ANCHOR_NOTICE);
   assert.match(both.notice, /ignored this link's threshold multiplier/);
+
+  // Other numeric fields keep their default when a link leaves them blank.
+  assert.equal(parseLink("?other_needs_multiplier=&nas_child_weight="), null);
+  const blanks = parseLink(
+    "?year=2025&other_needs_multiplier=&nas_child_weight=%20&nas_economy_scale=",
+  );
+  const spm = defaultSpecForPreset("spm", refData);
+  for (const field of [
+    "other_needs_multiplier",
+    "nas_child_weight",
+    "nas_economy_scale",
+  ]) {
+    assert.equal(blanks.spec[field], spm[field], field);
+    assert.notEqual(spm[field], 0, field);
+  }
 
   for (const threshold_multiplier of [0, 2]) {
     const parsed = parseLink(`?threshold_multiplier=${threshold_multiplier}`);
