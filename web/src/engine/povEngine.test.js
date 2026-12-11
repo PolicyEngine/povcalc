@@ -335,6 +335,41 @@ test("an unsupported base year leaves the headline unavailable", () => {
   );
 });
 
+test("invalid threshold multipliers use the default and zero is applied", () => {
+  const spec = defaultSpecForPreset("fpl", REF);
+  const units = unitBundle(2025, {
+    fips: [6, 6],
+    nper: [1, 1],
+    kids: [0, 0],
+    adults: [1, 1],
+    cash: [-1, 0],
+  });
+  const expected = REF.fpl_guidelines["2025"].contiguous_48_dc.base_1;
+  for (const calculated_only of [false, true]) {
+    const bundle = { ...units, calculated_only };
+    const evaluate = (threshold_multiplier) =>
+      evaluateBundle(
+        bundle, REF, { ...spec, threshold_multiplier }, { includeUnitResults: true },
+      );
+    for (const invalid of [-1, Infinity, -Infinity, NaN]) {
+      const result = evaluate(invalid);
+      assert.deepEqual(result.unit_results, [
+        { resources: -1, threshold: expected, poor: true },
+        { resources: 0, threshold: expected, poor: true },
+      ], String(invalid));
+      assert.equal(result.all_pct, 100, String(invalid));
+    }
+
+    const zero = evaluate(0);
+    assert.deepEqual(zero.unit_results, [
+      { resources: -1, threshold: 0, poor: true },
+      { resources: 0, threshold: 0, poor: false },
+    ]);
+    assert.equal(zero.all_pct, 50);
+    assert.equal(evaluate(2).unit_results[0].threshold, expected * 2);
+  }
+});
+
 test("Python export lists the tax and transfer overlays separately", () => {
   const base = defaultSpecForPreset("spm", REF);
   const spec = {
@@ -456,6 +491,20 @@ test("Python export refuses years the overlay cache cannot supply", () => {
     generatePythonSnippetFromSpec(base, null, 2024, REF, "microcosm"),
     /evaluate_microcosm_measure\(2024/,
   );
+});
+
+test("native Stata uses the default for an invalid threshold multiplier", () => {
+  const spec = defaultSpecForPreset("spm", REF);
+  const exportedMultiplier = (threshold_multiplier) => {
+    const snippet = generateStataSnippetFromSpec(
+      { ...spec, threshold_multiplier }, "spm", 2025, REF,
+    );
+    return snippet.match(/SPM_POVTHRESHOLD \* ([^)]+)\)/)?.[1];
+  };
+  for (const invalid of [-1, Infinity, -Infinity, NaN]) {
+    assert.equal(exportedMultiplier(invalid), "1", String(invalid));
+  }
+  assert.equal(exportedMultiplier(0), "0");
 });
 
 test("native Stata sends HHS guideline measures to the bridge", () => {

@@ -322,6 +322,7 @@ export function parseScenarioQuery(
   const anchorNotice = anchor?.unsupported
     ? unsupportedAnchorNotice(refData, "it ignored this link's base year")
     : null;
+  let multiplierNotice = null;
   // CE threshold choices, like the base year, are read before the preset or
   // variant return, so a named link keeps the ones its measure can honor
   // and says which it dropped.
@@ -335,7 +336,9 @@ export function parseScenarioQuery(
     return {
       spec: ce.spec,
       moved: CE_CHOICE_FIELDS.some(([field]) => ce.spec[field] !== spec[field]),
-      notice: [anchorNotice, ce.notice].filter(Boolean).join(" ") || null,
+      notice:
+        [anchorNotice, multiplierNotice, ce.notice].filter(Boolean).join(" ") ||
+        null,
     };
   };
   // The loop below applies the link's base year and other fields to the
@@ -360,7 +363,13 @@ export function parseScenarioQuery(
       changed = true;
     } else if (typeof defVal === "number") {
       const n = Number(raw);
-      if (Number.isFinite(n)) {
+      const finite = Number.isFinite(n);
+      if (k === "threshold_multiplier" && (!finite || n < 0)) {
+        multiplierNotice =
+          "povcalc ignored this link's threshold multiplier because it must be finite and nonnegative.";
+        continue;
+      }
+      if (finite) {
         // Old links may carry the removed 0.86 share: keep the default share.
         if (k === "ce_reference_share" && ![defVal, 0.83].includes(n)) {
           legacyShareOnly = true;

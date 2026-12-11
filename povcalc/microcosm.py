@@ -20,6 +20,7 @@ from .engine import (
     _is_default_bls_ce_basket,
     _pooled_base,
     _round_half_up,
+    _validate_threshold_multiplier,
     ce_choice_ratios,
 )
 from .reference import (
@@ -106,7 +107,12 @@ def evaluate_microcosm_measure(
     Always uses PolicyEngine US calculated taxes & transfers (with Microcosm's
     calibrated administrative take-up) because survey-reported values do not
     exist on PUF replicates.
+
+    Microcosm approximates partial pooling with the full cohabiting unit, as
+    the browser does. In-kind benefits, work and childcare expenses, and
+    child support paid also select the cohabiting unit.
     """
+    mult = _validate_threshold_multiplier(spec.threshold_multiplier)
     if spec.is_household_unit:
         raise ValueError("Household units are not built for Microcosm US yet.")
     b = bundle if bundle is not None else load_microcosm_bundle(reference_year)
@@ -118,26 +124,14 @@ def evaluate_microcosm_measure(
             "Microcosm US does not separately track related subfamilies "
             "(A_FAMTYP == 3); set pool_related_subfamilies=True."
         )
-    uses_inkind = any(
-        [
-            spec.include_snap,
-            spec.include_housing_subsidies,
-            spec.include_school_lunch,
-            spec.include_liheap,
-            spec.include_wic,
-            spec.include_broadband_subsidies,
-        ]
-    )
-    if (
-        uses_inkind
+    use_cohab = (
+        spec.pool_cohabiting_partners
+        or spec.pool_foster_children
+        or spec.pool_unrelated_children_under_15
+        or spec.uses_any_inkind_transfer
         or spec.deduct_work_and_childcare
         or spec.deduct_child_support_paid
-    ) and not spec.is_full_cohabiting_unit:
-        raise ValueError(
-            "In-kind benefits, work/childcare expenses, and child support paid "
-            "require the full cohabiting (SPM) unit on Microcosm US."
-        )
-    use_cohab = spec.is_full_cohabiting_unit
+    )
     u = b["cohabiting"] if use_cohab else b["related"]
 
     w_all = np.asarray(u["w_all"], dtype=np.float64)
@@ -239,7 +233,6 @@ def evaluate_microcosm_measure(
         if anc_yr is not None
         else 1.0
     )
-    mult = float(spec.threshold_multiplier)
 
     hipm_cfg = load_hipm_benchmarks()
     hipm_cur = hipm_cfg["years"][yr_str]

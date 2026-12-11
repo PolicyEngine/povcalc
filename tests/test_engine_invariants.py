@@ -501,13 +501,13 @@ def test_split_family_threshold_is_independent_of_other_households():
     assert alone[2].tolist() == together[2][:2].tolist()
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="#25: Microcosm silently ignores partial partner pooling",
-)
-def test_microcosm_partner_pooling_without_foster_or_unrelated_children():
+@pytest.fixture
+def microcosm_pooling_bundle():
     bundle = one_unit(2, 0, 24000)
+    bundle["calculated_only"] = True
+    bundle["cohabiting"]["w_all"] = [2.0]
+    bundle["cohabiting"]["w_work"] = [2.0]
+    bundle["cohabiting"]["w_ins"] = [2.0]
     related = _microcosm_bundle(
         YEAR,
         fips=[6, 6],
@@ -518,26 +518,64 @@ def test_microcosm_partner_pooling_without_foster_or_unrelated_children():
     )["related"]
     related["orsh_thresh"] = [16749, 16749]
     bundle["related"] = related
+    return bundle
+
+
+def test_microcosm_partner_pooling_without_foster_or_unrelated_children(
+    microcosm_pooling_bundle, references
+):
+    bundle = microcosm_pooling_bundle
     partial = replace(PRESETS["opm"], pool_cohabiting_partners=True)
     full = replace(
         partial,
         pool_foster_children=True,
         pool_unrelated_children_under_15=True,
     )
-    # A bundle without partial grouping must reject it or yield the same
-    # poverty rate when the extra pooling rules cannot affect membership.
-    try:
-        result = evaluate_microcosm_measure(YEAR, partial, bundle)
-    except ValueError as error:
-        assert any(
-            word in str(error).lower()
-            for word in ("partial", "pool", "cohabiting")
-        )
-        return
-    assert (
-        result["all_pct"]
-        == evaluate_microcosm_measure(YEAR, full, bundle)["all_pct"]
+    browser_partial, browser_related = browser(
+        references, [(bundle, partial), (bundle, PRESETS["opm"])]
     )
+    result = evaluate_microcosm_measure(YEAR, partial, bundle)
+    assert result["all_pct"] == browser_partial["all_pct"] == 0.0
+    assert result == evaluate_microcosm_measure(YEAR, full, bundle)
+    assert result["n_units"] == browser_partial["n_units"] == 1
+    assert (
+        result["universe_thousands"] == browser_partial["universe_thousands"]
+    )
+    assert browser_partial["unit_results"] == [
+        {
+            "resources": 24000,
+            "threshold": load_opm_threshold_matrices()[YEAR][2, 0, False],
+            "poor": False,
+        }
+    ]
+    unpooled = evaluate_microcosm_measure(YEAR, PRESETS["opm"], bundle)
+    assert unpooled["all_pct"] == browser_related["all_pct"] == 100.0
+    assert unpooled["n_units"] == browser_related["n_units"] == 2
+
+
+@pytest.mark.parametrize(
+    "cohabiting_flag",
+    [
+        "pool_foster_children",
+        "pool_unrelated_children_under_15",
+        "include_snap",
+        "deduct_work_and_childcare",
+        "deduct_child_support_paid",
+    ],
+)
+def test_microcosm_uses_cohabiting_unit_for_individual_flags(
+    microcosm_pooling_bundle, references, cohabiting_flag
+):
+    bundle = microcosm_pooling_bundle
+    spec = replace(
+        PRESETS["opm"],
+        transfer_source="policyengine",
+        **{cohabiting_flag: True},
+    )
+    (browser_result,) = browser(references, [(bundle, spec)])
+    result = evaluate_microcosm_measure(YEAR, spec, bundle)
+    assert result["all_pct"] == browser_result["all_pct"] == 0.0
+    assert result["n_units"] == browser_result["n_units"] == 1
 
 
 @pytest.mark.xfail(
@@ -568,15 +606,33 @@ def test_large_related_family_betson_scale(units, references):
     ]
 
 
-@pytest.mark.xfail(
-    raises=pytest.fail.Exception,
-    strict=True,
-    reason="#28: negative multipliers produce negative thresholds",
+@pytest.mark.parametrize("multiplier", [-1, np.inf, -np.inf, np.nan])
+@pytest.mark.parametrize(
+    "entry_point", ["compute_thresholds", "evaluate_measure", "microcosm"]
 )
-def test_negative_threshold_multiplier_is_rejected():
+def test_negative_threshold_multiplier_is_rejected(multiplier, entry_point):
     frame, ctx = _threshold_frame(
         YEAR, fips=[6], nper=[1], kids=[0], adults=[1]
     )
-    with pytest.raises(ValueError, match="multiplier"):
-        spec = replace(PRESETS["opm"], threshold_multiplier=-1)
-        compute_thresholds(frame, spec, ctx)
+    with pytest.raises(ValueError, match="threshold_multiplier"):
+        spec = replace(PRESETS["opm"], threshold_multiplier=multiplier)
+        if entry_point == "compute_thresholds":
+            compute_thresholds(frame, spec, ctx)
+        elif entry_point == "evaluate_measure":
+            evaluate_measure(_synthetic_households(), spec, overlays={})
+        else:
+            evaluate_microcosm_measure(YEAR, spec, one_unit(1, 0, 0))
+
+
+def test_zero_threshold_multiplier_preserves_strict_poverty_boundary():
+    spec = replace(PRESETS["opm"], threshold_multiplier=0)
+    frame, ctx = _threshold_frame(
+        YEAR, fips=[6], nper=[1], kids=[0], adults=[1]
+    )
+    thresholds, _ = compute_thresholds(frame, spec, ctx)
+    assert thresholds.tolist() == [0]
+
+    for cash, expected_rate in [(-1, 100), (0, 0), (1, 0)]:
+        result = evaluate_microcosm_measure(YEAR, spec, one_unit(1, 0, cash))
+        assert result["all_pct"] == expected_rate
+        assert result["fgt1_pct"] == 0

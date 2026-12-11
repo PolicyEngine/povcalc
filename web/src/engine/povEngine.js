@@ -16,6 +16,12 @@ function numericOverride(value, fallback) {
   return (Number.isNaN(parsed) ? null : parsed) ?? fallback;
 }
 
+function thresholdMultiplier(value) {
+  const multiplier = Number(value ?? NaN);
+  // Invalid multipliers use the default, just like a missing multiplier.
+  return Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1;
+}
+
 function betsonThreeParam(adults, kids) {
   const a = adults === 0 && kids > 0 ? 1.0 : Math.max(adults, 0);
   const k = Math.max(kids, 0);
@@ -712,7 +718,7 @@ export function evaluateBundle(
   const infFactor = ancYr
     ? getInflationFactor(refData, spec.inflation_index, ancYr, yr)
     : 1.0;
-  const mult = numericOverride(spec.threshold_multiplier, 1.0);
+  const mult = thresholdMultiplier(spec.threshold_multiplier);
   const methods = refData.methods;
   const linearIncrement = methods.linear_per_person_increment.value;
 
@@ -1404,7 +1410,7 @@ end`;
     return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})\n${warnBlock.trimEnd()}`;
   }
   const useCohab = spec.pool_cohabiting_partners || requiresCohabitingUnit(spec);
-  const mult = numericOverride(spec.threshold_multiplier, 1);
+  const mult = thresholdMultiplier(spec.threshold_multiplier);
   return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})
 * Prerequisite: unzip asecpub${yy}csv.zip into your working directory.
 * IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT, SPM_POVTHRESHOLD -> SPMTHRESH

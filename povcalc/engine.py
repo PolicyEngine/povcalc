@@ -9,6 +9,7 @@ combinations).
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -823,12 +824,22 @@ def _round_half_up(values: np.ndarray) -> np.ndarray:
     return lower + (values - lower >= 0.5)
 
 
+def _validate_threshold_multiplier(value: float) -> float:
+    multiplier = float(value)
+    if not math.isfinite(multiplier) or multiplier < 0:
+        raise ValueError(
+            "threshold_multiplier must be finite and nonnegative."
+        )
+    return multiplier
+
+
 def compute_thresholds(
     df: pd.DataFrame,
     spec: PovertyMeasure,
     ctx: Optional[Dict[str, object]] = None,
 ) -> Tuple[np.ndarray, Dict[str, object]]:
     """Compute modular unit-level thresholds and provenance metadata."""
+    multiplier = _validate_threshold_multiplier(spec.threshold_multiplier)
     df = _frame_for_spec(df, spec)
     ctx = _context_for_spec(df, spec, ctx)
     ref_year = int(df["reference_year"].iloc[0])
@@ -1001,7 +1012,7 @@ def compute_thresholds(
             ) * factor
         base = np.round(base + np.round(ctx["hin"]) * h_scale)
 
-    return base * float(spec.threshold_multiplier), meta
+    return base * multiplier, meta
 
 
 def summarize_poverty_flags(
@@ -1068,6 +1079,7 @@ def evaluate_measure(
     overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> Dict[str, object]:
     """Evaluate any :class:`PovertyMeasure` on assembled ASEC microdata."""
+    _validate_threshold_multiplier(spec.threshold_multiplier)
     df = _frame_for_spec(df, spec)
     mask = (
         (df["POV_UNIV"] == 1).to_numpy()
