@@ -415,12 +415,14 @@ def _number_pattern(digits: str, end: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w.]){_unsigned_number(digits)}{end}")
 
 
+# A period followed by a space can end a sentence, as in "age 65. Percent".
+PERCENT_WORD_START = r"(?!(?<=\.)\s)"
 # A number in code ends at a percent sign or word, an "x" multiplier
 # suffix, or a character that cannot continue it. A spaced "65 % 10" in
 # code is a remainder, and "65 %s" is a format directive, so a percent sign
 # must touch the number, as "pct" must in a label such as "130pct".
 CODE_END = (
-    r"(?:(?P<percent>\\?%|(?i:\s*per\s*cent|pct)\b)"
+    rf"(?:(?P<percent>\\?%|{PERCENT_WORD_START}(?i:\s*per\s*cent|pct)\b)"
     r"|[xX](?!\w)|(?!\w|\.\d))"
 )
 # Prose also writes a percentage as "130 %", "130\,\%", "130-percent" or
@@ -428,7 +430,7 @@ CODE_END = (
 PERCENT_GAP = r"[\s\-\u2010\u2011]*"
 PROSE_PERCENT = (
     r"(?:\s|~|\\[,;: ])*\\?%"
-    rf"|(?i:{PERCENT_GAP}(?:per{PERCENT_GAP}cent|pct))\b"
+    rf"|{PERCENT_WORD_START}(?i:{PERCENT_GAP}(?:per{PERCENT_GAP}cent|pct))\b"
 )
 PROSE_END = rf"(?:(?P<percent>{PROSE_PERCENT})|[xX](?!\w)|(?!\w|\.\d))"
 # Prose groups thousands with commas, as in "$31,200".
@@ -448,9 +450,9 @@ PROSE_NUMBERS = (PROSE_NUMBER, PROSE_RANGE_START)
 # Neither JavaScript nor Python allows a comma in a numeric literal, so code
 # reads "[130,185]" as two numbers.
 CODE_NUMBER = _number_pattern(CODE_DIGITS, CODE_END)
-# Strings, templates and JSX text in code are prose, where "$31,200" is one
-# number. In those regions the browser scan also reads the grouped number;
-# Python strings retain both readings since they can contain embedded code.
+# Strings, templates, comments and JSX text can group thousands. The
+# browser scan also reads the grouped number in those regions. Python
+# strings retain both readings since they can contain embedded code.
 GROUPED_CODE_NUMBER = _number_pattern(GROUPED_DIGITS, CODE_END)
 # A JavaScript BigInt literal, such as 130n: an integer with an "n" suffix.
 BIGINT_NUMBER = re.compile(rf"(?<![\w.])(?P<number>{CODE_DIGITS})n(?!\w)")
@@ -484,6 +486,7 @@ JS_FUNCTION = re.compile(
 )
 MD_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+)")
 MD_LIST_ITEM = re.compile(r"^\s*(?:[-+*]|\d+[.)])\s+")
+MD_BLOCKQUOTE = re.compile(r"^(?:\s*>)+\s*")
 MD_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 MD_TABLE_SEPARATOR = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*")
 FAILURE_HELP = """\
@@ -763,7 +766,7 @@ def _paper_deny(deny: DenyRule) -> DenyRule:
 
 
 def _browser_text_mask(source: str) -> bytearray:
-    """Mark string, template and JSX text, excluding code expressions.
+    """Mark string, template, comment and JSX text.
 
     This lexical pass only controls the additional comma-grouped reading.
     The ordinary number scan still reads all the source, including code
@@ -840,11 +843,15 @@ def _browser_text_mask(source: str) -> bytearray:
                 continue
             if source.startswith("//", i):
                 newline = source.find("\n", i + 2)
-                i = end if newline == -1 else newline + 1
+                stop = end if newline == -1 else newline
+                mark(i + 2, stop)
+                i = stop
                 continue
             if source.startswith("/*", i):
                 close = source.find("*/", i + 2)
-                i = end if close == -1 else close + 2
+                stop = end if close == -1 else close
+                mark(i + 2, stop)
+                i = min(stop + 2, end)
                 continue
             if inside_braces and char == "}":
                 return i + 1
@@ -881,6 +888,7 @@ def _browser_text_mask(source: str) -> bytearray:
             elif match := word.match(source, i):
                 expression_start = match[0] in {
                     "return",
+                    "default",
                     "throw",
                     "yield",
                     "await",
@@ -907,7 +915,7 @@ def _browser_code_literals(file: str, source: str, deny: DenyRule):
 
     A numeric literal has no thousands separators, so a comma ends it. The
     scan also reads a comma-grouped token such as "$31,200" whole, since
-    strings, templates and JSX text group thousands as prose does.
+    strings, templates, comments and JSX text group thousands as prose does.
     """
     literal_deny = _literal_deny(deny)
     mask = _browser_text_mask(source)
@@ -951,7 +959,7 @@ def _paper_paragraph_literals(
     # preserve newlines), then join the lines with spaces. The normalized
     # offsets identify the original line even if markup was removed there.
     lines = _prose_text(
-        "\n".join(line.strip() for _, line in paragraph)
+        "\n".join(MD_BLOCKQUOTE.sub("", line).strip() for _, line in paragraph)
     ).split("\n")
     starts = [0]
     for line in lines[:-1]:
@@ -1167,7 +1175,10 @@ def _paper_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
             ):
                 fence = ""
             continue
-        if fence_match:
+        # Backtick fence info strings cannot contain backticks.
+        if fence_match and (
+            fence_match[1].startswith("~") or "`" not in fence_match[2]
+        ):
             flush()
             fence = fence_match[1]
             in_table = False
@@ -1185,7 +1196,7 @@ def _paper_literals(deny: DenyRule, root: Path = ROOT) -> list[Literal]:
             in_table = False
             continue
         list_item = MD_LIST_ITEM.match(line)
-        if line.lstrip().startswith("|") or (
+        if (
             not list_item
             and "|" in line
             and (in_table or number in separators or number + 1 in separators)
@@ -1840,6 +1851,20 @@ def test_browser_code_scan_keeps_grouped_amounts_in_strings_only(tmp_path):
     ]
 
 
+def test_browser_scan_reads_grouped_amounts_in_comments_and_export_default():
+    source = (
+        "// The guideline is $32,150.\n"
+        "/* The guideline is $32,150. */\n"
+        "export default <p>$32,150</p>;\n"
+    )
+    literals = _browser_code_literals(APP, source, _deny_rule())
+    assert [(literal.line, literal.value) for literal in literals] == [
+        (1, 32150),
+        (2, 32150),
+        (3, 32150),
+    ]
+
+
 @pytest.mark.parametrize("amount", ["$31,200", "$\\$31{,}200$", "\\$31\\,200"])
 def test_paper_scan_keeps_thousands_separators(tmp_path, amount):
     # $31,200 is the 2024 HHS guideline for a family of four. LaTeX groups
@@ -1949,6 +1974,7 @@ def test_paper_paragraphs_keep_list_continuations_and_stop_at_boundaries(
                 "~~~\n"
                 "Another count of 130 to\n"
                 "| 200 percent of FPG |\n"
+                "|---|\n"
             )
         },
     )
@@ -1981,6 +2007,70 @@ def test_paper_scan_keeps_bare_values_before_wrapped_percent(
         (3, 65),
         (3, 65),
     ]
+
+
+def test_prose_scans_keep_age_before_sentence_starting_with_percent(tmp_path):
+    text = (
+        "Medicare eligibility starts at age 65. "
+        "Percent enrolled varies by state."
+    )
+    root = _tree(
+        tmp_path,
+        {
+            PAPER: text,
+            "povcalc/data/notes.json": json.dumps({"note": text}),
+            "web/src/Notes.js": f"// {text}\n",
+        },
+    )
+    deny = _deny_rule()
+    for literals in (
+        _paper_literals(deny, root),
+        _data_literals(deny, root),
+        _web_literals(deny, root),
+    ):
+        assert [literal.value for literal in literals] == [65]
+
+
+def test_paper_scan_reads_wrapped_blockquote_percent_range(tmp_path):
+    root = _tree(
+        tmp_path, {PAPER: "> SNAP uses 130 to\n> 200 percent of FPG.\n"}
+    )
+    assert _paper_literals(_deny_rule(), root) == [
+        Literal(PAPER, MODULE, 1.3, "> SNAP uses 130 to", 1)
+    ]
+
+
+def test_paper_scan_reads_prose_after_line_starting_with_inline_backticks(
+    tmp_path,
+):
+    root = _tree(
+        tmp_path,
+        {PAPER: "```SNAP``` eligibility varies.\nThe limit is 130 percent.\n"},
+    )
+    assert _paper_literals(_deny_rule(), root) == [
+        Literal(PAPER, MODULE, 1.3, "The limit is 130 percent.", 2)
+    ]
+
+
+def test_paper_scan_skips_tilde_fence_with_backticks_in_its_info_string(
+    tmp_path,
+):
+    # Only a backtick fence's info string can't hold backticks; a tilde
+    # fence's can, so this one opens and its body stays code.
+    root = _tree(
+        tmp_path,
+        {PAPER: "~~~ {.python title=`x`}\nThe limit is 130 percent.\n~~~\n"},
+    )
+    assert _paper_literals(_deny_rule(), root) == []
+
+
+def test_paper_scan_treats_leading_pipe_without_table_delimiter_as_prose(
+    tmp_path,
+):
+    root = _tree(
+        tmp_path, {PAPER: "The sample contains\n|S| = 130 households.\n"}
+    )
+    assert _paper_literals(_deny_rule(), root) == []
 
 
 @pytest.mark.parametrize(
