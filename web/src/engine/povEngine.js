@@ -1172,8 +1172,8 @@ export function evaluateBundle(
   };
 }
 
-export async function fetchGzipJson(url, onProgress) {
-  const res = await fetch(url);
+export async function fetchGzipJson(url, onProgress, signal) {
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
   const total = Number(res.headers.get("Content-Length")) || 0;
   let buf;
@@ -1219,30 +1219,45 @@ export async function fetchGzipJson(url, onProgress) {
   return JSON.parse(new TextDecoder("utf-8").decode(buf));
 }
 
+// Keep these flags in sync with PovertyMeasure.uses_any_tax in povcalc/spec.py.
+function usesAnyTax(spec) {
+  return Boolean(
+    spec.include_federal_income_tax ||
+      spec.include_eitc ||
+      spec.include_refundable_ctc ||
+      spec.include_other_refundable_credits ||
+      spec.include_state_income_tax ||
+      spec.include_payroll_tax,
+  );
+}
+
 // Mirror PE_TAX_OVERLAY_YEARS and PE_TRANSFER_OVERLAY_YEARS in
 // povcalc/engine.py, which gate the overlays load_cached_overlays reads.
 export const PE_TAX_OVERLAY_YEARS = [2021, 2022, 2023, 2024, 2025];
 export const PE_TRANSFER_OVERLAY_YEARS = [2024, 2025];
 
 /** Say why povcalc cannot load a PolicyEngine US overlay for ``year``. */
-export function overlayCoverageNotice(spec, year, dataset = "cps") {
+export function overlayCoverageNotice(spec, year, dataset = "cps", checkTax = true) {
   if (dataset !== "cps") return null;
-  const missing = (kind, years) =>
-    `PolicyEngine US ${kind} overlays cover ${years[0]}–${years.at(-1)}, ` +
-    `so povcalc cannot load one for ${year}.`;
+  const windows = [];
+  const coverage = (kind, years) =>
+    `${kind} overlays cover ${years[0]}–${years.at(-1)}`;
+  if (
+    checkTax &&
+    spec.tax_model === "policyengine" &&
+    !PE_TAX_OVERLAY_YEARS.includes(year)
+  ) {
+    windows.push(coverage("tax", PE_TAX_OVERLAY_YEARS));
+  }
   if (
     spec.transfer_source === "policyengine" &&
     !PE_TRANSFER_OVERLAY_YEARS.includes(year)
   ) {
-    return missing("transfer", PE_TRANSFER_OVERLAY_YEARS);
+    windows.push(coverage("transfer", PE_TRANSFER_OVERLAY_YEARS));
   }
-  if (
-    spec.tax_model === "policyengine" &&
-    !PE_TAX_OVERLAY_YEARS.includes(year)
-  ) {
-    return missing("tax", PE_TAX_OVERLAY_YEARS);
-  }
-  return null;
+  if (windows.length === 0) return null;
+  const overlay = windows.length === 1 ? "one" : "either overlay";
+  return `PolicyEngine US ${windows.join(" and ")}, so povcalc cannot load ${overlay} for ${year}.`;
 }
 
 /**
@@ -1253,7 +1268,7 @@ export function overlayCoverageNotice(spec, year, dataset = "cps") {
  */
 export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
   return (
-    overlayCoverageNotice(spec, year, dataset) ??
+    overlayCoverageNotice(spec, year, dataset, usesAnyTax(spec)) ??
     ceChoiceRatios(refData, spec.anchor_year || year, spec)?.notice ??
     null
   );
@@ -1307,11 +1322,12 @@ print(evaluate_microcosm_measure(${year}, spec))`;
   }
   // The tax and transfer overlays are separate files; list each one needed.
   const overlays = [];
-  if (spec.tax_model === "taxsim") {
+  const taxModel = usesAnyTax(spec) ? spec.tax_model : null;
+  if (taxModel === "taxsim") {
     overlays.push(
       `NBER TAXSIM 35 tax overlay (taxsim_${year}.csv.gz) via scripts/build_taxsim_overlays.py`,
     );
-  } else if (spec.tax_model === "policyengine") {
+  } else if (taxModel === "policyengine") {
     overlays.push(
       `PolicyEngine US tax overlay (policyengine_tax_${year}.csv.gz) via scripts/build_policyengine_overlays.py`,
     );

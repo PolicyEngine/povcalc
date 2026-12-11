@@ -4,19 +4,19 @@
 export async function loadBundleYears(
   years,
   fetchYear,
-  { isCancelled = () => false, onStart, onLoaded, onFailed } = {},
+  { signal, onStart, onLoaded, onFailed } = {},
 ) {
   for (const year of years) {
-    if (isCancelled()) return;
+    if (signal?.aborted) return;
     onStart?.(year);
     let bundle;
     try {
-      bundle = await fetchYear(year);
+      bundle = await fetchYear(year, signal);
     } catch (err) {
-      if (!isCancelled()) onFailed?.(year, err);
+      if (!signal?.aborted) onFailed?.(year, err);
       continue;
     }
-    if (!isCancelled()) onLoaded?.(year, bundle);
+    if (!signal?.aborted) onLoaded?.(year, bundle);
   }
 }
 

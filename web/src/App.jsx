@@ -11,6 +11,7 @@ import {
   generateStataSnippetFromSpec,
   normalizeCeChoices,
   normalizeEquivalenceScale,
+  overlayCoverageNotice,
   requiresCohabitingUnit,
   snapGrossIncomeLimit,
 } from "./engine/povEngine.js";
@@ -264,7 +265,7 @@ export default function App() {
 
   useEffect(() => {
     if (!summary || cpsBundleStartYear === null) return;
-    let cancelled = false;
+    const controller = new AbortController();
     const base = import.meta.env.BASE_URL || "/";
     // A retry fetches only the years that have not loaded.
     const order = [
@@ -274,17 +275,18 @@ export default function App() {
     (async () => {
       await loadBundleYears(
         order,
-        (yr) =>
+        (yr, signal) =>
           fetchGzipJson(
             `${base}data/units_${yr}.json.gz?v=${DATA_VERSION}`,
             (p) => {
-              if (!cancelled) {
+              if (!signal.aborted) {
                 setLoadProgress({ activeYear: yr, ...p });
               }
             },
+            signal,
           ),
         {
-          isCancelled: () => cancelled,
+          signal: controller.signal,
           onStart: (yr) => {
             setLoadProgress({
               activeYear: yr,
@@ -309,13 +311,11 @@ export default function App() {
           },
         },
       );
-      if (!cancelled) {
+      if (!controller.signal.aborted) {
         setLoadProgress(null);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [summary, cpsBundleStartYear, cpsBundleRetry]);
 
   const needsMcBundles =
@@ -327,22 +327,23 @@ export default function App() {
       .reverse()
       .filter((yr) => !loadedMcYearsRef.current.has(yr));
     if (order.length === 0) return;
-    let cancelled = false;
+    const controller = new AbortController();
     const base = import.meta.env.BASE_URL || "/";
     (async () => {
       await loadBundleYears(
         order,
-        (yr) =>
+        (yr, signal) =>
           fetchGzipJson(
             `${base}data/units_microcosm_${yr}.json.gz?v=${DATA_VERSION}`,
             (p) => {
-              if (!cancelled) {
+              if (!signal.aborted) {
                 setMcLoadProgress({ activeYear: yr, ...p });
               }
             },
+            signal,
           ),
         {
-          isCancelled: () => cancelled,
+          signal: controller.signal,
           onStart: (yr) => {
             setMcLoadProgress({
               activeYear: yr,
@@ -367,13 +368,11 @@ export default function App() {
           },
         },
       );
-      if (!cancelled) {
+      if (!controller.signal.aborted) {
         setMcLoadProgress(null);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [summary, needsMcBundles, mcBundleRetry]);
 
   const activeBundles = dataset === "microcosm" ? mcBundles : bundles;
@@ -653,13 +652,11 @@ export default function App() {
   }
 
   const yrStr = String(year);
-  const outsidePeWindow =
-    (spec.transfer_source === "policyengine" && year < 2024) ||
-    (spec.tax_model === "policyengine" && year < 2021);
+  const peCoverageNotice = overlayCoverageNotice(spec, year, dataset);
   // The hero's failed-download state, with its Retry, shows only when no
   // earlier hero state applies (a failed year has no bundle to pool).
   const heroShowsBundleFailure =
-    yearBundleFailed && !liveResult && !outsidePeWindow && !modelNotice;
+    yearBundleFailed && !liveResult && !peCoverageNotice && !modelNotice;
   const officialOpm = summary.presets[yrStr].opm;
   const officialSpm = summary.presets[yrStr].spm;
   const allIndices = Object.entries(refData.inflation_indices);
@@ -1779,17 +1776,11 @@ export default function App() {
                 <div className="hero-row" role="status">
                   {householdNote}
                 </div>
-              ) : outsidePeWindow ? (
+              ) : peCoverageNotice ? (
                 <div className="hero-row">
                   <div style={{ padding: "12px 0" }}>
-                    <div style={{ fontWeight: 600 }}>
-                      PolicyEngine US{" "}
-                      {spec.transfer_source === "policyengine"
-                        ? "transfer overlays cover 2024–2025"
-                        : "tax overlays cover 2021–2025"}
-                    </div>
+                    <div style={{ fontWeight: 600 }}>{peCoverageNotice}</div>
                     <div className="hero-caption" style={{ marginTop: 4 }}>
-                      {year} is outside the supported PolicyEngine US window.{" "}
                       <button
                         type="button"
                         className="text-btn"
