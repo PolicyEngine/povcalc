@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from dataclasses import fields
 from pathlib import Path
 from typing import Dict, Mapping, Optional
 
@@ -18,6 +19,7 @@ from .engine import (
 )
 from .household import HOUSEHOLD_MEMBERSHIP_COLUMNS, household_membership
 from .reference import (
+    CE_CHOICE_FIELDS,
     CE_OTHER_NEEDS_MULTIPLIER,
     CE_REFERENCE_SHARE,
     REFERENCE_YEARS,
@@ -72,6 +74,21 @@ def _check_ce_choices(spec: PovertyMeasure, reference_year: int) -> None:
     ce_choice_ratios(base_year, spec)
 
 
+def _spec_literal(spec: PovertyMeasure) -> str:
+    """``repr(spec)`` without CE choice fields left at BLS's choices.
+
+    Code for BLS's choices then runs on a povcalc without CE choices too.
+    """
+    ce_fields = {name for name, _ in CE_CHOICE_FIELDS}
+    parts = [
+        f"{f.name}={getattr(spec, f.name)!r}"
+        for f in fields(spec)
+        if f.repr
+        and not (f.name in ce_fields and getattr(spec, f.name) == f.default)
+    ]
+    return f"{type(spec).__name__}({', '.join(parts)})"
+
+
 def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
     """Return a reproducible Python snippet for ``spec``.
 
@@ -83,7 +100,7 @@ def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
         f"load_asec_microdata, verify_microdata_identities\n\n"
         f"df = load_asec_microdata({reference_year})\n"
         f"assert verify_microdata_identities(df).all_core_zero\n\n"
-        f"spec = {spec!r}\n"
+        f"spec = {_spec_literal(spec)}\n"
         f"result = evaluate_measure(df, spec)\n"
         f"print(result)\n"
     )
@@ -113,7 +130,7 @@ def generate_stata_do(
             f")\n"
             f"df = load_asec_microdata({reference_year})\n"
             f"assert verify_microdata_identities(df).all_core_zero\n"
-            f"spec = {spec!r}\n"
+            f"spec = {_spec_literal(spec)}\n"
             f"res = evaluate_measure(df, spec)\n"
             f"for k, v in res.items():\n"
             f"    print(f'{{k}}: {{v}}')\n"

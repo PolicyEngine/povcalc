@@ -64,7 +64,7 @@ export function applyCeLinkChoices(params, spec, ratioData, live) {
   if (!live) {
     notice =
       `The Explorer does not offer CE threshold choices yet, so it ignored ` +
-      `this link's (${listed}) and used BLS's.`;
+      `this link's CE threshold choices (${listed}) and used BLS's.`;
   } else if (!ratioData) {
     notice =
       `The CE choice ratios did not load, so the Explorer ignored this ` +

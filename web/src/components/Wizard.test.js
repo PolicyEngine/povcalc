@@ -738,3 +738,30 @@ test("the household card describes the thresholds the engine applies", () => {
   );
   assert.notEqual(result.unit_results[1].threshold, units.ce_thresh[1]);
 });
+
+test("a named link's own fields decide whether its CE choices apply", () => {
+  // The link's component basket lets its CE choice apply to the OPM preset,
+  // so the link opens as that custom measure.
+  const built = parseCe("?preset=opm&threshold_structure=component_basket&ce_years=3");
+  assert.equal(built.activePreset, null);
+  assert.equal(built.spec.threshold_structure, "component_basket");
+  assert.equal(built.spec.ce_years, 3);
+  assert.deepEqual(
+    built,
+    parseCe("?preset=opm&ce_years=3&threshold_structure=component_basket"),
+  );
+  // The link's Orshansky structure rules its CE choice out, so the link
+  // opens as the named SPM preset, ignoring its other fields as before,
+  // and says the choice was dropped.
+  const ruled = parseCe(
+    "?preset=spm&threshold_structure=orshansky_food_multiplier&ce_years=3",
+  );
+  assert.equal(ruled.activePreset, "spm");
+  assert.equal(ruled.spec.ce_years, 5);
+  assert.equal(ruled.spec.threshold_structure, "component_basket");
+  assert.match(ruled.notice, /for this measure/);
+  // A plain named link with no CE choices opens exactly as before.
+  const plain = parseCe("?preset=opm&threshold_structure=component_basket");
+  assert.equal(plain.activePreset, "opm");
+  assert.equal(plain.notice, null);
+});

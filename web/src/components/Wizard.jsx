@@ -338,30 +338,8 @@ export function parseScenarioQuery(
       notice: [anchorNotice, ce.notice].filter(Boolean).join(" ") || null,
     };
   };
-  // A named link opens as its preset or variant and, apart from the
-  // notices above, ignores the link's other fields. CE choices make the
-  // spec the preset's or variant's no longer, so such a link opens, and
-  // links, as a custom measure instead: the loop below applies the link's
-  // base year and other fields to the preset's or variant's spec, as it
-  // does for a link that names neither.
-  if (!household && (validVariant || validPreset)) {
-    const ce = withCe(base);
-    if (!ce.moved) {
-      return {
-        tab,
-        breakdown,
-        decompMode,
-        dataset,
-        year,
-        activePreset: validVariant ? null : preset,
-        variantSelect: validVariant ? variant : "",
-        spec: normalizeEquivalenceScale(ce.spec),
-        fromUrl: true,
-        notice: ce.notice,
-      };
-    }
-  }
-
+  // The loop below applies the link's base year and other fields to the
+  // preset's or variant's spec.
   const next = { ...base };
   let changed = household;
   // A link that carried only the removed 0.86 share still names a scenario,
@@ -398,6 +376,26 @@ export function parseScenarioQuery(
   }
   if (household) Object.assign(next, SPM_POOLING, { pool_household: true });
   const ce = withCe(next);
+  // A named link opens as its preset or variant and, apart from the
+  // notices, ignores its other fields, unless its CE choices take effect on
+  // the measure those fields describe: then the measure is the preset's or
+  // variant's no longer, so the link opens, and links, as a custom one.
+  if (!household && (validVariant || validPreset) && !ce.moved) {
+    const named = withCe(base);
+    return {
+      tab,
+      breakdown,
+      decompMode,
+      dataset,
+      year,
+      activePreset: validVariant ? null : preset,
+      variantSelect: validVariant ? variant : "",
+      // Choices the link's own fields rule out stay off the named measure.
+      spec: normalizeEquivalenceScale(named.moved ? base : named.spec),
+      fromUrl: true,
+      notice: named.moved ? ce.notice : named.notice,
+    };
+  }
   if (ce.moved) changed = true;
   const notice = ce.notice;
   if (

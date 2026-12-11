@@ -460,8 +460,26 @@ def test_exports_carry_or_flag_the_choices(ratio_file):
     spec = replace(PRESETS["spm"], ce_years=3, ce_band="40_60")
     snippet = generate_python_snippet(spec, 2025)
     assert "ce_years=3" in snippet and "ce_band='40_60'" in snippet
+    # Only the choices that differ from BLS's, and the literal rebuilds the
+    # measure.
+    assert "ce_lag" not in snippet and "ce_tenure" not in snippet
+    literal = snippet.split("spec = ", 1)[1].split("\n", 1)[0]
+    assert eval(literal, {"PovertyMeasure": PovertyMeasure}) == spec
     native = generate_stata_do(spec, 2025)
     assert "CE threshold choices 3|1|fcsuti|with_children|40_60" in native
+
+
+def test_exports_of_bls_choices_name_no_ce_field():
+    # So the code runs on a povcalc without CE choices too.
+    spec = PRESETS["spm"]
+    for code in (
+        generate_python_snippet(spec, 2025),
+        generate_stata_do(spec, 2025, mode="python_bridge"),
+    ):
+        for name, _ in reference.CE_CHOICE_FIELDS:
+            assert f"{name}=" not in code, name
+        literal = code.split("spec = ", 1)[1].split("\n", 1)[0]
+        assert eval(literal, {"PovertyMeasure": PovertyMeasure}) == spec
 
 
 def test_exports_refuse_the_choices_the_engines_refuse(ratio_file):

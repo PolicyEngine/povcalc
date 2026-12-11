@@ -312,7 +312,7 @@ test("while the CE option is off, a link's CE choices open with BLS's", async ()
   assert.match(text(notice), NOTICE);
   assert.match(
     text(notice),
-    /does not offer CE threshold choices yet, so it ignored this link's \(ce_years=3, ce_band=40_60\)/,
+    /does not offer CE threshold choices yet, so it ignored this link's CE threshold choices \(ce_years=3, ce_band=40_60\)/,
   );
   page.unmount();
 });
