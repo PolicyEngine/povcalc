@@ -162,6 +162,25 @@ export function normalizeCeChoices(spec, ratioData, live) {
   return changed ? next : spec;
 }
 
+const CE_GROUP_LABELS = {
+  renter: "renters",
+  owner_with_mortgage: "owners with a mortgage",
+  owner_without_mortgage: "owners without a mortgage",
+};
+
+// spm-calculator's reason for a suppressed ratio, in readers' words:
+// "owner_without_mortgage rests on 27 interviews (fewer than 30)" becomes
+// "owners without a mortgage rest on 27 CE interviews (fewer than 30)".
+function ceSuppressionReason(reason) {
+  if (!reason) return "too few CE interviews support them";
+  return reason
+    .replace(
+      /\b(renter|owner_with_mortgage|owner_without_mortgage) rests on (\d+) interviews/g,
+      (_, group, n) => `${CE_GROUP_LABELS[group]} rest on ${n} CE interviews`,
+    )
+    .replace(/the band rests on (\d+) interviews/, "the percentile range rests on $1 CE interviews");
+}
+
 /**
  * Return the CE choice ratios that scale BLS's thresholds for threshold
  * ``year``: ``{ ratios, standardErrors }`` keyed by tenure code (1-3) and
@@ -213,12 +232,18 @@ export function ceChoiceRatios(refData, year, spec) {
   // the spec needs the three tenure ratios, or the pooled one unsplit.
   const needed = spec.housing_tenure_split ? [1, 2, 3] : ["pooled"];
   if (needed.some((code) => typeof ratios[code] !== "number")) {
-    const reason =
-      data.suppressed?.[String(year)]?.[ceChoiceKey(spec)] ||
-      "the ratio file suppresses them";
-    const which = spec.housing_tenure_split ? "tenure" : "pooled";
+    const reason = ceSuppressionReason(
+      data.suppressed?.[String(year)]?.[ceChoiceKey(spec)],
+    );
+    if (!spec.housing_tenure_split) {
+      return { notice: `These CE choices have no ${year} pooled threshold: ${reason}.` };
+    }
+    const pooled =
+      typeof ratios.pooled === "number"
+        ? " Without the housing tenure split, they set a pooled threshold."
+        : "";
     return {
-      notice: `These CE choices have no ${year} ${which} thresholds: ${reason}.`,
+      notice: `These CE choices have no ${year} tenure thresholds: ${reason}.${pooled}`,
     };
   }
   return {

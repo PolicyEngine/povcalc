@@ -93,12 +93,38 @@ test("a suppressed tenure ratio blocks the tenure split, not the pooled threshol
   assert.equal(headlineResult(split), null);
   assert.match(
     unavailableModelNotice(split, spec, 2025),
-    /no 2025 tenure thresholds: owner_without_mortgage rests on 19 interviews/,
+    /^These CE choices have no 2025 tenure thresholds: owners without a mortgage rest on 19 CE interviews \(fewer than 30\)\. Without the housing tenure split, they set a pooled threshold\.$/,
   );
   const unsplit = { ...spec, housing_tenure_split: false };
   assert.notEqual(headlineResult(evaluateBundle(bundle, refData, unsplit)), null);
   assert.match(ceChoiceSummary(refData, 2025, unsplit), /^Moves BLS's 2025 threshold by \+3\.9%/);
   assert.match(ceChoiceSummary(refData, 2025, spec), /no 2025 tenure thresholds/);
+});
+
+test("a thin range or own-band cell names each thin group and offers no pooled threshold", () => {
+  const key = "5|1|fcsuti|with_children|40_60|pooled_band";
+  const thin = structuredClone(refData);
+  thin.ce_choice_ratios.ratios["2025"][key] = [null, 1.01, null, null];
+  thin.ce_choice_ratios.suppressed = {
+    2025: {
+      [key]:
+        "renter rests on 9 interviews; owner_without_mortgage rests on 19 " +
+        "interviews; the band rests on 25 interviews (fewer than 30)",
+    },
+  };
+  const reason =
+    "renters rest on 9 CE interviews; owners without a mortgage rest on 19 " +
+    "CE interviews; the percentile range rests on 25 CE interviews (fewer than 30).";
+  const split = { ...spm, ce_band: "40_60" };
+  assert.equal(
+    unavailableModelNotice(evaluateBundle(bundle, thin, split), split, 2025),
+    `These CE choices have no 2025 tenure thresholds: ${reason}`,
+  );
+  const pooled = { ...split, housing_tenure_split: false };
+  assert.equal(
+    unavailableModelNotice(evaluateBundle(bundle, thin, pooled), pooled, 2025),
+    `These CE choices have no 2025 pooled threshold: ${reason}`,
+  );
 });
 
 test("normalizeCeChoices restores BLS's choices povcalc cannot honor", () => {
