@@ -459,7 +459,9 @@ def one_unit(nper, kids, cash):
 
 
 @pytest.mark.xfail(
-    strict=True, reason="#26: unanchored browser thresholds round halves up"
+    raises=AssertionError,
+    strict=True,
+    reason="#26: unanchored browser thresholds round halves up",
 )
 def test_unanchored_opm_half_dollar(references):
     spec = replace(PRESETS["opm"], geographic_adjustment="acs_rent_index")
@@ -477,7 +479,9 @@ def test_unanchored_opm_half_dollar(references):
 
 
 @pytest.mark.xfail(
-    strict=True, reason="#23: browser OPM+ omits the 2021 anchor"
+    raises=AssertionError,
+    strict=True,
+    reason="#23: browser OPM+ omits the 2021 anchor",
 )
 def test_named_opm_plus_threshold(references):
     frame, ctx = _threshold_frame(
@@ -491,6 +495,7 @@ def test_named_opm_plus_threshold(references):
 
 
 @pytest.mark.xfail(
+    raises=AssertionError,
     strict=True,
     reason="#24: an unrelated subfamily changes the split-family head",
 )
@@ -507,6 +512,7 @@ def test_split_family_threshold_is_independent_of_other_households():
 
 
 @pytest.mark.xfail(
+    raises=AssertionError,
     strict=True,
     reason="#25: Microcosm silently ignores partial partner pooling",
 )
@@ -545,6 +551,7 @@ def test_microcosm_partner_pooling_without_foster_or_unrelated_children():
 
 
 @pytest.mark.xfail(
+    raises=AssertionError,
     strict=True,
     reason="#27: packed related-family scales lose the tenth child",
 )
@@ -572,7 +579,9 @@ def test_large_related_family_betson_scale(units, references):
 
 
 @pytest.mark.xfail(
-    strict=True, reason="#28: negative multipliers produce negative thresholds"
+    raises=pytest.fail.Exception,
+    strict=True,
+    reason="#28: negative multipliers produce negative thresholds",
 )
 def test_negative_threshold_multiplier_is_rejected():
     frame, ctx = _threshold_frame(
