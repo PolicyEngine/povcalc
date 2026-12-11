@@ -9,9 +9,10 @@ the ratios and their replicate standard errors to
 
     python scripts/import_ce_choice_ratios.py --commit <spm-calculator sha>
 
-``--receipt`` reads a local copy instead of fetching from GitHub; the commit
-is still recorded, and the file's SHA-256 must match the one at that commit
-when CI or a reviewer refetches it.
+``--receipt`` reads a local copy instead of fetching from GitHub. The
+output records the commit and the receipt's SHA-256 either way, so a
+reviewer can fetch the receipt at that commit and compare; nothing in CI
+does that for them.
 """
 
 from __future__ import annotations
@@ -82,6 +83,10 @@ def convert(raw: bytes, commit: str) -> dict:
                     f"{year} {key}: ratios and standard errors differ in "
                     "which values are suppressed."
                 )
+            if None in cell and key not in receipt["suppressed"][year]:
+                raise ValueError(
+                    f"{year} {key}: a ratio is null with no reason."
+                )
             ratios[year][key] = _rounded(cell)
             errors[year][key] = _rounded(se)
     document = {
@@ -105,6 +110,7 @@ def convert(raw: bytes, commit: str) -> dict:
     }
     document["min_group_rows"] = receipt["min_group_rows"]
     document["suppressed"] = receipt["suppressed"]
+    document["no_standard_error"] = receipt["no_standard_error"]
     return document
 
 

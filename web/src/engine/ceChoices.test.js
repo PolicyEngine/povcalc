@@ -19,7 +19,7 @@ import {
 import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
 import { ceChoiceSummary } from "../lib/ceChoices.js";
 
-const { bundle, refData, cases } = JSON.parse(
+const { bundle, refData, cases, microcosm } = JSON.parse(
   readFileSync(
     new URL("../../../tests/fixtures/ce_choices_bundle.json", import.meta.url),
     "utf8",
@@ -36,6 +36,18 @@ const thresholds = (spec, data = refData) =>
 for (const { name, spec, thresholds: expected } of cases) {
   test(`Browser CE thresholds match Python for ${name}`, () => {
     assert.deepEqual(thresholds(spec), expected);
+  });
+}
+
+// Microcosm's thresholds come from povcalc/microcosm.py, a separate Python
+// path; the fixture reads them back from who counts as poor.
+for (const { name, spec, thresholds: expected } of microcosm.cases) {
+  test(`Browser Microcosm CE thresholds match Python for ${name}`, () => {
+    const result = evaluateBundle(microcosm.bundle, refData, spec, options);
+    assert.deepEqual(
+      result.unit_results.map(({ threshold }) => threshold),
+      expected,
+    );
   });
 }
 
@@ -101,21 +113,23 @@ test("a suppressed tenure ratio blocks the tenure split, not the pooled threshol
   assert.match(ceChoiceSummary(refData, 2025, spec), /no 2025 tenure thresholds/);
 });
 
-test("a thin range or own-band cell names each thin group and offers no pooled threshold", () => {
-  const key = "5|1|fcsuti|with_children|40_60|pooled_band";
+test("an own-band cell names each thin group and offers no pooled threshold", () => {
+  // Under own bands the pooled threshold mixes every group's own range, so
+  // a thin group thins it too.
+  const key = "5|1|fcsuti|with_children|47_53|own_band";
   const thin = structuredClone(refData);
   thin.ce_choice_ratios.ratios["2025"][key] = [null, 1.01, null, null];
   thin.ce_choice_ratios.suppressed = {
     2025: {
       [key]:
         "renter rests on 9 interviews; owner_without_mortgage rests on 19 " +
-        "interviews; the band rests on 25 interviews (fewer than 30)",
+        "interviews (fewer than 30)",
     },
   };
   const reason =
     "renters rest on 9 CE interviews; owners without a mortgage rest on 19 " +
-    "CE interviews; the percentile range rests on 25 CE interviews (fewer than 30).";
-  const split = { ...spm, ce_band: "40_60" };
+    "CE interviews (fewer than 30).";
+  const split = { ...spm, ce_tenure: "own_band" };
   assert.equal(
     unavailableModelNotice(evaluateBundle(bundle, thin, split), split, 2025),
     `These CE choices have no 2025 tenure thresholds: ${reason}`,
@@ -124,6 +138,25 @@ test("a thin range or own-band cell names each thin group and offers no pooled t
   assert.equal(
     unavailableModelNotice(evaluateBundle(bundle, thin, pooled), pooled, 2025),
     `These CE choices have no 2025 pooled threshold: ${reason}`,
+  );
+});
+
+test("a value a replicate weight left without a standard error says so", () => {
+  const key = "5|1|fcsuti|with_children|40_60|pooled_band";
+  const lost = structuredClone(refData);
+  lost.ce_choice_ratios.ratios["2025"][key] = [null, 0.9412, 1.1093, null];
+  lost.ce_choice_ratios.suppressed = {
+    2025: {
+      [key]:
+        "renter and pooled have no standard error (replicate 7: no renter " +
+        "units in the range it uses)",
+    },
+  };
+  const pooled = { ...spm, ce_band: "40_60", housing_tenure_split: false };
+  assert.equal(
+    unavailableModelNotice(evaluateBundle(bundle, lost, pooled), pooled, 2025),
+    "These CE choices have no 2025 pooled threshold: a CE replicate weight " +
+      "leaves renters and the pooled threshold without a standard error.",
   );
 });
 
@@ -175,6 +208,11 @@ test("the CE summary gives each tenure's change and standard error", () => {
     "Moves BLS's 2025 threshold by +1.9%, standard error 1.0 points.",
   );
   assert.equal(ceChoiceSummary(refData, 2025, spm), null);
+  // Away from BLS's basket the thresholds are no longer BLS's.
+  assert.match(
+    ceChoiceSummary(refData, 2025, { ...spec, ce_include_internet: false }),
+    /^Moves the 2025 thresholds for renters \+7\.3%/,
+  );
 });
 
 test("exports carry or flag CE choices", () => {

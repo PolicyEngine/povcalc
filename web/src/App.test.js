@@ -16,18 +16,31 @@ import { defaultSpecForPreset, evaluateBundle } from "./engine/povEngine.js";
 
 const data = (name) =>
   readFileSync(new URL(`../public/data/${name}`, import.meta.url), "utf8");
-const DATA = {
-  "summary.json": data("summary.json"),
-  "reference.json": data("reference.json"),
-  "admin_benchmarks_2024.json": data("admin_benchmarks_2024.json"),
-  "ce_choice_ratios.json": data("ce_choice_ratios.json"),
-};
 const fixture = JSON.parse(
   readFileSync(
     new URL("../../tests/fixtures/household_bundle.json", import.meta.url),
     "utf8",
   ),
 );
+// The synthetic ratio file tests/test_ce_choices.py writes, so these tests
+// do not move when spm-calculator rebuilds the real one. No lag has no 2025
+// window in the cached CE files.
+const CE_RATIOS = JSON.parse(
+  readFileSync(
+    new URL("../../tests/fixtures/ce_choices_bundle.json", import.meta.url),
+    "utf8",
+  ),
+).refData.ce_choice_ratios;
+CE_RATIOS.ratios["2025"]["5|0|fcsuti|with_children|47_53|pooled_band"] = {
+  unavailable:
+    "window 2021Q2-2026Q1 lies outside the cached CE files (2014Q2-2025Q1)",
+};
+const DATA = {
+  "summary.json": data("summary.json"),
+  "reference.json": data("reference.json"),
+  "admin_benchmarks_2024.json": data("admin_benchmarks_2024.json"),
+  "ce_choice_ratios.json": JSON.stringify(CE_RATIOS),
+};
 
 const RUNTIME = `
 let root = null;
@@ -109,9 +122,10 @@ export function mount(Component) {
 export default { createElement, Fragment, useEffect, useMemo, useRef, useState };
 `;
 
-// Compiles App.jsx; ``ceLive`` turns the CE threshold choices on, as a
-// release would, without editing the source.
-async function compile(ceLive = false) {
+// Compiles App.jsx with the CE threshold choices' flag set to ``ceLive``,
+// whatever the source says, so each harness tests what it names before and
+// after a release flips the flag.
+async function compile(ceLive) {
   const result = await build({
     stdin: {
       contents:
@@ -130,17 +144,18 @@ async function compile(ceLive = false) {
     plugins: [{
       name: "stubs",
       setup(b) {
-        if (ceLive) {
-          b.onLoad({ filter: /App\.jsx$/ }, async (a) => {
-            const source = readFileSync(a.path, "utf8");
-            const flag = "const CE_CHOICES_LIVE = false;";
-            assert.ok(source.includes(flag));
-            return {
-              loader: "jsx",
-              contents: source.replace(flag, "const CE_CHOICES_LIVE = true;"),
-            };
-          });
-        }
+        b.onLoad({ filter: /App\.jsx$/ }, async (a) => {
+          const source = readFileSync(a.path, "utf8");
+          const flag = /const CE_CHOICES_LIVE = (true|false);/;
+          assert.match(source, flag);
+          return {
+            loader: "jsx",
+            contents: source.replace(
+              flag,
+              `const CE_CHOICES_LIVE = ${Boolean(ceLive)};`,
+            ),
+          };
+        });
         b.onResolve({ filter: /^react$/ }, () => ({
           path: "react", namespace: "stub",
         }));
@@ -167,7 +182,7 @@ async function compile(ceLive = false) {
   return import(`data:text/javascript;base64,${code}`);
 }
 // Each build carries its own React stand-in, so each App mounts with its own.
-const standard = await compile();
+const standard = await compile(false);
 const { App, mount } = standard;
 const live = await compile(true);
 
@@ -274,7 +289,7 @@ for (const tab of ["explore", "decompose", "inflation", "audit", "paper"]) {
 const ceLinkNotices = (tree) =>
   find(
     tree,
-    (n) => n.props?.role === "status" && /link's.*CE threshold choices|CE threshold choices.*link's/.test(text(n)),
+    (n) => n.props?.role === "status" && /link's.*CE threshold choice|CE threshold choices.*link's/.test(text(n)),
   );
 
 test("while the CE option is off, a link's CE choices open with BLS's", async () => {
@@ -306,7 +321,78 @@ test("with the CE option live, a link's unoffered CE value says so", async () =>
     "the rewritten link",
   );
   const [notice] = ceLinkNotices(tree);
-  assert.match(text(notice), /does not offer this link's CE threshold choices \(ce_band=99\)/);
+  assert.match(
+    text(notice),
+    /does not offer this link's CE threshold choice \(ce_band=99\) for this measure, so it used BLS's choice there\./,
+  );
+  page.unmount();
+});
+
+for (const [link, dropped] of [
+  ["?ce_years=3.0&include_snap=false", "ce_years=3.0"],
+  ["?ce_lag=&include_snap=false", "ce_lag="],
+]) {
+  test(`with the CE option live, ${link} is not a CE choice`, async () => {
+    const { page, until } = open(link, () => null, live);
+    const tree = await until(loaded, "the page");
+    await until(
+      () => window.location.search === "?include_snap=false",
+      "the rewritten link",
+    );
+    // The rewritten link drops the value, so the spec kept BLS's choice.
+    const [notice] = ceLinkNotices(tree);
+    assert.ok(notice, link);
+    assert.ok(text(notice).includes(`(${dropped})`), text(notice));
+    page.unmount();
+  });
+}
+
+for (const [name, harness] of [["off", standard], ["live", live]]) {
+  test(`with the CE option ${name}, a link of only CE junk still says so`, async () => {
+    const { page, until } = open("?ce_years=abc", () => null, harness);
+    const tree = await until(loaded, "the page");
+    const [notice] = ceLinkNotices(tree);
+    assert.ok(notice, "the CE link notice");
+    assert.ok(text(notice).includes("(ce_years=abc)"), text(notice));
+    page.unmount();
+  });
+}
+
+test("with the CE option live, a malformed ratio file counts as not loaded", async () => {
+  const saved = DATA["ce_choice_ratios.json"];
+  DATA["ce_choice_ratios.json"] = JSON.stringify({ ratios: {} });
+  try {
+    const { page, until } = open("?ce_years=3", () => null, live);
+    const tree = await until(loaded, "the page");
+    const [notice] = ceLinkNotices(tree);
+    assert.match(text(notice), /ratios did not load/);
+    page.unmount();
+  } finally {
+    DATA["ce_choice_ratios.json"] = saved;
+  }
+});
+
+test("with the CE option live, a link's CE choice scales the rate", async () => {
+  const { page, until } = open("?ce_years=3", () => fixture.bundle, live);
+  const reference = JSON.parse(DATA["reference.json"]);
+  const spm = defaultSpecForPreset("spm", reference);
+  const withRatios = { ...reference, ce_choice_ratios: CE_RATIOS };
+  const rate = evaluateBundle(
+    fixture.bundle,
+    withRatios,
+    { ...spm, ce_years: 3 },
+  ).all_pct;
+  const bls = evaluateBundle(fixture.bundle, reference, spm).all_pct;
+  assert.notEqual(rate, bls);
+  const tree = await until(
+    (t) =>
+      find(t, (n) => n.props?.className === "hero-number").some(
+        (n) => text(n) === `${rate.toFixed(2)}%`,
+      ),
+    "the CE-scaled rate",
+  );
+  assert.equal(window.location.search, "?ce_years=3");
+  assert.equal(ceLinkNotices(tree).length, 0);
   page.unmount();
 });
 

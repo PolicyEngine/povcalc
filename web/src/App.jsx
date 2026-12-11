@@ -26,7 +26,7 @@ import {
   parseScenarioQuery,
 } from "./components/Wizard.jsx";
 import { CeChoiceControls } from "./components/CeChoices.jsx";
-import { ceChoiceLinkNotice } from "./lib/ceChoices.js";
+import { isCeRatioDocument } from "./lib/ceChoices.js";
 import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
@@ -200,11 +200,12 @@ export default function App() {
       fetch(`${base}data/reference.json?v=${DATA_VERSION}`).then(
         (r) => r.json(),
       ),
-      // A failed ratio fetch leaves the page up: CE choices then say the
-      // ratios have not loaded, and links open with BLS's choices.
+      // A failed or malformed ratio fetch leaves the page up: CE choices
+      // then say the ratios have not loaded, and links open with BLS's.
       CE_CHOICES_LIVE
         ? fetch(`${base}data/ce_choice_ratios.json?v=${DATA_VERSION}`)
             .then((r) => (r.ok ? r.json() : null))
+            .then((doc) => (isCeRatioDocument(doc) ? doc : null))
             .catch(() => null)
         : null,
     ])
@@ -216,26 +217,11 @@ export default function App() {
           ref,
           VARIANT_PRESETS,
           CPS_ONLY_VARIANTS,
+          { ceLive: CE_CHOICES_LIVE },
         );
         if (parsed?.spec?.pool_household && !HOUSEHOLD_OPTION_LIVE) {
           parsed.spec = { ...parsed.spec, pool_household: false };
           parsed.activePreset = null;
-        }
-        if (parsed?.spec) {
-          parsed.spec = normalizeCeChoices(
-            parsed.spec,
-            ref.ce_choice_ratios,
-            CE_CHOICES_LIVE,
-          );
-          const ceNotice = ceChoiceLinkNotice(
-            window.location.search,
-            parsed.spec,
-            CE_CHOICES_LIVE,
-            Boolean(ref.ce_choice_ratios),
-          );
-          if (ceNotice) {
-            parsed.notice = [parsed.notice, ceNotice].filter(Boolean).join(" ");
-          }
         }
         if (parsed) {
           if (parsed.tab) setTab(parsed.tab);

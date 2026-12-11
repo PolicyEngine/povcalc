@@ -106,21 +106,6 @@ class PovertyMeasure:
     # If True, use harmonized July 2026 BLS 0.82-share FCSUti CE thresholds directly across all years (2019R-2025)
     other_needs_multiplier: float = CE_OTHER_NEEDS_MULTIPLIER
     # Multiplier for non-basket necessities (1.20 = 20% allowance; 1.15-1.25 NAS range)
-    # The five CE threshold choices BLS makes. Away from these defaults, the
-    # component basket scales BLS's threshold by spm-calculator's CE ratio for
-    # the chosen cell (reference.load_ce_choice_ratios).
-    # Years of CE interviews: 5 | 3 | 1.
-    ce_years: int = 5
-    # Years between the window's end and the threshold year: 1 | 2 | 0.
-    ce_lag: int = 1
-    # Index bringing CE years to the threshold year: "fcsuti" | "cpi_u".
-    ce_price_index: str = "fcsuti"
-    # "with_children" | "two_children" | "all_units"
-    ce_sample: str = "with_children"
-    # Percentile band: "47_53" | "45_55" | "40_60" | "30_36".
-    ce_band: str = "47_53"
-    # "pooled_band" | "own_band" | "rent_free_renters" | "rent_free_owners"
-    ce_tenure: str = "pooled_band"
     include_health_insurance_need: bool = False
     geographic_adjustment: str = "none"
     # "none" | "acs_rent_index" | "alaska_hawaii"
@@ -134,6 +119,23 @@ class PovertyMeasure:
     anchor_year: Optional[int] = None
     inflation_index: str = "cpi_u"
     threshold_multiplier: float = 1.0
+    # The CE threshold choices BLS makes, kept last so positional calls
+    # written before they existed still work. Away from BLS's choices, the
+    # component basket scales BLS's threshold by spm-calculator's ratio for
+    # the chosen cell (reference.load_ce_choice_ratios).
+    # Years of CE interviews: 5 | 3 | 1.
+    ce_years: int = 5
+    # Where the window ends: 1, in Q1 of the threshold year (BLS); 2, in Q1
+    # of the year before; 0, in Q1 of the year after.
+    ce_lag: int = 1
+    # Index bringing each CE year to the threshold year: "fcsuti" | "cpi_u".
+    ce_price_index: str = "fcsuti"
+    # "with_children" | "two_children" | "all_units"
+    ce_sample: str = "with_children"
+    # Percentile band: "47_53" | "45_55" | "40_60" | "30_36".
+    ce_band: str = "47_53"
+    # "pooled_band" | "own_band" | "rent_free_renters" | "rent_free_owners"
+    ce_tenure: str = "pooled_band"
 
     def __post_init__(self) -> None:
         if self.pool_household and (

@@ -18,6 +18,7 @@ import numpy as np
 from .engine import (
     _ce_choice_scaled,
     _is_default_bls_ce_basket,
+    _pooled_base,
     ce_choice_ratios,
 )
 from .reference import (
@@ -404,8 +405,12 @@ def evaluate_microcosm_measure(
             mix = ce_yr["tenure_mix"]
             base_c = ce_bases[yr]
             base_t = ce_bases[target_yr]
-            asec_pool = sum(
-                mix[_TENURE_CODE_TO_KEY[tc]] * base_t[tc] for tc in (1, 2, 3)
+            asec_pool = _pooled_base(
+                [
+                    mix[_TENURE_CODE_TO_KEY[tc]] * base_t[tc]
+                    for tc in (1, 2, 3)
+                ],
+                ce_ratios,
             )
             ref_base = np.empty(len(ten), dtype=np.float64)
             cur_base = np.empty(len(ten), dtype=np.float64)

@@ -7,6 +7,7 @@ refreshed.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import itertools
 import json
@@ -24,7 +25,11 @@ from test_povcalc import (
 )
 
 from povcalc import PRESETS, PovertyMeasure, reference
-from povcalc.engine import compute_thresholds
+from povcalc.engine import (
+    TENURE_CODE_TO_KEY,
+    _pooled_base,
+    compute_thresholds,
+)
 from povcalc.export import (
     build_web_unit_bundle,
     generate_python_snippet,
@@ -70,8 +75,13 @@ THREE_YEARS = "3|1|fcsuti|with_children|47_53|pooled_band"
 # suppresses their ratio and keeps the others.
 ONE_YEAR = "1|1|fcsuti|with_children|47_53|pooled_band"
 SUPPRESSED = "owner_without_mortgage rests on 19 interviews (fewer than 30)"
-# Ratios in ORDER with no exact binary form, so parity checks float order.
+# Renters' 65/64 has an exact binary form, so it lands thresholds on exact
+# halves and the browser fixture checks rounding. The other ratios have no
+# exact binary form, so it checks float order too.
+HALF = "5|1|fcsuti|with_children|45_55|pooled_band"
+HALF_RENTER = 1.015625
 SYNTHETIC = {
+    HALF: [HALF_RENTER, 0.9412, 1.1093, 1.0187],
     BAND: [1.0731, 0.9412, 1.1093, 1.0187],
     ONE_YEAR: [1.0623, 0.9707, None, 1.0391],
     THREE_YEARS: [
@@ -137,6 +147,7 @@ def _document(cells, years=YEARS):
             for year, cells_by_key in ratios.items()
         },
         "min_group_rows": 30,
+        "no_standard_error": {year: {} for year in ratios},
         "suppressed": {
             year: {
                 key: SUPPRESSED
@@ -216,11 +227,77 @@ def test_ratio_file_covers_every_combination_or_names_why_not():
             se = data["standard_errors"][year][key]
             assert [v is None for v in se] == [v is None for v in cell], key
             assert (None in cell) == (key in data["suppressed"][year]), key
+            lost = data["no_standard_error"][year].get(key, {})
+            position = {n: i for i, n in enumerate(data["ratio_order"])}
+            assert all(cell[position[name]] is None for name in lost), key
             for value, error in zip(cell, se):
                 if value is not None:
                     assert math.isfinite(value) and value > 0, key
                     assert math.isfinite(error) and error >= 0, key
     assert data["min_group_rows"] == 30
+
+
+def test_ce_pooled_base_adds_left_to_right_as_the_browser_does():
+    # 2021's tenure-weighted bases are a case where Python's compensated
+    # sum and a left-to-right sum differ in the last bit.
+    mix = load_ce_components()["years"]["2021"]["tenure_mix"]
+    bases = load_spm_base_thresholds()[2021]
+    terms = [
+        float(mix[key]) * bases[code]
+        for code, key in TENURE_CODE_TO_KEY.items()
+    ]
+    browser = terms[0] + terms[1] + terms[2]
+    assert _pooled_base(terms, {"pooled": 1.0}) == browser
+    # The default path keeps the sum its published numbers came from.
+    assert _pooled_base(terms, None) == sum(terms)
+
+
+def test_importer_keeps_reasons_and_rejects_unexplained_nulls():
+    importer = _importer()
+    key = ONE_YEAR
+    receipt = {
+        "baseline_key": CE_CHOICE_DEFAULT_KEY,
+        "ratio_order": ORDER,
+        "targets": [2025],
+        "cells": {
+            "2025": {
+                CE_CHOICE_DEFAULT_KEY: [1.0] * 4,
+                key: [1.01234567, 0.99, None, None],
+            }
+        },
+        "cell_standard_errors": {
+            "2025": {
+                CE_CHOICE_DEFAULT_KEY: [0.0] * 4,
+                key: [0.01, 0.02, None, None],
+            }
+        },
+        "suppressed": {
+            "2025": {
+                key: SUPPRESSED + "; pooled has no standard error "
+                "(replicate 7: a tenure group in the band has no units in "
+                "its own range)"
+            }
+        },
+        "no_standard_error": {"2025": {key: {"pooled": "replicate 7: x"}}},
+        "min_group_rows": 30,
+        "generated_on": "2026-12-11",
+        "method": "m",
+        "limitations": ["l"],
+        "choices": [],
+        "key_order": [k for _, k in CE_CHOICE_FIELDS],
+    }
+    raw = json.dumps(receipt).encode()
+    document = importer.convert(raw, "a" * 40)
+    assert document["ratios"]["2025"][key] == [1.012346, 0.99, None, None]
+    assert document["suppressed"] == receipt["suppressed"]
+    assert document["no_standard_error"] == receipt["no_standard_error"]
+    assert document["source"]["sha256"] == hashlib.sha256(raw).hexdigest()
+    receipt["suppressed"] = {"2025": {}}
+    with pytest.raises(ValueError, match="null with no reason"):
+        importer.convert(json.dumps(receipt).encode(), "a" * 40)
+    receipt["cell_standard_errors"]["2025"][key] = [0.01, None, None, None]
+    with pytest.raises(ValueError, match="differ"):
+        importer.convert(json.dumps(receipt).encode(), "a" * 40)
 
 
 def test_ratio_file_names_its_pinned_source():
@@ -368,6 +445,7 @@ def _parity_cases():
     return {
         "BLS choices": spm,
         "Band 40-60": replace(spm, ce_band="40_60"),
+        "Band 45-55, renters on exact halves": replace(spm, ce_band="45_55"),
         "Band 40-60 without tenure split": replace(
             spm, ce_band="40_60", housing_tenure_split=False
         ),
@@ -380,6 +458,9 @@ def _parity_cases():
         "2021-anchored, CPI-U": replace(
             spm, anchor_year=2021, ce_price_index="cpi_u"
         ),
+        "2021-anchored band 40-60 without tenure split": replace(
+            spm, anchor_year=2021, ce_band="40_60", housing_tenure_split=False
+        ),
         "No geography, own bands": replace(
             spm, geographic_adjustment="none", ce_tenure="own_band"
         ),
@@ -387,6 +468,74 @@ def _parity_cases():
             PRESETS["spm_nas_scale"], ce_sample="all_units"
         ),
     }
+
+
+# Microcosm units across tenures, household sizes, geography and states.
+# A four-person renter at 20,000 lands on 20,312.5 under HALF.
+_MICROCOSM_SHAPES = ((4, 2, 2, 10000), (1, 0, 1, 4635), (3, 1, 2, 8195))
+
+
+def _microcosm_parity_bundle() -> dict:
+    configs = [
+        (ten, geo, shape, fips)
+        for ten in (1, 2, 3)
+        for geo in (10000, 8732)
+        for shape in _MICROCOSM_SHAPES
+        for fips in (6, 2)
+    ]
+    n = len(configs)
+    bundle = _microcosm_bundle(
+        2025,
+        fips=[c[3] for c in configs],
+        nper=[c[2][0] for c in configs],
+        kids=[c[2][1] for c in configs],
+        adults=[c[2][2] for c in configs],
+        cash=[0.0] * n,
+    )
+    units = bundle["related"]
+    units["ten"] = [c[0] for c in configs]
+    units["geo10k"] = [c[1] for c in configs]
+    units["eq10k"] = [c[2][3] for c in configs]
+    units["ce_thresh"] = [
+        20000.0
+        if c[2][3] == 10000 and c[1] == 10000
+        else float(round(37000 * c[2][3] / 10000 * (0.4 * c[1] / 10000 + 0.6)))
+        for c in configs
+    ]
+    for column in ("w_child", "w_old", "w_unins"):
+        units[column] = [0.0] * n
+    bundle["calculated_only"] = True
+    return bundle
+
+
+def _microcosm_thresholds(bundle: dict, spec) -> list[float]:
+    """Each unit's Microcosm threshold, read from who counts as poor.
+
+    ``evaluate_microcosm_measure`` reports totals, so unit ``i`` weighs
+    ``1000 * 2**i`` and the poor total names the poor units. A binary search
+    on each unit's cash then finds the smallest cash that is not poor,
+    which is the (whole-dollar) threshold.
+    """
+    units = bundle["related"]
+    n = len(units["ten"])
+    trial = json.loads(json.dumps(bundle))
+    trial["related"]["w_all"] = [1000.0 * 2**i for i in range(n)]
+    trial["cohabiting"] = trial["related"]
+    low, high = [0] * n, [400_000] * n
+    while any(h - lo > 1 for lo, h in zip(low, high)):
+        middle = [(lo + h) // 2 for lo, h in zip(low, high)]
+        trial["related"]["cash"] = [float(m) for m in middle]
+        stats = evaluate_microcosm_measure(2025, spec, bundle=trial)
+        # The totals carry the bundle's weight scale; the share does not.
+        poor = round(
+            stats["poor_thousands"] / stats["universe_thousands"] * (2**n - 1)
+        )
+        for i in range(n):
+            if poor >> i & 1:
+                low[i] = middle[i]
+            else:
+                high[i] = middle[i]
+    return [float(h) for h in high]
 
 
 def _write_ce_fixture(path, monkeypatch):
@@ -400,6 +549,14 @@ def _write_ce_fixture(path, monkeypatch):
     assert bundle["cohabiting"]["ce_thresh"] == [
         float(t) for t in df["SPM_POVTHRESHOLD"].to_numpy()[first]
     ]
+    # Some renter's threshold lands on an exact half under HALF, where
+    # rounding half up and half to even part ways.
+    units = bundle["cohabiting"]
+    assert any(
+        (thresh * HALF_RENTER) % 1 == 0.5
+        for thresh, ten in zip(units["ce_thresh"], units["ten"])
+        if ten == 3
+    )
     cases = [
         {
             "name": name,
@@ -447,7 +604,22 @@ def _write_ce_fixture(path, monkeypatch):
         "methods": load_methods(),
         "ce_choice_ratios": document,
     }
-    data = {"bundle": bundle, "refData": ref_data, "cases": cases}
+    microcosm = _microcosm_parity_bundle()
+    microcosm_cases = [
+        {
+            "name": name,
+            "spec": asdict(spec),
+            "thresholds": _microcosm_thresholds(microcosm, spec),
+        }
+        for name, spec in _parity_cases().items()
+        if spec.pool_related_subfamilies and not spec.is_household_unit
+    ]
+    data = {
+        "bundle": bundle,
+        "refData": ref_data,
+        "cases": cases,
+        "microcosm": {"bundle": microcosm, "cases": microcosm_cases},
+    }
     path.write_text(
         json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8"
     )

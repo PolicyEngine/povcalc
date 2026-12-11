@@ -766,6 +766,24 @@ def _ce_choice_scaled(
     return value * ratios[t_code if tenure_split else "pooled"]
 
 
+def _pooled_base(
+    terms: Sequence[float], ratios: Optional[Dict[object, float]]
+) -> float:
+    """Sum the tenure-weighted bases for the pooled published threshold.
+
+    Under CE choices this adds left to right, as the browser engine does,
+    so the two engines agree to the dollar. Python 3.12's ``sum`` uses
+    compensated summation and can differ from that in the last bit. The
+    default path keeps ``sum`` so its published numbers do not move.
+    """
+    if ratios is None:
+        return sum(terms)
+    total = 0.0
+    for term in terms:
+        total += term
+    return total
+
+
 def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
     return (
         spec.ce_include_clothing
@@ -890,9 +908,12 @@ def compute_thresholds(
         else:
             bases = load_spm_base_thresholds()
             mix = comp["tenure_mix"]
-            asec_pooled = sum(
-                float(mix[t_key]) * bases[base_yr][t_code]
-                for t_code, t_key in TENURE_CODE_TO_KEY.items()
+            asec_pooled = _pooled_base(
+                [
+                    float(mix[t_key]) * bases[base_yr][t_code]
+                    for t_code, t_key in TENURE_CODE_TO_KEY.items()
+                ],
+                ce_ratios,
             )
             ref_base = np.empty(len(df), dtype=np.float64)
             for t_code in (1, 2, 3):

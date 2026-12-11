@@ -168,9 +168,22 @@ const CE_GROUP_LABELS = {
   owner_without_mortgage: "owners without a mortgage",
 };
 
+const CE_VALUE_LABELS = {
+  ...CE_GROUP_LABELS,
+  pooled: "the pooled threshold",
+};
+const CE_VALUE = "renter|owner_with_mortgage|owner_without_mortgage|pooled";
+const CE_NO_STANDARD_ERROR = new RegExp(
+  `\\b((?:${CE_VALUE})(?:(?:, | and )(?:${CE_VALUE}))*) ha(?:s|ve) no ` +
+    "standard error \\(replicate \\d+: [^)]*\\)",
+  "g",
+);
+
 // spm-calculator's reason for a suppressed ratio, in readers' words:
 // "owner_without_mortgage rests on 27 interviews (fewer than 30)" becomes
-// "owners without a mortgage rest on 27 CE interviews (fewer than 30)".
+// "owners without a mortgage rest on 27 CE interviews (fewer than 30)",
+// and "renter has no standard error (replicate 7: ...)" becomes "a CE
+// replicate weight leaves renters without a standard error".
 function ceSuppressionReason(reason) {
   if (!reason) return "too few CE interviews support them";
   return reason
@@ -178,7 +191,15 @@ function ceSuppressionReason(reason) {
       /\b(renter|owner_with_mortgage|owner_without_mortgage) rests on (\d+) interviews/g,
       (_, group, n) => `${CE_GROUP_LABELS[group]} rest on ${n} CE interviews`,
     )
-    .replace(/the band rests on (\d+) interviews/, "the percentile range rests on $1 CE interviews");
+    .replace(/the band rests on (\d+) interviews/, "the percentile range rests on $1 CE interviews")
+    .replace(CE_NO_STANDARD_ERROR, (_, names) => {
+      const labels = names.split(/, | and /).map((name) => CE_VALUE_LABELS[name]);
+      const listed =
+        labels.length === 1
+          ? labels[0]
+          : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+      return `a CE replicate weight leaves ${listed} without a standard error`;
+    });
 }
 
 /**
@@ -403,7 +424,7 @@ export function normalizeEquivalenceScale(spec) {
   return { ...spec, equivalence_scale: scale };
 }
 
-function isDefaultBlsCeBasket(spec, methods) {
+export function isDefaultBlsCeBasket(spec, methods) {
   return (
     spec.ce_include_clothing &&
     spec.ce_include_telephone &&
@@ -930,8 +951,10 @@ export function evaluateBundle(
 
     const ten = tenArr[i];
 
-    // 2. Threshold
-    const roundThreshold = pooledScales?.[i] === undefined
+    // 2. Threshold. Python rounds with np.round (half to even). Under CE
+    // choices every rounding here does the same, so a ratio that lands a
+    // threshold on an exact half rounds as Python does.
+    const roundThreshold = pooledScales?.[i] === undefined && ceRatios === null
       ? Math.round
       : roundHalfEven;
     let baseThresh = 0;

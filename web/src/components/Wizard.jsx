@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
+  CE_CHOICE_FIELDS,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   fplIncomeLimitOptions,
@@ -7,6 +8,7 @@ import {
   supportedAnchorYear,
   unsupportedAnchorNotice,
 } from "../engine/povEngine.js";
+import { applyCeLinkChoices } from "../lib/ceChoices.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -246,11 +248,18 @@ export function buildScenarioQuery(
   return params.toString();
 }
 
+const CE_LINK_FIELDS = new Set(CE_CHOICE_FIELDS.map(([field]) => field));
+
+/**
+ * Read a shared link. ``ceLive`` is the CE threshold choices' release flag;
+ * ``refData.ce_choice_ratios`` holds their ratios once they load.
+ */
 export function parseScenarioQuery(
   search,
   refData,
   variantPresets,
   cpsOnlyVariants = new Set(),
+  { ceLive = false } = {},
 ) {
   const params = new URLSearchParams(search || "");
   if ([...params.keys()].length === 0) return null;
@@ -309,21 +318,40 @@ export function parseScenarioQuery(
       anchor = { year: null };
     }
   }
-  const notice = anchor?.unsupported
+  const anchorNotice = anchor?.unsupported
     ? unsupportedAnchorNotice(refData, "it ignored this link's base year")
     : null;
+  // CE threshold choices, like the base year, are read before the preset or
+  // variant return, so a named link keeps the ones its measure can honor
+  // and says which it dropped.
+  const withCe = (spec) => {
+    const ce = applyCeLinkChoices(
+      params,
+      spec,
+      refData?.ce_choice_ratios,
+      ceLive,
+    );
+    return {
+      spec: ce.spec,
+      moved: CE_CHOICE_FIELDS.some(([field]) => ce.spec[field] !== spec[field]),
+      notice: [anchorNotice, ce.notice].filter(Boolean).join(" ") || null,
+    };
+  };
   if (!household && (validVariant || validPreset)) {
+    const ce = withCe(base);
+    // CE choices make the spec the preset's or variant's no longer, so the
+    // page shows it, and links it, as a custom measure.
     return {
       tab,
       breakdown,
       decompMode,
       dataset,
       year,
-      activePreset: validVariant ? null : preset,
-      variantSelect: validVariant ? variant : "",
-      spec: normalizeEquivalenceScale(base),
+      activePreset: validVariant || ce.moved ? null : preset,
+      variantSelect: validVariant && !ce.moved ? variant : "",
+      spec: normalizeEquivalenceScale(ce.spec),
       fromUrl: true,
-      notice,
+      notice: ce.notice,
     };
   }
 
@@ -333,7 +361,7 @@ export function parseScenarioQuery(
   // but leaves the spec at its default (so the SPM preset still applies).
   let legacyShareOnly = false;
   for (const [k, defVal] of Object.entries(base)) {
-    if (!params.has(k)) continue;
+    if (!params.has(k) || CE_LINK_FIELDS.has(k)) continue;
     const raw = params.get(k);
     // The base year is null or a number depending on the preset, so it was
     // read above, before the type-based branches.
@@ -362,6 +390,9 @@ export function parseScenarioQuery(
     }
   }
   if (household) Object.assign(next, SPM_POOLING, { pool_household: true });
+  const ce = withCe(next);
+  if (ce.moved) changed = true;
+  const notice = ce.notice;
   if (
     !changed &&
     !legacyShareOnly &&
@@ -383,7 +414,7 @@ export function parseScenarioQuery(
     // A link may pair the HHS guideline scale with another structure; store
     // and show the linear per-person scale instead. The component basket
     // applies it; the Orshansky structure uses its family matrix regardless.
-    spec: normalizeEquivalenceScale(next),
+    spec: normalizeEquivalenceScale(ce.spec),
     fromUrl: true,
     notice,
   };

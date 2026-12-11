@@ -23,7 +23,7 @@ export function CeChoiceControls({ spec, refData, year, onChange }) {
         <InfoTip
           title="CE threshold choices"
           concept="BLS sets SPM thresholds from five years of Consumer Expenditure Interview data, brought to the threshold year by its FCSUti price index, among consumer units with children, at the 47th to 53rd percentiles, with one band for the three tenure groups."
-          method="spm-calculator reruns its CE microdata replication under each combination of choices and divides by its run under BLS's choices. povcalc multiplies BLS's published threshold by that ratio, so BLS's choices give BLS's threshold exactly. The ratio is the replication's response, estimated on its out-of-pocket basket without internet or in-kind benefits."
+          method="spm-calculator reruns its CE microdata replication under each combination of choices and divides by its run under BLS's choices; both runs use the replication's composite of CPI-U components in place of BLS's posted FCSUti index. povcalc multiplies BLS's published threshold by that ratio, so BLS's choices give BLS's threshold exactly. The ratio is the replication's response, estimated on its out-of-pocket basket without internet or in-kind benefits."
         />
       </label>
       {CE_CHOICE_FIELDS.map(([field, key]) => {
