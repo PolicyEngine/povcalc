@@ -618,3 +618,44 @@ test("the results canvas offers Retry while the preset's rate comes from the sum
   }
   await assertRecovered(session);
 });
+
+// The All controls checkbox for related subfamilies, found by its label.
+const subfamilyBox = (t) => {
+  const [row] = find(
+    t,
+    (n) => n.type === "label" && /Pool related subfamilies/.test(text(n)),
+  );
+  return row ? { row, input: find(row, (n) => n.type === "input")[0] } : null;
+};
+
+test("on Microcosm, All controls keeps related subfamilies pooled", async () => {
+  const { page, until } = open("");
+  let tree = await until(wizardIn, "the wizard");
+  const mode = (label) => buttons(page.tree, label)[0].props.onClick();
+
+  // On CPS the box is live: split the related subfamilies.
+  mode(/^All controls$/);
+  tree = await until(subfamilyBox, "All controls");
+  let { input } = subfamilyBox(tree);
+  assert.equal(input.props.disabled, false);
+  assert.equal(input.props.checked, true);
+  input.props.onChange({ target: { checked: false } });
+  tree = await until(
+    (t) => subfamilyBox(t)?.input.props.checked === false,
+    "the split",
+  );
+
+  // Switching to Microcosm pools them again, and the box stays disabled,
+  // since Python refuses a Microcosm split (#25).
+  mode(/^Guided$/);
+  tree = await until(wizardIn, "the wizard");
+  wizardIn(tree).props.onSwitchDataset("microcosm");
+  await until((t) => wizardIn(t)?.props.dataset === "microcosm", "Microcosm");
+  mode(/^All controls$/);
+  tree = await until(subfamilyBox, "All controls on Microcosm");
+  const box = subfamilyBox(tree);
+  assert.equal(box.input.props.disabled, true);
+  assert.equal(box.input.props.checked, true);
+  assert.match(box.row.props.title, /does not separately track/);
+  page.unmount();
+});

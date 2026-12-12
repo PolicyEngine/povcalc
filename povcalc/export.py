@@ -37,7 +37,7 @@ from .reference import (
     load_spm_base_thresholds,
     lookup_opm_thresholds,
 )
-from .spec import PovertyMeasure
+from .spec import PovertyMeasure, _validate_threshold_multiplier
 
 
 def build_web_reference() -> dict:
@@ -95,9 +95,10 @@ def _spec_literal(spec: PovertyMeasure) -> str:
 def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
     """Return a reproducible Python snippet for ``spec``.
 
-    Raises ``ValueError`` for CE choices the engines refuse.
+    Raises ``ValueError`` for CE choices or multipliers the engines refuse.
     """
     _check_ce_choices(spec, reference_year)
+    _validate_threshold_multiplier(spec.threshold_multiplier)
     return (
         f"from povcalc import PovertyMeasure, evaluate_measure, "
         f"load_asec_microdata, verify_microdata_identities\n\n"
@@ -118,6 +119,7 @@ def generate_stata_do(
     if reference_year not in ASEC_RELEASES:
         raise ValueError(f"Unsupported reference year {reference_year}.")
     _check_ce_choices(spec, reference_year)
+    _validate_threshold_multiplier(spec.threshold_multiplier)
     sy = int(ASEC_RELEASES[reference_year]["survey_year"])
     yy = f"{sy % 100:02d}"
 

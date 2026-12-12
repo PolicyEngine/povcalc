@@ -312,6 +312,62 @@ test("a link's unsupported base year opens with a notice, not a crash", () => {
   assert.equal(cleared.notice, null);
 });
 
+test("a link drops an invalid threshold multiplier with a notice", () => {
+  for (const named of [
+    "",
+    "preset=fpl&",
+    "variant=spm_deep_50pct&",
+    "variant=spm_deep_50pct&pool_household=true&",
+  ]) {
+    const base = parseLink(`?${named}year=2025`);
+    const kept = `kept ${Math.round(base.spec.threshold_multiplier * 100)}%`;
+    for (const raw of [
+      "-1",
+      "Infinity",
+      "-Infinity",
+      "NaN",
+      "1e999",
+      "abc",
+      "",
+      "%20",
+    ]) {
+      const link = `?${named}year=2025&threshold_multiplier=${raw}`;
+      const { notice, ...parsed } = parseLink(link);
+      assert.deepEqual({ notice: null, ...parsed }, base, link);
+      assert.match(notice, /ignored this link's threshold multiplier/, link);
+      assert.ok(notice.includes(kept), `${link}: ${notice}`);
+      if (!decodeURIComponent(raw).trim()) {
+        assert.ok(notice.includes("(blank)"), `${link}: ${notice}`);
+      }
+    }
+  }
+
+  const both = parseLink("?anchor_year=2026&threshold_multiplier=-1");
+  assert.match(both.notice, ANCHOR_NOTICE);
+  assert.match(both.notice, /ignored this link's threshold multiplier/);
+
+  // Other numeric fields keep their default when a link leaves them blank.
+  assert.equal(parseLink("?other_needs_multiplier=&nas_child_weight="), null);
+  const blanks = parseLink(
+    "?year=2025&other_needs_multiplier=&nas_child_weight=%20&nas_economy_scale=",
+  );
+  const spm = defaultSpecForPreset("spm", refData);
+  for (const field of [
+    "other_needs_multiplier",
+    "nas_child_weight",
+    "nas_economy_scale",
+  ]) {
+    assert.equal(blanks.spec[field], spm[field], field);
+    assert.notEqual(spm[field], 0, field);
+  }
+
+  for (const threshold_multiplier of [0, 2]) {
+    const parsed = parseLink(`?threshold_multiplier=${threshold_multiplier}`);
+    assert.equal(parsed.spec.threshold_multiplier, threshold_multiplier);
+    assert.equal(parsed.notice, null);
+  }
+});
+
 test("an anchored variant's link checks the base year too", () => {
   const anchored = Object.keys(VARIANT_PRESETS).filter(
     (key) => VARIANT_PRESETS[key].apply(refData).anchor_year !== null,
