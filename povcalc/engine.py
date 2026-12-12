@@ -182,11 +182,12 @@ def _custom_unit_head_inputs(
     """Per person: 1 if they count as a child, and their age if they can head.
 
     A unit whose members all have recorded family codes counts children by
-    relationship (A_FAMREL 3, under 18) and takes its head from A_FAMREL 0
-    or 1. Any other unit counts everyone under 18 and takes its oldest
-    member. Deciding per unit keeps one household's codes from changing
-    another's threshold (#24). A missing column counts as unrecorded, as
-    assemble_asec_microdata marks it.
+    relationship (own children and other relatives under 18, codes 3 and
+    4) and takes its head from A_FAMREL 0 or 1. A pooled SPM unit uses its
+    own child total in _unit_context. Units missing codes take their oldest
+    member and count everyone under 18. Deciding per unit keeps one
+    household's codes from changing another's threshold (#24). A missing
+    column counts as unrecorded, as assemble_asec_microdata marks it.
     """
     codes = {}
     for col in FAMILY_CODE_COLUMNS:
@@ -205,7 +206,7 @@ def _custom_unit_head_inputs(
         .to_numpy(dtype=bool)
     )
     age = df["A_AGE"].to_numpy(dtype=np.int64)
-    is_kid = np.where(recorded, (age < 18) & (famrel == 3), age < 18)
+    is_kid = (age < 18) & (~recorded | np.isin(famrel, (3, 4)))
     head_age = np.where(recorded & ~np.isin(famrel, (0, 1)), -1, age)
     return is_kid.astype(np.int64), head_age
 
@@ -313,6 +314,21 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
         .transform("sum")
         .to_numpy(dtype=np.int64)
     )
+    # Code 0 gives no family relationship for foster and unrelated
+    # children. When pooling joins the entire SPM unit, use its count
+    # directly. A split-off singleton keeps the family rule above.
+    if (
+        spec.pool_cohabiting_partners
+        or spec.pool_foster_children
+        or spec.pool_unrelated_children_under_15
+    ):
+        pooled = grp["opm_unit_id"].transform("nunique").to_numpy() > 1
+        whole_spm = nper == df["SPM_NUMPER"].to_numpy()
+        kids_raw = np.where(
+            pooled & whole_spm,
+            df["SPM_NUMKIDS"].to_numpy(dtype=np.int64),
+            kids_raw,
+        )
     kids = np.minimum(kids_raw, np.maximum(nper - 1, 0))
     adults = np.maximum(nper - kids_raw, 1)
     fed_ac = grp["FEDTAX_AC"].transform("sum").to_numpy(dtype=np.float64)

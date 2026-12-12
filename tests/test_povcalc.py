@@ -2440,10 +2440,20 @@ def test_household_bundle_membership():
     assert "hh" not in bundle["split_related"]
 
 
+def _legacy_household_bundle(df, overlays):
+    # Keep the browser fixtures exercising bundles from before #27.
+    # No family in this synthetic frame reaches either child cap.
+    bundle = build_web_unit_bundle(df, overlays=overlays)
+    for section in ("related", "split_related"):
+        raw = bundle[section].pop("kids_raw")
+        assert raw == bundle[section]["kids"]
+    return bundle
+
+
 def _write_household_fixture(path):
     df = _synthetic_households()
     overlays = _household_overlays(df)
-    bundle = build_web_unit_bundle(df, overlays=overlays)
+    bundle = _legacy_household_bundle(df, overlays)
     pooled = build_household_frame(df)
     first = ~pooled["SPM_ID"].duplicated().to_numpy()
     cases = []

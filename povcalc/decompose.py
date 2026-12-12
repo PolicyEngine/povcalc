@@ -176,7 +176,7 @@ def compute_opm_to_spm_bridge(
         ),
         (
             "inkind_transfers",
-            "3. Add in-kind transfers (OPM+: SNAP, housing, lunch, LIHEAP, WIC, ACP)",
+            "3. Add in-kind transfers (SNAP, housing, lunch, LIHEAP, WIC, ACP)",
             (r_inkind < spm_opm_thresh).astype(np.int64),
             all_u,
         ),

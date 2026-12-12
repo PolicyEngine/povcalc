@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 from test_povcalc import (
     _household_overlays,
+    _legacy_household_bundle,
     _microcosm_bundle,
     _synthetic_households,
 )
@@ -31,7 +32,6 @@ from povcalc.engine import (
     compute_thresholds,
 )
 from povcalc.export import (
-    build_web_unit_bundle,
     generate_python_snippet,
     generate_stata_do,
 )
@@ -650,7 +650,7 @@ def _write_ce_fixture(path, monkeypatch):
     monkeypatch.setattr(reference, "load_ce_choice_ratios", lambda: document)
     df = _synthetic_households()
     overlays = _household_overlays(df)
-    bundle = build_web_unit_bundle(df, overlays=overlays)
+    bundle = _legacy_household_bundle(df, overlays)
     first = _first_rows(df)
     # The bundle's cohabiting units follow the frame's SPM unit order.
     assert bundle["cohabiting"]["ce_thresh"] == [

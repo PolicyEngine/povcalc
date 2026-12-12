@@ -21,6 +21,35 @@ const baseThresholds = refData.spm_base_thresholds[bundle.reference_year];
 const groups = [[0, 1], [2, 3], [4], [5], [6], [7]];
 const options = { includeUnitResults: true };
 
+for (const section of ["related", "split_related"]) {
+  test(`${section} falls back to kids for Betson in older bundles`, () => {
+    const example = structuredClone(bundle);
+    const unit = example[section];
+    unit.nper[0] = 11;
+    unit.adults[0] = 1;
+    unit.kids[0] = 9;
+    delete unit.kids_raw;
+    const threshold = (equivalence_scale) => {
+      const spec = {
+        ...defaultSpecForPreset("opm", refData),
+        pool_related_subfamilies: section === "related",
+        threshold_structure: "component_basket",
+        equivalence_scale,
+      };
+      const { unit_results } = evaluateBundle(example, refData, spec, options);
+      return unit_results[0].threshold;
+    };
+    const legacy = threshold("three_parameter");
+    const nas = threshold("nas_two_parameter");
+    unit.kids_raw = [...unit.kids];
+    assert.equal(threshold("three_parameter"), legacy);
+    unit.kids_raw[0] = 10;
+    assert.ok(threshold("three_parameter") > legacy);
+    // Python uses the capped count for NAS in these two modes.
+    assert.equal(threshold("nas_two_parameter"), nas);
+  });
+}
+
 test("Household aggregation sums columns and keeps reference values", () => {
   const source = structuredClone(bundle.cohabiting);
   const units = aggregateHouseholdUnits(source, baseThresholds);
