@@ -16,9 +16,14 @@ import {
   defaultSpecForPreset,
   evaluateBundle,
   exportRefusalNotice,
+  fplIncomeLimitOptions,
   requiresCohabitingUnit,
 } from "../engine/povEngine.js";
-import { CPS_ONLY_VARIANTS, VARIANT_PRESETS } from "../lib/variantPresets.js";
+import {
+  CPS_ONLY_VARIANTS,
+  VARIANT_PRESETS,
+  YEARS,
+} from "../lib/variantPresets.js";
 
 const refData = JSON.parse(
   readFileSync(
@@ -471,9 +476,13 @@ test("a Microcosm link opens on CPS ASEC as the same link would, and says so", (
     );
   }
   // Only the value the page wrote for Microcosm gets the notice.
-  for (const value of ["cps", "", "junk"]) {
+  for (const value of ["cps", ""]) {
     assert.equal(parseLink(`?dataset=${value}&preset=opm`).notice, null, value);
   }
+  assert.doesNotMatch(
+    parseLink("?dataset=junk&preset=opm").notice,
+    /Microcosm/,
+  );
 });
 
 const customLink = (spec) =>
@@ -642,13 +651,14 @@ test("the sharing notice reads in full", () => {
   );
 });
 
-test("named links ignore conflicting pooling fields without a notice", () => {
+test("named links ignore conflicting fields without a notice", () => {
   for (const named of [
     "preset=opm&pool_cohabiting_partners=true",
     "preset=opm&pool_related_subfamilies=false",
     "preset=spm&pool_related_subfamilies=false",
     "variant=spm_no_moop&pool_foster_children=false",
     "preset=hipm&exclude_unrelated_children_under_15=true",
+    "variant=spm_no_moop&preset=opm",
   ]) {
     const base = parseLink(`?${named.split("&")[0]}`);
     assert.deepEqual(parseLink(`?${named}`), base, named);
@@ -1128,4 +1138,189 @@ test("a named link's own fields decide whether its CE choices apply", () => {
   const plain = parseCe("?preset=opm&threshold_structure=component_basket");
   assert.equal(plain.activePreset, "opm");
   assert.equal(plain.notice, null);
+});
+
+const STRUCTURES = [
+  "component_basket", "orshansky_food_multiplier", "administrative_guideline",
+];
+const SCALES = [
+  "three_parameter", "orshansky_48cell", "nas_two_parameter",
+  "linear_per_person", "hhs_guideline",
+];
+const FLAGS = Object.keys(spmPoolingSpec).filter(
+  (field) => typeof spmPoolingSpec[field] === "boolean",
+);
+
+test("a link value the page does not know is ignored, and the page says so", () => {
+  const spm = parseLink("year=2025");
+  const ignored = (...values) =>
+    "The Explorer does not offer this link's " +
+    `${values.length > 1 ? "settings" : "setting"} (${values.join(", ")}), ` +
+    `so povcalc ignored ${values.length > 1 ? "them" : "it"}.`;
+  assert.ok(FLAGS.includes("include_snap") && FLAGS.includes("pool_household"));
+  for (const field of [
+    "dataset", "year", "variant", "preset", "threshold_structure",
+    "geographic_adjustment", "equivalence_scale", "inflation_index",
+    "tax_model", "transfer_source", ...FLAGS,
+  ]) {
+    for (const raw of ["junk", "2026", "1", "TRUE", "constructor", "__proto__"]) {
+      const link = `${field}=${raw}`;
+      assert.deepEqual(parseLink(link), { ...spm, notice: ignored(link) }, link);
+    }
+    // A blank value asks for nothing.
+    for (const blank of ["", "%20"]) {
+      assert.equal(parseLink(`${field}=${blank}`), null, field);
+    }
+  }
+
+  // The page wrote these three on 12/06 and 12/07, then dropped the measures.
+  for (const old of [
+    "preset=ppm",
+    "variant=spm_usda_tfp_food",
+    "variant=spm_hud_fmr_housing",
+  ]) {
+    assert.deepEqual(
+      parseLink(`${old}&year=2024`),
+      { ...parseLink("year=2024"), notice: ignored(old) },
+      old,
+    );
+  }
+
+  // The rest of the link still applies, and a long value is cut short.
+  assert.deepEqual(
+    parseLink(`preset=opm&variant=${"x".repeat(60)}`),
+    { ...parseLink("preset=opm"), notice: ignored(`variant=${"x".repeat(24)}…`) },
+  );
+
+  // One notice names them all, and leaves the fields that have their own
+  // notices to those.
+  const own = [
+    "anchor_year=2026",
+    "threshold_multiplier=-1",
+    "ce_years=3",
+    "pool_foster_children=false",
+  ];
+  assert.equal(
+    parseLink(`dataset=microcosm&year=2026&preset=ppm&${own.join("&")}`).notice,
+    [
+      MICROCOSM_LINK_NOTICE,
+      ignored("year=2026", "preset=ppm"),
+      ...own.map((query) => parseLink(query).notice),
+    ].join(" "),
+  );
+});
+
+const DEFAULT_VIEW = {
+  tab: "explore",
+  breakdown: "overall",
+  decompMode: "shapley",
+};
+
+// What App shows for a parsed link; null opens the page's defaults. The
+// notice and how the visitor arrived are not part of it.
+function scenario(parsed) {
+  if (!parsed) {
+    return {
+      ...DEFAULT_VIEW,
+      dataset: "cps",
+      year: 2025,
+      activePreset: "spm",
+      variantSelect: "",
+      spec: spmPoolingSpec,
+    };
+  }
+  const { notice, fromUrl, ...state } = parsed;
+  return state;
+}
+
+const share = (state) =>
+  buildScenarioQuery(
+    state.spec, state.activePreset, state.variantSelect, state.year, refData,
+    state.dataset, state,
+  );
+
+const isDefaultSpm = (spec) =>
+  Object.keys(spmPoolingSpec).every((k) => spec[k] === spmPoolingSpec[k]);
+
+// Half, one and two times the threshold, and the SNAP and WIC limits, which
+// move by year: changing the year keeps one already chosen.
+const MULTIPLIERS = [...new Set([
+  0.5, 1, 2,
+  ...YEARS.flatMap((year) =>
+    Object.values(fplIncomeLimitOptions(refData, year)).map(({ value }) =>
+      Number(value),
+    ),
+  ),
+])];
+
+test("each named link keeps its scenario in every year and tab", () => {
+  const views = [
+    DEFAULT_VIEW,
+    { ...DEFAULT_VIEW, tab: "audit", breakdown: "age" },
+    { ...DEFAULT_VIEW, tab: "inflation", breakdown: "race" },
+    { ...DEFAULT_VIEW, tab: "paper", breakdown: "housing" },
+    { ...DEFAULT_VIEW, breakdown: "health" },
+    ...["shapley", "waterfall", "trend_19", "trend_21", "trend_22", "marginal"]
+      .map((decompMode) => ({ tab: "decompose", breakdown: "metro", decompMode })),
+  ];
+  for (const year of YEARS) {
+    for (const view of views) {
+      for (const [, key] of NAMED_LINKS) {
+        const variant = VARIANT_PRESETS[key];
+        const state = {
+          ...view,
+          dataset: "cps",
+          year,
+          activePreset: variant ? null : key,
+          variantSelect: variant ? key : "",
+          spec: variant?.apply(refData) ?? defaultSpecForPreset(key, refData),
+        };
+        const query = share(state);
+        const parsed = parseLink(query);
+        assert.deepEqual(scenario(parsed), state, query);
+        assert.equal(parsed?.notice ?? null, null, query);
+      }
+    }
+  }
+});
+
+test("a custom measure's link keeps its sharing unit and threshold controls", () => {
+  const units = [EXTENDED, HOUSEHOLD, LEGAL, "Split related subfamilies"].map(
+    (unit) => specAfter([NEXT, unit]),
+  );
+  const scales = STRUCTURES.flatMap((structure) =>
+    SCALES.filter(
+      (scale) =>
+        scale !== "hhs_guideline" || structure === "administrative_guideline",
+    ).map((scale) => [structure, scale]),
+  );
+  let n = 0;
+  for (const year of YEARS) {
+    for (const unit of units) {
+      for (const anchor_year of [null, ...YEARS]) {
+        for (const inflation_index of Object.keys(refData.inflation_indices)) {
+          for (const [threshold_structure, equivalence_scale] of scales) {
+            for (const threshold_multiplier of MULTIPLIERS) {
+              // All 468,000 cases take several seconds. Every 98th still
+              // covers each three controls' values together.
+              if (n++ % 98 !== 0) continue;
+              const spec = {
+                ...unit, anchor_year, inflation_index, threshold_structure,
+                equivalence_scale, threshold_multiplier,
+              };
+              const state = {
+                ...DEFAULT_VIEW, dataset: "cps", year, variantSelect: "", spec,
+                // A link names the SPM's own settings as the SPM.
+                activePreset: isDefaultSpm(spec) ? "spm" : null,
+              };
+              const query = share(state);
+              const parsed = parseLink(query);
+              assert.deepEqual(scenario(parsed), state, query);
+              assert.equal(parsed?.notice ?? null, null, query);
+            }
+          }
+        }
+      }
+    }
+  }
 });
