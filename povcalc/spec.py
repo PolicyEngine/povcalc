@@ -49,6 +49,16 @@ _SNAP_GROSS_LIMIT = load_pe_parameters()["values"][
 ][str(REFERENCE_YEARS[-1])]
 
 
+def _shown(value: object) -> str:
+    """``repr(value)`` cut to 40 characters; an int too long to print
+    is described by its size."""
+    try:
+        text = repr(value)
+    except ValueError:
+        return f"an int of {value.bit_length()} bits"
+    return text if len(text) <= 40 else f"{text[:37]}..."
+
+
 def _validate_threshold_multiplier(value: object) -> float:
     """Return ``value`` as a float, or raise if it is not a number >= 0.
 
@@ -58,7 +68,7 @@ def _validate_threshold_multiplier(value: object) -> float:
     # bool is an int subclass, and a string would reach the exports as text.
     if isinstance(value, bool) or not isinstance(value, numbers.Real):
         raise ValueError(
-            f"threshold_multiplier must be a number; got {value!r}."
+            f"threshold_multiplier must be a number; got {_shown(value)}."
         )
     try:
         multiplier = float(value)
@@ -67,7 +77,7 @@ def _validate_threshold_multiplier(value: object) -> float:
     if not math.isfinite(multiplier) or multiplier < 0:
         raise ValueError(
             "threshold_multiplier must be finite and nonnegative; "
-            f"got {value!r}."
+            f"got {_shown(value)}."
         )
     return multiplier
 
@@ -165,7 +175,11 @@ class PovertyMeasure:
     ce_tenure: str = "pooled_band"
 
     def __post_init__(self) -> None:
-        _validate_threshold_multiplier(self.threshold_multiplier)
+        multiplier = _validate_threshold_multiplier(self.threshold_multiplier)
+        if type(self.threshold_multiplier) not in (int, float):
+            # A numpy scalar or fraction would reach the Python export as
+            # code that does not run, so store it as a plain float.
+            object.__setattr__(self, "threshold_multiplier", multiplier)
         if self.pool_household and (
             not self._pools_spm_members
             or self.exclude_unrelated_children_under_15

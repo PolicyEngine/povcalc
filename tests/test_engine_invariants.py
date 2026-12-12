@@ -622,16 +622,31 @@ def test_large_related_family_betson_scale(units, references):
     ]
 
 
-BAD_MULTIPLIERS = [-1, np.inf, -np.inf, np.nan, 10**400, "2", True, None]
+# 10**5000 is too long for repr(), so the ids are spelled out.
+BAD_MULTIPLIERS = pytest.mark.parametrize(
+    "multiplier",
+    [-1, np.inf, -np.inf, np.nan, 10**400, 10**5000, "2", True, None],
+    ids=[
+        "neg",
+        "inf",
+        "neg_inf",
+        "nan",
+        "big_int",
+        "huge_int",
+        "str",
+        "bool",
+        "none",
+    ],
+)
 
 
-@pytest.mark.parametrize("multiplier", BAD_MULTIPLIERS)
+@BAD_MULTIPLIERS
 def test_negative_threshold_multiplier_is_rejected(multiplier):
     with pytest.raises(ValueError, match="threshold_multiplier"):
         replace(PRESETS["opm"], threshold_multiplier=multiplier)
 
 
-@pytest.mark.parametrize("multiplier", BAD_MULTIPLIERS)
+@BAD_MULTIPLIERS
 @pytest.mark.parametrize(
     "entry_point",
     [
@@ -665,6 +680,28 @@ def test_every_entry_point_refuses_a_bad_multiplier(multiplier, entry_point):
     }
     with pytest.raises(ValueError, match="threshold_multiplier"):
         calls[entry_point]()
+
+
+@pytest.mark.parametrize(
+    "multiplier",
+    [0, 2, 1.5, np.float64(1.5), np.int64(2), np.float32(0.5)],
+    ids=["int0", "int2", "float", "np_float64", "np_int64", "np_float32"],
+)
+def test_numeric_multipliers_are_accepted_and_exported_as_plain_numbers(
+    multiplier,
+):
+    spec = replace(PRESETS["opm"], threshold_multiplier=multiplier)
+    assert type(spec.threshold_multiplier) in (int, float)
+    assert spec.threshold_multiplier == float(multiplier)
+    snippet = generate_python_snippet(spec, YEAR)
+    assert f"threshold_multiplier={spec.threshold_multiplier!r}" in snippet
+    assert "np." not in snippet
+    frame, ctx = _threshold_frame(
+        YEAR, fips=[6], nper=[1], kids=[0], adults=[1]
+    )
+    base, _ = compute_thresholds(frame, PRESETS["opm"], ctx)
+    scaled, _ = compute_thresholds(frame, spec, ctx)
+    assert scaled.tolist() == (base * float(multiplier)).tolist()
 
 
 def test_zero_threshold_multiplier_preserves_strict_poverty_boundary():
