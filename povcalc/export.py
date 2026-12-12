@@ -165,11 +165,15 @@ def generate_stata_do(
     if not use_cohab and spec.requires_cohabiting_unit_columns:
         # The engine refuses these specs: Census publishes in-kind values and
         # work, childcare and child support expenses only per SPM unit.
+        remedies = ["pool related subfamilies and all three cohabiting groups"]
+        if not (
+            spec.deduct_work_and_childcare or spec.deduct_child_support_paid
+        ):
+            remedies.append("use transfer_source='reported_dollars_only'")
         raise ValueError(
             "Census in-kind values and work, childcare and child support "
             "expenses exist only for the full cohabiting unit, so povcalc "
-            "cannot compute or export this spec; pool all three groups or "
-            "use transfer_source='reported_dollars_only'."
+            f"cannot compute or export this spec; {' or '.join(remedies)}."
         )
     # Preserve SPM_GEOADJ precision before rounding an uprated guideline.
     person_import_options = "case(upper) clear"
@@ -188,7 +192,7 @@ def generate_stata_do(
         unsupported.append(
             "partial pooling (native Stata uses the related family)"
         )
-    if spec.tax_model != "census_tax_model":
+    if spec.uses_any_tax and spec.tax_model != "census_tax_model":
         unsupported.append(
             f"tax_model='{spec.tax_model}' (native Stata uses Census Tax Model)"
         )
@@ -265,6 +269,14 @@ def generate_stata_do(
         f"* Native Stata replication: {spec.label}",
         f"* Reference year: {reference_year} (CPS ASEC survey year {sy})",
         f"* Prerequisite: unzip asecpub{yy}csv.zip into the working directory.",
+        *(
+            [
+                "*   This zip stores its CSVs in cpspb/asec/prod/data/2019/; "
+                "move them up."
+            ]
+            if yy == "19"
+            else []
+        ),
         "* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT,",
         "*   SPM_POVTHRESHOLD -> SPMTHRESH, SPM_RESOURCES -> SPMTOTRES, PERLIS==1 -> OFFPOV==1.",
     ]
@@ -309,7 +321,8 @@ def generate_stata_do(
             "gen long FFPOS  = PF_SEQ",
             "merge m:1 FH_SEQ FFPOS using `fam_all', assert(match using) keep(match) nogen",
             "merge m:1 FH_SEQ using `fam_primary', keep(master match) nogen",
-            "merge m:1 PH_SEQ using `hh_state', assert(match) nogen",
+            # hhpub also lists households with no person records.
+            "merge m:1 PH_SEQ using `hh_state', assert(match using) keep(match) nogen",
             "",
             "* 4. Related-family reconstruction + diff == 0 assertions",
             "gen double rel_unit_id = PH_SEQ * 100 + cond(FTYPE == 3, PF1_FFPOS, PF_SEQ)",

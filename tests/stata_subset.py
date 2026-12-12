@@ -4,13 +4,23 @@ The do-files ``generate_stata_do`` writes import and merge the public-use
 CSVs, then build every unit, resource and threshold with a small part of
 Stata: ``gen``, ``replace``, ``assert``, ``bysort ...: egen ... = total()``
 and ``bysort ...: gen ... = _N``, with ``cond``, ``floor``, ``round``,
-``min`` and ``max``. Tests start from a frame that
-already holds the merged columns, run those steps, and compare the variables
-the do-file builds with the engine's arrays.
+``min`` and ``max``. Tests start from the loader's merged frame, run the
+steps from section 4 on, and compare the variables the do-file builds with
+the engine's arrays.
 
-Missing values follow Stata where the do-files can meet them: arithmetic on
-a missing value is missing, ``total()`` skips it, and a comparison with a
-missing value treats it as larger than every number.
+The interpreter sees only the columns the do-file imports: the person CSV's
+columns, which the caller passes, plus the family and household columns
+sections 1-3 keep and rename. Missing values follow Stata where the do-files
+can meet them: arithmetic on a missing value is missing, division by zero is
+missing, ``total()`` skips missing values, a missing ``bysort`` key forms its
+own group, and a comparison with a missing value treats it as larger than
+every number. Without ``asdouble``, ``import delimited`` stores decimal
+columns as floats, so the interpreter rounds them to single precision.
+
+Anything outside that part of Stata raises ValueError rather than being
+guessed at: an unknown command, ``gen`` of a variable that exists, storage
+that would truncate, ``!`` that is not ``!(...)``, chained comparisons or
+powers, and ``round()`` of a negative half.
 """
 
 from __future__ import annotations
@@ -21,22 +31,17 @@ import re
 import numpy as np
 import pandas as pd
 
-# The do-files build their units from section 4 on; sections 1-3 import and
-# merge the CSVs into the columns a test frame already has.
 _START = "* 4. Related-family reconstruction"
-# Commands that read files, report results or test for variables the frame
-# has: none of them builds a unit, resource or threshold.
-_SKIP = (
-    "capture ",
-    "if _rc ",
-    "quietly ",
-    "display ",
-    "summarize ",
-    "version ",
-    "clear",
-    "set ",
+# Lines that only print results; they change no variable.
+_OUTPUT = (
+    re.compile(r"^quietly summarize \w+ \[aw=\w+\]( if .+)?$"),
+    re.compile(r'^display ".*$'),
 )
-_INTEGER_TYPES = {"byte", "int", "long"}
+_INTEGER_RANGES = {
+    "byte": (-127, 100),
+    "int": (-32767, 32740),
+    "long": (-2_147_483_647, 2_147_483_620),
+}
 
 _GEN = re.compile(r"^gen (byte|int|long|float|double) (\w+)\s*=\s*(.+)$")
 _REPLACE = re.compile(r"^replace (\w+)\s*=\s*(.+)$")
@@ -47,6 +52,12 @@ _COUNT = re.compile(
 _EGEN = re.compile(
     r"^bysort (\w+): egen (byte|int|long|float|double) (\w+)\s*=\s*total\((.+)\)$"
 )
+_CONFIRM = re.compile(r"^capture confirm variable (\w+)$")
+_IF_RC = re.compile(r"^if _rc (.+)$")
+_KEEP = re.compile(r"^keep ([A-Z0-9_ ]+)$")
+_RENAME_LIST = re.compile(r"^rename \(([\w ]+)\)\s+\(([\w ]+)\)$")
+_RENAME = re.compile(r"^rename (\w+) (\w+)$")
+_GEN_NAME = re.compile(r"^gen (?:byte|int|long|float|double) (\w+)\s*=")
 
 
 def _split_if(text: str) -> tuple[str, str | None]:
@@ -63,15 +74,20 @@ def _split_if(text: str) -> tuple[str, str | None]:
 
 
 def _to_python(expr: str) -> str:
-    expr = re.sub(r"!(?!=)", " not ", expr)
-    expr = expr.replace("&", " and ").replace("^", "**")
+    if re.search(r"!(?![=(])", expr):
+        raise ValueError(f"only !(...) is modeled: {expr}")
+    # Stata's ! binds tighter than any operator, as a function call does.
+    expr = re.sub(r"!(?=\()", "_not", expr)
+    expr = expr.replace("&", " and ").replace("|", " or ").replace("^", "**")
     # A lone "." is Stata's missing value.
     return re.sub(r"(?<![\w.])\.(?![\w.])", "MISSING", expr).strip()
 
 
 def _round(x):
-    # Stata rounds halves away from zero.
-    return np.sign(x) * np.floor(np.abs(x) + 0.5)
+    x = np.asarray(x, dtype=np.float64)
+    if ((x < 0) & (x - np.floor(x) == 0.5)).any():
+        raise ValueError("round() of a negative half is not modeled")
+    return np.floor(x + 0.5)
 
 
 def _stata_min(*args):
@@ -94,12 +110,19 @@ def _cond(test, if_true, if_false):
     return np.where(np.isnan(test) | (test != 0), if_true, if_false)
 
 
+def _not(value):
+    value = np.asarray(value, dtype=np.float64)
+    # !missing is 0, as missing is nonzero.
+    return (value == 0).astype(np.float64)
+
+
 _FUNCS = {
     "cond": _cond,
     "floor": np.floor,
     "round": _round,
     "min": _stata_min,
     "max": _stata_max,
+    "_not": _not,
 }
 
 
@@ -132,15 +155,20 @@ def _eval(node, env):
     if isinstance(node, ast.Name):
         if node.id == "MISSING":
             return np.nan
+        if node.id not in env:
+            raise ValueError(f"variable {node.id} not found")
         return env[node.id]
     if isinstance(node, ast.UnaryOp):
         value = _eval(node.operand, env)
         if isinstance(node.op, ast.USub):
             return -np.asarray(value, dtype=np.float64)
-        if isinstance(node.op, ast.Not):
-            return np.asarray(value, dtype=np.float64) == 0
         raise ValueError(f"unsupported unary {node.op}")
     if isinstance(node, ast.BinOp):
+        if isinstance(node.op, ast.Pow) and any(
+            isinstance(side, ast.BinOp) and isinstance(side.op, ast.Pow)
+            for side in (node.left, node.right)
+        ):
+            raise ValueError("chained powers are not modeled")
         left = np.asarray(_eval(node.left, env), dtype=np.float64)
         right = np.asarray(_eval(node.right, env), dtype=np.float64)
         if isinstance(node.op, ast.Add):
@@ -150,25 +178,29 @@ def _eval(node, env):
         if isinstance(node.op, ast.Mult):
             return left * right
         if isinstance(node.op, ast.Div):
-            return left / right
+            with np.errstate(divide="ignore", invalid="ignore"):
+                return np.where(right == 0, np.nan, left / right)
         if isinstance(node.op, ast.Pow):
+            if np.isnan(left).any() or np.isnan(right).any():
+                raise ValueError("powers of missing values are not modeled")
             return left**right
         raise ValueError(f"unsupported operator {node.op}")
-    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+    if isinstance(node, ast.BoolOp):
         values = [
             np.asarray(_eval(v, env), dtype=np.float64) != 0
             for v in node.values
         ]
-        return np.logical_and.reduce(values)
+        if isinstance(node.op, ast.And):
+            return np.logical_and.reduce(values)
+        return np.logical_or.reduce(values)
     if isinstance(node, ast.Compare):
-        result = None
-        left = _eval(node.left, env)
-        for op, comparator in zip(node.ops, node.comparators):
-            right = _eval(comparator, env)
-            step = _compare(op, left, right)
-            result = step if result is None else result & step
-            left = right
-        return result
+        if len(node.ops) != 1:
+            raise ValueError("chained comparisons are not modeled")
+        return _compare(
+            node.ops[0],
+            _eval(node.left, env),
+            _eval(node.comparators[0], env),
+        )
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
         return _FUNCS[node.func.id](*[_eval(a, env) for a in node.args])
     raise ValueError(f"unsupported expression {ast.dump(node)}")
@@ -180,63 +212,119 @@ def _value(expr: str, env, n: int) -> np.ndarray:
     return np.broadcast_to(out, (n,)).copy()
 
 
-def _store(value: np.ndarray, kind: str) -> np.ndarray:
-    if kind in _INTEGER_TYPES:
-        return np.where(np.isnan(value), np.nan, np.trunc(value))
+def _store(value: np.ndarray, kind: str, name: str) -> np.ndarray:
+    if kind == "float":
+        return value.astype(np.float32).astype(np.float64)
+    if kind in _INTEGER_RANGES:
+        lo, hi = _INTEGER_RANGES[kind]
+        present = value[~np.isnan(value)]
+        if (present != np.trunc(present)).any():
+            raise ValueError(f"{kind} {name} would get a non-integer value")
+        if ((present < lo) | (present > hi)).any():
+            raise ValueError(f"{kind} {name} would get a value out of range")
     return value
+
+
+def _logical_lines(text: str) -> list[str]:
+    joined = re.sub(r"\s*///\s*\n\s*", " ", text)
+    return [
+        line.strip()
+        for line in joined.splitlines()
+        if line.strip() and not line.lstrip().startswith("*")
+    ]
+
+
+def imported_columns(do_file: str, person_columns) -> set[str]:
+    """The variables sections 1-3 leave in memory: the person CSV's columns
+    and the family and household columns the do-file keeps or builds."""
+    available = set(person_columns)
+    for line in _logical_lines(do_file.split(_START, 1)[0]):
+        if m := _KEEP.match(line):
+            available.update(m.group(1).split())
+        elif m := _RENAME_LIST.match(line):
+            available.update(m.group(2).split())
+        elif m := _RENAME.match(line):
+            available.add(m.group(2))
+        elif m := _GEN_NAME.match(line):
+            available.add(m.group(1))
+    return available
 
 
 def data_steps(do_file: str) -> list[str]:
     """The do-file's commands from section 4 on, with continuations joined."""
-    body = do_file.split(_START, 1)[1].split("\n", 1)[1]
-    joined = re.sub(r"\s*///\s*\n\s*", " ", body)
-    return [
-        line.strip()
-        for line in joined.splitlines()
-        if line.strip()
-        and not line.lstrip().startswith("*")
-        and not line.strip().startswith(_SKIP)
-    ]
+    return _logical_lines(do_file.split(_START, 1)[1].split("\n", 1)[1])
 
 
-def run_data_steps(do_file: str, frame: pd.DataFrame) -> pd.DataFrame:
+def run_data_steps(
+    do_file: str, frame: pd.DataFrame, person_columns
+) -> pd.DataFrame:
     """Run the do-file's data steps on ``frame``; return the frame they build.
 
-    Raises AssertionError when one of the do-file's own ``assert`` lines
-    fails, and ValueError for a command outside the supported part of Stata.
+    ``person_columns`` names the columns of the person CSV the frame came
+    from. Raises AssertionError when one of the do-file's own ``assert``
+    lines fails, and ValueError for anything outside the modeled part of
+    Stata.
     """
     df = frame.copy()
     n = len(df)
-    env = {
-        c: df[c].to_numpy(dtype=np.float64)
-        for c in df.columns
-        if _numeric(df[c])
-    }
+    available = imported_columns(do_file, person_columns)
+    as_double = "asdouble" in do_file
+    env = {}
+    for c in df.columns:
+        if c not in available or not _numeric(df[c]):
+            continue
+        values = df[c].to_numpy(dtype=np.float64)
+        present = values[~np.isnan(values)]
+        if not as_double and (present != np.trunc(present)).any():
+            values = values.astype(np.float32).astype(np.float64)
+        env[c] = values
+    rc = None
     for line in data_steps(do_file):
+        if m := _CONFIRM.match(line):
+            rc = 0 if m.group(1) in env else 111
+            continue
+        if m := _IF_RC.match(line):
+            if rc is None:
+                raise ValueError(f"if _rc without capture: {line}")
+            line, rc = (m.group(1) if rc else None), None
+            if line is None:
+                continue
+        if any(p.match(line) for p in _OUTPUT):
+            continue
         if m := _COUNT.match(line):
             group, kind, name = m.groups()
-            sizes = pd.Series(env[group]).groupby(env[group]).transform("size")
-            env[name] = _store(sizes.to_numpy(dtype=np.float64), kind)
+            _check_new(name, env)
+            sizes = (
+                pd.Series(env[group])
+                .groupby(env[group], dropna=False)
+                .transform("size")
+            )
+            env[name] = _store(sizes.to_numpy(dtype=np.float64), kind, name)
         elif m := _EGEN.match(line):
             group, kind, name, expr = m.groups()
+            _check_new(name, env)
             values = pd.Series(_value(expr, env, n))
             env[name] = _store(
-                values.groupby(env[group])
-                .transform(lambda s: s.sum(min_count=0))
+                # sum() skips missing values and gives 0 for an all-missing
+                # group, as Stata's total() does.
+                values.groupby(env[group], dropna=False)
+                .transform("sum")
                 .to_numpy(),
                 kind,
+                name,
             )
         elif m := _GEN.match(line):
-            # A test frame may already hold a variable the do-file builds
-            # from the CSVs; the do-file's own version replaces it.
             kind, name, rest = m.groups()
+            _check_new(name, env)
             expr, cond = _split_if(rest)
             value = _value(expr, env, n)
             if cond is not None:
                 value = np.where(_value(cond, env, n) != 0, value, np.nan)
-            env[name] = _store(value, kind)
+            env[name] = _store(value, kind, name)
         elif m := _REPLACE.match(line):
             name, rest = m.groups()
+            if name not in env:
+                raise ValueError(f"replace of undefined {name}: {line}")
             expr, cond = _split_if(rest)
             value = _value(expr, env, n)
             keep = (
@@ -258,6 +346,11 @@ def run_data_steps(do_file: str, frame: pd.DataFrame) -> pd.DataFrame:
         else:
             raise ValueError(f"unsupported Stata command: {line}")
     return pd.DataFrame(env, index=df.index)
+
+
+def _check_new(name: str, env) -> None:
+    if name in env:
+        raise ValueError(f"gen of existing variable {name} (Stata r(110))")
 
 
 def _numeric(series: pd.Series) -> bool:

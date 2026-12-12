@@ -837,6 +837,43 @@ test("native Stata stays silent only for the published measure when two settings
   }
 });
 
+test("related families ignore yes/no in-kind benefits under reported dollars", () => {
+  // Reported dollars cover only SNAP and LIHEAP, and related families never
+  // count the Census values of the other benefits, so turning one on changes
+  // no unit.
+  const base = {
+    ...defaultSpecForPreset("opm", REF),
+    transfer_source: "reported_dollars_only",
+  };
+  const template = defaultSpecForPreset("opm", REF);
+  for (const year of BUNDLE_YEARS) {
+    const bundle = JSON.parse(
+      gunzipSync(
+        readFileSync(
+          new URL(`../../public/data/units_${year}.json.gz`, import.meta.url),
+        ),
+      ),
+    );
+    const evaluate = (spec) =>
+      evaluateBundle(bundle, REF, spec, { includeUnitResults: true });
+    const expected = evaluate(template);
+    for (const field of [
+      "include_housing_subsidies",
+      "include_school_lunch",
+      "include_wic",
+      "include_broadband_subsidies",
+    ]) {
+      const spec = { ...base, [field]: true };
+      assert.ok(unitsMatch(evaluate(spec), expected), `${year} ${field}`);
+      assert.doesNotMatch(
+        generateStataSnippetFromSpec(spec, null, year, REF),
+        NATIVE_WARNING,
+        `${year} ${field}`,
+      );
+    }
+  }
+});
+
 test("reported dollars without SNAP or LIHEAP drop in-kind values only on SPM units", () => {
   const changes = {
     transfer_source: "reported_dollars_only",

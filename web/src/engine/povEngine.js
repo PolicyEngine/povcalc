@@ -1522,7 +1522,7 @@ end`;
   }
   return `${header}
 * Prerequisite: unzip asecpub${yy}csv.zip into your working directory.
-* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT, SPM_POVTHRESHOLD -> SPMTHRESH
+${yy === "19" ? "*   This zip stores its CSVs in cpspb/asec/prod/data/2019/; move them up.\n" : ""}* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT, SPM_POVTHRESHOLD -> SPMTHRESH
 ${warnBlock}version 16.0
 clear all
 import delimited using "pppub${yy}.csv", case(upper) clear

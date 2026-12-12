@@ -9,6 +9,7 @@ import json
 import re
 import shutil
 import subprocess
+import zipfile
 from dataclasses import asdict, fields, replace
 from pathlib import Path
 
@@ -53,8 +54,8 @@ from povcalc import (
 )
 from povcalc.asec import (
     PERSON_INCOME_COLUMNS,
-    allocate_reported_dollars,
     default_asec_zip_path,
+    find_zip_member,
 )
 from povcalc.engine import (
     PE_TAX_OVERLAY_YEARS,
@@ -100,6 +101,7 @@ def _make_person(
     phip: int = 0,
     pmed: int = 0,
     potc: int = 0,
+    pemcprem: int = 0,
     wcohabit: int = 0,
     wfoster: int = 0,
     wui_lt15: int = 0,
@@ -154,6 +156,7 @@ def _make_person(
         "PHIP_VAL": phip,
         "PMED_VAL": pmed,
         "POTC_VAL": potc,
+        "PEMCPREM": pemcprem,
         "SPM_ID": spm_id,
         "SPM_HEAD": spm_head,
         "SPM_HAGE": spm_hage,
@@ -186,7 +189,41 @@ def _make_person(
     }
 
 
+def _add_spm_aggregates(persons: pd.DataFrame) -> None:
+    """Fill each SPM unit's Census totals from its members, in place."""
+    for _, grp in persons.groupby("SPM_ID"):
+        idx = grp.index
+        totval = int(grp["PTOTVAL"].sum())
+        fedtax = int(grp["FEDTAX_AC"].sum())
+        fedtax_bc = int(grp["FEDTAX_BC"].sum())
+        sttax = int(grp["STATETAX_A"].sum())
+        fica = int(grp["FICA"].sum())
+        inkind = int(
+            grp["SPM_SNAPSUB"].iloc[0] + grp["SPM_CAPHOUSESUB"].iloc[0]
+        )
+        exp = int(grp["SPM_CAPWKCCXPNS"].iloc[0] + grp["SPM_MEDXPNS"].iloc[0])
+        res = totval + inkind - fedtax - sttax - fica - exp
+        thresh = int(grp["SPM_POVTHRESHOLD"].iloc[0])
+        persons.loc[idx, "SPM_TOTVAL"] = totval
+        persons.loc[idx, "SPM_FEDTAX"] = fedtax
+        persons.loc[idx, "SPM_FEDTAXBC"] = fedtax_bc
+        persons.loc[idx, "SPM_STTAX"] = sttax
+        persons.loc[idx, "SPM_FICA"] = fica
+        persons.loc[idx, "SPM_RESOURCES"] = res
+        persons.loc[idx, "SPM_POOR"] = int(res < thresh)
+        persons.loc[idx, "SPM_EITC"] = max(fedtax_bc - fedtax, 0)
+
+
 def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
+    return assemble_asec_microdata(
+        *_synthetic_tables(reference_year), reference_year
+    )
+
+
+def _synthetic_tables(
+    reference_year: int = 2025,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Person, family and household tables shaped like the public-use CSVs."""
     mat = load_opm_threshold_matrices()[reference_year]
     rows = [
         _make_person(
@@ -340,27 +377,7 @@ def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
         ),
     ]
     persons = pd.DataFrame(rows)
-    for _, grp in persons.groupby("SPM_ID"):
-        idx = grp.index
-        totval = int(grp["PTOTVAL"].sum())
-        fedtax = int(grp["FEDTAX_AC"].sum())
-        fedtax_bc = int(grp["FEDTAX_BC"].sum())
-        sttax = int(grp["STATETAX_A"].sum())
-        fica = int(grp["FICA"].sum())
-        inkind = int(
-            grp["SPM_SNAPSUB"].iloc[0] + grp["SPM_CAPHOUSESUB"].iloc[0]
-        )
-        exp = int(grp["SPM_CAPWKCCXPNS"].iloc[0] + grp["SPM_MEDXPNS"].iloc[0])
-        res = totval + inkind - fedtax - sttax - fica - exp
-        thresh = int(grp["SPM_POVTHRESHOLD"].iloc[0])
-        persons.loc[idx, "SPM_TOTVAL"] = totval
-        persons.loc[idx, "SPM_FEDTAX"] = fedtax
-        persons.loc[idx, "SPM_FEDTAXBC"] = fedtax_bc
-        persons.loc[idx, "SPM_STTAX"] = sttax
-        persons.loc[idx, "SPM_FICA"] = fica
-        persons.loc[idx, "SPM_RESOURCES"] = res
-        persons.loc[idx, "SPM_POOR"] = int(res < thresh)
-        persons.loc[idx, "SPM_EITC"] = max(fedtax_bc - fedtax, 0)
+    _add_spm_aggregates(persons)
 
     families = pd.DataFrame(
         [
@@ -423,9 +440,7 @@ def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
             {"H_SEQ": 3, "GESTFIPS": 15},
         ]
     )
-    return assemble_asec_microdata(
-        persons, families, households, reference_year
-    )
+    return persons, families, households
 
 
 def test_spec_schema_is_measure_agnostic_and_excludes_relative_poverty():
@@ -1175,24 +1190,341 @@ def test_exports_and_web_bundle():
     )
 
 
-def _reported_dollar_frame() -> pd.DataFrame:
-    """The synthetic frame with household-reported SNAP and LIHEAP dollars.
+def _varied_tables(
+    reference_year: int = 2025,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """The synthetic tables plus households that reach every branch of the
+    native do-files, with household-reported SNAP and LIHEAP dollars.
 
-    Household 2 holds two related families of one person each, so its $5 of
-    SNAP and $7 of LIHEAP split into halves that round differently half up
-    and half to even.
+    - Household 2's $5 of SNAP splits into $2.50 for each one-person related
+      family; half up gives $3, half to even $2. Its $7 of LIHEAP gives $3.50,
+      $4 either way.
+    - Household 4 holds two roommates, one SPM unit and one family each, so
+      its $5 of SNAP and $1 of LIHEAP split into halves on both branches.
+    - Household 5's SPM units and families hold 1 and 2 of its 3 people, so
+      $10 of SNAP splits into $3.33 and $6.67.
+    - Household 6 splits 7 + 3, where $45 x (7/10) is 31.499...: the engine's
+      order of operations rounds it to $31 and 45 x 7 / 10 to $32. Its 3-person
+      unit has a head of 66, whom the elderly cutoffs skip.
+    - Household 7 is one SPM unit of three families: a householder, a
+      cohabiting partner of 66 with Social Security and taxes, and an
+      unrelated child of 12 outside the poverty universe with survivor
+      benefits.
+    - Household 8 is a 10-person family, past the 9-person cutoff cell.
+    - Household 9 has no person records, as thousands of hhpub records don't.
+    - Several SPM thresholds are odd, so rounding after a multiplier differs
+      from rounding before it.
     """
-    df = _synthetic_asec(2025)
-    df.loc[df["PH_SEQ"] == 2, "HFDVAL"] = 5
-    df.loc[df["PH_SEQ"] == 2, "HENGVAL"] = 7
-    df.loc[df["PH_SEQ"] == 1, "HFDVAL"] = 10
-    allocate_reported_dollars(df)
-    return df
+    mat = load_opm_threshold_matrices()[reference_year]
+    persons, families, households = _synthetic_tables(reference_year)
+    households["HFDVAL"] = households["H_SEQ"].map({1: 10, 2: 5}).fillna(0)
+    households["HENGVAL"] = households["H_SEQ"].map({2: 7}).fillna(0)
+    rows, fams, hhs = [], [], []
+
+    def household(ph_seq, fam_specs, units, *, snap=0, liheap=0, state=6):
+        """fam_specs: (FTYPE, members); a member is a dict with age, famrel,
+        unit and optional incomes and taxes. units: SPM unit -> threshold."""
+        p_seq = 0
+        members = [m for _, ms in fam_specs for m in ms]
+        for pf_seq, (ftype, fam_members) in enumerate(fam_specs, start=1):
+            raw = sum(sum(m.get("incomes", {}).values()) for m in fam_members)
+            size = len(fam_members)
+            kids = sum(m["age"] < 18 for m in fam_members)
+            head_age = fam_members[0]["age"]
+            in_universe = not (ftype == 5 and head_age < 15)
+            cell = (
+                min(size, 9),
+                min(kids, min(size, 9) - 1, 8),
+                size <= 2 and head_age >= 65,
+            )
+            cutoff = mat[cell] if in_universe else 0
+            fams.append(
+                {
+                    "FH_SEQ": ph_seq,
+                    "FFPOS": pf_seq,
+                    "FTYPE": ftype,
+                    "FTOTVAL": raw,
+                    "FPOVCUT": cutoff,
+                    "FPERSONS": size,
+                    "FRELU18": kids,
+                    "FAMLIS": (1 if raw < cutoff else 2) if in_universe else 0,
+                }
+            )
+            for m in fam_members:
+                p_seq += 1
+                unit = [x for x in members if x["unit"] == m["unit"]]
+                unit_kids = sum(x["age"] < 18 for x in unit)
+                unit_moop = sum(
+                    x.get("pmed", 0) + x.get("pemcprem", 0) for x in unit
+                )
+                head = next(x for x in unit if x.get("spm_head"))
+                rows.append(
+                    _make_person(
+                        ph_seq=ph_seq,
+                        pf_seq=pf_seq,
+                        p_seq=p_seq,
+                        age=m["age"],
+                        famrel=m["famrel"],
+                        spm_id=m["unit"],
+                        spm_head=int(bool(m.get("spm_head"))),
+                        spm_hage=head["age"],
+                        spm_numper=len(unit),
+                        spm_numkids=unit_kids,
+                        spm_numadults=len(unit) - unit_kids,
+                        pov_univ=int(in_universe or m["age"] >= 15),
+                        perlis=(
+                            (1 if raw < cutoff else 2) if in_universe else 0
+                        ),
+                        mcare=1 if m["age"] >= 65 else 2,
+                        wcohabit=int(bool(m.get("cohabit"))),
+                        wui_lt15=int(bool(m.get("unrelated_child"))),
+                        incomes=m.get("incomes"),
+                        fedtax_ac=m.get("fedtax", 0),
+                        fedtax_bc=m.get("fedtax_bc", m.get("fedtax", 0)),
+                        statetax_a=m.get("statetax", 0),
+                        fica=m.get("fica", 0),
+                        pmed=m.get("pmed", 0),
+                        pemcprem=m.get("pemcprem", 0),
+                        spm_moop=unit_moop,
+                        spm_thresh=units[m["unit"]],
+                    )
+                )
+        hhs.append(
+            {
+                "H_SEQ": ph_seq,
+                "GESTFIPS": state,
+                "HFDVAL": snap,
+                "HENGVAL": liheap,
+            }
+        )
+
+    def kid(age, unit, famrel=3):
+        return {"age": age, "famrel": famrel, "unit": unit}
+
+    household(
+        4,
+        [
+            (
+                2,
+                [
+                    {
+                        "age": 30,
+                        "famrel": 0,
+                        "unit": 4001,
+                        "spm_head": True,
+                        "incomes": {"WSAL_VAL": 30000},
+                        "fedtax": 1500,
+                        "fica": 2295,
+                    }
+                ],
+            ),
+            (
+                5,
+                [
+                    {
+                        "age": 28,
+                        "famrel": 0,
+                        "unit": 4002,
+                        "spm_head": True,
+                        "incomes": {"WSAL_VAL": 9000},
+                        "fica": 689,
+                    }
+                ],
+            ),
+        ],
+        {4001: 21001, 4002: 20999},
+        snap=5,
+        liheap=1,
+    )
+    household(
+        5,
+        [
+            (
+                2,
+                [
+                    {
+                        "age": 50,
+                        "famrel": 0,
+                        "unit": 5001,
+                        "spm_head": True,
+                        "incomes": {"WSAL_VAL": 40000},
+                        "fedtax": 3000,
+                        "statetax": 900,
+                        "fica": 3060,
+                    }
+                ],
+            ),
+            (
+                4,
+                [
+                    {
+                        "age": 30,
+                        "famrel": 1,
+                        "unit": 5002,
+                        "spm_head": True,
+                        "incomes": {"WSAL_VAL": 12000},
+                        "fedtax": -2000,
+                        "fedtax_bc": 0,
+                        "fica": 918,
+                    },
+                    kid(4, 5002),
+                ],
+            ),
+        ],
+        {5001: 22000, 5002: 25001},
+        snap=10,
+        liheap=5,
+    )
+    household(
+        6,
+        [
+            (
+                1,
+                [
+                    {
+                        "age": 41,
+                        "famrel": 1,
+                        "unit": 6001,
+                        "spm_head": True,
+                        "incomes": {"WSAL_VAL": 52000},
+                        "fedtax": 1200,
+                        "fica": 3978,
+                    },
+                    {
+                        "age": 39,
+                        "famrel": 2,
+                        "unit": 6001,
+                        "incomes": {"WSAL_VAL": 18000},
+                        "fica": 1377,
+                    },
+                    *[kid(a, 6001) for a in (16, 13, 11, 8, 3)],
+                ],
+            ),
+            (
+                4,
+                [
+                    {
+                        "age": 66,
+                        "famrel": 1,
+                        "unit": 6002,
+                        "spm_head": True,
+                        "incomes": {"SS_VAL": 21000},
+                        "pemcprem": 2220,
+                        "pmed": 650,
+                    },
+                    kid(9, 6002),
+                    kid(6, 6002),
+                ],
+            ),
+        ],
+        {6001: 48001, 6002: 30001},
+        snap=45,
+        liheap=3,
+        state=36,
+    )
+    household(
+        7,
+        [
+            (
+                2,
+                [
+                    {
+                        "age": 45,
+                        "famrel": 0,
+                        "unit": 7001,
+                        "spm_head": True,
+                        "incomes": {"WSAL_VAL": 25000},
+                        "fedtax": 1000,
+                        "statetax": 300,
+                        "fica": 1913,
+                    }
+                ],
+            ),
+            (
+                5,
+                [
+                    {
+                        "age": 66,
+                        "famrel": 0,
+                        "unit": 7001,
+                        "cohabit": True,
+                        "incomes": {"SS_VAL": 15000, "WSAL_VAL": 10000},
+                        "fedtax": 500,
+                        "fedtax_bc": 800,
+                        "fica": 765,
+                        "pemcprem": 2220,
+                        "pmed": 1400,
+                    }
+                ],
+            ),
+            (
+                5,
+                [
+                    {
+                        "age": 12,
+                        "famrel": 0,
+                        "unit": 7001,
+                        "unrelated_child": True,
+                        "incomes": {"SS_VAL": 3000},
+                    }
+                ],
+            ),
+        ],
+        {7001: 33001},
+        snap=6,
+        liheap=2,
+    )
+    household(
+        8,
+        [
+            (
+                1,
+                [
+                    {
+                        "age": 44,
+                        "famrel": 1,
+                        "unit": 8001,
+                        "spm_head": True,
+                        "incomes": {"WSAL_VAL": 61000},
+                        "fedtax": -1500,
+                        "fedtax_bc": 2500,
+                        "statetax": 1100,
+                        "fica": 4667,
+                    },
+                    {"age": 42, "famrel": 2, "unit": 8001},
+                    *[kid(a, 8001) for a in (17, 15, 14, 12, 10, 7, 5, 1)],
+                ],
+            ),
+        ],
+        {8001: 61001},
+        snap=1200,
+        liheap=400,
+        state=48,
+    )
+    hhs.append({"H_SEQ": 9, "GESTFIPS": 6, "HFDVAL": 0, "HENGVAL": 0})
+    extra = pd.DataFrame(rows)
+    _add_spm_aggregates(extra)
+    persons = pd.concat([persons, extra], ignore_index=True)
+    families = pd.concat([families, pd.DataFrame(fams)], ignore_index=True)
+    households = pd.concat([households, pd.DataFrame(hhs)], ignore_index=True)
+    return persons, families, households
 
 
-def _assert_do_file_reproduces_engine(native, spec, df, label):
+def _do_file_frames(reference_year: int = 2025):
+    """(label, frame, person CSV columns) for the do-file tests."""
+    out = []
+    for label, tables in (
+        ("synthetic", _synthetic_tables(reference_year)),
+        ("varied", _varied_tables(reference_year)),
+    ):
+        frame = assemble_asec_microdata(*tables, reference_year)
+        out.append((label, frame, set(tables[0].columns)))
+    return out
+
+
+def _assert_do_file_reproduces_engine(native, spec, df, person_columns, label):
     """Run the do-file's data steps on ``df`` and compare with the engine."""
-    built = run_data_steps(native, df)
+    built = run_data_steps(native, df, person_columns)
     universe = (
         (df["POV_UNIV"] == 1).to_numpy()
         if spec.exclude_unrelated_children_under_15
@@ -1243,21 +1575,42 @@ _NATIVE_WARNING_PRESETS = {
 }
 
 
-@pytest.mark.parametrize("preset", PRESETS)
-def test_native_stata_preset_reproduces_engine_or_warns(preset):
-    spec = PRESETS[preset]
-    native = generate_stata_do(spec, 2025, mode="native")
-    if preset in _NATIVE_WARNING_PRESETS:
-        assert "* WARNING:" in native
-        assert f"*   - {_NATIVE_WARNING_PRESETS[preset]}" in native
-        return
-    assert "* WARNING:" not in native
-    for frame in (_synthetic_asec(2025), _reported_dollar_frame()):
-        _assert_do_file_reproduces_engine(native, spec, frame, preset)
+@pytest.mark.parametrize("year", REFERENCE_YEARS)
+def test_native_stata_presets_reproduce_engine_or_warn(year):
+    frames = _do_file_frames(year)
+    for preset, spec in PRESETS.items():
+        native = generate_stata_do(spec, year, mode="native")
+        # An anchored preset in its own base year is the published measure.
+        if preset in _NATIVE_WARNING_PRESETS and spec.anchor_year != year:
+            assert "* WARNING:" in native, preset
+            assert f"*   - {_NATIVE_WARNING_PRESETS[preset]}" in native
+            continue
+        assert "* WARNING:" not in native, preset
+        for label, frame, person_columns in frames:
+            _assert_do_file_reproduces_engine(
+                native, spec, frame, person_columns, f"{year} {preset} {label}"
+            )
+
+
+def test_varied_frame_reaches_the_rounding_cases():
+    df = _do_file_frames(2025)[1][1]
+
+    def shares(ph_seq, column):
+        return sorted(set(df.loc[df["PH_SEQ"] == ph_seq, column]))
+
+    # Halves round to even on both branches: $5 / 2 -> $2 and $1 / 2 -> $0.
+    for prefix in ("spm", "opm"):
+        assert shares(4, f"{prefix}_reported_snap") == [2]
+        assert shares(4, f"{prefix}_reported_liheap") == [0]
+        # Thirds round to the nearer dollar: $10 -> $3 and $7.
+        assert shares(5, f"{prefix}_reported_snap") == [3, 7]
+        # $45 x (7/10) is just under $31.50.
+        assert shares(6, f"{prefix}_reported_snap") == [14, 31]
+    assert shares(2, "opm_reported_snap") == [2]
 
 
 @pytest.mark.parametrize(
-    "preset", ["opm", "fpl_100pct", "spm_reported_transfers"]
+    "preset", ["opm", "fpl_100pct", "spm_reported_transfers", "spm"]
 )
 def test_native_stata_reported_dollars_round_like_the_engine(preset):
     spec = PovertyMeasure.from_preset(
@@ -1266,14 +1619,12 @@ def test_native_stata_reported_dollars_round_like_the_engine(preset):
         include_snap=True,
         include_liheap=True,
     )
-    df = _reported_dollar_frame()
-    # Household 2's $5 of SNAP gives its one-person family $2.50, which the
-    # engine rounds to $2 and Stata's round() to $3.
-    in_universe = (df["PH_SEQ"] == 2) & (df["POV_UNIV"] == 1)
-    assert (df.loc[in_universe, "opm_reported_snap"] == 2).all()
     native = generate_stata_do(spec, 2025, mode="native")
     assert "* WARNING:" not in native
-    _assert_do_file_reproduces_engine(native, spec, df, preset)
+    for label, frame, person_columns in _do_file_frames(2025):
+        _assert_do_file_reproduces_engine(
+            native, spec, frame, person_columns, f"{preset} {label}"
+        )
 
 
 _SETTING_OPTIONS = {
@@ -1331,26 +1682,87 @@ def _single_setting_changes(spec):
 
 
 def test_native_stata_reproduces_engine_or_warns_for_single_changes():
-    """Every preset with one setting changed: a do-file without a warning
-    builds the engine's universe, resources, thresholds and poverty flags.
-    The engine accepts every such spec; it raises for specs that need an
-    overlay the frame lacks, and those do-files warn."""
-    frames = (_synthetic_asec(2025), _reported_dollar_frame())
+    """Every preset with one setting changed. The export refuses exactly the
+    specs the engine refuses for want of cohabiting-unit columns, and a
+    do-file without a warning builds the engine's universe, resources,
+    thresholds and poverty flags. Do-files that warn are not compared: some
+    need an overlay the frame lacks."""
+    checked = 0
+    for year in (2021, 2025):
+        frames = _do_file_frames(year)
+        for preset, base in PRESETS.items():
+            for field, option, spec in _single_setting_changes(base):
+                label = f"{year} {preset} {field}={option!r}"
+                try:
+                    native = generate_stata_do(spec, year, mode="native")
+                except ValueError as refusal:
+                    assert "full cohabiting unit" in str(refusal), label
+                    with pytest.raises(ValueError, match="cohabiting"):
+                        compute_resources(frames[0][1], spec)
+                    continue
+                if "* WARNING:" in native:
+                    continue
+                for frame_label, frame, person_columns in frames:
+                    _assert_do_file_reproduces_engine(
+                        native,
+                        spec,
+                        frame,
+                        person_columns,
+                        f"{label} {frame_label}",
+                    )
+                    checked += 1
+    # Hundreds of warning-free do-files, so the sweep is not vacuous.
+    assert checked > 1000
+
+
+def test_native_stata_merges_keep_households_without_people():
+    """hhpub and ffpub list households and families with no person records
+    (26,288 households in hhpub19), so a merge that asserts every record
+    matches would stop the do-file in Stata."""
+    for year in REFERENCE_YEARS:
+        for spec in PRESETS.values():
+            native = generate_stata_do(spec, year, mode="native")
+            merges = [
+                ln for ln in native.splitlines() if ln.startswith("merge ")
+            ]
+            assert len(merges) == 3
+            for line in merges:
+                kept = re.search(r"keep\(([^)]*)\)", line)
+                asserted = re.search(r"assert\(([^)]*)\)", line)
+                assert kept is not None and "using" not in kept.group(1), line
+                if asserted is not None:
+                    assert "using" in asserted.group(1).split(), line
+
+
+@pytest.mark.skipif(
+    not default_asec_zip_path(2025).exists(),
+    reason="ASEC 2026 zip not cached locally",
+)
+def test_native_stata_reproduces_engine_on_real_asec_if_cached():
+    """The warning-free do-files of every preset with at most one setting
+    changed reproduce the engine on the real RY2025 file."""
+    zp = default_asec_zip_path(2025)
+    df = load_asec_microdata(2025, zip_path=zp)
+    with zipfile.ZipFile(zp) as archive:
+        with archive.open(find_zip_member(archive, "pppub26.csv")) as handle:
+            person_columns = set(pd.read_csv(handle, nrows=0).columns)
     checked = 0
     for preset, base in PRESETS.items():
-        for field, option, spec in _single_setting_changes(base):
-            label = f"{preset} {field}={option!r}"
+        specs = [(preset, base)] + [
+            (f"{preset} {field}={option!r}", spec)
+            for field, option, spec in _single_setting_changes(base)
+        ]
+        for label, spec in specs:
             try:
                 native = generate_stata_do(spec, 2025, mode="native")
             except ValueError:
                 continue
-            if "* WARNING:" in native:
-                continue
-            for frame in frames:
-                _assert_do_file_reproduces_engine(native, spec, frame, label)
+            if "* WARNING:" not in native:
+                _assert_do_file_reproduces_engine(
+                    native, spec, df, person_columns, label
+                )
                 checked += 1
-    # Hundreds of warning-free do-files, so the sweep is not vacuous.
-    assert checked > 500
+    assert checked > 400
 
 
 _BROWSER_NATIVE_SNIPPETS = """
@@ -1361,33 +1773,63 @@ import {
 } from "./web/src/engine/povEngine.js";
 import { VARIANT_PRESETS } from "./web/src/lib/variantPresets.js";
 const ref = JSON.parse(readFileSync("web/public/data/reference.json", "utf8"));
+const OPTIONS = [
+  ["tax_model", "taxsim"],
+  ["tax_model", "policyengine"],
+  ["transfer_source", "reported_dollars_only"],
+  ["transfer_source", "policyengine"],
+  ["inflation_index", "pce"],
+  ["inflation_index", "c_cpi_u"],
+  ["equivalence_scale", "three_parameter"],
+  ["equivalence_scale", "nas_two_parameter"],
+  ["equivalence_scale", "linear_per_person"],
+  ["equivalence_scale", "orshansky_48cell"],
+  ["threshold_structure", "component_basket"],
+  ["threshold_structure", "orshansky_food_multiplier"],
+  ["threshold_structure", "administrative_guideline"],
+  ["geographic_adjustment", "none"],
+  ["geographic_adjustment", "acs_rent_index"],
+  ["geographic_adjustment", "alaska_hawaii"],
+  ["threshold_multiplier", 0.5],
+  ["anchor_year", 2025],
+  ["anchor_year", 2021],
+  ["nas_child_weight", 0.5],
+];
+// Settings the page's template ignores together.
+const ABSORBED = {
+  transfer_source: "reported_dollars_only",
+  include_housing_subsidies: true,
+  include_school_lunch: true,
+  include_wic: true,
+  include_broadband_subsidies: true,
+  tax_model: "taxsim",
+  anchor_year: 2025,
+  inflation_index: "pce",
+  nas_child_weight: 0.5,
+};
 const specs = [];
-for (const preset of ["spm", "opm"]) {
+for (const preset of ["spm", "opm", "fpl", "hipm"]) {
   const base = defaultSpecForPreset(preset, ref);
-  specs.push([preset, base]);
+  const changed = [[preset, base], [`${preset} absorbed`, { ...base, ...ABSORBED }]];
   for (const [field, value] of Object.entries(base)) {
     if (typeof value === "boolean") {
-      specs.push([`${preset} ${field}=${!value}`, { ...base, [field]: !value }]);
+      changed.push([`${preset} ${field}=${!value}`, { ...base, [field]: !value }]);
     }
   }
-  for (const [field, value] of [
-    ["threshold_multiplier", 0.5],
-    ["anchor_year", 2025],
-    ["anchor_year", 2021],
-    ["equivalence_scale", "nas_two_parameter"],
-    ["geographic_adjustment", "none"],
-    ["threshold_structure", "administrative_guideline"],
-  ]) {
-    specs.push([`${preset} ${field}=${value}`, { ...base, [field]: value }]);
+  for (const [field, value] of OPTIONS) {
+    changed.push([`${preset} ${field}=${value}`, { ...base, [field]: value }]);
+  }
+  for (const [name, spec] of changed) {
+    specs.push([name, spec, null], [`${name} (${preset} active)`, spec, preset]);
   }
 }
 for (const [name, variant] of Object.entries(VARIANT_PRESETS)) {
-  specs.push([name, variant.apply(ref)]);
+  specs.push([name, variant.apply(ref), null]);
 }
 const out = [];
-for (const [name, spec] of specs) {
+for (const [name, spec, active] of specs) {
   try {
-    out.push({ name, snippet: generateStataSnippetFromSpec(spec, null, 2025, ref) });
+    out.push({ name, snippet: generateStataSnippetFromSpec(spec, active, 2025, ref) });
   } catch {
     // The export check refuses it; the page offers no code.
   }
@@ -1411,7 +1853,8 @@ def test_browser_native_stata_closing_commands_run():
         check=True,
     )
     snippets = json.loads(result.stdout)
-    assert len(snippets) > 40
+    assert len(snippets) > 300
+    assert sum("WARNING" not in item["snippet"] for item in snippets) > 50
     prefix = "*   python -c '"
     for item in snippets:
         line = item["snippet"].splitlines()[-1]
@@ -1427,22 +1870,32 @@ def test_browser_native_stata_closing_commands_run():
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    ("preset", "overrides", "reported_dollars_helps"),
     [
-        {"include_snap": True},
-        {"include_housing_subsidies": True},
-        {"deduct_work_and_childcare": True},
-        {"deduct_child_support_paid": True},
+        ("opm", {"include_snap": True}, True),
+        ("opm", {"include_housing_subsidies": True}, True),
+        ("opm", {"deduct_work_and_childcare": True}, False),
+        ("opm", {"deduct_child_support_paid": True}, False),
+        ("spm", {"pool_related_subfamilies": False}, False),
+        (
+            "opm",
+            {"pool_cohabiting_partners": True, "include_snap": True},
+            True,
+        ),
     ],
 )
-def test_native_stata_refuses_related_family_specs_the_engine_refuses(
-    overrides,
+def test_native_stata_refuses_specs_the_engine_refuses(
+    preset, overrides, reported_dollars_helps
 ):
-    spec = PovertyMeasure.from_preset("opm", **overrides)
+    spec = PovertyMeasure.from_preset(preset, **overrides)
     with pytest.raises(ValueError):
         compute_resources(_synthetic_asec(2025), spec)
-    with pytest.raises(ValueError, match="only for the full cohabiting unit"):
+    with pytest.raises(
+        ValueError, match="only for the full cohabiting unit"
+    ) as e:
         generate_stata_do(spec, 2025, mode="native")
+    assert "pool related subfamilies" in str(e.value)
+    assert ("reported_dollars_only" in str(e.value)) == reported_dollars_helps
 
 
 def test_native_stata_cohabiting_orshansky_keeps_full_inflation_precision():
@@ -1496,6 +1949,7 @@ def test_native_stata_cohabiting_orshansky_keeps_full_inflation_precision():
             {"geographic_adjustment": "acs_rent_index"},
             "acs_rent_index on Orshansky thresholds",
         ),
+        ("spm", {"tax_model": "taxsim"}, "tax_model='taxsim'"),
         (
             "opm",
             {"exclude_unrelated_children_under_15": False},
