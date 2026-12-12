@@ -867,7 +867,8 @@ def build_web_unit_bundle(
         cohab_cols["hh_ref"] = membership["hh_ref"].astype(int).tolist()
 
     # --- Related-family units (on POV_UNIV == 1, ~60k rows) ---
-    rel_df = df[df["POV_UNIV"] == 1]
+    rel_rows = df["POV_UNIV"].eq(1).to_numpy(dtype=bool, na_value=False)
+    rel_df = df[rel_rows]
     rel_w = _agg_weights(rel_df, "opm_unit_id")
     rel_u = (
         rel_df.drop_duplicates("opm_unit_id")
@@ -1115,6 +1116,7 @@ def build_web_unit_bundle(
         key_col: str,
         unit_index: pd.Index,
         target: Dict[str, object],
+        unit_overlays: Mapping[str, pd.DataFrame],
     ) -> None:
         uid = frame[key_col]
         first_mask = ~uid.duplicated(keep="first")
@@ -1126,9 +1128,9 @@ def build_web_unit_bundle(
 
         tax_short = ("fedtax_bc", "eitc", "actc", "oth_cred", "sttax", "fica")
         for ov_key, prefix in (("taxsim", "ts_"), ("policyengine_tax", "pe_")):
-            if ov_key in ov:
+            if ov_key in unit_overlays:
                 summed = _align_and_sum_overlay(
-                    frame, ov[ov_key], uid, TAX_OVERLAY_COLUMNS
+                    frame, unit_overlays[ov_key], uid, TAX_OVERLAY_COLUMNS
                 )
                 for col, short in zip(TAX_OVERLAY_COLUMNS, tax_short):
                     arr = summed.get(col)
@@ -1137,7 +1139,7 @@ def build_web_unit_bundle(
                             arr[take_pos].astype(int).tolist()
                         )
 
-        if "policyengine_transfer" in ov:
+        if "policyengine_transfer" in unit_overlays:
             tr_short = (
                 "ssi",
                 "tanf",
@@ -1150,7 +1152,7 @@ def build_web_unit_bundle(
             )
             summed = _align_and_sum_overlay(
                 frame,
-                ov["policyengine_transfer"],
+                unit_overlays["policyengine_transfer"],
                 uid,
                 TRANSFER_OVERLAY_COLUMNS,
             )
@@ -1159,9 +1161,22 @@ def build_web_unit_bundle(
                 if arr is not None:
                     target[f"pe_{short}"] = arr[take_pos].astype(int).tolist()
 
-    _pack_overlay_cols(df, "SPM_ID", cohab_w.index, cohab_cols)
-    _pack_overlay_cols(rel_df, "opm_unit_id", rel_w.index, rel_cols)
-    _pack_overlay_cols(rel_df, "split_unit_id", split_w.index, split_cols)
+    _pack_overlay_cols(df, "SPM_ID", cohab_w.index, cohab_cols, ov)
+    # Keyed overlays can join directly to either frame. Positional overlays
+    # need the same row filter as the official poverty universe.
+    rel_ov = {
+        key: (
+            overlay
+            if {"PH_SEQ", "P_SEQ"}.issubset(overlay.columns)
+            else overlay.iloc[rel_rows]
+        )
+        for key, overlay in ov.items()
+        if key in ("taxsim", "policyengine_tax", "policyengine_transfer")
+    }
+    _pack_overlay_cols(rel_df, "opm_unit_id", rel_w.index, rel_cols, rel_ov)
+    _pack_overlay_cols(
+        rel_df, "split_unit_id", split_w.index, split_cols, rel_ov
+    )
 
     avail_tax = ["census_tax_model"]
     if "taxsim" in ov:

@@ -1177,16 +1177,16 @@ def test_bundle_refuses_unsupported_transfer_columns():
         raise AssertionError(evidence)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Positional overlays are not sliced to the official universe",
-)
 def test_bundle_slices_positional_overlays_to_the_official_universe():
     tables = _only_households(_synthetic_tables(YEAR), [2])
     df = assemble_asec_microdata(*tables, YEAR)
     assert df["POV_UNIV"].tolist() == [1, 0]
-    overlay = {"taxsim": pd.DataFrame({"fedtax_bc": [1.5, 2.5]})}
+    overlay = {
+        "taxsim": pd.DataFrame({"fedtax_bc": [1.5, 2.5]}, index=[20, 10]),
+        "policyengine_tax": df[["PH_SEQ", "P_SEQ"]]
+        .assign(fedtax_bc=[3.5, 5.5])
+        .iloc[::-1],
+    }
     spec = replace(PRESETS["spm"], tax_model="taxsim")
     compute_resources(df, spec, overlays=overlay)
     try:
@@ -1198,3 +1198,6 @@ def test_bundle_slices_positional_overlays_to_the_official_universe():
     assert bundle["cohabiting"]["ts_fedtax_bc"] == [4]
     assert bundle["related"]["ts_fedtax_bc"] == [2]
     assert bundle["split_related"]["ts_fedtax_bc"] == [2]
+    assert bundle["cohabiting"]["pe_fedtax_bc"] == [9]
+    assert bundle["related"]["pe_fedtax_bc"] == [4]
+    assert bundle["split_related"]["pe_fedtax_bc"] == [4]
