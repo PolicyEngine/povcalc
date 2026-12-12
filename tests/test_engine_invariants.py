@@ -13,13 +13,17 @@ import numpy as np
 import pandas as pd
 import pytest
 from test_povcalc import (
+    _add_spm_aggregates,
+    _make_person,
     _microcosm_bundle,
     _synthetic_households,
+    _synthetic_tables,
     _threshold_frame,
 )
 
 from povcalc import (
     PRESETS,
+    assemble_asec_microdata,
     build_web_unit_bundle,
     compute_resources,
     compute_thresholds,
@@ -32,8 +36,12 @@ from povcalc import (
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
 )
+from povcalc.asec import UNRECORDED_FAMILY_CODE
 from povcalc.export import generate_python_snippet, generate_stata_do
-from povcalc.household import _betson_three_parameter_scale
+from povcalc.household import (
+    _betson_three_parameter_scale,
+    build_household_frame,
+)
 from povcalc.microcosm import microcosm_uses_cohabiting_unit
 
 YEAR = 2025
@@ -829,3 +837,369 @@ def test_zero_threshold_multiplier_preserves_strict_poverty_boundary():
         result = evaluate_microcosm_measure(YEAR, spec, one_unit(1, 0, cash))
         assert result["all_pct"] == expected_rate
         assert result["fgt1_pct"] == 0
+
+
+def _custom_unit_outcomes(frame, spec):
+    _, thresholds, poor = cps_arrays(frame, spec)
+    return {
+        person: (float(threshold), bool(status))
+        for person, threshold, status in zip(
+            frame["audit_person"], thresholds, poor, strict=True
+        )
+    }
+
+
+def _recorded_family_tables():
+    persons, families, households = _synthetic_tables(YEAR)
+    persons = persons.assign(
+        audit_person=np.arange(len(persons)),
+        A_FAMTYP=[1, 3, 3, 0, 0, 0],
+        A_FAMREL=[1, 1, 3, 0, 0, 0],
+        A_FAMNUM=[1, 2, 2, 0, 0, 0],
+    )
+    return persons, families, households
+
+
+def _relabel_household_and_family(tables, household_ids, family_ids):
+    persons, families, households = tables
+    return (
+        persons.assign(
+            PH_SEQ=persons["PH_SEQ"].replace(household_ids),
+            PF_SEQ=persons["PF_SEQ"].replace(family_ids),
+        ),
+        families.assign(
+            FH_SEQ=families["FH_SEQ"].replace(household_ids),
+            FFPOS=families["FFPOS"].replace(family_ids),
+        ),
+        households.assign(H_SEQ=households["H_SEQ"].replace(household_ids)),
+    )
+
+
+def _only_households(tables, ids):
+    return tuple(
+        table[table[column].isin(ids)].copy()
+        for table, column in zip(
+            tables, ("PH_SEQ", "FH_SEQ", "H_SEQ"), strict=True
+        )
+    )
+
+
+def test_custom_unit_outcomes_survive_permutations_and_new_households():
+    seed, trials = 20261212, 12
+    rng = np.random.default_rng(seed)
+    fields = (
+        "pool_related_subfamilies",
+        "pool_cohabiting_partners",
+        "pool_foster_children",
+        "pool_unrelated_children_under_15",
+    )
+    specs = [
+        replace(PRESETS["opm"], **dict(zip(fields, flags, strict=True)))
+        for flags in product((False, True), repeat=4)
+        if flags not in ((True, False, False, False), (True,) * 4)
+    ]
+    print(f"custom units seed={seed} cases={trials * len(specs)}")
+    for trial in range(trials):
+        persons, families, households = _recorded_family_tables()
+        persons["A_AGE"] = [
+            rng.integers(25, 80),
+            rng.integers(19, 45),
+            rng.integers(1, 15),
+            rng.integers(65, 86),
+            rng.integers(1, 15),
+            rng.integers(18, 80),
+        ]
+        persons["WSAL_VAL"] = rng.integers(-500, 26000, len(persons))
+        row = rng.integers(len(persons))
+        same_family = (
+            persons[["PH_SEQ", "PF_SEQ"]]
+            .eq(persons.loc[row, ["PH_SEQ", "PF_SEQ"]])
+            .all(axis=1)
+        )
+        persons.loc[same_family, "A_FAMTYP"] = UNRECORDED_FAMILY_CODE
+        row = rng.integers(len(persons))
+        persons.loc[row, "A_FAMREL"] = UNRECORDED_FAMILY_CODE
+        for column in ("SPM_WCOHABIT", "SPM_WFOSTER22", "SPM_WUI_LT15"):
+            flags = dict(zip([1001, 2001, 3001], rng.integers(0, 2, 3)))
+            persons[column] = persons["SPM_ID"].map(flags)
+
+        tables = (persons, families, households)
+        relabeled = _relabel_household_and_family(
+            tables,
+            dict(zip([1, 2, 3], rng.choice(100, 3, replace=False))),
+            dict(
+                zip([1, 2], rng.choice(np.arange(10, 100), 2, replace=False))
+            ),
+        )
+        permuted = tuple(
+            table.iloc[rng.permutation(len(table))] for table in tables
+        )
+        target = assemble_asec_microdata(
+            *_only_households(tables, [1, 2]), YEAR
+        )
+        alternatives = [
+            assemble_asec_microdata(*other, YEAR)
+            for other in (tables, relabeled, permuted)
+        ]
+        for spec in specs:
+            expected = _custom_unit_outcomes(target, spec)
+            for other in alternatives:
+                actual = _custom_unit_outcomes(other, spec)
+                assert {key: actual[key] for key in expected} == expected, (
+                    seed,
+                    trial,
+                    spec,
+                )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Relabeling PF_SEQ can collide with a separate A_FAMNUM key",
+)
+def test_split_family_position_does_not_collide_with_subfamily_number():
+    tables = _only_households(_recorded_family_tables(), [1])
+    relabeled = _relabel_household_and_family(tables, {}, {1: 2, 2: 1})
+    spec = replace(PRESETS["opm"], pool_related_subfamilies=False)
+    before = _custom_unit_outcomes(
+        assemble_asec_microdata(*tables, YEAR), spec
+    )
+    after = _custom_unit_outcomes(
+        assemble_asec_microdata(*relabeled, YEAR), spec
+    )
+    print(f"split family positions: before={before}, after={after}")
+    assert after == before
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Decimal household/family IDs can merge unrelated households",
+)
+def test_custom_family_id_does_not_collide_across_households():
+    persons = pd.DataFrame(
+        [
+            _make_person(
+                ph_seq=household,
+                pf_seq=family,
+                p_seq=1,
+                age=35,
+                famrel=0,
+                spm_id=household,
+                incomes={"WSAL_VAL": cash},
+            )
+            for household, family, cash in ((1, 101, 0), (2, 1, 30000))
+        ]
+    ).assign(audit_person=[1, 2])
+    _add_spm_aggregates(persons)
+    families = pd.DataFrame(
+        {
+            "FH_SEQ": [1, 2],
+            "FFPOS": [101, 1],
+            "FTYPE": 2,
+            "FTOTVAL": [0, 30000],
+            "FPOVCUT": 16749,
+            "FPERSONS": 1,
+            "FRELU18": 0,
+            "FAMLIS": [1, 2],
+        }
+    )
+    households = pd.DataFrame({"H_SEQ": [1, 2], "GESTFIPS": 6})
+    tables = (persons, families, households)
+    spec = replace(PRESETS["opm"], pool_related_subfamilies=False)
+    alone = assemble_asec_microdata(*_only_households(tables, [1]), YEAR)
+    combined = assemble_asec_microdata(*tables, YEAR)
+    expected = _custom_unit_outcomes(alone, spec)[1]
+    actual = _custom_unit_outcomes(combined, spec)[1]
+    print(f"household 1, family 101: alone={expected}, together={actual}")
+    assert actual == expected
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Known #34: split families omit children with A_FAMREL 4",
+)
+def test_split_family_counts_a_child_with_relationship_code_four():
+    persons, families, households = _only_households(
+        _recorded_family_tables(), [1]
+    )
+    persons.loc[persons["P_SEQ"].eq(3), "A_FAMREL"] = 4
+    frame = assemble_asec_microdata(persons, families, households, YEAR)
+    head = frame["P_SEQ"].eq(2)
+    frame.loc[head, "raw21_income"] = 21558
+    spec = replace(PRESETS["opm"], pool_related_subfamilies=False)
+    expected = (22190, True)
+    actual = _custom_unit_outcomes(frame, spec)[2]
+    print(f"known #34: expected={expected}, actual={actual}")
+    assert actual == expected
+
+
+AUDIT_HOUSEHOLD_SEED = 20261212019
+AUDIT_HOUSEHOLD_CASES = 32
+
+
+def test_seeded_python_rounding_and_household_conservation():
+    rng = np.random.default_rng(AUDIT_HOUSEHOLD_SEED)
+    fixture = _synthetic_households()
+    full = replace(
+        PRESETS["opm"],
+        pool_cohabiting_partners=True,
+        pool_foster_children=True,
+        pool_unrelated_children_under_15=True,
+        exclude_unrelated_children_under_15=False,
+    )
+    modes = (
+        ("cohabiting", "SPM_ID", full),
+        ("related", "opm_unit_id", PRESETS["opm"]),
+        (
+            "split_related",
+            "split_unit_id",
+            replace(PRESETS["opm"], pool_related_subfamilies=False),
+        ),
+    )
+    fractions = [0.0, 0.125, 0.375, 0.5, 0.625, 0.875]
+    for case in range(AUDIT_HOUSEHOLD_CASES):
+        df = fixture.sample(frac=1, random_state=case).copy()
+        keys = df[["PH_SEQ", "P_SEQ"]]
+        tax = keys.assign(
+            fedtax_bc=rng.integers(-50, 500, len(df))
+            + rng.choice(fractions, len(df)),
+            eitc=rng.integers(0, 200, len(df))
+            + rng.choice(fractions, len(df)),
+        ).iloc[::-1]
+        transfer = keys.assign(
+            snap=rng.integers(0, 500, len(df))
+            + rng.choice(fractions, len(df)),
+        ).iloc[::-1]
+        overlay = {"taxsim": tax, "policyengine_transfer": transfer}
+        for field in ("hin", "hib", "prem", "nonprem_moop"):
+            person = f"hipm_person_{field}"
+            df[person] = rng.integers(0, 500, len(df)) + rng.choice(
+                fractions, len(df)
+            )
+            df[f"hipm_unit_{field}"] = df.groupby("SPM_ID")[person].transform(
+                "sum"
+            )
+            df[f"opm_unit_{field}"] = df.groupby("opm_unit_id")[
+                person
+            ].transform("sum")
+        bundle = build_web_unit_bundle(df, overlays=overlay)
+        assert bundle == build_web_unit_bundle(df, overlays=overlay)
+
+        for mode, ids, base in modes:
+            spec = replace(
+                base,
+                include_federal_income_tax=True,
+                include_eitc=True,
+                tax_model="taxsim",
+                include_snap=True,
+                transfer_source="policyengine",
+                include_health_insurance_need=True,
+                include_health_insurance_benefit=True,
+            )
+            first = ~df[ids].duplicated()
+            packed = bundle[mode]
+            expected_delta = (
+                -np.array(packed["ts_fedtax_bc"])
+                + np.array(packed["ts_eitc"])
+                + np.array(packed["pe_snap"])
+                + np.array(packed["hib"])
+                - np.array(packed["prem"])
+                - np.array(packed["nonprem"])
+            )
+            resources = compute_resources(df, spec, overlays=overlay)
+            thresholds = compute_thresholds(df, spec)[0]
+            np.testing.assert_array_equal(
+                resources[first]
+                - compute_resources(df, base, overlays={})[first],
+                expected_delta,
+                err_msg=f"case {case}, {mode}",
+            )
+            np.testing.assert_array_equal(
+                thresholds[first] - compute_thresholds(df, base)[0][first],
+                packed["hin"],
+                err_msg=f"case {case}, {mode}",
+            )
+
+            if mode == "cohabiting":
+                _assert_household_conservation(
+                    df, spec, overlay, resources, thresholds
+                )
+
+    print(
+        f"household and rounding seed={AUDIT_HOUSEHOLD_SEED} "
+        f"cases={AUDIT_HOUSEHOLD_CASES} modes={len(modes)}"
+    )
+
+
+def _assert_household_conservation(df, spec, overlay, resources, thresholds):
+    pooled = replace(spec, pool_household=True)
+    household = build_household_frame(df)["SPM_ID"]
+    pooled_cash = compute_resources(df, pooled, overlays=overlay)
+    pooled_threshold = compute_thresholds(df, pooled)[0]
+    source = ~df["SPM_ID"].duplicated()
+    expected = (
+        pd.Series(resources[source], index=df.index[source])
+        .groupby(household[source])
+        .sum()
+    )
+    np.testing.assert_array_equal(pooled_cash, household.map(expected))
+
+    alone = df.groupby("PH_SEQ")["SPM_ID"].transform("nunique").eq(1)
+    np.testing.assert_array_equal(pooled_cash[alone], resources[alone])
+    np.testing.assert_array_equal(pooled_threshold[alone], thresholds[alone])
+    np.testing.assert_array_equal(
+        pooled_cash[alone] < pooled_threshold[alone],
+        resources[alone] < thresholds[alone],
+    )
+    assert evaluate_measure(df, pooled, overlays=overlay) == evaluate_measure(
+        df, pooled, overlays=overlay
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Bundle advertises transfer overlays that the engine rejects",
+)
+def test_bundle_refuses_unsupported_transfer_columns():
+    df = _synthetic_households().query("PH_SEQ == 4").copy()
+    overlay = {"policyengine_transfer": df[["PH_SEQ", "P_SEQ"]].assign(ss=1)}
+    spec = replace(PRESETS["spm"], transfer_source="policyengine")
+    with pytest.raises(ValueError, match="unsupported columns ss") as rejected:
+        compute_resources(df, spec, overlays=overlay)
+    try:
+        bundle = build_web_unit_bundle(df, overlays=overlay)
+    except ValueError as bundle_error:
+        assert str(bundle_error) == str(rejected.value)
+    else:
+        evidence = (
+            f"engine={str(rejected.value)!r}; "
+            f"bundle={bundle['available_transfer_sources']!r}"
+        )
+        print(evidence)
+        raise AssertionError(evidence)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Positional overlays are not sliced to the official universe",
+)
+def test_bundle_slices_positional_overlays_to_the_official_universe():
+    tables = _only_households(_synthetic_tables(YEAR), [2])
+    df = assemble_asec_microdata(*tables, YEAR)
+    assert df["POV_UNIV"].tolist() == [1, 0]
+    overlay = {"taxsim": pd.DataFrame({"fedtax_bc": [1.5, 2.5]})}
+    spec = replace(PRESETS["spm"], tax_model="taxsim")
+    compute_resources(df, spec, overlays=overlay)
+    try:
+        bundle = build_web_unit_bundle(df, overlays=overlay)
+    except ValueError as error:
+        evidence = f"engine accepted; bundle={str(error)!r}"
+        print(evidence)
+        raise AssertionError(evidence) from error
+    assert bundle["cohabiting"]["ts_fedtax_bc"] == [4]
+    assert bundle["related"]["ts_fedtax_bc"] == [2]
+    assert bundle["split_related"]["ts_fedtax_bc"] == [2]
