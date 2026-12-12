@@ -14,6 +14,7 @@ import {
   aggregateHouseholdUnits,
   defaultSpecForPreset,
   evaluateBundle,
+  exportRefusalNotice,
   requiresCohabitingUnit,
 } from "../engine/povEngine.js";
 import { CPS_ONLY_VARIANTS, VARIANT_PRESETS } from "../lib/variantPresets.js";
@@ -406,6 +407,171 @@ const NAMED_LINKS = [
   ...["opm", "spm", "fpl", "hipm"].map((p) => [`preset=${p}`, p]),
   ...Object.keys(VARIANT_PRESETS).map((v) => [`variant=${v}`, v]),
 ];
+
+const POOLING_FIELD_LABELS = {
+  pool_cohabiting_partners: /cohabiting partners/i,
+  pool_foster_children: /foster children/i,
+  pool_unrelated_children_under_15: /unrelated children under 15/i,
+};
+
+const poolingFlags = (pool) => ({
+  pool_cohabiting_partners: pool,
+  pool_foster_children: pool,
+  pool_unrelated_children_under_15: pool,
+  exclude_unrelated_children_under_15: !pool,
+});
+
+const customLink = (spec) =>
+  `?${buildScenarioQuery(spec, null, "", 2025, refData)}`;
+
+function assertRatePreserved(original, opened, link) {
+  const evaluate = (spec) =>
+    evaluateBundle(fixture.bundle, fixture.refData, spec, {
+      includeUnitResults: true,
+    });
+  const before = evaluate(original);
+  const after = evaluate(opened);
+  assert.ok(Number.isFinite(before.all_pct), link);
+  assert.equal(after.all_pct, before.all_pct, link);
+  assert.deepEqual(after.unit_results, before.unit_results, link);
+}
+
+const spmPoolingSpec = defaultSpecForPreset("spm", refData);
+const opmPoolingSpec = defaultSpecForPreset("opm", refData);
+const spmDeductions = {
+  ...spmPoolingSpec,
+  transfer_source: "reported_dollars_only",
+  ...poolingFlags(false),
+};
+const partialOpm = {
+  ...opmPoolingSpec,
+  pool_cohabiting_partners: true,
+  pool_related_subfamilies: false,
+};
+
+for (const [link, original, expected, fields] of [
+  ...Object.entries(POOLING_FIELD_LABELS).map(([field, label]) => [
+    `?${field}=false`,
+    { ...spmPoolingSpec, [field]: false },
+    spmPoolingSpec,
+    [label],
+  ]),
+  [
+    "?exclude_unrelated_children_under_15=true",
+    { ...spmPoolingSpec, exclude_unrelated_children_under_15: true },
+    spmPoolingSpec,
+    [/excluding unrelated children under 15/i],
+  ],
+  [
+    customLink(partialOpm),
+    partialOpm,
+    { ...opmPoolingSpec, ...poolingFlags(true) },
+    [/related subfamilies/i, /foster children/i, /unrelated children under 15/i],
+  ],
+  [
+    customLink(spmDeductions) +
+      "&deduct_work_and_childcare=true&deduct_child_support_paid=true",
+    spmDeductions,
+    { ...spmDeductions, ...poolingFlags(true) },
+    Object.values(POOLING_FIELD_LABELS),
+  ],
+  ...[true, false].map((pool_related_subfamilies) => {
+    const expected = { ...opmPoolingSpec, pool_related_subfamilies };
+    const original = { ...expected, exclude_unrelated_children_under_15: false };
+    return [
+      customLink(original) + "&exclude_unrelated_children_under_15=false",
+      original,
+      expected,
+      [/exclu[^.]*unrelated children under 15/i],
+    ];
+  }),
+]) {
+  test(`a CPS link opens with the sharing unit it computes (${link})`, () => {
+    const parsed = parseLink(link);
+    assert.deepEqual(parsed.spec, expected, link);
+    assert.match(parsed.notice, /^[^.]+, so povcalc /, link);
+    for (const field of fields) assert.match(parsed.notice, field, link);
+    assert.equal(exportRefusalNotice(parsed.spec, parsed.year, refData), null);
+    assertRatePreserved(original, parsed.spec, link);
+  });
+}
+
+test("named links keep their measure when ignoring conflicting pooling fields", () => {
+  for (const [named, label, expected] of [
+    ["preset=opm&pool_cohabiting_partners=true", /cohabiting partners/i, opmPoolingSpec],
+    ["variant=spm_no_moop&pool_foster_children=false", /foster children/i,
+      VARIANT_PRESETS.spm_no_moop.apply(refData)],
+  ]) {
+    const link = `?${named}`;
+    const base = parseLink(`?${named.split("&")[0]}`);
+    const { notice, ...parsed } = parseLink(link);
+    assert.deepEqual({ ...parsed, notice: null }, base);
+    assert.deepEqual(parsed.spec, expected);
+    assert.match(notice, /^[^.]+, so povcalc /);
+    assert.match(notice, label);
+    assertRatePreserved(expected, parsed.spec, link);
+  }
+});
+
+test("a consistent exclusion flag and household pooling keep their link behavior", () => {
+  const exclusion = "?exclude_unrelated_children_under_15=false";
+  const parsed = parseLink(exclusion);
+  assert.deepEqual(parsed.spec, spmPoolingSpec);
+  assert.equal(parsed.notice, null);
+  assertRatePreserved(spmPoolingSpec, parsed.spec, exclusion);
+
+  const household = parseLink("?pool_household=true");
+  assert.deepEqual(
+    parseLink("?pool_household=true&pool_foster_children=false"),
+    household,
+  );
+  assert.equal(household.notice, null);
+});
+
+test("a sharing-unit notice joins an anchor-year notice", () => {
+  const parsed = parseLink("?pool_foster_children=false&anchor_year=2026");
+  assert.match(parsed.notice, ANCHOR_NOTICE);
+  assert.match(parsed.notice, /foster children/i);
+});
+
+test("the page's preset, variant and sharing-control links round trip silently", () => {
+  for (const [, key] of NAMED_LINKS) {
+    const variant = VARIANT_PRESETS[key];
+    const base = variant?.apply(refData) ?? defaultSpecForPreset(key, refData);
+    const pool = !base.pool_cohabiting_partners;
+    // The controls clear deductions and switch off SPM-only transfers when
+    // turning sharing off. Turning it on also pools related subfamilies.
+    const toggled = {
+      ...base,
+      ...poolingFlags(pool),
+      ...(pool
+        ? { pool_related_subfamilies: true }
+        : {
+            transfer_source: base.transfer_source === "reported_receipt"
+              ? "reported_dollars_only"
+              : base.transfer_source,
+            include_housing_subsidies: false,
+            include_school_lunch: false,
+            include_wic: false,
+            include_broadband_subsidies: false,
+            deduct_work_and_childcare: false,
+            deduct_child_support_paid: false,
+          }),
+    };
+    for (const [spec, preset, namedVariant] of [
+      [base, variant ? null : key, variant ? key : ""],
+      [toggled, null, ""],
+    ]) {
+      // The default SPM needs a non-default year to write a query at all.
+      const query = buildScenarioQuery(spec, preset, namedVariant, 2024, refData);
+      const parsed = parseLink(query);
+      assert.equal(parsed.year, 2024, query);
+      assert.equal(parsed.notice, null, query);
+      assert.deepEqual(parsed.spec, spec, query);
+      assert.equal(exportRefusalNotice(parsed.spec, parsed.year, refData), null);
+    }
+  }
+});
 
 test("a preset or variant link with an unsupported base year says so", () => {
   for (const [named, key] of NAMED_LINKS) {

@@ -486,6 +486,56 @@ def test_named_opm_plus_threshold(references):
     ]
 
 
+def test_shared_link_sharing_units_match_cps_evaluation(references):
+    from test_povcalc import _synthetic_asec
+
+    # The frame includes an unrelated child outside the OPM universe.
+    frame = _synthetic_asec()
+    bundle = build_web_unit_bundle(frame, overlays={})
+    spm = PRESETS["spm"]
+    opm = PRESETS["opm"]
+    # Wizard.test.js checks that the parser opens each link with these specs.
+    cases = {
+        "?pool_foster_children=false": spm,
+        "?pool_cohabiting_partners=false": spm,
+        "?pool_unrelated_children_under_15=false": spm,
+        "?preset=opm&pool_cohabiting_partners=true": opm,
+        "?exclude_unrelated_children_under_15=false": spm,
+        "?exclude_unrelated_children_under_15=true": spm,
+        "?pool_cohabiting_partners=false&pool_foster_children=false"
+        "&pool_unrelated_children_under_15=false"
+        "&transfer_source=reported_dollars_only"
+        "&deduct_work_and_childcare=true&deduct_child_support_paid=true": (
+            replace(spm, transfer_source="reported_dollars_only")
+        ),
+        "custom cash-only link with partial pooling": replace(
+            opm,
+            pool_cohabiting_partners=True,
+            pool_foster_children=True,
+            pool_unrelated_children_under_15=True,
+            exclude_unrelated_children_under_15=False,
+        ),
+        "custom related link with conflicting exclusion": opm,
+        "custom split link with conflicting exclusion": replace(
+            opm, pool_related_subfamilies=False
+        ),
+    }
+    results = browser(references, [(bundle, spec) for spec in cases.values()])
+    for (link, spec), result in zip(cases.items(), results):
+        stats = evaluate_measure(frame, spec, overlays={})
+        assert stats["all_pct"] == pytest.approx(
+            result["all_pct"], abs=0.0001
+        ), link
+        universe = (
+            frame.loc[frame["POV_UNIV"] == 1]
+            if spec.exclude_unrelated_children_under_15
+            else frame
+        )
+        assert result["universe_thousands"] == pytest.approx(
+            universe["weight"].sum() / 1000
+        ), link
+
+
 def test_split_family_threshold_is_independent_of_other_households():
     frame = _synthetic_households().iloc[[2, 3, 5]].copy()
     frame["A_AGE"] = [40, 70, 30]

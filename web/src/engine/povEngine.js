@@ -305,14 +305,18 @@ export function ceChoiceRatios(refData, year, spec) {
   };
 }
 
+export const SPM_POOLING = {
+  pool_related_subfamilies: true,
+  pool_cohabiting_partners: true,
+  pool_foster_children: true,
+  pool_unrelated_children_under_15: true,
+  exclude_unrelated_children_under_15: false,
+};
+
 export function defaultSpecForPreset(preset, refData) {
   const afterTaxDefaults = {
-    pool_related_subfamilies: true,
-    pool_cohabiting_partners: true,
-    pool_foster_children: true,
-    pool_unrelated_children_under_15: true,
+    ...SPM_POOLING,
     pool_household: false,
-    exclude_unrelated_children_under_15: false,
     include_social_security: true,
     include_ssi: true,
     include_tanf: true,
@@ -428,6 +432,27 @@ export function requiresCohabitingUnit(spec) {
     spec.deduct_work_and_childcare ||
     spec.deduct_child_support_paid
   );
+}
+
+export function usesCohabitingUnit(spec, calculatedOnly = false) {
+  return (
+    spec.pool_cohabiting_partners ||
+    spec.pool_foster_children ||
+    spec.pool_unrelated_children_under_15 ||
+    requiresCohabitingUnit(spec) ||
+    (calculatedOnly && usesAnyInkind(spec))
+  );
+}
+
+export function cpsSharingUnitFields(spec) {
+  if (spec.pool_household || usesCohabitingUnit(spec)) return SPM_POOLING;
+  return {
+    pool_related_subfamilies: spec.pool_related_subfamilies,
+    pool_cohabiting_partners: false,
+    pool_foster_children: false,
+    pool_unrelated_children_under_15: false,
+    exclude_unrelated_children_under_15: true,
+  };
 }
 
 // The HHS guideline scale only has meaning inside the HHS guideline structure.
@@ -673,13 +698,7 @@ export function evaluateBundle(
     ? householdUnitData(bundle, ceBaseCur)
     : null;
 
-  const useCohab =
-    useHousehold ||
-    spec.pool_cohabiting_partners ||
-    spec.pool_foster_children ||
-    spec.pool_unrelated_children_under_15 ||
-    requiresCohabitingUnit(spec) ||
-    (isCalculatedOnly && usesAnyInkind(spec));
+  const useCohab = useHousehold || usesCohabitingUnit(spec, isCalculatedOnly);
   let u;
   if (useHousehold) {
     u = household?.units ?? { w_all: [] };
@@ -1264,15 +1283,21 @@ export function overlayCoverageNotice(spec, year, dataset = "cps", checkTax = tr
 
 /**
  * Say why no export can reproduce ``spec`` for reference ``year``: an
- * overlay povcalc cannot load, or CE choices the engines refuse for the
- * thresholds' base year (the anchor year, or ``year`` unanchored). Null
- * when the exported code can run.
+ * overlay povcalc cannot load, CE choices the engines refuse for the
+ * thresholds' base year, or sharing rules the CPS bundle cannot represent.
  */
 export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
+  const sharingUnitMismatch =
+    dataset === "cps" &&
+    Object.entries(cpsSharingUnitFields(spec)).some(
+      ([field, value]) => spec[field] !== value,
+    );
   return (
     overlayCoverageNotice(spec, year, dataset, usesAnyTax(spec)) ??
     ceChoiceRatios(refData, spec.anchor_year || year, spec)?.notice ??
-    null
+    (sharingUnitMismatch
+      ? "The Explorer sets CPS pooling and exclusions together, so povcalc cannot export these sharing-unit settings."
+      : null)
   );
 }
 
@@ -1409,7 +1434,7 @@ end`;
   if (isHhs) {
     return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})\n${warnBlock.trimEnd()}`;
   }
-  const useCohab = spec.pool_cohabiting_partners || requiresCohabitingUnit(spec);
+  const useCohab = usesCohabitingUnit(spec);
   const mult = thresholdMultiplier(spec.threshold_multiplier);
   return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})
 * Prerequisite: unzip asecpub${yy}csv.zip into your working directory.
