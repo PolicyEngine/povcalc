@@ -456,6 +456,46 @@ test("Python export needs PolicyEngine taxes only when a tax flag is on", () => 
   }
 });
 
+test("the engine and the exports refuse a threshold rule povcalc does not have", () => {
+  const year = 2025;
+  const bundle = unitBundle(year, {
+    fips: [6], nper: [4], kids: [2], adults: [2], cash: [31234],
+  });
+  for (const preset of ["spm", "opm", "fpl"]) {
+    const base = defaultSpecForPreset(preset, REF);
+    for (const value of ["junk", "constructor", "__proto__", undefined]) {
+      for (const [field, spec] of [
+        ["threshold_structure", base],
+        ["geographic_adjustment", base],
+        ["inflation_index", { ...base, anchor_year: 2021 }],
+        ["inflation_index", { ...base, anchor_year: year }],
+      ]) {
+        const unknown = { ...spec, [field]: value };
+        const message = `Unknown ${field} '${value}'.`;
+        const refused = { message };
+        const label = `${preset} ${field}=${value}`;
+        assert.throws(() => evaluateBundle(bundle, REF, unknown), refused, label);
+        assert.equal(exportRefusalNotice(unknown, year, REF), message, label);
+        for (const generate of [
+          () => generatePythonSnippetFromSpec(unknown, null, year, REF),
+          () => generateStataSnippetFromSpec(unknown, null, year, REF),
+          () => generateStataSnippetFromSpec(
+            unknown, null, year, REF, "cps", "bridge",
+          ),
+        ]) {
+          assert.throws(generate, refused, label);
+        }
+      }
+      // Without a base year, no threshold reads the index.
+      const { elapsed_ms: _a, ...expected } = evaluateBundle(bundle, REF, base);
+      const { elapsed_ms: _b, ...unanchored } = evaluateBundle(
+        bundle, REF, { ...base, inflation_index: value },
+      );
+      assert.deepEqual(unanchored, expected, preset);
+    }
+  }
+});
+
 test("Python export refuses years the overlay cache cannot supply", () => {
   // App.jsx shows this notice, through exportRefusalNotice, in place of the
   // code for these years.

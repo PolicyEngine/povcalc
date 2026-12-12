@@ -35,7 +35,6 @@ function betsonThreeParam(adults, kids) {
 export function getInflationFactor(refData, indexName, fromYear, toYear) {
   if (!fromYear || fromYear === toYear) return 1.0;
   const idx = refData.inflation_indices[indexName];
-  if (!idx) return 1.0;
   return idx.values[String(toYear)] / idx.values[String(fromYear)];
 }
 
@@ -654,13 +653,36 @@ function householdUnitData(bundle, baseThresholds) {
   return data;
 }
 
+// Name the first threshold rule in ``spec`` the engine does not have, or
+// null. Without this check an unknown structure sets every threshold to zero
+// and an unknown geography applies the AK/HI ratios. The inflation index
+// counts only with a base year.
+function unknownRuleNotice(spec, refData) {
+  const known = {
+    threshold_structure: [
+      "orshansky_food_multiplier",
+      "administrative_guideline",
+      "component_basket",
+    ],
+    geographic_adjustment: ["none", "acs_rent_index", "alaska_hawaii"],
+    ...(spec.anchor_year && {
+      inflation_index: Object.keys(refData.inflation_indices),
+    }),
+  };
+  const field = Object.keys(known).find((f) => !known[f].includes(spec[f]));
+  return field ? `Unknown ${field} '${spec[field]}'.` : null;
+}
+
 /**
  * Evaluate any measure-agnostic ``spec`` on a year's decoded unit bundle.
+ * Throws for a threshold rule the engine does not have.
  */
 export function evaluateBundle(
   bundle, refData, spec, { includeUnitResults = false } = {},
 ) {
   const t0 = performance.now();
+  const unknownRule = unknownRuleNotice(spec, refData);
+  if (unknownRule) throw new Error(unknownRule);
   const yr = bundle.reference_year ?? bundle.year;
   const yrStr = String(yr);
   const ancYr = spec.anchor_year;
@@ -1289,9 +1311,10 @@ export function overlayCoverageNotice(spec, year, dataset = "cps", checkTax = tr
 }
 
 /**
- * Say why no export can reproduce ``spec`` for reference ``year``: an
- * overlay povcalc cannot load, CE choices the engines refuse for the
- * thresholds' base year, or sharing rules the CPS bundle cannot represent.
+ * Say why no export can reproduce ``spec`` for reference ``year``: a
+ * threshold rule povcalc does not have, an overlay it cannot load, CE
+ * choices the engines refuse for the thresholds' base year, or sharing rules
+ * the CPS bundle cannot represent.
  */
 export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
   const sharingUnitMismatch =
@@ -1300,6 +1323,7 @@ export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
       ([field, value]) => spec[field] !== value,
     );
   return (
+    unknownRuleNotice(spec, refData) ??
     overlayCoverageNotice(spec, year, dataset, usesAnyTax(spec)) ??
     ceChoiceRatios(refData, spec.anchor_year || year, spec)?.notice ??
     (sharingUnitMismatch
