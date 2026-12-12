@@ -10,6 +10,7 @@ import {
   normalizeEquivalenceScale,
   supportedAnchorYear,
   unsupportedAnchorNotice,
+  usesAnyInkind,
 } from "../engine/povEngine.js";
 import { applyCeLinkChoices, ceChoiceLabels } from "../lib/ceChoices.js";
 import { YEARS } from "../lib/variantPresets.js";
@@ -24,32 +25,61 @@ const WIZARD_STEPS = [
   { id: "threshold", short: "Threshold", title: "How is the poverty line set?" },
 ];
 
-const SHARING_UNIT_LABELS = {
-  pool_related_subfamilies: "pooling related subfamilies",
-  pool_cohabiting_partners: "pooling cohabiting partners",
-  pool_foster_children: "pooling foster children",
-  pool_unrelated_children_under_15: "pooling unrelated children under 15",
-  exclude_unrelated_children_under_15: "excluding unrelated children under 15",
+const POOLED_GROUPS = {
+  pool_cohabiting_partners: "cohabiting partners",
+  pool_foster_children: "foster children",
+  pool_unrelated_children_under_15: "unrelated children under 15",
+  pool_related_subfamilies: "related subfamilies",
 };
 
-function sharingUnitLinkNotice(requested, unit, named = false) {
-  const fields = Object.entries(SHARING_UNIT_LABELS)
-    .filter(([field]) => requested[field] !== unit[field])
-    .map(([, label]) => label);
-  if (fields.length === 0) return null;
-  const settings = `the link's settings for ${fields.join(", ")}`;
-  if (named) {
-    return `Named links use their measure's sharing unit, so povcalc kept that unit and ignored ${settings}.`;
+const joinList = (items) =>
+  items.length < 2
+    ? items.join("")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+// Say why a custom CPS link opened with the sharing unit the engine
+// computes (``unit``, from cpsSharingUnitFields) rather than its own fields
+// (``spec``), and what povcalc changed. Null when nothing changed.
+function sharingUnitLinkNotice(spec, unit) {
+  const changed = (field) => spec[field] !== unit[field];
+  const groups = (pooled) =>
+    Object.entries(POOLED_GROUPS)
+      .filter(([field]) => changed(field) && unit[field] === pooled)
+      .map(([, group]) => group);
+  const pooled = groups(true);
+  const unpooled = groups(false);
+  const actions = [
+    pooled.length > 0 && `pooled ${joinList(pooled)}`,
+    unpooled.length > 0 && `stopped pooling ${joinList(unpooled)}`,
+    changed("exclude_unrelated_children_under_15") &&
+      (unit.exclude_unrelated_children_under_15
+        ? "left unrelated children under 15 out of the poverty count"
+        : "counted unrelated children under 15"),
+  ].filter(Boolean);
+  if (actions.length === 0) return null;
+  let reason;
+  if (unit.pool_cohabiting_partners) {
+    const needs = [
+      spec.transfer_source === "reported_receipt" &&
+        usesAnyInkind(spec) &&
+        "counting Census-reported in-kind benefits",
+      spec.deduct_work_and_childcare && "deducting work and childcare expenses",
+      spec.deduct_child_support_paid && "deducting child support paid",
+    ].filter(Boolean);
+    const lead =
+      needs.length > 0
+        ? `${joinList(needs)} ${needs.length > 1 ? "need" : "needs"} the ` +
+          "full SPM sharing unit"
+        : "the Explorer pools cohabiting partners, foster children and " +
+          "unrelated children under 15 together, in the full SPM sharing unit";
+    reason = `${lead}, which pools related subfamilies too and counts everyone in it`;
+  } else {
+    reason =
+      "without pooling, the Explorer counts only people in the official " +
+      "poverty universe";
   }
-  const pooling = unit.pool_cohabiting_partners
-    ? "all three pooled"
-    : "none of them pooled";
-  return (
-    "The Explorer pools cohabiting partners, foster children and unrelated " +
-    "children under 15 together, and leaves unrelated children under 15 out " +
-    "of the poverty count only when it doesn't pool them, so povcalc opened " +
-    `this link with ${pooling} and adjusted ${settings}.`
-  );
+  reason = reason[0].toUpperCase() + reason.slice(1);
+  return `${reason}, so povcalc ${actions.join(", and ")}.`;
 }
 
 const STARTING_CARDS = [
@@ -436,10 +466,9 @@ export function parseScenarioQuery(
       // Choices the link's own fields rule out stay off the named measure.
       spec: normalizeEquivalenceScale(named.moved ? base : named.spec),
       fromUrl: true,
-      notice: linkNotice(
-        named.moved ? ce.notice : named.notice,
-        sharingUnitLinkNotice(next, base, true),
-      ),
+      // Named links ignore their sharing fields, as they ignore their
+      // other fields, so the measure's own unit applies without a notice.
+      notice: linkNotice(named.moved ? ce.notice : named.notice),
     };
   }
   if (ce.moved) changed = true;

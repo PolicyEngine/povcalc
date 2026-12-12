@@ -486,54 +486,122 @@ def test_named_opm_plus_threshold(references):
     ]
 
 
+_SHARING_FIELDS = (
+    "pool_related_subfamilies",
+    "pool_cohabiting_partners",
+    "pool_foster_children",
+    "pool_unrelated_children_under_15",
+    "exclude_unrelated_children_under_15",
+)
+_FULL_SPM_UNIT = dict.fromkeys(_SHARING_FIELDS[:4], True) | {
+    "exclude_unrelated_children_under_15": False
+}
+
+
 def test_shared_link_sharing_units_match_cps_evaluation(references):
+    """Each pair: a spec a link asks for, and the spec the page opens it
+    with (Wizard.test.js pins the second for each link). On a frame whose
+    pooled, related and split units give different rates, the page shows
+    the same rate for both, and Python reproduces the opened spec's rate
+    and universe."""
     from test_povcalc import _synthetic_asec
 
-    # The frame includes an unrelated child outside the OPM universe.
+    # The frame has cohabiting partners, a foster child, a related
+    # subfamily and an unrelated child outside the OPM universe.
     frame = _synthetic_asec()
     bundle = build_web_unit_bundle(frame, overlays={})
-    spm = PRESETS["spm"]
-    opm = PRESETS["opm"]
-    # Wizard.test.js checks that the parser opens each link with these specs.
-    cases = {
-        "?pool_foster_children=false": spm,
-        "?pool_cohabiting_partners=false": spm,
-        "?pool_unrelated_children_under_15=false": spm,
-        "?preset=opm&pool_cohabiting_partners=true": opm,
-        "?exclude_unrelated_children_under_15=false": spm,
-        "?exclude_unrelated_children_under_15=true": spm,
-        "?pool_cohabiting_partners=false&pool_foster_children=false"
-        "&pool_unrelated_children_under_15=false"
-        "&transfer_source=reported_dollars_only"
-        "&deduct_work_and_childcare=true&deduct_child_support_paid=true": (
-            replace(spm, transfer_source="reported_dollars_only")
+    spm, opm = PRESETS["spm"], PRESETS["opm"]
+    unpooled = {
+        "pool_cohabiting_partners": False,
+        "pool_foster_children": False,
+        "pool_unrelated_children_under_15": False,
+    }
+    full = replace(opm, **_FULL_SPM_UNIT)
+    pairs = {
+        "spm without foster pooling": (
+            replace(spm, pool_foster_children=False),
+            spm,
         ),
-        "custom cash-only link with partial pooling": replace(
+        "spm with exclusion": (
+            replace(spm, exclude_unrelated_children_under_15=True),
+            spm,
+        ),
+        "spm resources, nothing pooled, deductions on": (
+            replace(
+                spm,
+                transfer_source="reported_dollars_only",
+                exclude_unrelated_children_under_15=True,
+                **unpooled,
+            ),
+            replace(spm, transfer_source="reported_dollars_only"),
+        ),
+        "opm, partners only, subfamilies split": (
+            replace(
+                opm,
+                pool_cohabiting_partners=True,
+                pool_related_subfamilies=False,
+            ),
+            full,
+        ),
+        "opm, foster children only": (
+            replace(
+                opm,
+                pool_foster_children=True,
+                exclude_unrelated_children_under_15=False,
+            ),
+            full,
+        ),
+        "opm, unrelated children only": (
+            replace(
+                opm,
+                pool_unrelated_children_under_15=True,
+                exclude_unrelated_children_under_15=False,
+            ),
+            full,
+        ),
+        "opm related, exclusion off": (
+            replace(opm, exclude_unrelated_children_under_15=False),
             opm,
-            pool_cohabiting_partners=True,
-            pool_foster_children=True,
-            pool_unrelated_children_under_15=True,
-            exclude_unrelated_children_under_15=False,
         ),
-        "custom related link with conflicting exclusion": opm,
-        "custom split link with conflicting exclusion": replace(
-            opm, pool_related_subfamilies=False
+        "opm split, exclusion off": (
+            replace(
+                opm,
+                pool_related_subfamilies=False,
+                exclude_unrelated_children_under_15=False,
+            ),
+            replace(opm, pool_related_subfamilies=False),
         ),
     }
-    results = browser(references, [(bundle, spec) for spec in cases.values()])
-    for (link, spec), result in zip(cases.items(), results):
-        stats = evaluate_measure(frame, spec, overlays={})
+    specs = [spec for pair in pairs.values() for spec in pair]
+    results = browser(references, [(bundle, spec) for spec in specs])
+    for i, (name, (asked, opened)) in enumerate(pairs.items()):
+        shown, reopened = results[2 * i], results[2 * i + 1]
+        # The page shows the opened spec's rate for the link it was given.
+        assert reopened["all_pct"] == pytest.approx(shown["all_pct"]), name
+        stats = evaluate_measure(frame, opened, overlays={})
         assert stats["all_pct"] == pytest.approx(
-            result["all_pct"], abs=0.0001
-        ), link
+            reopened["all_pct"], abs=0.0001
+        ), name
         universe = (
             frame.loc[frame["POV_UNIV"] == 1]
-            if spec.exclude_unrelated_children_under_15
+            if opened.exclude_unrelated_children_under_15
             else frame
         )
-        assert result["universe_thousands"] == pytest.approx(
+        assert reopened["universe_thousands"] == pytest.approx(
             universe["weight"].sum() / 1000
-        ), link
+        ), name
+
+    # The frame tells the units apart, so the checks above can fail.
+    pooled, related, split = browser(
+        references,
+        [
+            (bundle, full),
+            (bundle, opm),
+            (bundle, replace(opm, pool_related_subfamilies=False)),
+        ],
+    )
+    rates = {r["all_pct"] for r in (pooled, related, split)}
+    assert len(rates) == 3, rates
 
 
 def test_split_family_threshold_is_independent_of_other_households():

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import {
+  SPM_POOLING,
   aggregateHouseholdUnits,
   defaultSpecForPreset,
   evaluateBundle,
@@ -174,12 +175,7 @@ function guidedSession() {
       app.activePreset = null;
       setSpec((prev) => {
         const next = typeof updater === "function" ? updater(prev) : updater;
-        if (requiresCohabitingUnit(next)) {
-          next.pool_cohabiting_partners = true;
-          next.pool_foster_children = true;
-          next.pool_unrelated_children_under_15 = true;
-          next.exclude_unrelated_children_under_15 = false;
-        }
+        if (requiresCohabitingUnit(next)) Object.assign(next, SPM_POOLING);
         return next;
       });
     },
@@ -424,17 +420,11 @@ const poolingFlags = (pool) => ({
 const customLink = (spec) =>
   `?${buildScenarioQuery(spec, null, "", 2025, refData)}`;
 
-function assertRatePreserved(original, opened, link) {
-  const evaluate = (spec) =>
-    evaluateBundle(fixture.bundle, fixture.refData, spec, {
-      includeUnitResults: true,
-    });
-  const before = evaluate(original);
-  const after = evaluate(opened);
-  assert.ok(Number.isFinite(before.all_pct), link);
-  assert.equal(after.all_pct, before.all_pct, link);
-  assert.deepEqual(after.unit_results, before.unit_results, link);
-}
+// The household fixture's cohabiting, related and split units give the same
+// rates, so a rate check here could not see a wrong unit. These tests pin
+// the opened spec; test_shared_link_sharing_units_match_cps_evaluation in
+// tests/test_engine_invariants.py checks, on a frame whose units differ,
+// that each opened spec keeps the rate its link showed.
 
 const spmPoolingSpec = defaultSpecForPreset("spm", refData);
 const opmPoolingSpec = defaultSpecForPreset("opm", refData);
@@ -448,68 +438,106 @@ const partialOpm = {
   pool_cohabiting_partners: true,
   pool_related_subfamilies: false,
 };
+const singleFlagOpm = (field) => ({
+  ...opmPoolingSpec,
+  [field]: true,
+  exclude_unrelated_children_under_15: false,
+});
+const FLAG_REASON = /^The Explorer pools cohabiting partners, foster children and unrelated children under 15 together, in the full SPM sharing unit/;
+const SPM_REASON = /^Counting Census-reported in-kind benefits, deducting work and childcare expenses and deducting child support paid need the full SPM sharing unit/;
+const UNPOOLED_REASON = /^Without pooling, the Explorer counts only people in the official poverty universe, so povcalc /;
 
-for (const [link, original, expected, fields] of [
-  ...Object.entries(POOLING_FIELD_LABELS).map(([field, label]) => [
-    `?${field}=false`,
-    { ...spmPoolingSpec, [field]: false },
+// Each case: the link, the spec it opens with, the notice's reason, and
+// what the notice must say povcalc did.
+for (const [link, expected, reason, did] of [
+  // On SPM, its deductions and Census in-kind benefits keep the full unit.
+  ...Object.values(POOLING_FIELD_LABELS).map((label, i) => [
+    `?${Object.keys(POOLING_FIELD_LABELS)[i]}=false`,
     spmPoolingSpec,
-    [label],
+    SPM_REASON,
+    [new RegExp(`so povcalc pooled ${label.source}\\.$`, "i")],
   ]),
   [
     "?exclude_unrelated_children_under_15=true",
-    { ...spmPoolingSpec, exclude_unrelated_children_under_15: true },
     spmPoolingSpec,
-    [/excluding unrelated children under 15/i],
+    SPM_REASON,
+    [/so povcalc counted unrelated children under 15\.$/],
   ],
+  // On OPM, one pooled group pools them all, with related subfamilies.
   [
     customLink(partialOpm),
-    partialOpm,
-    { ...opmPoolingSpec, ...poolingFlags(true) },
-    [/related subfamilies/i, /foster children/i, /unrelated children under 15/i],
+    { ...opmPoolingSpec, ...SPM_POOLING },
+    FLAG_REASON,
+    [/so povcalc pooled foster children, unrelated children under 15 and related subfamilies, and counted unrelated children under 15\.$/],
   ],
+  ...[
+    ["pool_foster_children", /so povcalc pooled cohabiting partners and unrelated children under 15\.$/],
+    ["pool_unrelated_children_under_15", /so povcalc pooled cohabiting partners and foster children\.$/],
+  ].map(([field, did]) => [
+    customLink(singleFlagOpm(field)),
+    { ...opmPoolingSpec, ...SPM_POOLING },
+    FLAG_REASON,
+    [did],
+  ]),
+  // Unpooled SPM resources with deductions still need the full unit.
   [
     customLink(spmDeductions) +
       "&deduct_work_and_childcare=true&deduct_child_support_paid=true",
-    spmDeductions,
-    { ...spmDeductions, ...poolingFlags(true) },
-    Object.values(POOLING_FIELD_LABELS),
+    { ...spmDeductions, ...SPM_POOLING },
+    /^Deducting work and childcare expenses and deducting child support paid need the full SPM sharing unit/,
+    [/so povcalc pooled cohabiting partners, foster children and unrelated children under 15, and counted unrelated children under 15\.$/],
   ],
-  ...[true, false].map((pool_related_subfamilies) => {
-    const expected = { ...opmPoolingSpec, pool_related_subfamilies };
-    const original = { ...expected, exclude_unrelated_children_under_15: false };
-    return [
-      customLink(original) + "&exclude_unrelated_children_under_15=false",
-      original,
-      expected,
-      [/exclu[^.]*unrelated children under 15/i],
-    ];
-  }),
+  // A link the page writes on Microcosm carries no transfer_source, so it
+  // opens with SPM's Census in-kind benefits, which need the full unit.
+  [
+    "?dataset=microcosm&pool_cohabiting_partners=false&pool_foster_children=false" +
+      "&pool_unrelated_children_under_15=false&exclude_unrelated_children_under_15=true" +
+      "&include_housing_subsidies=false&include_school_lunch=false&include_wic=false" +
+      "&include_broadband_subsidies=false&deduct_work_and_childcare=false" +
+      "&deduct_child_support_paid=false",
+    {
+      ...spmPoolingSpec,
+      include_housing_subsidies: false,
+      include_school_lunch: false,
+      include_wic: false,
+      include_broadband_subsidies: false,
+      deduct_work_and_childcare: false,
+      deduct_child_support_paid: false,
+    },
+    /^Counting Census-reported in-kind benefits needs the full SPM sharing unit/,
+    [/so povcalc pooled cohabiting partners, foster children and unrelated children under 15, and counted unrelated children under 15\.$/],
+  ],
+  // Without pooling, the official universe leaves them out.
+  ...[true, false].map((pool_related_subfamilies) => [
+    customLink({
+      ...opmPoolingSpec,
+      pool_related_subfamilies,
+      exclude_unrelated_children_under_15: false,
+    }),
+    { ...opmPoolingSpec, pool_related_subfamilies },
+    UNPOOLED_REASON,
+    [/so povcalc left unrelated children under 15 out of the poverty count\.$/],
+  ]),
 ]) {
   test(`a CPS link opens with the sharing unit it computes (${link})`, () => {
     const parsed = parseLink(link);
     assert.deepEqual(parsed.spec, expected, link);
     assert.match(parsed.notice, /^[^.]+, so povcalc /, link);
-    for (const field of fields) assert.match(parsed.notice, field, link);
+    assert.match(parsed.notice, reason, link);
+    for (const pattern of did) assert.match(parsed.notice, pattern, link);
     assert.equal(exportRefusalNotice(parsed.spec, parsed.year, refData), null);
-    assertRatePreserved(original, parsed.spec, link);
   });
 }
 
-test("named links keep their measure when ignoring conflicting pooling fields", () => {
-  for (const [named, label, expected] of [
-    ["preset=opm&pool_cohabiting_partners=true", /cohabiting partners/i, opmPoolingSpec],
-    ["variant=spm_no_moop&pool_foster_children=false", /foster children/i,
-      VARIANT_PRESETS.spm_no_moop.apply(refData)],
+test("named links ignore conflicting pooling fields without a notice", () => {
+  for (const named of [
+    "preset=opm&pool_cohabiting_partners=true",
+    "variant=spm_no_moop&pool_foster_children=false",
+    "preset=hipm&exclude_unrelated_children_under_15=true",
   ]) {
-    const link = `?${named}`;
     const base = parseLink(`?${named.split("&")[0]}`);
-    const { notice, ...parsed } = parseLink(link);
-    assert.deepEqual({ ...parsed, notice: null }, base);
-    assert.deepEqual(parsed.spec, expected);
-    assert.match(notice, /^[^.]+, so povcalc /);
-    assert.match(notice, label);
-    assertRatePreserved(expected, parsed.spec, link);
+    assert.deepEqual(parseLink(`?${named}`), base, named);
+    assert.equal(base.notice, null, named);
   }
 });
 
@@ -518,7 +546,6 @@ test("a consistent exclusion flag and household pooling keep their link behavior
   const parsed = parseLink(exclusion);
   assert.deepEqual(parsed.spec, spmPoolingSpec);
   assert.equal(parsed.notice, null);
-  assertRatePreserved(spmPoolingSpec, parsed.spec, exclusion);
 
   const household = parseLink("?pool_household=true");
   assert.deepEqual(
