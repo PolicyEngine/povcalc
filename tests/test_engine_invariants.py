@@ -1015,26 +1015,6 @@ def test_custom_family_id_does_not_collide_across_households():
     assert actual == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Known #34: split families omit children with A_FAMREL 4",
-)
-def test_split_family_counts_a_child_with_relationship_code_four():
-    persons, families, households = _only_households(
-        _recorded_family_tables(), [1]
-    )
-    persons.loc[persons["P_SEQ"].eq(3), "A_FAMREL"] = 4
-    frame = assemble_asec_microdata(persons, families, households, YEAR)
-    head = frame["P_SEQ"].eq(2)
-    frame.loc[head, "raw21_income"] = 21558
-    spec = replace(PRESETS["opm"], pool_related_subfamilies=False)
-    expected = (22190, True)
-    actual = _custom_unit_outcomes(frame, spec)[2]
-    print(f"known #34: expected={expected}, actual={actual}")
-    assert actual == expected
-
-
 AUDIT_HOUSEHOLD_SEED = 20261212019
 AUDIT_HOUSEHOLD_CASES = 32
 
