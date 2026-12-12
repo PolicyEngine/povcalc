@@ -743,11 +743,6 @@ def test_stata_household_refusal_has_different_scope():
         "python_bridge",
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="A negative fraction underflows to zero during multiplier validation",
-)
 def test_underflowing_negative_multipliers_are_refused(refusal_frame, action):
     value = Fraction(-1, 10**324)
     spec = replace(PRESETS["opm"])

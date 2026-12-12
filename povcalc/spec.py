@@ -74,7 +74,7 @@ def _validate_threshold_multiplier(value: object) -> float:
         multiplier = float(value)
     except OverflowError:
         multiplier = math.inf
-    if not math.isfinite(multiplier) or multiplier < 0:
+    if not math.isfinite(multiplier) or value < 0:
         raise ValueError(
             "threshold_multiplier must be finite and nonnegative; "
             f"got {_shown(value)}."
