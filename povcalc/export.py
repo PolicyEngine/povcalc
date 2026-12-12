@@ -113,11 +113,12 @@ def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
 def _reported_share_lines(var: str, value: str, nper: str) -> list[str]:
     """Allocate a household's reported dollars to a unit as the engine does.
 
+    Default missing household amounts to zero, as the loader does.
     The engine computes ``np.round(value * (nper / hh_nper))``, which rounds
     halves to even; Stata's ``round()`` rounds them up.
     """
     return [
-        f"gen double {var}_x = {value} * ({nper} / _hh_nper)",
+        f"gen double {var}_x = cond({value} >= ., 0, {value}) * ({nper} / _hh_nper)",
         f"gen double {var} = cond({var}_x - floor({var}_x) == 0.5, "
         f"2 * round({var}_x / 2), round({var}_x))",
     ]
@@ -234,7 +235,7 @@ def generate_stata_do(
                 "linear_per_person equivalence scale "
                 "(native Stata uses the published SPM scale)"
             )
-        elif (
+        elif spec.threshold_multiplier != 0 and (
             spec.anchor_year not in (None, reference_year)
             or not spec.housing_tenure_split
             or spec.geographic_adjustment == "none"
@@ -439,7 +440,6 @@ def generate_stata_do(
                 spec.include_other_refundable_credits,
                 spec.include_state_income_tax,
                 spec.include_payroll_tax,
-                spec.deduct_medical_oop,
             ]
         ):
             lines.extend(
@@ -451,7 +451,6 @@ def generate_stata_do(
                     "gen double _u_oth_cred = (_u_fed_bc - _u_fed_ac) - _u_eitc - _u_actc",
                     f"bysort {unit_col}: egen double _u_sttax  = total(STATETAX_A)",
                     f"bysort {unit_col}: egen double _u_fica   = total(FICA)",
-                    f"bysort {unit_col}: egen double _u_moop   = total(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL)",
                 ]
             )
             for flag, expr in (
@@ -461,12 +460,20 @@ def generate_stata_do(
                 (spec.include_other_refundable_credits, "+ _u_oth_cred"),
                 (spec.include_state_income_tax, "- _u_sttax"),
                 (spec.include_payroll_tax, "- _u_fica"),
-                (spec.deduct_medical_oop, "- _u_moop"),
             ):
                 if flag:
                     lines.append(
                         f"replace alt_resources = alt_resources {expr}"
                     )
+        if spec.deduct_medical_oop:
+            lines.extend(
+                [
+                    "capture confirm variable PEMCPREM",
+                    "if _rc gen double PEMCPREM = 0",
+                    f"bysort {unit_col}: egen double _u_moop = total(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL)",
+                    "replace alt_resources = alt_resources - _u_moop",
+                ]
+            )
         if spec.transfer_source == "reported_dollars_only" and (
             spec.include_snap or spec.include_liheap
         ):

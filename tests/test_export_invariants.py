@@ -335,44 +335,32 @@ def _single_adult_tables(year, cash):
     return people, families, households
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="A related-family credit unnecessarily references optional PEMCPREM",
-)
-def test_native_related_eitc_with_absent_optional_medicare_premium():
+@pytest.mark.parametrize("deduct_medical_oop", [False, True])
+def test_native_related_eitc_with_absent_optional_medicare_premium(
+    deduct_medical_oop,
+):
     year = 2025
     base = load_opm_threshold_matrices()[year][(1, 0, False)]
     people, families, households = _single_adult_tables(year, base - 1)
     people = people.drop(columns="PEMCPREM")
     people["EIT_CRED"] = 1
+    people["PHIP_VAL"] = 0
+    people["PMED_VAL"] = people["SPM_MEDXPNS"] = 1
     _add_spm_aggregates(people)
     frame = assemble_asec_microdata(people, families, households, year)
-    spec = PovertyMeasure.from_preset("opm", include_eitc=True)
+    spec = PovertyMeasure.from_preset(
+        "opm", include_eitc=True, deduct_medical_oop=deduct_medical_oop
+    )
     resources = compute_resources(frame, spec)
-    assert resources.tolist() == [base]
+    assert resources.tolist() == [base - int(deduct_medical_oop)]
     native = generate_stata_do(spec, year)
-    if "* WARNING:" in native:
-        return
-    try:
-        built = run_data_steps(native, frame, set(people.columns))
-    except ValueError as error:
-        if str(error) != "variable PEMCPREM not found":
-            raise
-        evidence = (
-            f"rows={len(frame)} wages={base - 1} EITC=1 engine={base} "
-            f"warning=False Stata interpreter={error}"
-        )
-        print(evidence)
-        raise AssertionError(evidence) from error
-    assert built["alt_poor"].tolist() == [0]
+    assert "* WARNING:" not in native
+    assert ("PEMCPREM" in native) == deduct_medical_oop
+    built = run_data_steps(native, frame, set(people.columns))
+    assert built["alt_resources"].tolist() == resources.tolist()
+    assert built["alt_poor"].tolist() == [int(deduct_medical_oop)]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Anchored SPM warns about threshold differences with a zero multiplier",
-)
 def test_native_zero_threshold_multiplier_ignores_anchored_spm_approximation():
     year = 2025
     people, families, households = _single_adult_tables(year, 20000)
@@ -384,16 +372,7 @@ def test_native_zero_threshold_multiplier_ignores_anchored_spm_approximation():
     _assert_do_file_reproduces_engine(
         native, spec, frame, set(people.columns), "zero anchored SPM threshold"
     )
-    warning = next(
-        (line for line in native.splitlines() if "recomputed SPM" in line),
-        "",
-    )
-    evidence = (
-        f"rows=1 anchor=2021 target={year} multiplier=0 "
-        f"engine and Stata thresholds=[0.0] poverty=[False] {warning}"
-    )
-    print(evidence)
-    assert "* WARNING:" not in native, evidence
+    assert "* WARNING:" not in native
 
 
 @pytest.mark.xfail(
@@ -432,11 +411,6 @@ def test_orshansky_anchor_in_target_year_preserves_geographic_half_tie():
     ("column", "flag"),
     [("HFDVAL", "include_snap"), ("HENGVAL", "include_liheap")],
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Native Stata treats missing reported transfer dollars as a missing resource total",
-)
 def test_native_reported_dollars_use_zero_for_missing_values(column, flag):
     year = 2025
     base = load_opm_threshold_matrices()[year][(1, 0, False)]
@@ -449,22 +423,13 @@ def test_native_reported_dollars_use_zero_for_missing_values(column, flag):
     resources = compute_resources(frame, spec)
     thresholds, _ = compute_thresholds(frame, spec)
     native = generate_stata_do(spec, year)
-    if "* WARNING:" in native:
-        return
+    assert "* WARNING:" not in native
     # Restore the household-file value before the interpreter's data steps.
     built = run_data_steps(
         native, frame.assign(**{column: np.nan}), set(people.columns)
     )
-    evidence = (
-        f"rows=1 {column}=missing resources(engine/Stata)="
-        f"{resources[0]}/{built['alt_resources'].iat[0]} threshold={thresholds[0]} "
-        f"poor(engine/Stata)={bool(resources[0] < thresholds[0])}/"
-        f"{bool(built['alt_poor'].iat[0])} warning=False"
-    )
-    print(evidence)
-    assert built["alt_poor"].tolist() == (resources < thresholds).tolist(), (
-        evidence
-    )
+    assert built["alt_resources"].tolist() == resources.tolist()
+    assert built["alt_poor"].tolist() == (resources < thresholds).tolist()
 
 
 @pytest.mark.parametrize("preset", ["cohabiting_orshansky", "fpl_100pct"])
