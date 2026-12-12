@@ -2125,7 +2125,7 @@ export default function App() {
                   className="w-[88px]"
                   value={String(year)}
                   onValueChange={(v) => setYear(Number(v))}
-                  options={[...YEARS].reverse().map((yr) => ({
+                  options={[...activeYears].reverse().map((yr) => ({
                     value: String(yr),
                     label: String(yr),
                   }))}

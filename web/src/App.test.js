@@ -19,6 +19,7 @@ import {
   evaluateBundle,
   exportRefusalNotice,
 } from "./engine/povEngine.js";
+import { BUNDLE_YEARS } from "./lib/bundleYears.js";
 
 const data = (name) =>
   readFileSync(new URL(`../public/data/${name}`, import.meta.url), "utf8");
@@ -620,6 +621,59 @@ test("the results canvas offers Retry while the preset's rate comes from the sum
   }
   await assertRecovered(session);
 });
+
+const decompositionYear = (tree) =>
+  find(tree, (n) => n.props?.ariaLabel === "Decomposition year")[0];
+
+test("the CPS decomposition offers every CPS year", async (t) => {
+  const { page, until } = open("");
+  t.after(() => page.unmount());
+  const tree = await until(wizardIn, "Explore");
+  buttons(tree, /^OPM → SPM$/)[0].props.onClick();
+  const select = decompositionYear(await until(decompositionYear, "Decompose"));
+  assert.deepEqual(
+    select.props.options.map((o) => Number(o.value)),
+    [...BUNDLE_YEARS.cps].reverse(),
+  );
+});
+
+for (const year of BUNDLE_YEARS.microcosm) {
+  test(`Microcosm decomposition and exports use bundle year ${year}`, async (t) => {
+    const { page, until } = open("");
+    t.after(() => page.unmount());
+    let tree = await until(wizardIn, "Explore");
+    wizardIn(tree).props.onSwitchDataset("microcosm");
+    tree = await until(
+      (r) => wizardIn(r)?.props.dataset === "microcosm",
+      "Microcosm",
+    );
+    buttons(tree, /^OPM → SPM$/)[0].props.onClick();
+    tree = await until(decompositionYear, "Decompose");
+    const { options, onValueChange } = decompositionYear(tree).props;
+    assert.deepEqual(
+      options.map((o) => Number(o.value)),
+      [...BUNDLE_YEARS.microcosm].reverse(),
+    );
+    onValueChange(String(year));
+    buttons(tree, /^Explore$/)[0].props.onClick();
+    tree = await until(wizardIn, "Explore");
+    buttons(tree, /^Export Python \/ Stata code/)[0].props.onClick();
+    const checkExport = (root) => {
+      const [code] = find(root, (n) => n.props?.className === "code-box");
+      assert.deepEqual(text(code).match(/units_microcosm_\d+\.json\.gz/g), [
+        `units_microcosm_${year}.json.gz`,
+      ]);
+    };
+    tree = await until((r) => buttons(r, /^Python$/).length, "Python export");
+    checkExport(tree);
+    buttons(tree, /^Stata$/)[0].props.onClick();
+    tree = await until(
+      (r) => buttons(r, /^Stata$/)[0]?.props.className === "active",
+      "Stata export",
+    );
+    checkExport(tree);
+  });
+}
 
 // The All controls checkbox for related subfamilies, found by its label.
 const subfamilyBox = (t) => {
