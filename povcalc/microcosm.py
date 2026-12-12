@@ -33,7 +33,7 @@ from .reference import (
     lookup_opm_thresholds,
     recover_acs_rent_index,
 )
-from .spec import PovertyMeasure
+from .spec import PovertyMeasure, _validate_threshold_multiplier
 
 MICROCOSM_YEARS = (2024, 2025)
 MICROCOSM_RELEASE = "microcosm-us-2024-national"
@@ -96,6 +96,24 @@ def _betson_three_param(adults: np.ndarray, kids: np.ndarray) -> np.ndarray:
     )
 
 
+def microcosm_uses_cohabiting_unit(spec: PovertyMeasure) -> bool:
+    """Whether Microcosm evaluates ``spec`` on the cohabiting (SPM) unit.
+
+    The browser's evaluateBundle makes the same choice for a Microcosm
+    bundle: pooling cohabiting partners, foster children or unrelated
+    children under 15, any in-kind benefit, or a work and childcare or
+    child support deduction selects the cohabiting unit (#25).
+    """
+    return bool(
+        spec.pool_cohabiting_partners
+        or spec.pool_foster_children
+        or spec.pool_unrelated_children_under_15
+        or spec.uses_any_inkind_transfer
+        or spec.deduct_work_and_childcare
+        or spec.deduct_child_support_paid
+    )
+
+
 def evaluate_microcosm_measure(
     reference_year: int,
     spec: PovertyMeasure,
@@ -106,7 +124,12 @@ def evaluate_microcosm_measure(
     Always uses PolicyEngine US calculated taxes & transfers (with Microcosm's
     calibrated administrative take-up) because survey-reported values do not
     exist on PUF replicates.
+
+    Microcosm approximates partial pooling with the full cohabiting unit, as
+    the browser does. In-kind benefits, work and childcare expenses, and
+    child support paid also select the cohabiting unit.
     """
+    mult = _validate_threshold_multiplier(spec.threshold_multiplier)
     if spec.is_household_unit:
         raise ValueError("Household units are not built for Microcosm US yet.")
     b = bundle if bundle is not None else load_microcosm_bundle(reference_year)
@@ -118,26 +141,7 @@ def evaluate_microcosm_measure(
             "Microcosm US does not separately track related subfamilies "
             "(A_FAMTYP == 3); set pool_related_subfamilies=True."
         )
-    uses_inkind = any(
-        [
-            spec.include_snap,
-            spec.include_housing_subsidies,
-            spec.include_school_lunch,
-            spec.include_liheap,
-            spec.include_wic,
-            spec.include_broadband_subsidies,
-        ]
-    )
-    if (
-        uses_inkind
-        or spec.deduct_work_and_childcare
-        or spec.deduct_child_support_paid
-    ) and not spec.is_full_cohabiting_unit:
-        raise ValueError(
-            "In-kind benefits, work/childcare expenses, and child support paid "
-            "require the full cohabiting (SPM) unit on Microcosm US."
-        )
-    use_cohab = spec.is_full_cohabiting_unit
+    use_cohab = microcosm_uses_cohabiting_unit(spec)
     u = b["cohabiting"] if use_cohab else b["related"]
 
     w_all = np.asarray(u["w_all"], dtype=np.float64)
@@ -239,7 +243,6 @@ def evaluate_microcosm_measure(
         if anc_yr is not None
         else 1.0
     )
-    mult = float(spec.threshold_multiplier)
 
     hipm_cfg = load_hipm_benchmarks()
     hipm_cur = hipm_cfg["years"][yr_str]
