@@ -5,10 +5,11 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 import pytest
-from test_povcalc import _synthetic_households
+from test_povcalc import _synthetic_households, _synthetic_tables
 
 from povcalc import (
     PRESETS,
+    assemble_asec_microdata,
     build_web_unit_bundle,
     compute_resources,
     compute_thresholds,
@@ -235,3 +236,87 @@ def test_famrel_zero_is_a_recorded_code():
     assert is_kid.tolist() == [0] * 6
     unit_head = pd.Series(head_age).groupby(uid).max().tolist()
     assert unit_head == [40, 70]
+
+
+def _one_family(ages, relations):
+    people, families, households = _synthetic_tables()
+    n = len(ages)
+    kids = sum(
+        age < 18 and rel in (3, 4)
+        for age, rel in zip(ages, relations, strict=True)
+    )
+    people = people.iloc[[0] + [2] * (n - 1)].assign(
+        PF_SEQ=1,
+        P_SEQ=np.arange(1, n + 1),
+        A_FAMTYP=1,
+        A_FAMREL=relations,
+        FAMREL=relations,
+        A_AGE=ages,
+        SPM_NUMPER=n,
+        SPM_HAGE=ages[0],
+        SPM_NUMKIDS=kids,
+        SPM_NUMADULTS=n - kids,
+    )
+    family = families.iloc[:1].assign(FPERSONS=n, FRELU18=kids)
+    return assemble_asec_microdata(people, family, households.iloc[:1], 2025)
+
+
+def test_niece_counts_in_both_family_bundles():
+    frame = _one_family([25, 3, 12], [1, 3, 4])
+    bundle = build_web_unit_bundle(frame, overlays={})
+    for name in ("related", "split_related"):
+        assert bundle[name]["kids"] == [2]
+        assert bundle[name]["adults"] == [1]
+        assert bundle[name]["orsh_thresh"] == [frame.rec_opm_threshold.iloc[0]]
+
+
+def test_split_family_matches_reconstructed_related_family():
+    rng = np.random.default_rng(3401)
+    for _ in range(24):
+        n = rng.integers(3, 13)
+        ages = rng.integers(0, 24, size=n)
+        ages[:2] = rng.integers(17, 85, size=2)
+        relations = [1, 2, *rng.choice([3, 4], size=n - 2)]
+        frame = _one_family(ages, relations)
+        kids, _ = _custom_unit_head_inputs(frame, frame.split_unit_id)
+        assert kids.sum() == frame.rec_opm_relu18_raw.iloc[0]
+        assert kids.sum() == frame.SPM_NUMKIDS.iloc[0]
+        np.testing.assert_array_equal(
+            compute_thresholds(frame, SPLIT_OPM)[0], frame.rec_opm_threshold
+        )
+
+
+@pytest.mark.parametrize(
+    "flag, column",
+    [
+        ("pool_foster_children", "SPM_WFOSTER22"),
+        ("pool_unrelated_children_under_15", "SPM_WUI_LT15"),
+    ],
+)
+def test_pooled_child_matches_spm_count_and_threshold(flag, column):
+    people, families, households = _synthetic_tables()
+    pair = people.loc[people.PH_SEQ == 2].assign(
+        A_FAMTYP=[2, 5], A_FAMREL=0, SPM_WUI_LT15=0
+    )
+    pair[column] = 1
+    rng = np.random.default_rng(3402)
+    spec = replace(PRESETS["opm"], **{flag: True})
+    full = replace(
+        spec,
+        pool_foster_children=True,
+        pool_unrelated_children_under_15=True,
+        pool_cohabiting_partners=True,
+    )
+    for _ in range(12):
+        adult = rng.integers(25, 85)
+        pair["A_AGE"] = [adult, rng.integers(0, 15)]
+        pair["SPM_HAGE"] = adult
+        frame = assemble_asec_microdata(pair, families, households, 2025)
+        assert _unit_context(frame, SPLIT_OPM)["kids"].tolist() == [0, 0]
+        ctx = _unit_context(frame, spec)
+        assert ctx["unit_id"].nunique() == 1
+        np.testing.assert_array_equal(ctx["kids"], frame.SPM_NUMKIDS)
+        np.testing.assert_array_equal(
+            compute_thresholds(frame, spec)[0],
+            compute_thresholds(frame, full)[0],
+        )
