@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { gunzipSync } from "node:zlib";
 import {
   defaultSpecForPreset,
   effectiveEquivalenceScale,
@@ -14,6 +15,7 @@ import {
   normalizeEquivalenceScale,
   overlayCoverageNotice,
   supportedAnchorYear,
+  usesCohabitingUnit,
 } from "./povEngine.js";
 import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
 import { VARIANT_PRESETS } from "../lib/variantPresets.js";
@@ -568,6 +570,370 @@ test("native Stata uses the default for an invalid threshold multiplier", () => 
   assert.equal(exportedMultiplier(0), "0");
 });
 
+test("the native Stata closing command uses the normalized multiplier", () => {
+  const spec = { ...defaultSpecForPreset("spm", REF), threshold_multiplier: NaN };
+  const native = generateStataSnippetFromSpec(spec, null, 2025, REF);
+  assert.match(
+    native.split("\n").at(-1),
+    /generate_stata_do\(PovertyMeasure\.from_preset\("spm"\), 2025, mode="native"\)/,
+  );
+});
+
+const NATIVE_WARNING = /WARNING: Native Stata cannot replicate these options/;
+
+for (const preset of ["opm", "spm", "fpl", "hipm"]) {
+  test(`native Stata export for the ${preset} preset`, () => {
+    const spec = defaultSpecForPreset(preset, REF);
+    const native = generateStataSnippetFromSpec(spec, preset, 2025, REF);
+    if (preset === "opm") {
+      assert.equal(NATIVE_WARNING.test(native), false);
+      assert.match(native, /gen byte poor = \(PERLIS == 1\) if POV_UNIV == 1/);
+    } else if (preset === "spm") {
+      assert.equal(NATIVE_WARNING.test(native), false);
+      assert.match(native, /gen byte poor = \(rec_res < SPM_POVTHRESHOLD \* 1\)/);
+    } else {
+      assert.equal(NATIVE_WARNING.test(native), true, "missing native warning");
+    }
+  });
+}
+
+for (const [name, variant] of Object.entries(VARIANT_PRESETS)) {
+  test(`native Stata identifies whether it reproduces ${name}`, () => {
+    const spec = variant.apply(REF);
+    const native = generateStataSnippetFromSpec(spec, null, 2025, REF);
+    if (["spm_deep_50pct", "spm_200pct"].includes(name)) {
+      assert.equal(NATIVE_WARNING.test(native), false);
+      assert.ok(
+        native.includes(`rec_res < SPM_POVTHRESHOLD * ${spec.threshold_multiplier}`),
+      );
+    } else {
+      assert.equal(NATIVE_WARNING.test(native), true, "missing native warning");
+    }
+  });
+
+  test(`native Stata includes the Python spec literal for ${name}`, () => {
+    const spec = variant.apply(REF);
+    const native = generateStataSnippetFromSpec(spec, null, 2025, REF);
+    const python = generatePythonSnippetFromSpec(spec, null, 2025, REF);
+    const literal = python.match(/^spec = ([\s\S]+)\nprint\(/m)[1];
+    const command = native.split("\n").at(-1);
+    assert.ok(
+      command.includes(`generate_stata_do(${literal.replace(/\n\s*/g, " ")}, 2025`),
+      "closing command must pass the spec literal",
+    );
+  });
+}
+
+// Each change the page can make to one setting of the published SPM or OPM
+// spec, on every shipped bundle. The template computes the published measure
+// (the SPM template with the requested multiplier), so the export must warn,
+// naming the setting, whenever the change moves some unit's resources or
+// threshold, and must not warn when it moves none in any year. A component
+// that is zero in one year's data still warns. Where the export check refuses
+// a spec (a year without the overlay it needs, or sharing fields the page's
+// controls never set alone), the export throws its notice.
+const BUNDLE_YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
+const SETTING_OPTIONS = {
+  tax_model: ["census_tax_model", "taxsim", "policyengine"],
+  transfer_source: ["reported_receipt", "reported_dollars_only", "policyengine"],
+  threshold_structure: [
+    "component_basket",
+    "orshansky_food_multiplier",
+    "administrative_guideline",
+  ],
+  geographic_adjustment: ["acs_rent_index", "none", "alaska_hawaii"],
+  equivalence_scale: [
+    "three_parameter",
+    "nas_two_parameter",
+    "linear_per_person",
+    "orshansky_48cell",
+    "hhs_guideline",
+  ],
+  inflation_index: Object.keys(REF.inflation_indices),
+  nas_child_weight: [0.5],
+  nas_economy_scale: [0.6],
+  threshold_multiplier: [0.5, 2],
+};
+
+function singleSettingChanges(base, year) {
+  const changes = [];
+  for (const [field, value] of Object.entries(base)) {
+    if (field === "pool_household") continue;
+    let alternatives;
+    if (typeof value === "boolean") alternatives = [!value];
+    else if (field === "anchor_year") alternatives = [year, year - 1];
+    else if (field === "ce_reference_share") alternatives = [value * 0.9];
+    else if (field === "other_needs_multiplier") alternatives = [value * 1.1];
+    else alternatives = (SETTING_OPTIONS[field] ?? []).filter((v) => v !== value);
+    for (const alternative of alternatives) changes.push([field, alternative]);
+  }
+  return changes;
+}
+
+function unitsMatch(a, b) {
+  const ua = a.unit_results;
+  const ub = b.unit_results;
+  if (!ua || !ub || ua.length !== ub.length) return false;
+  return ua.every(
+    (unit, i) =>
+      unit.resources === ub[i].resources && unit.threshold === ub[i].threshold,
+  );
+}
+
+test("native Stata warns exactly for single changes that move a unit", () => {
+  // key -> {moves: years where some unit moves, outcomes: per year}
+  const seen = new Map();
+  for (const year of BUNDLE_YEARS) {
+    const bundle = JSON.parse(
+      gunzipSync(
+        readFileSync(
+          new URL(`../../public/data/units_${year}.json.gz`, import.meta.url),
+        ),
+      ),
+    );
+    const evaluate = (spec) =>
+      evaluateBundle(bundle, REF, spec, { includeUnitResults: true });
+    for (const preset of ["spm", "opm"]) {
+      const base = defaultSpecForPreset(preset, REF);
+      for (const [field, value] of singleSettingChanges(base, year)) {
+        const spec = { ...base, [field]: value };
+        const key = `${preset} ${field}=${field === "anchor_year" ? (value === year ? "own year" : "prior year") : JSON.stringify(value)}`;
+        const entry = seen.get(key) ?? { moves: [], outcomes: [] };
+        seen.set(key, entry);
+        let native;
+        try {
+          native = generateStataSnippetFromSpec(spec, null, year, REF);
+        } catch (err) {
+          assert.equal(err.message, exportRefusalNotice(spec, year, REF), key);
+          entry.outcomes.push("refused");
+          continue;
+        }
+        const cohab = usesCohabitingUnit(spec);
+        const template = {
+          ...defaultSpecForPreset(cohab ? "spm" : "opm", REF),
+          threshold_multiplier: cohab ? spec.threshold_multiplier : 1,
+        };
+        if (!unitsMatch(evaluate(spec), evaluate(template))) entry.moves.push(year);
+        if (!NATIVE_WARNING.test(native)) {
+          entry.outcomes.push("clean");
+          continue;
+        }
+        entry.outcomes.push("warn");
+        const bullet =
+          field === "threshold_structure" && value === "administrative_guideline"
+            ? /^\*   - HHS poverty guideline thresholds$/m
+            : new RegExp(`^\\*   - ${field}=`, "m");
+        assert.match(native, bullet, `${key} (${year})`);
+      }
+    }
+  }
+  const silent = [];
+  const noisy = [];
+  for (const [key, { moves, outcomes }] of seen) {
+    if (moves.length > 0 && outcomes.includes("clean")) silent.push(`${key} moves units in ${moves.join(", ")}`);
+    if (moves.length === 0 && outcomes.includes("warn")) noisy.push(key);
+  }
+  assert.deepEqual(silent, [], "warning-free exports that change the measure");
+  assert.deepEqual(noisy, [], "warnings for changes no unit sees in any year");
+  // Refused in every year: a sharing unit other than the one the page
+  // computes. Turning on an OPM benefit or deduction that needs the full SPM
+  // unit makes the controls pool it too.
+  assert.deepEqual(
+    [...seen]
+      .filter(([, e]) => e.outcomes.every((o) => o === "refused"))
+      .map(([k]) => k)
+      .sort(),
+    [
+      "opm deduct_child_support_paid=true",
+      "opm deduct_work_and_childcare=true",
+      "opm exclude_unrelated_children_under_15=false",
+      "opm include_broadband_subsidies=true",
+      "opm include_housing_subsidies=true",
+      "opm include_liheap=true",
+      "opm include_school_lunch=true",
+      "opm include_snap=true",
+      "opm include_wic=true",
+      "opm pool_cohabiting_partners=true",
+      "opm pool_foster_children=true",
+      "opm pool_unrelated_children_under_15=true",
+      "spm exclude_unrelated_children_under_15=true",
+      "spm pool_cohabiting_partners=false",
+      "spm pool_foster_children=false",
+      "spm pool_related_subfamilies=false",
+      "spm pool_unrelated_children_under_15=false",
+    ],
+  );
+});
+
+// The settings whose effect depends on another one, changed two at a time:
+// a do-file without a warning must still compute the published measure.
+const CONDITIONAL_SETTINGS = [
+  "transfer_source",
+  "include_snap",
+  "include_liheap",
+  "include_housing_subsidies",
+  "include_school_lunch",
+  "include_wic",
+  "include_broadband_subsidies",
+  "anchor_year",
+  "inflation_index",
+  "deduct_work_and_childcare",
+  "cap_work_and_childcare",
+  "equivalence_scale",
+  "nas_child_weight",
+  "nas_economy_scale",
+  "threshold_structure",
+  "tax_model",
+  "include_federal_income_tax",
+  "include_payroll_tax",
+  "housing_tenure_split",
+  "harmonize_ce_methodology",
+];
+
+test("native Stata stays silent only for the published measure when two settings change", () => {
+  for (const year of [2020, 2025]) {
+    const bundle = JSON.parse(
+      gunzipSync(
+        readFileSync(
+          new URL(`../../public/data/units_${year}.json.gz`, import.meta.url),
+        ),
+      ),
+    );
+    const evaluate = (spec) =>
+      evaluateBundle(bundle, REF, spec, { includeUnitResults: true });
+    for (const preset of ["spm", "opm"]) {
+      const base = defaultSpecForPreset(preset, REF);
+      const changes = singleSettingChanges(base, year).filter(([field]) =>
+        CONDITIONAL_SETTINGS.includes(field),
+      );
+      let silentChecked = 0;
+      for (let i = 0; i < changes.length; i++) {
+        for (let j = i + 1; j < changes.length; j++) {
+          const [f1, v1] = changes[i];
+          const [f2, v2] = changes[j];
+          if (f1 === f2) continue;
+          const spec = { ...base, [f1]: v1, [f2]: v2 };
+          let native;
+          try {
+            native = generateStataSnippetFromSpec(spec, null, year, REF);
+          } catch {
+            continue;
+          }
+          if (NATIVE_WARNING.test(native)) continue;
+          const cohab = usesCohabitingUnit(spec);
+          const template = {
+            ...defaultSpecForPreset(cohab ? "spm" : "opm", REF),
+            threshold_multiplier: cohab ? spec.threshold_multiplier : 1,
+          };
+          assert.ok(
+            unitsMatch(evaluate(spec), evaluate(template)),
+            `${year} ${preset} ${f1}=${JSON.stringify(v1)} ${f2}=${JSON.stringify(v2)}`,
+          );
+          silentChecked++;
+        }
+      }
+      assert.ok(silentChecked > 10, `${year} ${preset}: ${silentChecked} pairs`);
+    }
+  }
+});
+
+test("related families ignore yes/no in-kind benefits under reported dollars", () => {
+  // Reported dollars cover only SNAP and LIHEAP, and related families never
+  // count the Census values of the other benefits, so turning one on changes
+  // no unit.
+  const base = {
+    ...defaultSpecForPreset("opm", REF),
+    transfer_source: "reported_dollars_only",
+  };
+  const template = defaultSpecForPreset("opm", REF);
+  for (const year of BUNDLE_YEARS) {
+    const bundle = JSON.parse(
+      gunzipSync(
+        readFileSync(
+          new URL(`../../public/data/units_${year}.json.gz`, import.meta.url),
+        ),
+      ),
+    );
+    const evaluate = (spec) =>
+      evaluateBundle(bundle, REF, spec, { includeUnitResults: true });
+    const expected = evaluate(template);
+    for (const field of [
+      "include_housing_subsidies",
+      "include_school_lunch",
+      "include_wic",
+      "include_broadband_subsidies",
+    ]) {
+      const spec = { ...base, [field]: true };
+      assert.ok(unitsMatch(evaluate(spec), expected), `${year} ${field}`);
+      assert.doesNotMatch(
+        generateStataSnippetFromSpec(spec, null, year, REF),
+        NATIVE_WARNING,
+        `${year} ${field}`,
+      );
+    }
+  }
+});
+
+test("reported dollars without SNAP or LIHEAP drop in-kind values only on SPM units", () => {
+  const changes = {
+    transfer_source: "reported_dollars_only",
+    include_snap: false,
+    include_liheap: false,
+  };
+  // SPM units lose the Census values of housing, school lunch, WIC and
+  // broadband; related families never counted them.
+  const spm = { ...defaultSpecForPreset("spm", REF), ...changes };
+  assert.match(
+    generateStataSnippetFromSpec(spm, null, 2025, REF),
+    /^\*   - transfer_source="reported_dollars_only"/m,
+  );
+  const opm = { ...defaultSpecForPreset("opm", REF), ...changes };
+  assert.doesNotMatch(
+    generateStataSnippetFromSpec(opm, null, 2025, REF),
+    NATIVE_WARNING,
+  );
+});
+
+test("an anchored variant in its own base year exports like the unanchored one", () => {
+  for (const [name, variant] of Object.entries(VARIANT_PRESETS)) {
+    const spec = variant.apply(REF);
+    const year = spec.anchor_year;
+    if (!BUNDLE_YEARS.includes(year)) continue;
+    const unanchored = {
+      ...spec,
+      anchor_year: null,
+      inflation_index: defaultSpecForPreset("spm", REF).inflation_index,
+    };
+    const footerless = (s) => s.split("\n").slice(0, -2).join("\n");
+    assert.equal(
+      footerless(generateStataSnippetFromSpec(spec, null, year, REF)),
+      footerless(generateStataSnippetFromSpec(unanchored, null, year, REF)),
+      name,
+    );
+  }
+});
+
+test("the native Stata closing command runs povcalc on the spec literal", () => {
+  for (const [name, spec] of [
+    ["spm", defaultSpecForPreset("spm", REF)],
+    ["opm", defaultSpecForPreset("opm", REF)],
+    ...Object.entries(VARIANT_PRESETS).map(([k, v]) => [k, v.apply(REF)]),
+  ]) {
+    const native = generateStataSnippetFromSpec(spec, null, 2025, REF);
+    const [lead, command] = native.split("\n").slice(-2);
+    assert.equal(lead, "* For the full native .do file from povcalc:", name);
+    const literal = generatePythonSnippetFromSpec(spec, null, 2025, REF)
+      .match(/^spec = ([\s\S]+)\nprint\(/m)[1]
+      .replace(/\n\s*/g, " ");
+    assert.equal(
+      command,
+      "*   python -c 'from povcalc import PovertyMeasure, generate_stata_do; " +
+        `print(generate_stata_do(${literal.replaceAll("'", "'\\''")}, 2025, mode="native"))'`,
+      name,
+    );
+  }
+});
+
 test("native Stata sends HHS guideline measures to the bridge", () => {
   const base = defaultSpecForPreset("fpl", REF);
   for (const pool of [false, true]) {
@@ -582,7 +948,7 @@ test("native Stata sends HHS guideline measures to the bridge", () => {
     };
     const native = generateStataSnippetFromSpec(spec, "fpl", 2025, REF);
     assert.match(native, /WARNING: Native Stata cannot replicate these options/);
-    assert.match(native, /^\*   - .*HHS.*guideline/im);
+    assert.match(native, /^\*   - HHS poverty guideline thresholds$/m);
     assert.match(native, /Switch to "Stata 16\+ bridge"/);
     assert.doesNotMatch(native, /^gen byte poor\b/m);
     assert.doesNotMatch(native, /^summarize poor\b/m);

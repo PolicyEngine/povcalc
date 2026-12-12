@@ -1308,24 +1308,11 @@ export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
   );
 }
 
-export function generatePythonSnippetFromSpec(
-  spec,
-  activePreset,
-  year,
-  refData,
-  dataset = "cps",
-) {
-  // Code for a scenario the engines refuse would raise when run.
-  const refusal = exportRefusalNotice(spec, year, refData, dataset);
-  if (refusal) throw new Error(refusal);
+function pythonSpecLiteral(spec, activePreset, refData) {
   const baseName = activePreset || "spm";
   const baseDef = defaultSpecForPreset(baseName, refData);
-  const effectiveSpec =
-    dataset === "microcosm"
-      ? { ...spec, tax_model: "policyengine", transfer_source: "policyengine" }
-      : spec;
   const overrides = [];
-  for (const [k, v] of Object.entries(effectiveSpec)) {
+  for (const [k, v] of Object.entries(spec)) {
     if (v !== baseDef[k]) {
       const val =
         typeof v === "string"
@@ -1341,10 +1328,26 @@ export function generatePythonSnippetFromSpec(
     }
   }
   const presetKey = baseName === "fpl" ? "fpl_100pct" : baseName;
-  const body =
-    overrides.length > 0
-      ? `PovertyMeasure.from_preset(\n    "${presetKey}",\n${overrides.join("\n")}\n)`
-      : `PovertyMeasure.from_preset("${presetKey}")`;
+  return overrides.length > 0
+    ? `PovertyMeasure.from_preset(\n    "${presetKey}",\n${overrides.join("\n")}\n)`
+    : `PovertyMeasure.from_preset("${presetKey}")`;
+}
+
+export function generatePythonSnippetFromSpec(
+  spec,
+  activePreset,
+  year,
+  refData,
+  dataset = "cps",
+) {
+  // Code for a scenario the engines refuse would raise when run.
+  const refusal = exportRefusalNotice(spec, year, refData, dataset);
+  if (refusal) throw new Error(refusal);
+  const effectiveSpec =
+    dataset === "microcosm"
+      ? { ...spec, tax_model: "policyengine", transfer_source: "policyengine" }
+      : spec;
+  const body = pythonSpecLiteral(effectiveSpec, activePreset, refData);
   if (dataset === "microcosm") {
     return `# Prerequisite: build or download units_microcosm_${year}.json.gz into ~/.cache/povcalc/microcosm/
 #   python scripts/build_microcosm_bundles.py
@@ -1383,6 +1386,61 @@ spec = ${body}
 print(evaluate_measure(df, spec))`;
 }
 
+const BLS_CE_BASKET_FIELDS = [
+  "ce_include_clothing",
+  "ce_include_telephone",
+  "ce_include_internet",
+  "ce_include_inkind",
+  "ce_reference_share",
+  "harmonize_ce_methodology",
+  "other_needs_multiplier",
+];
+const YES_NO_INKIND_FIELDS = [
+  "include_housing_subsidies",
+  "include_school_lunch",
+  "include_wic",
+  "include_broadband_subsidies",
+];
+
+// The spec as the native template's measure sees it: settings evaluateBundle
+// ignores, given the rest of the spec, take the published value, so they
+// don't warn. A test checks on every bundle that each single change this
+// leaves differing moves some unit's resources or threshold, and that each
+// change it absorbs moves none.
+function nativeTemplateView(spec, year, identity, useCohab) {
+  const view = { ...spec };
+  const ignore = (field) => {
+    view[field] = identity[field];
+  };
+  // A measure anchored to its own year inflates by exactly 1.
+  if (view.anchor_year === year) view.anchor_year = null;
+  if (view.anchor_year == null) ignore("inflation_index");
+  if (!view.deduct_work_and_childcare) ignore("cap_work_and_childcare");
+  if (!usesAnyTax(view)) ignore("tax_model");
+  // Reported dollars exist only for SNAP and LIHEAP.
+  if (view.transfer_source === "reported_dollars_only") {
+    YES_NO_INKIND_FIELDS.forEach(ignore);
+    if (!useCohab && !view.include_snap && !view.include_liheap) {
+      ignore("transfer_source");
+    }
+  }
+  if (useCohab) {
+    // The component basket scales the Census threshold by the SPM scale
+    // over itself for a scale it doesn't define.
+    if (view.equivalence_scale === "orshansky_48cell") ignore("equivalence_scale");
+  } else if (view.threshold_structure === "orshansky_food_multiplier") {
+    // Census's family cutoff has no scale, tenure split or CE basket.
+    ["equivalence_scale", "housing_tenure_split", ...BLS_CE_BASKET_FIELDS].forEach(
+      ignore,
+    );
+  }
+  if (effectiveEquivalenceScale(view) !== "nas_two_parameter") {
+    ignore("nas_child_weight");
+    ignore("nas_economy_scale");
+  }
+  return view;
+}
+
 export function generateStataSnippetFromSpec(
   spec,
   activePreset,
@@ -1396,14 +1454,14 @@ export function generateStataSnippetFromSpec(
       "Stata export does not support the whole household sharing unit.",
     );
   }
-  const py = generatePythonSnippetFromSpec(
-    spec,
-    activePreset,
-    year,
-    refData,
-    dataset,
-  );
   if (dataset === "microcosm" || stataMode === "bridge") {
+    const py = generatePythonSnippetFromSpec(
+      spec,
+      activePreset,
+      year,
+      refData,
+      dataset,
+    );
     return `* Reproducible Stata 16+ Python bridge (${dataset === "microcosm" ? "Microcosm US" : "CPS ASEC"} ${year})
 version 16.0
 clear all
@@ -1411,41 +1469,60 @@ python:
 ${py}
 end`;
   }
+  const refusal = exportRefusalNotice(spec, year, refData, dataset);
+  if (refusal) throw new Error(refusal);
+
   const yy = String((year + 1) % 100).padStart(2, "0");
+  const useCohab = usesCohabitingUnit(spec);
+  const mult = thresholdMultiplier(spec.threshold_multiplier);
+  const isHhs = spec.threshold_structure === "administrative_guideline";
+  const identity = defaultSpecForPreset(useCohab ? "spm" : "opm", refData);
   const unsupported = [];
-  if (spec.tax_model !== "census_tax_model")
-    unsupported.push(`tax_model="${spec.tax_model}" (native Stata uses Census Tax Model)`);
-  if (spec.transfer_source === "policyengine")
-    unsupported.push('transfer_source="policyengine"');
-  if (spec.include_health_insurance_benefit || spec.include_health_insurance_need)
-    unsupported.push(
-      "health-inclusive accounting (povcalc's public-use HIPM approximation: ACA SLCSP + CMS Medicare benchmarks)",
-    );
-  if (
-    spec.threshold_structure === "component_basket" &&
-    (spec.harmonize_ce_methodology || !isDefaultBlsCeBasket(spec, refData.methods))
-  ) {
-    unsupported.push("custom BLS CE component basket / shares");
+  // Both templates hard-code the published unit, resources and threshold.
+  // The SPM template also applies the requested threshold multiplier.
+  const view = nativeTemplateView(spec, year, identity, useCohab);
+  for (const [field, expected] of Object.entries(identity)) {
+    if (
+      field === "threshold_multiplier" ||
+      Object.hasOwn(CE_CHOICE_DEFAULTS, field) ||
+      (isHhs && field === "threshold_structure")
+    ) {
+      continue;
+    }
+    if (view[field] !== expected) {
+      unsupported.push(
+        `${field}=${JSON.stringify(spec[field])} (native Stata uses ${JSON.stringify(expected)})`,
+      );
+    }
+  }
+  if (!useCohab && mult !== 1) {
+    unsupported.push(`threshold_multiplier=${mult} (native Stata uses 1)`);
   }
   if (spec.threshold_structure === "component_basket" && usesCeChoices(spec)) {
     unsupported.push(
       `CE threshold choices ${ceChoiceKey(spec)} (spm-calculator CE choice ratios)`,
     );
   }
-  const isHhs = spec.threshold_structure === "administrative_guideline";
   if (isHhs) unsupported.push("HHS poverty guideline thresholds");
   const warnBlock =
     unsupported.length > 0
-      ? `*\n* WARNING: Native Stata cannot replicate these options without external tables:\n${unsupported.map((u) => `*   - ${u}`).join("\n")}\n* Switch to "Stata 16+ bridge" or Python povcalc for exact replication.\n`
+      ? `*\n* WARNING: Native Stata cannot replicate these options in this template:\n${unsupported.map((u) => `*   - ${u}`).join("\n")}\n* Switch to "Stata 16+ bridge" or Python povcalc for exact replication.\n`
       : "";
+  const literal = pythonSpecLiteral(
+    { ...spec, threshold_multiplier: mult },
+    activePreset,
+    refData,
+  ).replace(/\n\s*/g, " ");
+  const command = `from povcalc import PovertyMeasure, generate_stata_do; print(generate_stata_do(${literal}, ${year}, mode="native"))`;
+  const footer = `* For the full native .do file from povcalc:
+*   python -c '${command.replaceAll("'", "'\\''")}'`;
+  const header = `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})`;
   if (isHhs) {
-    return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})\n${warnBlock.trimEnd()}`;
+    return `${header}\n${warnBlock}${footer}`;
   }
-  const useCohab = usesCohabitingUnit(spec);
-  const mult = thresholdMultiplier(spec.threshold_multiplier);
-  return `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})
+  return `${header}
 * Prerequisite: unzip asecpub${yy}csv.zip into your working directory.
-* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT, SPM_POVTHRESHOLD -> SPMTHRESH
+${yy === "19" ? "*   This zip stores its CSVs in cpspb/asec/prod/data/2019/; move them up.\n" : ""}* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT, SPM_POVTHRESHOLD -> SPMTHRESH
 ${warnBlock}version 16.0
 clear all
 import delimited using "pppub${yy}.csv", case(upper) clear
@@ -1466,6 +1543,5 @@ summarize poor [aw=pwgt]`
 gen byte poor = (PERLIS == 1) if POV_UNIV == 1
 summarize poor [aw=pwgt] if POV_UNIV == 1`
 }
-* For the complete standalone .do file with every atomic toggle:
-*   python -c 'from povcalc import PovertyMeasure, generate_stata_do; print(generate_stata_do(${activePreset ? `PovertyMeasure.from_preset("${activePreset === "fpl" ? "fpl_100pct" : activePreset}")` : "spec"}, ${year}, mode="native"))'`;
+${footer}`;
 }

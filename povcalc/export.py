@@ -110,6 +110,19 @@ def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
     )
 
 
+def _reported_share_lines(var: str, value: str, nper: str) -> list[str]:
+    """Allocate a household's reported dollars to a unit as the engine does.
+
+    The engine computes ``np.round(value * (nper / hh_nper))``, which rounds
+    halves to even; Stata's ``round()`` rounds them up.
+    """
+    return [
+        f"gen double {var}_x = {value} * ({nper} / _hh_nper)",
+        f"gen double {var} = cond({var}_x - floor({var}_x) == 0.5, "
+        f"2 * round({var}_x / 2), round({var}_x))",
+    ]
+
+
 def generate_stata_do(
     spec: PovertyMeasure, reference_year: int, mode: str = "native"
 ) -> str:
@@ -149,6 +162,19 @@ def generate_stata_do(
 
     inc_expr = " + ".join(PERSON_INCOME_COLUMNS)
     use_cohab = spec.is_full_cohabiting_unit
+    if not use_cohab and spec.requires_cohabiting_unit_columns:
+        # The engine refuses these specs: Census publishes in-kind values and
+        # work, childcare and child support expenses only per SPM unit.
+        remedies = ["pool related subfamilies and all three cohabiting groups"]
+        if not (
+            spec.deduct_work_and_childcare or spec.deduct_child_support_paid
+        ):
+            remedies.append("use transfer_source='reported_dollars_only'")
+        raise ValueError(
+            "Census in-kind values and work, childcare and child support "
+            "expenses exist only for the full cohabiting unit, so povcalc "
+            f"cannot compute or export this spec; {' or '.join(remedies)}."
+        )
     # Preserve SPM_GEOADJ precision before rounding an uprated guideline.
     person_import_options = "case(upper) clear"
     if (
@@ -157,7 +183,16 @@ def generate_stata_do(
     ):
         person_import_options = "case(upper) asdouble clear"
     unsupported: list[str] = []
-    if spec.tax_model != "census_tax_model":
+    if not spec.pool_related_subfamilies:
+        unsupported.append(
+            "split-family units (native Stata uses pooled-family cutoffs "
+            "or demographics for thresholds)"
+        )
+    elif not use_cohab and not spec.is_related_family_unit:
+        unsupported.append(
+            "partial pooling (native Stata uses the related family)"
+        )
+    if spec.uses_any_tax and spec.tax_model != "census_tax_model":
         unsupported.append(
             f"tax_model='{spec.tax_model}' (native Stata uses Census Tax Model)"
         )
@@ -189,6 +224,39 @@ def generate_stata_do(
                 f"CE threshold choices {spec.ce_choice_key} "
                 "(spm-calculator CE choice ratios)"
             )
+        if not use_cohab:
+            unsupported.append(
+                "component basket thresholds for related families "
+                "(native Stata starts from the cohabiting-unit cutoff)"
+            )
+        elif spec.effective_equivalence_scale == "linear_per_person":
+            unsupported.append(
+                "linear_per_person equivalence scale "
+                "(native Stata uses the published SPM scale)"
+            )
+        elif (
+            spec.anchor_year not in (None, reference_year)
+            or not spec.housing_tenure_split
+            or spec.geographic_adjustment == "none"
+            or spec.equivalence_scale == "nas_two_parameter"
+        ):
+            unsupported.append(
+                "recomputed SPM thresholds "
+                "(native Stata coefficients and dollar rounding can differ)"
+            )
+    elif spec.threshold_structure == "orshansky_food_multiplier":
+        if spec.geographic_adjustment == "acs_rent_index":
+            unsupported.append("acs_rent_index on Orshansky thresholds")
+        if not use_cohab and spec.anchor_year not in (None, reference_year):
+            unsupported.append(
+                "anchored Orshansky thresholds for related families "
+                "(native Stata starts from the current-year Census cutoff)"
+            )
+        if not use_cohab and not spec.exclude_unrelated_children_under_15:
+            unsupported.append(
+                "outside the official poverty universe, related-family "
+                "Orshansky cutoffs may be unavailable in the Census file"
+            )
     if (
         spec.geographic_adjustment == "alaska_hawaii"
         and spec.threshold_structure != "administrative_guideline"
@@ -201,6 +269,14 @@ def generate_stata_do(
         f"* Native Stata replication: {spec.label}",
         f"* Reference year: {reference_year} (CPS ASEC survey year {sy})",
         f"* Prerequisite: unzip asecpub{yy}csv.zip into the working directory.",
+        *(
+            [
+                "*   This zip stores its CSVs in cpspb/asec/prod/data/2019/; "
+                "move them up."
+            ]
+            if yy == "19"
+            else []
+        ),
         "* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT,",
         "*   SPM_POVTHRESHOLD -> SPMTHRESH, SPM_RESOURCES -> SPMTOTRES, PERLIS==1 -> OFFPOV==1.",
     ]
@@ -209,7 +285,7 @@ def generate_stata_do(
             [
                 "*",
                 "* WARNING: This specification includes options that cannot be replicated",
-                "* faithfully in pure native Stata without external benchmark/overlay tables:",
+                "* faithfully by this native Stata export:",
                 *[f"*   - {u}" for u in unsupported],
                 "* Use generate_stata_do(spec, year, mode='python_bridge') or Python povcalc",
                 "* for exact replication of these options.",
@@ -245,7 +321,8 @@ def generate_stata_do(
             "gen long FFPOS  = PF_SEQ",
             "merge m:1 FH_SEQ FFPOS using `fam_all', assert(match using) keep(match) nogen",
             "merge m:1 FH_SEQ using `fam_primary', keep(master match) nogen",
-            "merge m:1 PH_SEQ using `hh_state', assert(match) nogen",
+            # hhpub also lists households with no person records.
+            "merge m:1 PH_SEQ using `hh_state', assert(match using) keep(match) nogen",
             "",
             "* 4. Related-family reconstruction + diff == 0 assertions",
             "gen double rel_unit_id = PH_SEQ * 100 + cond(FTYPE == 3, PF1_FFPOS, PF_SEQ)",
@@ -312,8 +389,12 @@ def generate_stata_do(
                 [
                     "* Reported-only transfers: survey-reported HFDVAL/HENGVAL allocated by unit share",
                     "bysort PH_SEQ: gen long _hh_nper = _N",
-                    "gen double _rep_snap = round(HFDVAL * SPM_NUMPER / _hh_nper)",
-                    "gen double _rep_liheap = round(HENGVAL * SPM_NUMPER / _hh_nper)",
+                    *_reported_share_lines(
+                        "_rep_snap", "HFDVAL", "SPM_NUMPER"
+                    ),
+                    *_reported_share_lines(
+                        "_rep_liheap", "HENGVAL", "SPM_NUMPER"
+                    ),
                 ]
             )
             inkind_pairs = (
@@ -393,8 +474,12 @@ def generate_stata_do(
                 [
                     "bysort PH_SEQ: gen long _hh_nper = _N",
                     f"bysort {unit_col}: gen long _u_nper_tr = _N",
-                    "gen double _rep_snap = round(HFDVAL * _u_nper_tr / _hh_nper)",
-                    "gen double _rep_liheap = round(HENGVAL * _u_nper_tr / _hh_nper)",
+                    *_reported_share_lines(
+                        "_rep_snap", "HFDVAL", "_u_nper_tr"
+                    ),
+                    *_reported_share_lines(
+                        "_rep_liheap", "HENGVAL", "_u_nper_tr"
+                    ),
                 ]
             )
             if spec.include_snap:
@@ -456,7 +541,7 @@ def generate_stata_do(
                     spec.inflation_index, spec.anchor_year, reference_year
                 )
                 lines.append(
-                    f"gen double alt_threshold = round(_orsh_base * {f_idx:.8f}) * {mult}"
+                    f"gen double alt_threshold = round(_orsh_base * {f_idx!r}) * {mult}"
                 )
             else:
                 lines.append(f"gen double alt_threshold = _orsh_base * {mult}")
