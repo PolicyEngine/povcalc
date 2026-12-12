@@ -41,11 +41,14 @@ function sharingUnitLinkNotice(requested, unit, named = false) {
   if (named) {
     return `Named links use their measure's sharing unit, so povcalc kept that unit and ignored ${settings}.`;
   }
-  const pooling = unit.pool_cohabiting_partners ? "pooled" : "unpooled";
+  const pooling = unit.pool_cohabiting_partners
+    ? "all three pooled"
+    : "none of them pooled";
   return (
-    "The Explorer pools cohabiting partners, foster children and unrelated children under 15 together " +
-    "and sets exclusions from the sharing unit, so povcalc opened this link " +
-    `with all three ${pooling}. It adjusted ${settings}.`
+    "The Explorer pools cohabiting partners, foster children and unrelated " +
+    "children under 15 together, and leaves unrelated children under 15 out " +
+    "of the poverty count only when it doesn't pool them, so povcalc opened " +
+    `this link with ${pooling} and adjusted ${settings}.`
   );
 }
 
