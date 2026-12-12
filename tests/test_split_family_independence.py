@@ -16,7 +16,12 @@ from povcalc import (
     load_opm_threshold_matrices,
 )
 from povcalc.asec import UNRECORDED_FAMILY_CODE
-from povcalc.engine import _custom_unit_head_inputs, _unit_context
+from povcalc.engine import (
+    _betson_three_parameter_scale,
+    _custom_unit_head_inputs,
+    _equivalence_scale_for_unit,
+    _unit_context,
+)
 
 TARGET_FIPS = 6
 SPLIT_OPM = replace(PRESETS["opm"], pool_related_subfamilies=False)
@@ -286,37 +291,160 @@ def test_split_family_matches_reconstructed_related_family():
         )
 
 
+POOLING = {
+    "pool_cohabiting_partners": "SPM_WCOHABIT",
+    "pool_foster_children": "SPM_WFOSTER22",
+    "pool_unrelated_children_under_15": "SPM_WUI_LT15",
+}
+POOLED_SPECS = [replace(PRESETS["opm"], **{flag: True}) for flag in POOLING]
+SCALES = ("three_parameter", "orshansky_48cell", "nas_two_parameter")
+
+
+def _whole(spec):
+    return replace(
+        spec, pool_related_subfamilies=True, **dict.fromkeys(POOLING, True)
+    )
+
+
+def _assert_matches_spm_unit(frame, spec):
+    """``spec`` puts everyone in one whole SPM unit, so it must count the
+    SPM unit's children and set its threshold."""
+    ctx = _unit_context(frame, spec)
+    assert pd.Series(ctx["unit_id"]).nunique() == 1
+    np.testing.assert_array_equal(ctx["kids"], frame.SPM_NUMKIDS)
+    np.testing.assert_array_equal(ctx["adults"], frame.SPM_NUMADULTS)
+    whole = _whole(spec)
+    np.testing.assert_array_equal(
+        compute_thresholds(frame, spec)[0], compute_thresholds(frame, whole)[0]
+    )
+    whole_ctx = _unit_context(frame, whole)
+    for scale in SCALES:
+        np.testing.assert_allclose(
+            *(
+                _equivalence_scale_for_unit(
+                    each,
+                    replace(
+                        spec,
+                        threshold_structure="component_basket",
+                        equivalence_scale=scale,
+                    ),
+                )
+                for each in (ctx, whole_ctx)
+            )
+        )
+
+
+def _spm_unit(frame):
+    """Give one household the SPM scale of its own member counts."""
+    ctx = {"adults": frame.SPM_NUMADULTS, "kids": frame.SPM_NUMKIDS}
+    return frame.assign(SPM_EQUIVSCALE=_betson_three_parameter_scale(**ctx))
+
+
 @pytest.mark.parametrize(
-    "flag, column",
+    "ages, relations, split_kids, kids",
     [
-        ("pool_foster_children", "SPM_WFOSTER22"),
-        ("pool_unrelated_children_under_15", "SPM_WUI_LT15"),
+        ([42, 17, 1], [1, 1, 3], [0, 1, 1], 2),
+        ([42, 17, 20], [1, 1, 2], [0, 0, 0], 1),
+        ([42, 20, 17], [1, 1, 2], [0, 0, 0], 1),
     ],
+    ids=["parent", "householder", "spouse"],
 )
-def test_pooled_child_matches_spm_count_and_threshold(flag, column):
+@pytest.mark.parametrize("spec", POOLED_SPECS, ids=POOLING)
+def test_minor_in_a_subfamily_is_a_child_of_the_family_that_pools_it(
+    spec, ages, relations, split_kids, kids
+):
+    """A 17-year-old who heads a related subfamily, or is married to its
+    head, isn't its child, but is a child of the family that pools it (#34)."""
     people, families, households = _synthetic_tables()
+    home = people.loc[people.PH_SEQ == 1].assign(
+        A_AGE=ages,
+        A_FAMTYP=[1, 3, 3],
+        A_FAMREL=relations,
+        SPM_HAGE=42,
+        SPM_NUMKIDS=kids,
+        SPM_NUMADULTS=3 - kids,
+    )
+    frame = _spm_unit(
+        assemble_asec_microdata(home, families, households, 2025)
+    )
+    assert frame.rec_opm_relu18_raw.tolist() == [kids] * 3
+    assert _unit_context(frame, SPLIT_OPM)["kids"].tolist() == split_kids
+    _assert_matches_spm_unit(frame, spec)
+
+
+def _pooled_pair(column, ages):
+    """Two people from different families who pool into one SPM unit."""
+    people, families, households = _synthetic_tables()
+    minors = sum(age < 18 for age in ages[1:])
     pair = people.loc[people.PH_SEQ == 2].assign(
-        A_FAMTYP=[2, 5], A_FAMREL=0, SPM_WUI_LT15=0
+        A_FAMTYP=[2, 5],
+        A_FAMREL=0,
+        A_AGE=ages,
+        SPM_HAGE=ages[0],
+        SPM_NUMKIDS=minors,
+        SPM_NUMADULTS=2 - minors,
+        SPM_WUI_LT15=0,
     )
     pair[column] = 1
+    return _spm_unit(assemble_asec_microdata(pair, families, households, 2025))
+
+
+@pytest.mark.parametrize("flag", POOLING)
+def test_pooled_families_take_the_spm_unit_count_and_head(flag):
     rng = np.random.default_rng(3402)
     spec = replace(PRESETS["opm"], **{flag: True})
-    full = replace(
-        spec,
-        pool_foster_children=True,
-        pool_unrelated_children_under_15=True,
-        pool_cohabiting_partners=True,
-    )
     for _ in range(12):
-        adult = rng.integers(25, 85)
-        pair["A_AGE"] = [adult, rng.integers(0, 15)]
-        pair["SPM_HAGE"] = adult
-        frame = assemble_asec_microdata(pair, families, households, 2025)
-        assert _unit_context(frame, SPLIT_OPM)["kids"].tolist() == [0, 0]
-        ctx = _unit_context(frame, spec)
-        assert ctx["unit_id"].nunique() == 1
-        np.testing.assert_array_equal(ctx["kids"], frame.SPM_NUMKIDS)
-        np.testing.assert_array_equal(
-            compute_thresholds(frame, spec)[0],
-            compute_thresholds(frame, full)[0],
+        head = rng.integers(25, 85)
+        other = (
+            rng.integers(25, 85)
+            if flag == "pool_cohabiting_partners"
+            else rng.integers(0, 15)
         )
+        frame = _pooled_pair(POOLING[flag], [head, other])
+        assert _unit_context(frame, SPLIT_OPM)["kids"].tolist() == [0, 0]
+        _assert_matches_spm_unit(frame, spec)
+
+
+def test_a_partner_over_65_does_not_make_the_unit_elderly():
+    """The SPM unit's head sets the 65-and-over threshold, not its oldest
+    member."""
+    frame = _pooled_pair("SPM_WCOHABIT", [40, 70])
+    spec = replace(PRESETS["opm"], pool_cohabiting_partners=True)
+    younger, older = _two_adult_thresholds(frame)
+    assert younger != older
+    assert compute_thresholds(frame, spec)[0].tolist() == [younger] * 2
+
+
+def test_an_incomplete_spm_unit_counts_only_the_people_present():
+    """Filtering a frame can leave part of an SPM unit. Its own totals then
+    describe people who are gone."""
+    people, families, households = _synthetic_tables()
+    home = people.loc[people.PH_SEQ == 1].assign(
+        A_AGE=[42, 30, 1],
+        A_FAMTYP=[1, 5, 5],
+        A_FAMREL=[1, 0, 0],
+        SPM_NUMPER=4,
+        SPM_NUMKIDS=2,
+        SPM_WCOHABIT=1,
+    )
+    families = families.assign(FTYPE=[1, 5, *families.FTYPE[2:]])
+    frame = assemble_asec_microdata(home, families, households, 2025)
+    ctx = _unit_context(
+        frame, replace(PRESETS["opm"], pool_cohabiting_partners=True)
+    )
+    assert pd.Series(ctx["unit_id"]).nunique() == 1
+    assert ctx["kids"].tolist() == [0, 0, 0]
+
+
+def test_a_minor_living_alone_is_one_person_without_codes(households):
+    """Without family codes, a lone 16-year-old heads a one-person unit. The
+    child count must not add a second person to it."""
+    alone = (
+        households[households["PH_SEQ"].eq(4)]
+        .iloc[:1]
+        .assign(A_AGE=16, A_FAMREL=UNRECORDED_FAMILY_CODE)
+    )
+    ctx = _unit_context(alone, SPLIT_OPM)
+    assert (ctx["kids"].tolist(), ctx["adults"].tolist()) == ([0], [1])
+    split = build_web_unit_bundle(alone, overlays={})["split_related"]
+    assert (split["kids"], split["adults"]) == ([0], [1])

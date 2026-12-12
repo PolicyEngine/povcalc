@@ -736,9 +736,6 @@ export function evaluateBundle(
   const fipsArr = u.fips;
   const nperArr = u.nper;
   const kidsArr = u.kids;
-  // Only Betson uses the uncapped family count in Python. Older bundles
-  // have only kids, which also supplies NAS and the Orshansky lookup.
-  const betsonKids = u.kids_raw ?? kidsArr;
   const adultsArr = u.adults;
   const hageArr = u.hage;
   const geo10k = u.geo10k;
@@ -896,7 +893,7 @@ export function evaluateBundle(
     if (eqScale === "three_parameter") {
       return useCohab
         ? spmEqAt(i)
-        : betsonThreeParam(adultsArr[i], betsonKids[i]);
+        : betsonThreeParam(adultsArr[i], kidsArr[i]);
     }
     if (eqScale === "nas_two_parameter") {
       const ad =
@@ -911,7 +908,7 @@ export function evaluateBundle(
     }
     return useCohab
       ? spmEqAt(i)
-      : betsonThreeParam(adultsArr[i], betsonKids[i]);
+      : betsonThreeParam(adultsArr[i], kidsArr[i]);
   };
 
   let totAll = 0,
