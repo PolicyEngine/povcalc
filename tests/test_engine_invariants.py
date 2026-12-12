@@ -486,11 +486,6 @@ def test_named_opm_plus_threshold(references):
     ]
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="#24: an unrelated subfamily changes the split-family head",
-)
 def test_split_family_threshold_is_independent_of_other_households():
     frame = _synthetic_households().iloc[[2, 3, 5]].copy()
     frame["A_AGE"] = [40, 70, 30]

@@ -1,0 +1,85 @@
+"""Compare split-family outputs with the base commit on synthetic data."""
+
+import json
+from dataclasses import replace
+from hashlib import sha256
+
+import numpy as np
+import pandas as pd
+from test_povcalc import _synthetic_asec
+
+from povcalc import (
+    PRESETS,
+    build_web_unit_bundle,
+    compute_resources,
+    compute_thresholds,
+)
+from povcalc.engine import _unit_context
+
+
+def test_split_family_outputs_match_base_with_related_subfamilies():
+    rng = np.random.default_rng(24)
+    frame = _synthetic_asec()
+    frame = frame.assign(
+        A_FAMTYP=frame["FTYPE"],
+        A_FAMREL=[1, 1, 3, 0, 0, 0],
+        weight=rng.integers(50, 150, size=len(frame)),
+    )
+    # The older spouse and minor non-child distinguish the relationship
+    # branch from the age-only fallback.
+    spouse = frame.iloc[[0]].assign(
+        P_SEQ=4,
+        PPPOS=41,
+        A_FAMREL=2,
+        A_AGE=rng.integers(65, 86),
+        raw21_income=0,
+    )
+    other_minor = frame.iloc[[2]].assign(
+        P_SEQ=5,
+        PPPOS=51,
+        A_FAMREL=4,
+        A_AGE=rng.integers(6, 18),
+    )
+    frame = pd.concat([frame, spouse, other_minor], ignore_index=True)
+    assert ((frame["A_FAMTYP"] == 3) & (frame["POV_UNIV"] == 1)).any()
+
+    spec = replace(PRESETS["opm"], pool_related_subfamilies=False)
+    context = _unit_context(frame, spec)
+    resources = compute_resources(frame, spec, ctx=context, overlays={})
+    thresholds, _ = compute_thresholds(frame, spec, ctx=context)
+    bundle = build_web_unit_bundle(frame, overlays={})
+    # Fingerprint every bundle field and preserve the order of unit arrays.
+    bundle_json = json.dumps(bundle, sort_keys=True, separators=(",", ":"))
+
+    actual = {
+        "head_age": context["hage"].tolist(),
+        "kids": context["kids"].tolist(),
+        "adults": context["adults"].tolist(),
+        "resources": resources.tolist(),
+        "thresholds": thresholds.tolist(),
+        "poor": (resources < thresholds).tolist(),
+        "bundle_sha256": sha256(bundle_json.encode()).hexdigest(),
+    }
+    # Captured on 114bee6; povcalc/ is unchanged from there to 4922aca, the
+    # base of this fix. The frame has a related subfamily, so base and fix
+    # both take the relationship rule.
+    assert actual == {
+        "head_age": [40, 20, 20, 70, 10, 35, 40, 20],
+        "kids": [0, 1, 1, 0, 0, 0, 0, 1],
+        "adults": [2, 2, 2, 1, 1, 1, 2, 2],
+        "resources": [22000.0, 0.0, 0.0, 17000.0, 0.0, 80000.0, 22000.0, 0.0],
+        "thresholds": [
+            21558.0,
+            25913.0,
+            25913.0,
+            15440.0,
+            16749.0,
+            16749.0,
+            21558.0,
+            25913.0,
+        ],
+        "poor": [False, True, True, False, True, False, False, True],
+        "bundle_sha256": (
+            "48cb177711ca4b35d740efb919021817282d7fdc6580798774024c954ee02519"
+        ),
+    }
