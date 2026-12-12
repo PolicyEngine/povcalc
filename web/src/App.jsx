@@ -25,7 +25,6 @@ import {
   Wizard,
   WizardSummary,
   buildScenarioQuery,
-  microcosmScenario,
   parseScenarioQuery,
 } from "./components/Wizard.jsx";
 import { CeChoiceControls } from "./components/CeChoices.jsx";
@@ -228,12 +227,16 @@ export default function App() {
         }
         if (parsed) {
           if (parsed.tab) setTab(parsed.tab);
+          if (parsed.breakdown) setBreakdown(parsed.breakdown);
           if (parsed.decompMode) setDecompMode(parsed.decompMode);
-          applyScenario(parsed);
+          setDataset(parsed.dataset || "cps");
+          setYear(parsed.year);
+          setActivePreset(parsed.activePreset);
+          setVariantSelect(parsed.variantSelect);
           setWizardComplete(true);
-        } else {
-          setSpec(defaultSpecForPreset("spm", ref));
+          if (parsed.notice) setDatasetNotice(parsed.notice);
         }
+        setSpec(parsed?.spec ?? defaultSpecForPreset("spm", ref));
         setSummary(sum);
         setRefData(ref);
       })
@@ -417,27 +420,30 @@ export default function App() {
     );
   }, [dataset, refData]);
 
-  function applyScenario(next) {
-    setDataset(next.dataset);
-    setYear(next.year);
-    setBreakdown(next.breakdown);
-    setActivePreset(next.activePreset);
-    setVariantSelect(next.variantSelect);
-    setSpec(next.spec);
-    setDatasetNotice(next.notice);
-  }
-
   const switchDataset = (nextDs) => {
+    setDataset(nextDs);
+    setDatasetNotice(null);
     if (nextDs === "microcosm") {
-      applyScenario(
-        microcosmScenario(
-          { year, breakdown, activePreset, variantSelect, spec },
-          refData,
-        ),
-      );
-    } else {
-      setDataset(nextDs);
-      setDatasetNotice(null);
+      if (!MICROCOSM_YEARS.includes(year)) setYear(2025);
+      if (breakdown === "metro") setBreakdown("overall");
+      if (variantSelect && CPS_ONLY_VARIANTS.has(variantSelect)) {
+        const oldLbl = VARIANT_PRESETS[variantSelect]?.label || variantSelect;
+        setVariantSelect("");
+        setActivePreset("spm");
+        setSpec(defaultSpecForPreset("spm", refData));
+        setDatasetNotice(
+          `"${oldLbl}" applies only to CPS ASEC — reset to Official SPM on Microcosm US.`,
+        );
+      } else if (spec.pool_household || !spec.pool_related_subfamilies) {
+        setSpec((prev) => ({
+          ...prev,
+          pool_related_subfamilies: true,
+          pool_household: false,
+        }));
+        if (spec.pool_household) {
+          setDatasetNotice("Microcosm US uses the extended SPM sharing unit.");
+        }
+      }
     }
   };
 

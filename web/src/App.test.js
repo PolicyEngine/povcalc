@@ -292,6 +292,44 @@ for (const tab of ["explore", "decompose", "inflation", "audit", "paper"]) {
   });
 }
 
+// The page dropped Microcosm US, so its old links open on CPS ASEC.
+test("a Microcosm link shows the CPS ASEC rate of the same link and says so", async () => {
+  const visit = async (link) => {
+    const { page, until, requests } = open(link);
+    const tree = await until(
+      (t) => find(t, (n) => n.props?.className === "hero-number").length,
+      `the rate for ${link}`,
+    );
+    const [hero] = find(tree, (n) => n.props?.className === "hero-number");
+    const notices = find(
+      tree,
+      (n) => n.props?.role === "status" && /Microcosm US link/.test(text(n)),
+    );
+    const seen = {
+      rate: text(hero),
+      notices: notices.map(text),
+      search: window.location.search,
+      requests: [...requests],
+    };
+    page.unmount();
+    return seen;
+  };
+  for (const query of ["preset=opm&year=2024", "variant=spm_no_moop", "preset=spm"]) {
+    const cps = await visit(`?${query}`);
+    const microcosm = await visit(`?dataset=microcosm&${query}`);
+    assert.match(microcosm.rate, /^\d+\.\d\d%$/, query);
+    assert.equal(microcosm.rate, cps.rate, query);
+    assert.equal(cps.notices.length, 0, query);
+    assert.equal(microcosm.notices.length, 1, query);
+    assert.match(microcosm.notices[0], /opened this Microcosm US link on CPS ASEC/);
+    assert.equal(microcosm.search, cps.search, query);
+    assert.ok(
+      !microcosm.requests.some((path) => path.includes("microcosm")),
+      query,
+    );
+  }
+});
+
 const ceLinkNotices = (tree) =>
   find(
     tree,

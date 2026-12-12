@@ -72,11 +72,17 @@ export function createElement(type, props, ...children) {
 export default { createElement, Fragment, useMemo, useRef, useState };
 `;
 
-const { Wizard, buildScenarioQuery, parseScenarioQuery, renderWith } = await (async () => {
+const {
+  Wizard,
+  buildScenarioQuery,
+  parseScenarioQuery,
+  renderWith,
+  MICROCOSM_LINK_NOTICE,
+} = await (async () => {
   const result = await build({
     stdin: {
       contents:
-        'export { Wizard, buildScenarioQuery, parseScenarioQuery } from "./Wizard.jsx";\n' +
+        'export { Wizard, buildScenarioQuery, parseScenarioQuery, MICROCOSM_LINK_NOTICE } from "./Wizard.jsx";\n' +
         'export { renderWith } from "react";',
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
     },
@@ -417,104 +423,49 @@ const poolingFlags = (pool) => ({
   exclude_unrelated_children_under_15: !pool,
 });
 
-const microcosmSources = {
-  tax_model: "policyengine",
-  transfer_source: "policyengine",
-};
+// The legal family as the page wrote it on Microcosm US, which leaves out
+// tax_model and transfer_source.
+const MICROCOSM_LEGAL_FAMILY =
+  "?pool_cohabiting_partners=false&pool_foster_children=false" +
+  "&pool_unrelated_children_under_15=false&exclude_unrelated_children_under_15=true" +
+  "&include_housing_subsidies=false&include_school_lunch=false&include_wic=false" +
+  "&include_broadband_subsidies=false&deduct_work_and_childcare=false" +
+  "&deduct_child_support_paid=false";
 
-test("a shared Microcosm legal family keeps its year, sources and unit", () => {
-  const spec = {
-    ...defaultSpecForPreset("spm", refData),
-    ...microcosmSources,
-    ...poolingFlags(false),
-    include_housing_subsidies: false,
-    include_school_lunch: false,
-    include_wic: false,
-    include_broadband_subsidies: false,
-    deduct_work_and_childcare: false,
-    deduct_child_support_paid: false,
-  };
-  const query = buildScenarioQuery(spec, null, "", 2024, refData, "microcosm");
-  assert.doesNotMatch(query, /tax_model|transfer_source/);
-  const parsed = parseLink(query);
-  assert.equal(parsed.dataset, "microcosm");
-  assert.equal(parsed.year, 2024);
-  assert.deepEqual(parsed.spec, spec);
-  assert.equal(parsed.notice, null);
+test("a bare Microcosm link opens the CPS ASEC SPM and says so", () => {
+  const parsed = parseLink("?dataset=microcosm");
+  assert.equal(parsed.dataset, "cps");
+  assert.equal(parsed.year, 2025);
+  assert.equal(parsed.activePreset, "spm");
+  assert.equal(parsed.variantSelect, "");
+  assert.deepEqual(parsed.spec, defaultSpecForPreset("spm", refData));
+  assert.equal(parsed.notice, MICROCOSM_LINK_NOTICE);
 });
 
-test("Microcosm links replace unsupported years and keep other notices", () => {
-  for (const year of [2023, 2026, "invalid"]) {
-    const parsed = parseLink(
-      `?dataset=microcosm&year=${year}&preset=opm&anchor_year=2026`,
+test("a Microcosm link opens on CPS ASEC as the same link would, and says so", () => {
+  const queries = [
+    "?year=2024",
+    "?year=2024&breakdown=age&tab=decompose&decomp=waterfall",
+    ...NAMED_LINKS.flatMap(([q]) => [`?${q}`, `?${q}&year=2024`]),
+    "?include_snap=false&year=2024",
+    "?pool_household=true",
+    "?pool_related_subfamilies=false",
+    "?preset=opm&anchor_year=2026",
+    "?variant=spm_taxsim&ce_years=3",
+    MICROCOSM_LEGAL_FAMILY,
+  ];
+  for (const query of queries) {
+    const cps = parseLink(query);
+    const { notice, ...microcosm } = parseLink(
+      `?dataset=microcosm&${query.slice(1)}`,
     );
-    assert.equal(parsed.year, 2025);
-    assert.match(parsed.notice, /Microcosm.*2025/);
-    assert.match(parsed.notice, ANCHOR_NOTICE);
-    assert.equal(parsed.activePreset, "opm");
-  }
-});
-
-test("Microcosm links reset each CPS-only variant to Official SPM", () => {
-  for (const key of CPS_ONLY_VARIANTS) {
-    const parsed = parseLink(`?dataset=microcosm&variant=${key}`);
-    assert.equal(parsed.activePreset, "spm", key);
-    assert.equal(parsed.variantSelect, "");
-    assert.deepEqual(parsed.spec, {
-      ...defaultSpecForPreset("spm", refData),
-      ...microcosmSources,
-    });
-    assert.ok(parsed.notice.includes(VARIANT_PRESETS[key].label));
-    assert.match(parsed.notice, /only to CPS ASEC.*Official SPM/);
-  }
-});
-
-test("Microcosm links drop CPS-only fields and the metro breakdown", () => {
-  const parsed = parseLink(
-    "?dataset=microcosm&pool_household=true&pool_related_subfamilies=false" +
-      "&breakdown=metro&tax_model=taxsim&transfer_source=reported_receipt",
-  );
-  assert.equal(parsed.breakdown, "overall");
-  assert.equal(parsed.spec.pool_household, false);
-  assert.equal(parsed.spec.pool_related_subfamilies, true);
-  assert.equal(parsed.spec.tax_model, "policyengine");
-  assert.equal(parsed.spec.transfer_source, "policyengine");
-  assert.match(parsed.notice, /extended SPM sharing unit/);
-  const split = parseLink("?dataset=microcosm&pool_related_subfamilies=false");
-  assert.equal(split.spec.pool_related_subfamilies, true);
-});
-
-test("every offered preset and variant round trips on its dataset", () => {
-  for (const dataset of ["cps", "microcosm"]) {
-    for (const [, key] of NAMED_LINKS) {
-      if (dataset === "microcosm" && CPS_ONLY_VARIANTS.has(key)) continue;
-      const variant = VARIANT_PRESETS[key];
-      const preset = variant ? null : key;
-      const selection = variant ? key : "";
-      const spec = {
-        ...(variant?.apply(refData) ?? defaultSpecForPreset(key, refData)),
-        ...(dataset === "microcosm" ? microcosmSources : {}),
-      };
-      for (const year of [2024, 2025]) {
-        // Keep the default 2025 CPS SPM link nonempty too.
-        const query = buildScenarioQuery(
-          spec,
-          preset,
-          selection,
-          year,
-          refData,
-          dataset,
-          { breakdown: "age" },
-        );
-        const parsed = parseLink(query);
-        assert.equal(parsed.dataset, dataset, query);
-        assert.equal(parsed.year, year, query);
-        assert.equal(parsed.activePreset, preset, query);
-        assert.equal(parsed.variantSelect, selection, query);
-        assert.deepEqual(parsed.spec, spec, query);
-        assert.equal(parsed.notice, null, query);
-      }
-    }
+    const { notice: cpsNotice, ...rest } = cps;
+    assert.deepEqual(microcosm, rest, query);
+    assert.equal(
+      notice,
+      [MICROCOSM_LINK_NOTICE, cpsNotice].filter(Boolean).join(" "),
+      query,
+    );
   }
 });
 
@@ -618,13 +569,10 @@ for (const [link, expected, reason, did] of [
     needsReason("Deducting child support paid", "needs"),
     [/so povcalc pooled cohabiting partners, foster children and unrelated children under 15, and counted unrelated children under 15\.$/],
   ],
-  // A CPS link without a transfer source uses Census in-kind benefits.
+  // A link without a transfer_source, as the page once wrote on Microcosm,
+  // opens with SPM's Census in-kind benefits, which need the full unit.
   [
-    "?dataset=cps&pool_cohabiting_partners=false&pool_foster_children=false" +
-      "&pool_unrelated_children_under_15=false&exclude_unrelated_children_under_15=true" +
-      "&include_housing_subsidies=false&include_school_lunch=false&include_wic=false" +
-      "&include_broadband_subsidies=false&deduct_work_and_childcare=false" +
-      "&deduct_child_support_paid=false",
+    MICROCOSM_LEGAL_FAMILY,
     {
       ...spmPoolingSpec,
       include_housing_subsidies: false,
