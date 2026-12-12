@@ -15,7 +15,7 @@ from povcalc import (
     load_opm_threshold_matrices,
 )
 from povcalc.asec import UNRECORDED_FAMILY_CODE
-from povcalc.engine import _unit_context
+from povcalc.engine import _custom_unit_head_inputs, _unit_context
 
 TARGET_FIPS = 6
 SPLIT_OPM = replace(PRESETS["opm"], pool_related_subfamilies=False)
@@ -69,8 +69,9 @@ def test_split_family_outcome_is_independent_of_other_households(
     _check_independence(households, outcomes)
 
 
-# Custom units that pool partners or foster children use the same head rule,
-# so they had the same dependence on other households (#24).
+# Specs that pool partners, foster children or unrelated children also build
+# custom units with this head rule, so they had the same dependence (#24).
+# These households have no one to pool, so their units are families.
 @pytest.mark.parametrize(
     "spec",
     [
@@ -174,3 +175,63 @@ def test_assembled_frame_without_family_codes_counts_children_by_age():
         (int(n), int(min(k, max(n - 1, 0))), int(h))
         for n, k, h in zip(unit_nper, unit_kids, unit_hage)
     }
+
+
+def test_recorded_adult_child_is_not_counted_as_a_child(households):
+    """A_FAMREL 3 marks a child only under 18."""
+    target = _target_family(households, [40, 19], 0).assign(A_FAMREL=[1, 3])
+    assert _unit_context(target, SPLIT_OPM)["kids"].tolist() == [0, 0]
+    split = build_web_unit_bundle(target, overlays={})["split_related"]
+    assert split["kids"] == [0]
+
+
+def test_codes_missing_after_a_concat_count_as_unrecorded(households):
+    """Concatenating a frame without codes leaves NaN codes, which count
+    as unrecorded, so that family keeps its child under the age rule."""
+    family = households["PH_SEQ"].eq(2) & households["PF_SEQ"].eq(1)
+    target = (
+        households.loc[family]
+        .assign(GESTFIPS=TARGET_FIPS)
+        .drop(columns=["A_FAMREL", "A_FAMTYP"])
+    )
+    assert (target["A_AGE"] < 18).sum() == 1
+    subfamily_household = households[households["PH_SEQ"].eq(3)].assign(
+        A_FAMREL=[1, 1], A_FAMTYP=[1, 3], GESTFIPS=12
+    )
+    combined = pd.concat([subfamily_household, target])
+    assert combined["A_FAMREL"].isna().sum() == len(target)
+
+    in_target = combined["GESTFIPS"].eq(TARGET_FIPS).to_numpy()
+    kids = _unit_context(combined, SPLIT_OPM)["kids"][in_target]
+    assert kids.tolist() == [1] * len(target)
+    split = build_web_unit_bundle(combined, overlays={})["split_related"]
+    assert split["kids"][split["fips"].index(TARGET_FIPS)] == 1
+
+
+def test_partly_recorded_unit_takes_the_age_rule(households, outcomes):
+    """One member without codes puts the whole unit on the age rule."""
+    younger_threshold, older_threshold = _two_adult_thresholds(households)
+    cash = (younger_threshold + older_threshold) // 2
+    target = _target_family(households, [40, 70], cash).assign(
+        A_FAMREL=[1, UNRECORDED_FAMILY_CODE]
+    )
+    assert outcomes(target) == [(older_threshold, False)] * len(target)
+    assert _unit_context(target, SPLIT_OPM)["hage"].tolist() == [70, 70]
+
+
+def test_famrel_zero_is_a_recorded_code():
+    """A_FAMREL 0 ("not in a family") is recorded: a unit with such a
+    member still takes its head from codes 0 and 1, so an older spouse
+    does not head it. A unit with an unrecorded member takes its oldest."""
+    frame = pd.DataFrame(
+        {
+            "A_AGE": [40, 70, 30, 40, 70, 30],
+            "A_FAMREL": [1, 2, 0, 1, 2, UNRECORDED_FAMILY_CODE],
+            "A_FAMTYP": [1, 1, 1, 1, 1, 1],
+        }
+    )
+    uid = np.array([1, 1, 1, 2, 2, 2])
+    is_kid, head_age = _custom_unit_head_inputs(frame, uid)
+    assert is_kid.tolist() == [0] * 6
+    unit_head = pd.Series(head_age).groupby(uid).max().tolist()
+    assert unit_head == [40, 70]
