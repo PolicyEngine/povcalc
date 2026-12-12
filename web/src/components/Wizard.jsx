@@ -263,6 +263,29 @@ function ToggleChip({ selected, onClick, children }) {
   );
 }
 
+// The Decompose tab's age groups.
+export const DECOMP_AGES = [
+  { value: "all", label: "All persons" },
+  { value: "child", label: "Children (<18)" },
+  { value: "working_age", label: "Working-age (18–64)" },
+  { value: "older_adult", label: "Older adults (65+)" },
+  { value: "white", label: "White (non-Hispanic)" },
+  { value: "black", label: "Black (non-Hispanic)" },
+  { value: "hispanic", label: "Hispanic" },
+  { value: "asian", label: "Asian (non-Hispanic)" },
+  { value: "other_race", label: "AIAN/NHPI/Multi (NH)" },
+];
+
+// The Decompose and Inflation tabs' own controls, by the state App keeps
+// each in: its tab, its link field and its options, the default first. Each
+// changes the tab's numbers, so a link carries it while that tab shows.
+const TAB_CONTROLS = {
+  decompAge: ["decompose", "decomp_age", DECOMP_AGES.map((o) => o.value)],
+  infBase: ["inflation", "inflation_measure", ["opm", "spm"]],
+  infAnchor: ["inflation", "inflation_base", [2019, 2021]],
+  infFilter: ["inflation", "inflation_series", ["aggregate", "all"]],
+};
+
 export function buildScenarioQuery(
   spec,
   activePreset,
@@ -278,6 +301,10 @@ export function buildScenarioQuery(
     params.set("breakdown", view.breakdown);
   if (view.decompMode && view.decompMode !== "shapley" && view.tab === "decompose")
     params.set("decomp", view.decompMode);
+  for (const [key, [tab, field, options]] of Object.entries(TAB_CONTROLS)) {
+    if (view.tab === tab && view[key] && view[key] !== options[0])
+      params.set(field, String(view[key]));
+  }
   if (dataset !== "cps") params.set("dataset", dataset);
   if (year !== 2025) params.set("year", String(year));
   if (variantSelect && !spec.pool_household) {
@@ -322,6 +349,9 @@ function linkFieldValues(refData, variantPresets) {
   const flags = Object.entries(defaultSpecForPreset("spm", refData))
     .filter(([, value]) => typeof value === "boolean")
     .map(([field]) => [field, ["true", "false"]]);
+  const tabControls = Object.values(TAB_CONTROLS).map(
+    ([, field, options]) => [field, options.map(String)],
+  );
   return {
     dataset: ["cps", "microcosm"],
     year: YEARS.map(String),
@@ -333,7 +363,7 @@ function linkFieldValues(refData, variantPresets) {
     inflation_index: Object.keys(refData.inflation_indices),
     tax_model: Object.keys(TAX_MODEL_LABELS),
     transfer_source: Object.keys(TRANSFER_SOURCE_LABELS),
-    ...Object.fromEntries(flags),
+    ...Object.fromEntries([...flags, ...tabControls]),
   };
 }
 
@@ -399,6 +429,13 @@ export function parseScenarioQuery(
   ].includes(dmRaw)
     ? dmRaw
     : "shapley";
+  const tabControls = Object.fromEntries(
+    Object.entries(TAB_CONTROLS).map(([key, [, field, options]]) => [
+      key,
+      options.find((option) => String(option) === params.get(field)) ??
+        options[0],
+    ]),
+  );
 
   // The page computes on CPS ASEC only, so a link written on Microcosm US
   // opens on CPS ASEC and says so.
@@ -519,6 +556,7 @@ export function parseScenarioQuery(
       tab,
       breakdown,
       decompMode,
+      ...tabControls,
       dataset,
       year,
       activePreset: validVariant ? null : preset,
@@ -551,6 +589,7 @@ export function parseScenarioQuery(
     tab,
     breakdown,
     decompMode,
+    ...tabControls,
     dataset,
     year,
     activePreset: changed ? null : "spm",

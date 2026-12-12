@@ -1161,7 +1161,8 @@ test("a link value the page does not know is ignored, and the page says so", () 
   for (const field of [
     "dataset", "year", "variant", "preset", "threshold_structure",
     "geographic_adjustment", "equivalence_scale", "inflation_index",
-    "tax_model", "transfer_source", ...FLAGS,
+    "tax_model", "transfer_source", ...FLAGS, "decomp_age",
+    "inflation_measure", "inflation_base", "inflation_series",
   ]) {
     for (const raw of ["junk", "2026", "1", "TRUE", "constructor", "__proto__"]) {
       const link = `${field}=${raw}`;
@@ -1214,6 +1215,10 @@ const DEFAULT_VIEW = {
   tab: "explore",
   breakdown: "overall",
   decompMode: "shapley",
+  decompAge: "all",
+  infBase: "opm",
+  infAnchor: 2019,
+  infFilter: "aggregate",
 };
 
 // What App shows for a parsed link; null opens the page's defaults. The
@@ -1261,7 +1266,11 @@ test("each named link keeps its scenario in every year and tab", () => {
     { ...DEFAULT_VIEW, tab: "paper", breakdown: "housing" },
     { ...DEFAULT_VIEW, breakdown: "health" },
     ...["shapley", "waterfall", "trend_19", "trend_21", "trend_22", "marginal"]
-      .map((decompMode) => ({ tab: "decompose", breakdown: "metro", decompMode })),
+      .map((decompMode) => ({
+        ...DEFAULT_VIEW, tab: "decompose", breakdown: "metro", decompMode,
+      })),
+    { ...DEFAULT_VIEW, tab: "decompose", decompAge: "child" },
+    { ...DEFAULT_VIEW, tab: "inflation", infBase: "spm", infAnchor: 2021, infFilter: "all" },
   ];
   for (const year of YEARS) {
     for (const view of views) {
@@ -1322,5 +1331,27 @@ test("a custom measure's link keeps its sharing unit and threshold controls", ()
         }
       }
     }
+  }
+});
+
+test("a link carries a tab's own controls only while that tab shows", () => {
+  const state = {
+    ...scenario(null),
+    decompMode: "waterfall",
+    decompAge: "child",
+    infBase: "spm",
+    infAnchor: 2021,
+    infFilter: "all",
+  };
+  for (const [tab, query] of [
+    ["explore", ""],
+    ["decompose", "tab=decompose&decomp=waterfall&decomp_age=child"],
+    [
+      "inflation",
+      "tab=inflation&inflation_measure=spm&inflation_base=2021&inflation_series=all",
+    ],
+    ["audit", "tab=audit"],
+  ]) {
+    assert.equal(share({ ...state, tab }), query);
   }
 });

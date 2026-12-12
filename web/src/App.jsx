@@ -22,6 +22,7 @@ import {
   TrendChart,
 } from "./components/Charts.jsx";
 import {
+  DECOMP_AGES,
   Wizard,
   WizardSummary,
   buildScenarioQuery,
@@ -229,6 +230,10 @@ export default function App() {
           if (parsed.tab) setTab(parsed.tab);
           if (parsed.breakdown) setBreakdown(parsed.breakdown);
           if (parsed.decompMode) setDecompMode(parsed.decompMode);
+          setDecompAge(parsed.decompAge);
+          setInfBase(parsed.infBase);
+          setInfAnchor(parsed.infAnchor);
+          setInfFilter(parsed.infFilter);
           setDataset(parsed.dataset || "cps");
           setYear(parsed.year);
           setActivePreset(parsed.activePreset);
@@ -583,7 +588,7 @@ export default function App() {
       year,
       refData,
       dataset,
-      { tab, breakdown, decompMode },
+      { tab, breakdown, decompMode, decompAge, infBase, infAnchor, infFilter },
     );
     const nextUrl = qs
       ? `${window.location.pathname}?${qs}`
@@ -592,7 +597,10 @@ export default function App() {
     if (nextUrl !== currentUrl) {
       window.history.replaceState(null, "", nextUrl);
     }
-  }, [spec, activePreset, variantSelect, year, refData, dataset, tab, breakdown, decompMode]);
+  }, [
+    spec, activePreset, variantSelect, year, refData, dataset, tab, breakdown,
+    decompMode, decompAge, infBase, infAnchor, infFilter,
+  ]);
 
   const copyShareLink = () => {
     navigator.clipboard?.writeText(window.location.href);
@@ -2106,17 +2114,7 @@ export default function App() {
                 className="w-[175px]"
                 value={decompAge}
                 onValueChange={setDecompAge}
-                options={[
-                  { value: "all", label: "All persons" },
-                  { value: "child", label: "Children (<18)" },
-                  { value: "working_age", label: "Working-age (18–64)" },
-                  { value: "older_adult", label: "Older adults (65+)" },
-                  { value: "white", label: "White (non-Hispanic)" },
-                  { value: "black", label: "Black (non-Hispanic)" },
-                  { value: "hispanic", label: "Hispanic" },
-                  { value: "asian", label: "Asian (non-Hispanic)" },
-                  { value: "other_race", label: "AIAN/NHPI/Multi (NH)" },
-                ]}
+                options={DECOMP_AGES}
               />
               {!decompMode.startsWith("trend_") && (
                 <PeSelect
