@@ -47,6 +47,10 @@ def test_split_family_outputs_match_base_with_related_subfamilies():
     resources = compute_resources(frame, spec, ctx=context, overlays={})
     thresholds, _ = compute_thresholds(frame, spec, ctx=context)
     bundle = build_web_unit_bundle(frame, overlays={})
+    # Neither family section reaches the cap on this frame.
+    for section in ("related", "split_related"):
+        raw = bundle[section].pop("kids_raw")
+        assert raw == bundle[section]["kids"]
     # Check the three corrections for the subfamily with a minor relative,
     # then compare all other fields and positions to the original digest.
     split = bundle["split_related"]

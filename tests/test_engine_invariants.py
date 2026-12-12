@@ -707,17 +707,14 @@ def test_microcosm_uses_cohabiting_unit_for_individual_flags(
     assert browser_result["n_units"] == result["n_units"]
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="#27: packed related-family scales lose the tenth child",
-)
-def test_large_related_family_betson_scale(units, references):
+@pytest.mark.parametrize("section", ["related", "split_related"])
+def test_large_related_family_betson_scale(units, references, section):
     frame = units.iloc[:11].assign(
         rec_opm_nper=11,
         rec_opm_relu18_raw=10,
         rec_opm_relu18=9,
         rec_opm_raw21_sum=66155,
+        raw21_income=[66155] + [0] * 10,
         SPM_TENMORTSTATUS=3,
         SPM_GEOADJ=1.0,
     )
@@ -726,13 +723,16 @@ def test_large_related_family_betson_scale(units, references):
         threshold_structure="component_basket",
         equivalence_scale="three_parameter",
         housing_tenure_split=True,
+        pool_related_subfamilies=section == "related",
     )
     _, expected, poor = cps_arrays(frame, spec)
     bundle = build_web_unit_bundle(frame, overlays={})
+    assert bundle[section]["kids"] == [9]
     (result,) = browser(references, [(bundle, spec)])
     assert result["unit_results"] == [
         {"resources": 66155, "threshold": expected[0], "poor": bool(poor[0])}
     ]
+    assert bundle[section]["kids_raw"] == [10]
 
 
 # 10**5000 is too long for repr(), so the ids are spelled out.
