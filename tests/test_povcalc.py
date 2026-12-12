@@ -1210,7 +1210,8 @@ def _varied_tables(
     - Household 7 is one SPM unit of three families: a householder, a
       cohabiting partner of 66 with Social Security and taxes, and an
       unrelated child of 12 outside the poverty universe with survivor
-      benefits.
+      benefits. The householder has an ACTC and the partner an EITC and
+      another credit, so summing any credit by SPM unit changes a family.
     - Household 8 is a 10-person family, past the 9-person cutoff cell.
     - The person table lacks SPM_BBSUBVAL, as pppub19-21 and pppub26 do, so
       the do-file's guard creates it.
@@ -1445,6 +1446,8 @@ def _varied_tables(
                         "spm_head": True,
                         "incomes": {"WSAL_VAL": 25000},
                         "fedtax": 1000,
+                        "fedtax_bc": 1400,
+                        "actc": 400,
                         "statetax": 300,
                         "fica": 1913,
                     }
@@ -1461,6 +1464,7 @@ def _varied_tables(
                         "incomes": {"SS_VAL": 15000, "WSAL_VAL": 10000},
                         "fedtax": 500,
                         "fedtax_bc": 800,
+                        "eitc": 200,
                         "fica": 765,
                         "pemcprem": 2220,
                         "pmed": 1400,
