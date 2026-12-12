@@ -324,8 +324,10 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     kids = np.minimum(kids, nper - 1)
     # Family codes don't relate the members of different families. When
     # pooling joins them into a whole SPM unit, use its own count and head.
-    whole_spm = (grp["opm_unit_id"].transform("nunique").to_numpy() > 1) & (
-        nper == df["SPM_NUMPER"].to_numpy()
+    whole_spm = (
+        (grp["opm_unit_id"].transform("nunique").to_numpy() > 1)
+        & (grp["SPM_ID"].transform("nunique").to_numpy() == 1)
+        & (nper == df["SPM_NUMPER"].to_numpy())
     )
     kids = np.where(whole_spm, df["SPM_NUMKIDS"].to_numpy(np.int64), kids)
     hage = np.where(whole_spm, df["SPM_HAGE"].to_numpy(np.int64), hage)

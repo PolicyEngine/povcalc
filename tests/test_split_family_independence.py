@@ -436,6 +436,24 @@ def test_an_incomplete_spm_unit_counts_only_the_people_present():
     assert ctx["kids"].tolist() == [0, 0, 0]
 
 
+def test_a_unit_from_two_spm_units_takes_neither_ones_count():
+    """If a unit mixes people from two SPM units, as a colliding ID could,
+    everyone in it still gets one child count and one threshold."""
+    people, families, households = _synthetic_tables()
+    pair = people.loc[people.PH_SEQ == 2].assign(
+        A_FAMTYP=[2, 5], A_FAMREL=0, A_AGE=[40, 10], SPM_HAGE=40
+    )
+    frame = assemble_asec_microdata(pair, families, households, 2025)
+    other = frame.assign(SPM_ID=frame.SPM_ID + 1, SPM_NUMPER=4, SPM_NUMKIDS=3)
+    mixed = pd.concat([frame, other], ignore_index=True).assign(
+        split_unit_id=1
+    )
+    ctx = _unit_context(mixed, SPLIT_OPM)
+    assert ctx["nper"].tolist() == [4] * 4
+    assert ctx["kids"].tolist() == [0] * 4
+    assert len(set(compute_thresholds(mixed, SPLIT_OPM)[0])) == 1
+
+
 def test_a_minor_living_alone_is_one_person_without_codes(households):
     """Without family codes, a lone 16-year-old heads a one-person unit. The
     child count must not add a second person to it."""
