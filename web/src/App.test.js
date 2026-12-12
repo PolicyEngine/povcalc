@@ -13,9 +13,11 @@ import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 
 import {
+  SPM_POOLING,
   ceChoiceRatios,
   defaultSpecForPreset,
   evaluateBundle,
+  exportRefusalNotice,
 } from "./engine/povEngine.js";
 
 const data = (name) =>
@@ -657,5 +659,47 @@ test("on Microcosm, All controls keeps related subfamilies pooled", async () => 
   assert.equal(box.input.props.disabled, true);
   assert.equal(box.input.props.checked, true);
   assert.match(box.row.props.title, /does not separately track/);
+  page.unmount();
+});
+
+const checkRow = (label) => (t) => {
+  const [row] = find(
+    t,
+    (n) => n.type === "label" && label.test(text(n)),
+  );
+  return row ? { row, input: find(row, (n) => n.type === "input")[0] } : null;
+};
+
+test("a deduction after splitting subfamilies stores the whole SPM unit", async () => {
+  const { page, until } = open("");
+  let tree = await until(wizardIn, "the wizard");
+  const mode = (label) => buttons(page.tree, label)[0].props.onClick();
+
+  // Splitting related subfamilies in All controls also turns sharing off.
+  mode(/^All controls$/);
+  tree = await until(subfamilyBox, "All controls");
+  subfamilyBox(tree).input.props.onChange({ target: { checked: false } });
+  tree = await until(
+    (t) => subfamilyBox(t)?.input.props.checked === false,
+    "the split",
+  );
+
+  // A work and childcare deduction needs full SPM units, so the page pools
+  // them again, related subfamilies included, and its exports still run.
+  const workBox = checkRow(/Work & childcare/);
+  workBox(tree).input.props.onChange({ target: { checked: true } });
+  tree = await until(
+    (t) => workBox(t)?.input.props.checked === true,
+    "the deduction",
+  );
+  assert.equal(subfamilyBox(tree).input.props.checked, true);
+  mode(/^Guided$/);
+  tree = await until(wizardIn, "the wizard");
+  const { spec, year } = wizardIn(tree).props;
+  for (const [field, value] of Object.entries(SPM_POOLING)) {
+    assert.equal(spec[field], value, field);
+  }
+  assert.equal(spec.deduct_work_and_childcare, true);
+  assert.equal(exportRefusalNotice(spec, year, JSON.parse(DATA["reference.json"])), null);
   page.unmount();
 });

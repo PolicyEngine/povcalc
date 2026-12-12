@@ -493,6 +493,67 @@ test("Python export refuses years the overlay cache cannot supply", () => {
   );
 });
 
+test("CPS export refuses partial pooling", () => {
+  const spm = defaultSpecForPreset("spm", REF);
+  for (const field of [
+    "pool_cohabiting_partners",
+    "pool_foster_children",
+    "pool_unrelated_children_under_15",
+    "pool_related_subfamilies",
+  ]) {
+    const spec = { ...spm, [field]: false };
+    const notice = exportRefusalNotice(spec, 2025, REF);
+    assert.match(notice, /so povcalc cannot export/i, field);
+    assert.equal(exportRefusalNotice(spec, 2025, REF, "microcosm"), null, field);
+  }
+});
+
+test("CPS export refuses exclusion flags that disagree with the computed unit", () => {
+  for (const preset of ["spm", "opm"]) {
+    const base = defaultSpecForPreset(preset, REF);
+    const spec = {
+      ...base,
+      exclude_unrelated_children_under_15:
+        !base.exclude_unrelated_children_under_15,
+    };
+    assert.match(
+      exportRefusalNotice(spec, 2025, REF),
+      /so povcalc cannot export/i,
+      preset,
+    );
+  }
+});
+
+test("CPS sharing units available through links pass the export check", () => {
+  for (const preset of ["opm", "spm", "fpl", "hipm"]) {
+    assert.equal(
+      exportRefusalNotice(defaultSpecForPreset(preset, REF), 2025, REF),
+      null,
+      preset,
+    );
+  }
+  for (const [name, variant] of Object.entries(VARIANT_PRESETS)) {
+    assert.equal(
+      exportRefusalNotice(variant.apply(REF), 2025, REF),
+      null,
+      name,
+    );
+  }
+
+  const opm = defaultSpecForPreset("opm", REF);
+  const split = { ...opm, pool_related_subfamilies: false };
+  const pooled = {
+    ...opm,
+    pool_cohabiting_partners: true,
+    pool_foster_children: true,
+    pool_unrelated_children_under_15: true,
+    exclude_unrelated_children_under_15: false,
+  };
+  for (const spec of [split, pooled, { ...pooled, pool_household: true }]) {
+    assert.equal(exportRefusalNotice(spec, 2025, REF), null);
+  }
+});
+
 test("native Stata uses the default for an invalid threshold multiplier", () => {
   const spec = defaultSpecForPreset("spm", REF);
   const exportedMultiplier = (threshold_multiplier) => {
@@ -509,12 +570,15 @@ test("native Stata uses the default for an invalid threshold multiplier", () => 
 
 test("native Stata sends HHS guideline measures to the bridge", () => {
   const base = defaultSpecForPreset("fpl", REF);
-  for (const pool_cohabiting_partners of [false, true]) {
+  for (const pool of [false, true]) {
     const spec = {
       ...base,
       anchor_year: 2021,
       geographic_adjustment: "acs_rent_index",
-      pool_cohabiting_partners,
+      pool_cohabiting_partners: pool,
+      pool_foster_children: pool,
+      pool_unrelated_children_under_15: pool,
+      exclude_unrelated_children_under_15: !pool,
     };
     const native = generateStataSnippetFromSpec(spec, "fpl", 2025, REF);
     assert.match(native, /WARNING: Native Stata cannot replicate these options/);
