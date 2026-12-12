@@ -1167,6 +1167,148 @@ def test_exports_and_web_bundle():
     )
 
 
+@pytest.mark.parametrize("preset", PRESETS)
+def test_native_stata_preset_thresholds_or_warning(preset):
+    spec = PRESETS[preset]
+    native = generate_stata_do(spec, 2025, mode="native")
+    if preset in {"opm_pce_from_2021", "opm_ccpi_from_2021"}:
+        assert "* WARNING:" in native
+        assert "anchored Orshansky thresholds for related families" in native
+    elif preset.startswith("spm_anchored_") or preset in {
+        "spm_no_geoadj",
+        "spm_no_tenure",
+        "spm_nas_scale",
+    }:
+        assert "* WARNING:" in native
+        assert "recomputed SPM thresholds" in native
+    elif preset in {
+        "spm_consistent_2026",
+        "spm_ce_cash_only",
+        "spm_ce_no_internet",
+        "hipm",
+    }:
+        assert "* WARNING:" in native
+    else:
+        assert "* WARNING:" not in native
+        df = _synthetic_asec(2025)
+        thresholds, _ = compute_thresholds(df, spec)
+        mult = spec.threshold_multiplier
+        if spec.threshold_structure == "administrative_guideline":
+            guidelines = load_fpl_guidelines()[2025]
+            sizes = df["rec_opm_nper"].to_numpy()
+            assert "cond(FTYPE == 3, PF1_FPERSONS, FPERSONS)" in native
+            expected = np.empty(len(df))
+            for fips, region in (
+                (6, "contiguous_48_dc"),
+                (2, "alaska"),
+                (15, "hawaii"),
+            ):
+                base = guidelines[region]["base_1"]
+                increment = guidelines[region]["increment"]
+                assert f"_hhs_base = {base}" in native
+                assert re.search(rf"_hhs_inc += {increment}\b", native)
+                mask = df["GESTFIPS"].to_numpy() == fips
+                expected[mask] = (base + increment * (sizes[mask] - 1)) * mult
+            assert f"alt_threshold = _hhs_guideline * {mult}" in native
+        elif spec.threshold_structure == "component_basket":
+            assert "gen double alt_threshold = SPM_POVTHRESHOLD" in native
+            assert f"alt_threshold = round(alt_threshold) * {mult}" in native
+            expected = df["SPM_POVTHRESHOLD"].to_numpy() * mult
+        elif spec.is_full_cohabiting_unit:
+            matrix = load_opm_threshold_matrices()[spec.anchor_year]
+            for (size, kids, elderly), value in matrix.items():
+                assert (
+                    f"replace _orsh_base = {value} if _nper_c == {size} "
+                    f"& _kids_c == {kids} & _eld_c == {int(elderly)}"
+                ) in native
+            factor = inflation_factor(
+                spec.inflation_index, spec.anchor_year, 2025
+            )
+            assert (
+                f"alt_threshold = round(_orsh_base * {factor!r}) * {mult}"
+                in native
+            )
+            sizes = df["SPM_NUMPER"]
+            ages = df["SPM_HAGE"]
+            kids = df["SPM_NUMKIDS"]
+            base = np.array(
+                [
+                    matrix[size, k, size <= 2 and age >= 65]
+                    for size, k, age in zip(sizes, kids, ages)
+                ]
+            )
+            expected = np.floor(base * factor + 0.5) * mult
+        else:
+            assert f"alt_threshold = rel_fpovcut * {mult}" in native
+            universe = df["POV_UNIV"] == 1
+            thresholds = thresholds[universe]
+            expected = df.loc[universe, "opm_fpovcut"].to_numpy() * mult
+        np.testing.assert_array_equal(thresholds, expected)
+    assert "alt_resources < alt_threshold" in native
+    assert "MARSUPWT / 100" in native
+
+
+def test_native_stata_cohabiting_orshansky_keeps_full_inflation_precision():
+    spec = replace(PRESETS["opm_plus"], inflation_index="cpi_telephone")
+    native = generate_stata_do(spec, 2025, mode="native")
+    factor = float(re.search(r"round\(_orsh_base \* ([\d.]+)\)", native)[1])
+    matrix = load_opm_threshold_matrices()[2021]
+    sizes, children, elderly = zip(*matrix)
+    df, ctx = _threshold_frame(
+        2025,
+        fips=[6] * len(matrix),
+        nper=sizes,
+        kids=children,
+        adults=np.subtract(sizes, children),
+    )
+    ctx["hage"] = np.where(elderly, 65, 40)
+    expected, _ = compute_thresholds(df, spec, ctx=ctx)
+    actual = np.floor(np.array(list(matrix.values())) * factor + 0.5)
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize(
+    ("preset", "overrides", "reason"),
+    [
+        ("opm", {"pool_related_subfamilies": False}, "split-family units"),
+        (
+            "opm",
+            {"pool_unrelated_children_under_15": True},
+            "partial pooling",
+        ),
+        (
+            "spm",
+            {
+                "pool_cohabiting_partners": False,
+                "pool_foster_children": False,
+                "pool_unrelated_children_under_15": False,
+            },
+            "component basket thresholds for related families",
+        ),
+        (
+            "spm",
+            {"equivalence_scale": "linear_per_person"},
+            "linear_per_person",
+        ),
+        ("opm", {"geographic_adjustment": "acs_rent_index"}, "acs_rent_index"),
+        (
+            "opm",
+            {"exclude_unrelated_children_under_15": False},
+            "outside the official poverty universe",
+        ),
+        ("opm", {"anchor_year": 2021}, "anchored Orshansky thresholds"),
+    ],
+)
+def test_native_stata_warns_for_unsupported_units_and_thresholds(
+    preset, overrides, reason
+):
+    spec = PovertyMeasure.from_preset(preset, **overrides)
+    native = generate_stata_do(spec, 2025, mode="native")
+    assert "* WARNING:" in native, reason
+    assert f"*   - {reason}" in native
+    assert "mode='python_bridge'" in native
+
+
 def _synthetic_households() -> pd.DataFrame:
     year = 2025
     matrix = load_opm_threshold_matrices()[year]

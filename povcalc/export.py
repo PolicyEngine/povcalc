@@ -157,6 +157,15 @@ def generate_stata_do(
     ):
         person_import_options = "case(upper) asdouble clear"
     unsupported: list[str] = []
+    if not spec.pool_related_subfamilies:
+        unsupported.append(
+            "split-family units (native Stata uses pooled-family cutoffs "
+            "or demographics for thresholds)"
+        )
+    elif not use_cohab and not spec.is_related_family_unit:
+        unsupported.append(
+            "partial pooling (native Stata uses the related family)"
+        )
     if spec.tax_model != "census_tax_model":
         unsupported.append(
             f"tax_model='{spec.tax_model}' (native Stata uses Census Tax Model)"
@@ -189,6 +198,39 @@ def generate_stata_do(
                 f"CE threshold choices {spec.ce_choice_key} "
                 "(spm-calculator CE choice ratios)"
             )
+        if not use_cohab:
+            unsupported.append(
+                "component basket thresholds for related families "
+                "(native Stata starts from the cohabiting-unit cutoff)"
+            )
+        elif spec.effective_equivalence_scale == "linear_per_person":
+            unsupported.append(
+                "linear_per_person equivalence scale "
+                "(native Stata uses the published SPM scale)"
+            )
+        elif (
+            spec.anchor_year not in (None, reference_year)
+            or not spec.housing_tenure_split
+            or spec.geographic_adjustment == "none"
+            or spec.equivalence_scale == "nas_two_parameter"
+        ):
+            unsupported.append(
+                "recomputed SPM thresholds "
+                "(native Stata coefficients and dollar rounding can differ)"
+            )
+    elif spec.threshold_structure == "orshansky_food_multiplier":
+        if spec.geographic_adjustment == "acs_rent_index":
+            unsupported.append("acs_rent_index on Orshansky thresholds")
+        if not use_cohab and spec.anchor_year not in (None, reference_year):
+            unsupported.append(
+                "anchored Orshansky thresholds for related families "
+                "(native Stata starts from the current-year Census cutoff)"
+            )
+        if not use_cohab and not spec.exclude_unrelated_children_under_15:
+            unsupported.append(
+                "outside the official poverty universe, related-family "
+                "Orshansky cutoffs may be unavailable in the Census file"
+            )
     if (
         spec.geographic_adjustment == "alaska_hawaii"
         and spec.threshold_structure != "administrative_guideline"
@@ -209,7 +251,7 @@ def generate_stata_do(
             [
                 "*",
                 "* WARNING: This specification includes options that cannot be replicated",
-                "* faithfully in pure native Stata without external benchmark/overlay tables:",
+                "* faithfully by this native Stata export:",
                 *[f"*   - {u}" for u in unsupported],
                 "* Use generate_stata_do(spec, year, mode='python_bridge') or Python povcalc",
                 "* for exact replication of these options.",
@@ -456,7 +498,7 @@ def generate_stata_do(
                     spec.inflation_index, spec.anchor_year, reference_year
                 )
                 lines.append(
-                    f"gen double alt_threshold = round(_orsh_base * {f_idx:.8f}) * {mult}"
+                    f"gen double alt_threshold = round(_orsh_base * {f_idx!r}) * {mult}"
                 )
             else:
                 lines.append(f"gen double alt_threshold = _orsh_base * {mult}")

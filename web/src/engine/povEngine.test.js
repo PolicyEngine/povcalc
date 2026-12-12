@@ -507,6 +507,89 @@ test("native Stata uses the default for an invalid threshold multiplier", () => 
   assert.equal(exportedMultiplier(0), "0");
 });
 
+test("the native Stata closing command uses the normalized multiplier", () => {
+  const spec = { ...defaultSpecForPreset("spm", REF), threshold_multiplier: NaN };
+  const native = generateStataSnippetFromSpec(spec, null, 2025, REF);
+  assert.match(
+    native.split("\n").at(-1),
+    /generate_stata_do\(PovertyMeasure\.from_preset\("spm"\), 2025, mode="native"\)/,
+  );
+});
+
+const NATIVE_WARNING = /WARNING: Native Stata cannot replicate these options/;
+
+for (const preset of ["opm", "spm", "fpl", "hipm"]) {
+  test(`native Stata export for the ${preset} preset`, () => {
+    const spec = defaultSpecForPreset(preset, REF);
+    const native = generateStataSnippetFromSpec(spec, preset, 2025, REF);
+    if (preset === "opm") {
+      assert.equal(NATIVE_WARNING.test(native), false);
+      assert.match(native, /gen byte poor = \(PERLIS == 1\) if POV_UNIV == 1/);
+    } else if (preset === "spm") {
+      assert.equal(NATIVE_WARNING.test(native), false);
+      assert.match(native, /gen byte poor = \(rec_res < SPM_POVTHRESHOLD \* 1\)/);
+    } else {
+      assert.equal(NATIVE_WARNING.test(native), true, "missing native warning");
+    }
+  });
+}
+
+for (const [name, variant] of Object.entries(VARIANT_PRESETS)) {
+  test(`native Stata identifies whether it reproduces ${name}`, () => {
+    const spec = variant.apply(REF);
+    const native = generateStataSnippetFromSpec(spec, null, 2025, REF);
+    if (["spm_deep_50pct", "spm_200pct"].includes(name)) {
+      assert.equal(NATIVE_WARNING.test(native), false);
+      assert.ok(
+        native.includes(`rec_res < SPM_POVTHRESHOLD * ${spec.threshold_multiplier}`),
+      );
+    } else {
+      assert.equal(NATIVE_WARNING.test(native), true, "missing native warning");
+    }
+  });
+
+  test(`native Stata includes the Python spec literal for ${name}`, () => {
+    const spec = variant.apply(REF);
+    const native = generateStataSnippetFromSpec(spec, null, 2025, REF);
+    const python = generatePythonSnippetFromSpec(spec, null, 2025, REF);
+    const literal = python.match(/^spec = ([\s\S]+)\nprint\(/m)[1];
+    const command = native.split("\n").at(-1);
+    assert.ok(
+      command.includes(`generate_stata_do(${literal.replace(/\n\s*/g, " ")}, 2025`),
+      "closing command must pass the spec literal",
+    );
+  });
+}
+
+for (const [preset, field, value] of [
+  ["spm", "threshold_structure", "orshansky_food_multiplier"],
+  ["spm", "anchor_year", 2021],
+  ["spm", "geographic_adjustment", "none"],
+  ["spm", "housing_tenure_split", false],
+  ["spm", "equivalence_scale", "nas_two_parameter"],
+  ["opm", "threshold_structure", "component_basket"],
+  ["opm", "anchor_year", 2021],
+  ["opm", "geographic_adjustment", "alaska_hawaii"],
+  ["opm", "threshold_multiplier", 0],
+  ["opm", "pool_related_subfamilies", false],
+  ["spm", "pool_cohabiting_partners", false],
+  ["spm", "pool_foster_children", false],
+  ["opm", "pool_foster_children", true],
+  ["spm", "pool_unrelated_children_under_15", false],
+  ["opm", "pool_unrelated_children_under_15", true],
+  ["opm", "exclude_unrelated_children_under_15", false],
+  ["opm", "include_social_security", false],
+  ["spm", "deduct_medical_oop", false],
+  ["spm", "transfer_source", "reported_dollars_only"],
+]) {
+  test(`native Stata warns when ${preset} has ${field}=${value}`, () => {
+    const spec = { ...defaultSpecForPreset(preset, REF), [field]: value };
+    const native = generateStataSnippetFromSpec(spec, preset, 2025, REF);
+    assert.equal(NATIVE_WARNING.test(native), true, "missing native warning");
+    assert.ok(native.includes(`*   - ${field}=${JSON.stringify(value)}`));
+  });
+}
+
 test("native Stata sends HHS guideline measures to the bridge", () => {
   const base = defaultSpecForPreset("fpl", REF);
   for (const pool_cohabiting_partners of [false, true]) {
