@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import re
 import shutil
@@ -13,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from stata_subset import run_data_steps
 
 from povcalc import (
     ASEC_RELEASES,
@@ -48,7 +51,11 @@ from povcalc import (
     reference,
     verify_microdata_identities,
 )
-from povcalc.asec import PERSON_INCOME_COLUMNS, default_asec_zip_path
+from povcalc.asec import (
+    PERSON_INCOME_COLUMNS,
+    allocate_reported_dollars,
+    default_asec_zip_path,
+)
 from povcalc.engine import (
     PE_TAX_OVERLAY_YEARS,
     PE_TRANSFER_OVERLAY_YEARS,
@@ -57,6 +64,7 @@ from povcalc.engine import (
 from povcalc.export import build_web_reference
 from povcalc.household import build_household_frame, household_membership
 from povcalc.reference import (
+    CE_CHOICE_FIELDS,
     DATA_DIR,
     MEDICARE_ELIGIBILITY_AGE,
     alaska_hawaii_factors,
@@ -1167,85 +1175,274 @@ def test_exports_and_web_bundle():
     )
 
 
+def _reported_dollar_frame() -> pd.DataFrame:
+    """The synthetic frame with household-reported SNAP and LIHEAP dollars.
+
+    Household 2 holds two related families of one person each, so its $5 of
+    SNAP and $7 of LIHEAP split into halves that round differently half up
+    and half to even.
+    """
+    df = _synthetic_asec(2025)
+    df.loc[df["PH_SEQ"] == 2, "HFDVAL"] = 5
+    df.loc[df["PH_SEQ"] == 2, "HENGVAL"] = 7
+    df.loc[df["PH_SEQ"] == 1, "HFDVAL"] = 10
+    allocate_reported_dollars(df)
+    return df
+
+
+def _assert_do_file_reproduces_engine(native, spec, df, label):
+    """Run the do-file's data steps on ``df`` and compare with the engine."""
+    built = run_data_steps(native, df)
+    universe = (
+        (df["POV_UNIV"] == 1).to_numpy()
+        if spec.exclude_unrelated_children_under_15
+        else np.ones(len(df), dtype=bool)
+    )
+    resources = compute_resources(df, spec)
+    thresholds, _ = compute_thresholds(df, spec)
+    np.testing.assert_array_equal(
+        built["alt_univ"].to_numpy() == 1, universe, err_msg=label
+    )
+    np.testing.assert_array_equal(
+        built["alt_resources"].to_numpy()[universe],
+        resources[universe],
+        err_msg=label,
+    )
+    np.testing.assert_array_equal(
+        built["alt_threshold"].to_numpy()[universe],
+        thresholds[universe],
+        err_msg=label,
+    )
+    np.testing.assert_array_equal(
+        built["alt_poor"].to_numpy()[universe],
+        (resources < thresholds)[universe],
+        err_msg=label,
+    )
+    np.testing.assert_array_equal(
+        built["pwgt"].to_numpy(),
+        df["MARSUPWT"].to_numpy() / 100,
+        err_msg=label,
+    )
+
+
+_NATIVE_WARNING_PRESETS = {
+    "opm_pce_from_2021": "anchored Orshansky thresholds for related families",
+    "opm_ccpi_from_2021": "anchored Orshansky thresholds for related families",
+    "spm_anchored_2019_cpi_u": "recomputed SPM thresholds",
+    "spm_anchored_2019_pce": "recomputed SPM thresholds",
+    "spm_anchored_2021_cpi_u": "recomputed SPM thresholds",
+    "spm_anchored_2021_c_cpi_u": "recomputed SPM thresholds",
+    "spm_anchored_2021_pce": "recomputed SPM thresholds",
+    "spm_no_geoadj": "recomputed SPM thresholds",
+    "spm_no_tenure": "recomputed SPM thresholds",
+    "spm_nas_scale": "recomputed SPM thresholds",
+    "spm_consistent_2026": "custom BLS CE component shares/toggles",
+    "spm_ce_cash_only": "custom BLS CE component shares/toggles",
+    "spm_ce_no_internet": "custom BLS CE component shares/toggles",
+    "hipm": "health-inclusive accounting",
+}
+
+
 @pytest.mark.parametrize("preset", PRESETS)
-def test_native_stata_preset_thresholds_or_warning(preset):
+def test_native_stata_preset_reproduces_engine_or_warns(preset):
     spec = PRESETS[preset]
     native = generate_stata_do(spec, 2025, mode="native")
-    if preset in {"opm_pce_from_2021", "opm_ccpi_from_2021"}:
+    if preset in _NATIVE_WARNING_PRESETS:
         assert "* WARNING:" in native
-        assert "anchored Orshansky thresholds for related families" in native
-    elif preset.startswith("spm_anchored_") or preset in {
-        "spm_no_geoadj",
-        "spm_no_tenure",
-        "spm_nas_scale",
-    }:
-        assert "* WARNING:" in native
-        assert "recomputed SPM thresholds" in native
-    elif preset in {
-        "spm_consistent_2026",
-        "spm_ce_cash_only",
-        "spm_ce_no_internet",
-        "hipm",
-    }:
-        assert "* WARNING:" in native
-    else:
-        assert "* WARNING:" not in native
-        df = _synthetic_asec(2025)
-        thresholds, _ = compute_thresholds(df, spec)
-        mult = spec.threshold_multiplier
-        if spec.threshold_structure == "administrative_guideline":
-            guidelines = load_fpl_guidelines()[2025]
-            sizes = df["rec_opm_nper"].to_numpy()
-            assert "cond(FTYPE == 3, PF1_FPERSONS, FPERSONS)" in native
-            expected = np.empty(len(df))
-            for fips, region in (
-                (6, "contiguous_48_dc"),
-                (2, "alaska"),
-                (15, "hawaii"),
-            ):
-                base = guidelines[region]["base_1"]
-                increment = guidelines[region]["increment"]
-                assert f"_hhs_base = {base}" in native
-                assert re.search(rf"_hhs_inc += {increment}\b", native)
-                mask = df["GESTFIPS"].to_numpy() == fips
-                expected[mask] = (base + increment * (sizes[mask] - 1)) * mult
-            assert f"alt_threshold = _hhs_guideline * {mult}" in native
-        elif spec.threshold_structure == "component_basket":
-            assert "gen double alt_threshold = SPM_POVTHRESHOLD" in native
-            assert f"alt_threshold = round(alt_threshold) * {mult}" in native
-            expected = df["SPM_POVTHRESHOLD"].to_numpy() * mult
-        elif spec.is_full_cohabiting_unit:
-            matrix = load_opm_threshold_matrices()[spec.anchor_year]
-            for (size, kids, elderly), value in matrix.items():
-                assert (
-                    f"replace _orsh_base = {value} if _nper_c == {size} "
-                    f"& _kids_c == {kids} & _eld_c == {int(elderly)}"
-                ) in native
-            factor = inflation_factor(
-                spec.inflation_index, spec.anchor_year, 2025
-            )
-            assert (
-                f"alt_threshold = round(_orsh_base * {factor!r}) * {mult}"
-                in native
-            )
-            sizes = df["SPM_NUMPER"]
-            ages = df["SPM_HAGE"]
-            kids = df["SPM_NUMKIDS"]
-            base = np.array(
-                [
-                    matrix[size, k, size <= 2 and age >= 65]
-                    for size, k, age in zip(sizes, kids, ages)
-                ]
-            )
-            expected = np.floor(base * factor + 0.5) * mult
-        else:
-            assert f"alt_threshold = rel_fpovcut * {mult}" in native
-            universe = df["POV_UNIV"] == 1
-            thresholds = thresholds[universe]
-            expected = df.loc[universe, "opm_fpovcut"].to_numpy() * mult
-        np.testing.assert_array_equal(thresholds, expected)
-    assert "alt_resources < alt_threshold" in native
-    assert "MARSUPWT / 100" in native
+        assert f"*   - {_NATIVE_WARNING_PRESETS[preset]}" in native
+        return
+    assert "* WARNING:" not in native
+    for frame in (_synthetic_asec(2025), _reported_dollar_frame()):
+        _assert_do_file_reproduces_engine(native, spec, frame, preset)
+
+
+@pytest.mark.parametrize(
+    "preset", ["opm", "fpl_100pct", "spm_reported_transfers"]
+)
+def test_native_stata_reported_dollars_round_like_the_engine(preset):
+    spec = PovertyMeasure.from_preset(
+        preset,
+        transfer_source="reported_dollars_only",
+        include_snap=True,
+        include_liheap=True,
+    )
+    df = _reported_dollar_frame()
+    # Household 2's $5 of SNAP gives its one-person family $2.50, which the
+    # engine rounds to $2 and Stata's round() to $3.
+    in_universe = (df["PH_SEQ"] == 2) & (df["POV_UNIV"] == 1)
+    assert (df.loc[in_universe, "opm_reported_snap"] == 2).all()
+    native = generate_stata_do(spec, 2025, mode="native")
+    assert "* WARNING:" not in native
+    _assert_do_file_reproduces_engine(native, spec, df, preset)
+
+
+_SETTING_OPTIONS = {
+    "tax_model": ("census_tax_model", "taxsim", "policyengine"),
+    "transfer_source": (
+        "reported_receipt",
+        "reported_dollars_only",
+        "policyengine",
+    ),
+    "threshold_structure": (
+        "component_basket",
+        "orshansky_food_multiplier",
+        "administrative_guideline",
+    ),
+    "geographic_adjustment": ("acs_rent_index", "none", "alaska_hawaii"),
+    "equivalence_scale": (
+        "three_parameter",
+        "nas_two_parameter",
+        "linear_per_person",
+        "orshansky_48cell",
+        "hhs_guideline",
+    ),
+    "inflation_index": ("cpi_u", "c_cpi_u", "pce"),
+    "nas_child_weight": (0.5,),
+    "nas_economy_scale": (0.6,),
+    "threshold_multiplier": (0.5, 2.0),
+    "anchor_year": (None, 2025, 2021),
+}
+
+
+def _single_setting_changes(spec):
+    for field in fields(spec):
+        if field.name in {
+            "name",
+            "label",
+            "pool_household",
+        } or field.name in dict(CE_CHOICE_FIELDS):
+            continue
+        value = getattr(spec, field.name)
+        options = (
+            (not value,)
+            if isinstance(value, bool)
+            else _SETTING_OPTIONS.get(field.name, ())
+        )
+        for option in options:
+            if option != value:
+                try:
+                    yield (
+                        field.name,
+                        option,
+                        replace(spec, **{field.name: option}),
+                    )
+                except ValueError:
+                    continue
+
+
+def test_native_stata_reproduces_engine_or_warns_for_single_changes():
+    """Every preset with one setting changed: a do-file without a warning
+    builds the engine's universe, resources, thresholds and poverty flags.
+    The engine accepts every such spec; it raises for specs that need an
+    overlay the frame lacks, and those do-files warn."""
+    frames = (_synthetic_asec(2025), _reported_dollar_frame())
+    checked = 0
+    for preset, base in PRESETS.items():
+        for field, option, spec in _single_setting_changes(base):
+            label = f"{preset} {field}={option!r}"
+            try:
+                native = generate_stata_do(spec, 2025, mode="native")
+            except ValueError:
+                continue
+            if "* WARNING:" in native:
+                continue
+            for frame in frames:
+                _assert_do_file_reproduces_engine(native, spec, frame, label)
+                checked += 1
+    # Hundreds of warning-free do-files, so the sweep is not vacuous.
+    assert checked > 500
+
+
+_BROWSER_NATIVE_SNIPPETS = """
+import { readFileSync } from "node:fs";
+import {
+  defaultSpecForPreset,
+  generateStataSnippetFromSpec,
+} from "./web/src/engine/povEngine.js";
+import { VARIANT_PRESETS } from "./web/src/lib/variantPresets.js";
+const ref = JSON.parse(readFileSync("web/public/data/reference.json", "utf8"));
+const specs = [];
+for (const preset of ["spm", "opm"]) {
+  const base = defaultSpecForPreset(preset, ref);
+  specs.push([preset, base]);
+  for (const [field, value] of Object.entries(base)) {
+    if (typeof value === "boolean") {
+      specs.push([`${preset} ${field}=${!value}`, { ...base, [field]: !value }]);
+    }
+  }
+  for (const [field, value] of [
+    ["threshold_multiplier", 0.5],
+    ["anchor_year", 2025],
+    ["anchor_year", 2021],
+    ["equivalence_scale", "nas_two_parameter"],
+    ["geographic_adjustment", "none"],
+    ["threshold_structure", "administrative_guideline"],
+  ]) {
+    specs.push([`${preset} ${field}=${value}`, { ...base, [field]: value }]);
+  }
+}
+for (const [name, variant] of Object.entries(VARIANT_PRESETS)) {
+  specs.push([name, variant.apply(ref)]);
+}
+const out = [];
+for (const [name, spec] of specs) {
+  try {
+    out.push({ name, snippet: generateStataSnippetFromSpec(spec, null, 2025, ref) });
+  } catch {
+    // The export check refuses it; the page offers no code.
+  }
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def test_browser_native_stata_closing_commands_run():
+    """Each closing command the page prints runs and writes povcalc's
+    do-file, and a page snippet without a warning gets a do-file without
+    one."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", _BROWSER_NATIVE_SNIPPETS],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    snippets = json.loads(result.stdout)
+    assert len(snippets) > 40
+    prefix = "*   python -c '"
+    for item in snippets:
+        line = item["snippet"].splitlines()[-1]
+        assert line.startswith(prefix) and line.endswith("'"), item["name"]
+        command = line[len(prefix) : -1].replace("'\\''", "'")
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            exec(command, {})
+        do_file = printed.getvalue()
+        assert do_file.startswith("* Native Stata replication"), item["name"]
+        if "WARNING" not in item["snippet"]:
+            assert "* WARNING:" not in do_file, item["name"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"include_snap": True},
+        {"include_housing_subsidies": True},
+        {"deduct_work_and_childcare": True},
+        {"deduct_child_support_paid": True},
+    ],
+)
+def test_native_stata_refuses_related_family_specs_the_engine_refuses(
+    overrides,
+):
+    spec = PovertyMeasure.from_preset("opm", **overrides)
+    with pytest.raises(ValueError):
+        compute_resources(_synthetic_asec(2025), spec)
+    with pytest.raises(ValueError, match="only for the full cohabiting unit"):
+        generate_stata_do(spec, 2025, mode="native")
 
 
 def test_native_stata_cohabiting_orshansky_keeps_full_inflation_precision():
@@ -1282,6 +1479,9 @@ def test_native_stata_cohabiting_orshansky_keeps_full_inflation_precision():
                 "pool_cohabiting_partners": False,
                 "pool_foster_children": False,
                 "pool_unrelated_children_under_15": False,
+                "transfer_source": "reported_dollars_only",
+                "deduct_work_and_childcare": False,
+                "deduct_child_support_paid": False,
             },
             "component basket thresholds for related families",
         ),
@@ -1291,6 +1491,11 @@ def test_native_stata_cohabiting_orshansky_keeps_full_inflation_precision():
             "linear_per_person",
         ),
         ("opm", {"geographic_adjustment": "acs_rent_index"}, "acs_rent_index"),
+        (
+            "opm_plus",
+            {"geographic_adjustment": "acs_rent_index"},
+            "acs_rent_index on Orshansky thresholds",
+        ),
         (
             "opm",
             {"exclude_unrelated_children_under_15": False},

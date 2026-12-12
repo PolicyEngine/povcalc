@@ -736,8 +736,17 @@ def assemble_asec_microdata(
     ].transform("sum")
     out["is_insured"] = is_insured.astype(np.int64)
 
-    # Household survey-reported SNAP (HFDVAL) & LIHEAP (HENGVAL) allocated proportionally
-    # by unit size within PH_SEQ (prevents double-counting in multi-unit households)
+    allocate_reported_dollars(out)
+    return out.reset_index(drop=True)
+
+
+def allocate_reported_dollars(out: pd.DataFrame) -> None:
+    """Allocate household-reported SNAP and LIHEAP dollars to units, in place.
+
+    HFDVAL and HENGVAL are household totals. Each SPM unit and related family
+    gets the share its members make of the household, which keeps a
+    multi-unit household from counting them twice.
+    """
     hh_nper = (
         out.groupby("PH_SEQ")["P_SEQ"]
         .transform("count")
@@ -755,8 +764,6 @@ def assemble_asec_microdata(
     out["spm_reported_liheap"] = np.round(heng * spm_share).astype(np.int64)
     out["opm_reported_snap"] = np.round(hfd * opm_share).astype(np.int64)
     out["opm_reported_liheap"] = np.round(heng * opm_share).astype(np.int64)
-
-    return out.reset_index(drop=True)
 
 
 def find_zip_member(archive: zipfile.ZipFile, filename: str) -> str:

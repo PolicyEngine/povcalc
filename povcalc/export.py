@@ -110,6 +110,19 @@ def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
     )
 
 
+def _reported_share_lines(var: str, value: str, nper: str) -> list[str]:
+    """Allocate a household's reported dollars to a unit as the engine does.
+
+    The engine computes ``np.round(value * (nper / hh_nper))``, which rounds
+    halves to even; Stata's ``round()`` rounds them up.
+    """
+    return [
+        f"gen double {var}_x = {value} * ({nper} / _hh_nper)",
+        f"gen double {var} = cond({var}_x - floor({var}_x) == 0.5, "
+        f"2 * round({var}_x / 2), round({var}_x))",
+    ]
+
+
 def generate_stata_do(
     spec: PovertyMeasure, reference_year: int, mode: str = "native"
 ) -> str:
@@ -149,6 +162,15 @@ def generate_stata_do(
 
     inc_expr = " + ".join(PERSON_INCOME_COLUMNS)
     use_cohab = spec.is_full_cohabiting_unit
+    if not use_cohab and spec.requires_cohabiting_unit_columns:
+        # The engine refuses these specs: Census publishes in-kind values and
+        # work, childcare and child support expenses only per SPM unit.
+        raise ValueError(
+            "Census in-kind values and work, childcare and child support "
+            "expenses exist only for the full cohabiting unit, so povcalc "
+            "cannot compute or export this spec; pool all three groups or "
+            "use transfer_source='reported_dollars_only'."
+        )
     # Preserve SPM_GEOADJ precision before rounding an uprated guideline.
     person_import_options = "case(upper) clear"
     if (
@@ -354,8 +376,12 @@ def generate_stata_do(
                 [
                     "* Reported-only transfers: survey-reported HFDVAL/HENGVAL allocated by unit share",
                     "bysort PH_SEQ: gen long _hh_nper = _N",
-                    "gen double _rep_snap = round(HFDVAL * SPM_NUMPER / _hh_nper)",
-                    "gen double _rep_liheap = round(HENGVAL * SPM_NUMPER / _hh_nper)",
+                    *_reported_share_lines(
+                        "_rep_snap", "HFDVAL", "SPM_NUMPER"
+                    ),
+                    *_reported_share_lines(
+                        "_rep_liheap", "HENGVAL", "SPM_NUMPER"
+                    ),
                 ]
             )
             inkind_pairs = (
@@ -435,8 +461,12 @@ def generate_stata_do(
                 [
                     "bysort PH_SEQ: gen long _hh_nper = _N",
                     f"bysort {unit_col}: gen long _u_nper_tr = _N",
-                    "gen double _rep_snap = round(HFDVAL * _u_nper_tr / _hh_nper)",
-                    "gen double _rep_liheap = round(HENGVAL * _u_nper_tr / _hh_nper)",
+                    *_reported_share_lines(
+                        "_rep_snap", "HFDVAL", "_u_nper_tr"
+                    ),
+                    *_reported_share_lines(
+                        "_rep_liheap", "HENGVAL", "_u_nper_tr"
+                    ),
                 ]
             )
             if spec.include_snap:

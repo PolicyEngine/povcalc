@@ -1386,6 +1386,61 @@ spec = ${body}
 print(evaluate_measure(df, spec))`;
 }
 
+const BLS_CE_BASKET_FIELDS = [
+  "ce_include_clothing",
+  "ce_include_telephone",
+  "ce_include_internet",
+  "ce_include_inkind",
+  "ce_reference_share",
+  "harmonize_ce_methodology",
+  "other_needs_multiplier",
+];
+const YES_NO_INKIND_FIELDS = [
+  "include_housing_subsidies",
+  "include_school_lunch",
+  "include_wic",
+  "include_broadband_subsidies",
+];
+
+// The spec as the native template's measure sees it: settings evaluateBundle
+// ignores, given the rest of the spec, take the published value, so they
+// don't warn. A test checks on every bundle that each single change this
+// leaves differing moves some unit's resources or threshold, and that each
+// change it absorbs moves none.
+function nativeTemplateView(spec, year, identity, useCohab) {
+  const view = { ...spec };
+  const ignore = (field) => {
+    view[field] = identity[field];
+  };
+  // A measure anchored to its own year inflates by exactly 1.
+  if (view.anchor_year === year) view.anchor_year = null;
+  if (view.anchor_year == null) ignore("inflation_index");
+  if (!view.deduct_work_and_childcare) ignore("cap_work_and_childcare");
+  if (!usesAnyTax(view)) ignore("tax_model");
+  // Reported dollars exist only for SNAP and LIHEAP.
+  if (view.transfer_source === "reported_dollars_only") {
+    YES_NO_INKIND_FIELDS.forEach(ignore);
+    if (!useCohab && !view.include_snap && !view.include_liheap) {
+      ignore("transfer_source");
+    }
+  }
+  if (useCohab) {
+    // The component basket scales the Census threshold by the SPM scale
+    // over itself for a scale it doesn't define.
+    if (view.equivalence_scale === "orshansky_48cell") ignore("equivalence_scale");
+  } else if (view.threshold_structure === "orshansky_food_multiplier") {
+    // Census's family cutoff has no scale, tenure split or CE basket.
+    ["equivalence_scale", "housing_tenure_split", ...BLS_CE_BASKET_FIELDS].forEach(
+      ignore,
+    );
+  }
+  if (effectiveEquivalenceScale(view) !== "nas_two_parameter") {
+    ignore("nas_child_weight");
+    ignore("nas_economy_scale");
+  }
+  return view;
+}
+
 export function generateStataSnippetFromSpec(
   spec,
   activePreset,
@@ -1425,6 +1480,7 @@ end`;
   const unsupported = [];
   // Both templates hard-code the published unit, resources and threshold.
   // The SPM template also applies the requested threshold multiplier.
+  const view = nativeTemplateView(spec, year, identity, useCohab);
   for (const [field, expected] of Object.entries(identity)) {
     if (
       field === "threshold_multiplier" ||
@@ -1433,7 +1489,7 @@ end`;
     ) {
       continue;
     }
-    if (spec[field] !== expected) {
+    if (view[field] !== expected) {
       unsupported.push(
         `${field}=${JSON.stringify(spec[field])} (native Stata uses ${JSON.stringify(expected)})`,
       );
