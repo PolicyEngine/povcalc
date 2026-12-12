@@ -72,11 +72,17 @@ export function createElement(type, props, ...children) {
 export default { createElement, Fragment, useMemo, useRef, useState };
 `;
 
-const { Wizard, buildScenarioQuery, parseScenarioQuery, renderWith } = await (async () => {
+const {
+  Wizard,
+  buildScenarioQuery,
+  parseScenarioQuery,
+  renderWith,
+  MICROCOSM_LINK_NOTICE,
+} = await (async () => {
   const result = await build({
     stdin: {
       contents:
-        'export { Wizard, buildScenarioQuery, parseScenarioQuery } from "./Wizard.jsx";\n' +
+        'export { Wizard, buildScenarioQuery, parseScenarioQuery, MICROCOSM_LINK_NOTICE } from "./Wizard.jsx";\n' +
         'export { renderWith } from "react";',
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
     },
@@ -417,6 +423,59 @@ const poolingFlags = (pool) => ({
   exclude_unrelated_children_under_15: !pool,
 });
 
+// The legal family as the page wrote it on Microcosm US, which leaves out
+// tax_model and transfer_source.
+const MICROCOSM_LEGAL_FAMILY =
+  "?pool_cohabiting_partners=false&pool_foster_children=false" +
+  "&pool_unrelated_children_under_15=false&exclude_unrelated_children_under_15=true" +
+  "&include_housing_subsidies=false&include_school_lunch=false&include_wic=false" +
+  "&include_broadband_subsidies=false&deduct_work_and_childcare=false" +
+  "&deduct_child_support_paid=false";
+
+test("a bare Microcosm link opens the CPS ASEC SPM and says so", () => {
+  const parsed = parseLink("?dataset=microcosm");
+  assert.equal(parsed.dataset, "cps");
+  assert.equal(parsed.year, 2025);
+  assert.equal(parsed.activePreset, "spm");
+  assert.equal(parsed.variantSelect, "");
+  assert.deepEqual(parsed.spec, defaultSpecForPreset("spm", refData));
+  assert.equal(parsed.notice, MICROCOSM_LINK_NOTICE);
+});
+
+test("a Microcosm link opens on CPS ASEC as the same link would, and says so", () => {
+  const queries = [
+    "?year=2024",
+    "?year=2024&breakdown=age&tab=decompose&decomp=waterfall",
+    // The old page's Inflation and Decompose selects wrote any CPS year.
+    "?year=2020&tab=inflation",
+    "?preset=opm&year=2019",
+    ...NAMED_LINKS.flatMap(([q]) => [`?${q}`, `?${q}&year=2024`]),
+    "?include_snap=false&year=2024",
+    "?pool_household=true",
+    "?pool_related_subfamilies=false",
+    "?preset=opm&anchor_year=2026",
+    "?variant=spm_taxsim&ce_years=3",
+    MICROCOSM_LEGAL_FAMILY,
+  ];
+  for (const query of queries) {
+    const cps = parseLink(query);
+    const { notice, ...microcosm } = parseLink(
+      `?dataset=microcosm&${query.slice(1)}`,
+    );
+    const { notice: cpsNotice, ...rest } = cps;
+    assert.deepEqual(microcosm, rest, query);
+    assert.equal(
+      notice,
+      [MICROCOSM_LINK_NOTICE, cpsNotice].filter(Boolean).join(" "),
+      query,
+    );
+  }
+  // Only the value the page wrote for Microcosm gets the notice.
+  for (const value of ["cps", "", "junk"]) {
+    assert.equal(parseLink(`?dataset=${value}&preset=opm`).notice, null, value);
+  }
+});
+
 const customLink = (spec) =>
   `?${buildScenarioQuery(spec, null, "", 2025, refData)}`;
 
@@ -517,14 +576,10 @@ for (const [link, expected, reason, did] of [
     needsReason("Deducting child support paid", "needs"),
     [/so povcalc pooled cohabiting partners, foster children and unrelated children under 15, and counted unrelated children under 15\.$/],
   ],
-  // A link the page writes on Microcosm carries no transfer_source, so it
+  // A link without a transfer_source, as the page once wrote on Microcosm,
   // opens with SPM's Census in-kind benefits, which need the full unit.
   [
-    "?dataset=microcosm&pool_cohabiting_partners=false&pool_foster_children=false" +
-      "&pool_unrelated_children_under_15=false&exclude_unrelated_children_under_15=true" +
-      "&include_housing_subsidies=false&include_school_lunch=false&include_wic=false" +
-      "&include_broadband_subsidies=false&deduct_work_and_childcare=false" +
-      "&deduct_child_support_paid=false",
+    MICROCOSM_LEGAL_FAMILY,
     {
       ...spmPoolingSpec,
       include_housing_subsidies: false,

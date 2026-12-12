@@ -305,6 +305,9 @@ export function buildScenarioQuery(
   return params.toString();
 }
 
+export const MICROCOSM_LINK_NOTICE =
+  "This page uses CPS ASEC only, so povcalc opened this Microcosm US link on CPS ASEC.";
+
 const CE_LINK_FIELDS = new Set(CE_CHOICE_FIELDS.map(([field]) => field));
 
 /**
@@ -345,7 +348,11 @@ export function parseScenarioQuery(
     ? dmRaw
     : "shapley";
 
+  // The page computes on CPS ASEC only, so a link written on Microcosm US
+  // opens on CPS ASEC and says so.
   const dataset = "cps";
+  const datasetNotice =
+    params.get("dataset") === "microcosm" ? MICROCOSM_LINK_NOTICE : null;
   const yearRaw = Number(params.get("year"));
   const year = YEARS.includes(yearRaw) ? yearRaw : 2025;
   const variant = params.get("variant");
@@ -379,7 +386,9 @@ export function parseScenarioQuery(
     : null;
   let multiplierNotice = null;
   const linkNotice = (...notices) =>
-    [anchorNotice, multiplierNotice, ...notices].filter(Boolean).join(" ") ||
+    [datasetNotice, anchorNotice, multiplierNotice, ...notices]
+      .filter(Boolean)
+      .join(" ") ||
     null;
   // CE threshold choices, like the base year, are read before the preset or
   // variant return, so a named link keeps the ones its measure can honor
