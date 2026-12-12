@@ -314,14 +314,24 @@ test("a Microcosm link shows the CPS ASEC rate of the same link and says so", as
     page.unmount();
     return seen;
   };
-  for (const query of ["preset=opm&year=2024", "variant=spm_no_moop", "preset=spm"]) {
+  for (const query of [
+    "preset=opm&year=2024",
+    "variant=spm_no_moop",
+    "preset=spm",
+    "preset=opm&anchor_year=2026",
+  ]) {
     const cps = await visit(`?${query}`);
     const microcosm = await visit(`?dataset=microcosm&${query}`);
     assert.match(microcosm.rate, /^\d+\.\d\d%$/, query);
     assert.equal(microcosm.rate, cps.rate, query);
     assert.equal(cps.notices.length, 0, query);
     assert.equal(microcosm.notices.length, 1, query);
-    assert.match(microcosm.notices[0], /opened this Microcosm US link on CPS ASEC/);
+    // The Microcosm notice leads any other notice the link brings.
+    assert.match(
+      microcosm.notices[0],
+      /^This page uses CPS ASEC only, so povcalc opened this Microcosm US link on CPS ASEC\./,
+      query,
+    );
     assert.equal(microcosm.search, cps.search, query);
     assert.ok(
       !microcosm.requests.some((path) => path.includes("microcosm")),

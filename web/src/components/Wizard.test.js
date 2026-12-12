@@ -446,6 +446,9 @@ test("a Microcosm link opens on CPS ASEC as the same link would, and says so", (
   const queries = [
     "?year=2024",
     "?year=2024&breakdown=age&tab=decompose&decomp=waterfall",
+    // The old page's Inflation and Decompose selects wrote any CPS year.
+    "?year=2020&tab=inflation",
+    "?preset=opm&year=2019",
     ...NAMED_LINKS.flatMap(([q]) => [`?${q}`, `?${q}&year=2024`]),
     "?include_snap=false&year=2024",
     "?pool_household=true",
@@ -466,6 +469,10 @@ test("a Microcosm link opens on CPS ASEC as the same link would, and says so", (
       [MICROCOSM_LINK_NOTICE, cpsNotice].filter(Boolean).join(" "),
       query,
     );
+  }
+  // Only the value the page wrote for Microcosm gets the notice.
+  for (const value of ["cps", "", "junk"]) {
+    assert.equal(parseLink(`?dataset=${value}&preset=opm`).notice, null, value);
   }
 });
 
