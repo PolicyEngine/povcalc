@@ -17,6 +17,7 @@ from .engine import (
     TRANSFER_OVERLAY_COLUMNS,
     _align_and_sum_overlay,
     _custom_unit_head_inputs,
+    _validate_transfer_overlay,
     ce_choice_ratios,
     load_cached_overlays,
 )
@@ -687,6 +688,8 @@ def build_web_unit_bundle(
         }
     else:
         ov = dict(overlays)
+    if "policyengine_transfer" in ov:
+        _validate_transfer_overlay(ov["policyengine_transfer"])
 
     def _agg_weights(frame: pd.DataFrame, key_col: str) -> pd.DataFrame:
         w = frame["weight"].to_numpy(dtype=np.float64)

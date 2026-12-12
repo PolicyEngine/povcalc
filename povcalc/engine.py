@@ -476,6 +476,18 @@ def _resolve_tax_vectors(
     return {k: aligned.get(k, zeros) for k in TAX_OVERLAY_COLUMNS}
 
 
+def _validate_transfer_overlay(overlay: pd.DataFrame) -> None:
+    unsupported = [
+        col for col in UNSUPPORTED_TRANSFER_OVERLAY_COLUMNS if col in overlay
+    ]
+    if unsupported:
+        raise ValueError(
+            "PolicyEngine transfer overlay has unsupported columns "
+            + ", ".join(unsupported)
+            + ". Remove them to use the reported amounts."
+        )
+
+
 def _resolve_transfer_vectors(
     df: pd.DataFrame,
     spec: PovertyMeasure,
@@ -544,15 +556,7 @@ def _resolve_transfer_vectors(
             f"with columns {TRANSFER_OVERLAY_COLUMNS}, or use "
             "transfer_source='reported_receipt' / 'reported_dollars_only'."
         )
-    unsupported = [
-        col for col in UNSUPPORTED_TRANSFER_OVERLAY_COLUMNS if col in ov_df
-    ]
-    if unsupported:
-        raise ValueError(
-            "PolicyEngine transfer overlay has unsupported columns "
-            + ", ".join(unsupported)
-            + ". Remove them to use the reported amounts."
-        )
+    _validate_transfer_overlay(ov_df)
     aligned = _align_and_sum_overlay(
         df, ov_df, ctx["unit_id"], TRANSFER_OVERLAY_COLUMNS
     )

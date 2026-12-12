@@ -1158,11 +1158,6 @@ def _assert_household_conservation(df, spec, overlay, resources, thresholds):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Bundle advertises transfer overlays that the engine rejects",
-)
 def test_bundle_refuses_unsupported_transfer_columns():
     df = _synthetic_households().query("PH_SEQ == 4").copy()
     overlay = {"policyengine_transfer": df[["PH_SEQ", "P_SEQ"]].assign(ss=1)}
