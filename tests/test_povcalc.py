@@ -211,7 +211,8 @@ def _add_spm_aggregates(persons: pd.DataFrame) -> None:
         persons.loc[idx, "SPM_FICA"] = fica
         persons.loc[idx, "SPM_RESOURCES"] = res
         persons.loc[idx, "SPM_POOR"] = int(res < thresh)
-        persons.loc[idx, "SPM_EITC"] = max(fedtax_bc - fedtax, 0)
+        persons.loc[idx, "SPM_EITC"] = int(grp["EIT_CRED"].sum())
+        persons.loc[idx, "SPM_ACTC"] = int(grp["ACTC_CRD"].sum())
 
 
 def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
@@ -1211,7 +1212,8 @@ def _varied_tables(
       unrelated child of 12 outside the poverty universe with survivor
       benefits.
     - Household 8 is a 10-person family, past the 9-person cutoff cell.
-    - Household 9 has no person records, as thousands of hhpub records don't.
+    - The person table lacks SPM_BBSUBVAL, as pppub19-21 and pppub26 do, so
+      the do-file's guard creates it.
     - Several SPM thresholds are odd, so rounding after a multiplier differs
       from rounding before it.
     """
@@ -1237,7 +1239,8 @@ def _varied_tables(
                 min(kids, min(size, 9) - 1, 8),
                 size <= 2 and head_age >= 65,
             )
-            cutoff = mat[cell] if in_universe else 0
+            # Census writes -1 for secondary individuals under 15.
+            cutoff = mat[cell] if in_universe else -1
             fams.append(
                 {
                     "FH_SEQ": ph_seq,
@@ -1257,6 +1260,9 @@ def _varied_tables(
                 unit_moop = sum(
                     x.get("pmed", 0) + x.get("pemcprem", 0) for x in unit
                 )
+                # Census sets the SPM unit's flags on every member.
+                cohabit = any(x.get("cohabit") for x in unit)
+                unrelated_child = any(x.get("unrelated_child") for x in unit)
                 head = next(x for x in unit if x.get("spm_head"))
                 rows.append(
                     _make_person(
@@ -1276,13 +1282,16 @@ def _varied_tables(
                             (1 if raw < cutoff else 2) if in_universe else 0
                         ),
                         mcare=1 if m["age"] >= 65 else 2,
-                        wcohabit=int(bool(m.get("cohabit"))),
-                        wui_lt15=int(bool(m.get("unrelated_child"))),
+                        wcohabit=int(cohabit),
+                        wui_lt15=int(unrelated_child),
                         incomes=m.get("incomes"),
                         fedtax_ac=m.get("fedtax", 0),
                         fedtax_bc=m.get("fedtax_bc", m.get("fedtax", 0)),
                         statetax_a=m.get("statetax", 0),
                         fica=m.get("fica", 0),
+                        eit_cred=m.get("eitc", 0),
+                        actc_crd=m.get("actc", 0),
+                        spm_snap=600 * len(unit) if snap else 0,
                         pmed=m.get("pmed", 0),
                         pemcprem=m.get("pemcprem", 0),
                         spm_moop=unit_moop,
@@ -1365,6 +1374,7 @@ def _varied_tables(
                         "incomes": {"WSAL_VAL": 12000},
                         "fedtax": -2000,
                         "fedtax_bc": 0,
+                        "eitc": 2000,
                         "fica": 918,
                     },
                     kid(4, 5002),
@@ -1488,6 +1498,8 @@ def _varied_tables(
                         "incomes": {"WSAL_VAL": 61000},
                         "fedtax": -1500,
                         "fedtax_bc": 2500,
+                        "eitc": 2500,
+                        "actc": 1500,
                         "statetax": 1100,
                         "fica": 4667,
                     },
@@ -1501,10 +1513,11 @@ def _varied_tables(
         liheap=400,
         state=48,
     )
-    hhs.append({"H_SEQ": 9, "GESTFIPS": 6, "HFDVAL": 0, "HENGVAL": 0})
     extra = pd.DataFrame(rows)
     _add_spm_aggregates(extra)
-    persons = pd.concat([persons, extra], ignore_index=True)
+    persons = pd.concat([persons, extra], ignore_index=True).drop(
+        columns="SPM_BBSUBVAL"
+    )
     families = pd.concat([families, pd.DataFrame(fams)], ignore_index=True)
     households = pd.concat([households, pd.DataFrame(hhs)], ignore_index=True)
     return persons, families, households
@@ -1794,6 +1807,9 @@ const OPTIONS = [
   ["anchor_year", 2025],
   ["anchor_year", 2021],
   ["nas_child_weight", 0.5],
+  ["nas_economy_scale", 0.6],
+  ["ce_reference_share", 0.83],
+  ["other_needs_multiplier", 1.25],
 ];
 // Settings the page's template ignores together.
 const ABSORBED = {
@@ -1966,6 +1982,34 @@ def test_native_stata_warns_for_unsupported_units_and_thresholds(
     assert "* WARNING:" in native, reason
     assert f"*   - {reason}" in native
     assert "mode='python_bridge'" in native
+
+
+_TAX_FLAGS = (
+    "include_federal_income_tax",
+    "include_eitc",
+    "include_refundable_ctc",
+    "include_other_refundable_credits",
+    "include_state_income_tax",
+    "include_payroll_tax",
+)
+
+
+@pytest.mark.parametrize("preset", ["spm", "opm"])
+@pytest.mark.parametrize("tax_model", ["taxsim", "policyengine"])
+@pytest.mark.parametrize("flag", (None, *_TAX_FLAGS))
+def test_native_stata_warns_about_the_tax_model_only_with_a_tax(
+    preset, tax_model, flag
+):
+    """The engine reads the tax model only when the spec includes a tax or
+    credit (any of the six flags, as the page's usesAnyTax checks)."""
+    spec = PovertyMeasure.from_preset(
+        preset,
+        tax_model=tax_model,
+        **{name: name == flag for name in _TAX_FLAGS},
+    )
+    assert spec.uses_any_tax == (flag is not None)
+    native = generate_stata_do(spec, 2025, mode="native")
+    assert (f"tax_model='{tax_model}'" in native) == (flag is not None)
 
 
 def _synthetic_households() -> pd.DataFrame:

@@ -268,7 +268,12 @@ def run_data_steps(
     df = frame.copy()
     n = len(df)
     available = imported_columns(do_file, person_columns)
-    as_double = "asdouble" in do_file
+    person_import = re.search(
+        r'^import delimited using "pppub\d+\.csv", (.+)$', do_file, re.M
+    )
+    as_double = person_import is not None and "asdouble" in (
+        person_import.group(1).split()
+    )
     env = {}
     for c in df.columns:
         if c not in available or not _numeric(df[c]):
