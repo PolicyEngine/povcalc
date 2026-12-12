@@ -587,12 +587,6 @@ def test_generated_python_matches_the_engine(monkeypatch, capsys):
         )
 
 
-@pytest.mark.xfail(
-    repr(np.int64(2025)) != "2025",
-    strict=True,
-    raises=AssertionError,
-    reason="The generated Python spec references NumPy without importing it",
-)
 @pytest.mark.parametrize("action", ["python", "python_bridge"])
 def test_python_exports_run_with_a_numpy_integer_anchor(
     monkeypatch, refusal_frame, action

@@ -84,12 +84,16 @@ def _spec_literal(spec: PovertyMeasure) -> str:
     Code for BLS's choices then runs on a povcalc without CE choices too.
     """
     ce_fields = {name for name, _ in CE_CHOICE_FIELDS}
-    parts = [
-        f"{f.name}={getattr(spec, f.name)!r}"
-        for f in fields(spec)
-        if f.repr
-        and not (f.name in ce_fields and getattr(spec, f.name) == f.default)
-    ]
+    parts = []
+    for field in fields(spec):
+        if not field.repr:
+            continue
+        value = getattr(spec, field.name)
+        if field.name in ce_fields and value == field.default:
+            continue
+        if isinstance(value, np.generic):
+            value = value.item()
+        parts.append(f"{field.name}={value!r}")
     return f"{type(spec).__name__}({', '.join(parts)})"
 
 
