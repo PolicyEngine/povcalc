@@ -443,9 +443,29 @@ const singleFlagOpm = (field) => ({
   [field]: true,
   exclude_unrelated_children_under_15: false,
 });
-const FLAG_REASON = /^The Explorer pools cohabiting partners, foster children and unrelated children under 15 together, in the full SPM sharing unit/;
-const SPM_REASON = /^Counting Census-reported in-kind benefits, deducting work and childcare expenses and deducting child support paid need the full SPM sharing unit/;
-const UNPOOLED_REASON = /^Without pooling, the Explorer counts only people in the official poverty universe, so povcalc /;
+// The reasons run up to "so povcalc", so a test reads the whole cause:
+// what needs the unit, and what the unit pools and counts.
+const SPM_UNIT =
+  "the full SPM sharing unit, which pools cohabiting partners, foster " +
+  "children, unrelated children under 15 and related subfamilies and counts " +
+  "everyone in it, so povcalc ";
+const needsReason = (needs, verb) =>
+  new RegExp(`^${needs} ${verb} ${SPM_UNIT}`);
+const FLAG_REASON = new RegExp(
+  "^The Explorer pools cohabiting partners, foster children and unrelated " +
+    "children under 15 together, in the full SPM sharing unit, which pools " +
+    "related subfamilies too and counts everyone in it, so povcalc ",
+);
+const SPM_REASON = needsReason(
+  "Counting Census-reported in-kind benefits, deducting work and childcare " +
+    "expenses and deducting child support paid",
+  "need",
+);
+const UNPOOLED_REASON = new RegExp(
+  "^Without pooling cohabiting partners, foster children or unrelated " +
+    "children under 15, the Explorer counts only people in the official " +
+    "poverty universe, so povcalc ",
+);
 
 // Each case: the link, the spec it opens with, the notice's reason, and
 // what the notice must say povcalc did.
@@ -484,7 +504,17 @@ for (const [link, expected, reason, did] of [
     customLink(spmDeductions) +
       "&deduct_work_and_childcare=true&deduct_child_support_paid=true",
     { ...spmDeductions, ...SPM_POOLING },
-    /^Deducting work and childcare expenses and deducting child support paid need the full SPM sharing unit/,
+    needsReason(
+      "Deducting work and childcare expenses and deducting child support paid",
+      "need",
+    ),
+    [/so povcalc pooled cohabiting partners, foster children and unrelated children under 15, and counted unrelated children under 15\.$/],
+  ],
+  // One cause names itself alone.
+  [
+    customLink({ ...spmDeductions, deduct_work_and_childcare: false }),
+    { ...spmDeductions, ...SPM_POOLING, deduct_work_and_childcare: false },
+    needsReason("Deducting child support paid", "needs"),
     [/so povcalc pooled cohabiting partners, foster children and unrelated children under 15, and counted unrelated children under 15\.$/],
   ],
   // A link the page writes on Microcosm carries no transfer_source, so it
@@ -504,7 +534,7 @@ for (const [link, expected, reason, did] of [
       deduct_work_and_childcare: false,
       deduct_child_support_paid: false,
     },
-    /^Counting Census-reported in-kind benefits needs the full SPM sharing unit/,
+    needsReason("Counting Census-reported in-kind benefits", "needs"),
     [/so povcalc pooled cohabiting partners, foster children and unrelated children under 15, and counted unrelated children under 15\.$/],
   ],
   // Without pooling, the official universe leaves them out.
@@ -529,9 +559,39 @@ for (const [link, expected, reason, did] of [
   });
 }
 
+test("the sharing notice reads in full", () => {
+  assert.equal(
+    parseLink("?pool_foster_children=false").notice,
+    "Counting Census-reported in-kind benefits, deducting work and childcare " +
+      "expenses and deducting child support paid need the full SPM sharing " +
+      "unit, which pools cohabiting partners, foster children, unrelated " +
+      "children under 15 and related subfamilies and counts everyone in it, " +
+      "so povcalc pooled foster children.",
+  );
+  assert.equal(
+    parseLink(customLink(partialOpm)).notice,
+    "The Explorer pools cohabiting partners, foster children and unrelated " +
+      "children under 15 together, in the full SPM sharing unit, which pools " +
+      "related subfamilies too and counts everyone in it, so povcalc pooled " +
+      "foster children, unrelated children under 15 and related subfamilies, " +
+      "and counted unrelated children under 15.",
+  );
+  assert.equal(
+    parseLink(
+      customLink({ ...opmPoolingSpec, exclude_unrelated_children_under_15: false }),
+    ).notice,
+    "Without pooling cohabiting partners, foster children or unrelated " +
+      "children under 15, the Explorer counts only people in the official " +
+      "poverty universe, so povcalc left unrelated children under 15 out of " +
+      "the poverty count.",
+  );
+});
+
 test("named links ignore conflicting pooling fields without a notice", () => {
   for (const named of [
     "preset=opm&pool_cohabiting_partners=true",
+    "preset=opm&pool_related_subfamilies=false",
+    "preset=spm&pool_related_subfamilies=false",
     "variant=spm_no_moop&pool_foster_children=false",
     "preset=hipm&exclude_unrelated_children_under_15=true",
   ]) {

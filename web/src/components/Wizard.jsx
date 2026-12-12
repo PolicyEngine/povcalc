@@ -3,6 +3,7 @@ import {
   CE_CHOICE_FIELDS,
   SPM_POOLING,
   ceChoiceRatios,
+  cohabitingUnitNeeds,
   cpsSharingUnitFields,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
@@ -10,7 +11,6 @@ import {
   normalizeEquivalenceScale,
   supportedAnchorYear,
   unsupportedAnchorNotice,
-  usesAnyInkind,
 } from "../engine/povEngine.js";
 import { applyCeLinkChoices, ceChoiceLabels } from "../lib/ceChoices.js";
 import { YEARS } from "../lib/variantPresets.js";
@@ -32,6 +32,12 @@ const POOLED_GROUPS = {
   pool_related_subfamilies: "related subfamilies",
 };
 
+const COHABITING_UNIT_NEEDS = {
+  census_inkind: "counting Census-reported in-kind benefits",
+  work_and_childcare: "deducting work and childcare expenses",
+  child_support_paid: "deducting child support paid",
+};
+
 const joinList = (items) =>
   items.length < 2
     ? items.join("")
@@ -40,17 +46,15 @@ const joinList = (items) =>
 // Say why a custom CPS link opened with the sharing unit the engine
 // computes (``unit``, from cpsSharingUnitFields) rather than its own fields
 // (``spec``), and what povcalc changed. Null when nothing changed.
+// cpsSharingUnitFields only ever pools a group or sets the exclusion, so
+// the notice never says povcalc stopped pooling one.
 function sharingUnitLinkNotice(spec, unit) {
   const changed = (field) => spec[field] !== unit[field];
-  const groups = (pooled) =>
-    Object.entries(POOLED_GROUPS)
-      .filter(([field]) => changed(field) && unit[field] === pooled)
-      .map(([, group]) => group);
-  const pooled = groups(true);
-  const unpooled = groups(false);
+  const pooled = Object.entries(POOLED_GROUPS)
+    .filter(([field]) => changed(field) && unit[field])
+    .map(([, group]) => group);
   const actions = [
     pooled.length > 0 && `pooled ${joinList(pooled)}`,
-    unpooled.length > 0 && `stopped pooling ${joinList(unpooled)}`,
     changed("exclude_unrelated_children_under_15") &&
       (unit.exclude_unrelated_children_under_15
         ? "left unrelated children under 15 out of the poverty count"
@@ -59,23 +63,22 @@ function sharingUnitLinkNotice(spec, unit) {
   if (actions.length === 0) return null;
   let reason;
   if (unit.pool_cohabiting_partners) {
-    const needs = [
-      spec.transfer_source === "reported_receipt" &&
-        usesAnyInkind(spec) &&
-        "counting Census-reported in-kind benefits",
-      spec.deduct_work_and_childcare && "deducting work and childcare expenses",
-      spec.deduct_child_support_paid && "deducting child support paid",
-    ].filter(Boolean);
-    const lead =
+    const needs = cohabitingUnitNeeds(spec).map(
+      (need) => COHABITING_UNIT_NEEDS[need] ?? need.replaceAll("_", " "),
+    );
+    reason =
       needs.length > 0
         ? `${joinList(needs)} ${needs.length > 1 ? "need" : "needs"} the ` +
-          "full SPM sharing unit"
+          "full SPM sharing unit, which pools cohabiting partners, foster " +
+          "children, unrelated children under 15 and related subfamilies and " +
+          "counts everyone in it"
         : "the Explorer pools cohabiting partners, foster children and " +
-          "unrelated children under 15 together, in the full SPM sharing unit";
-    reason = `${lead}, which pools related subfamilies too and counts everyone in it`;
+          "unrelated children under 15 together, in the full SPM sharing " +
+          "unit, which pools related subfamilies too and counts everyone in it";
   } else {
     reason =
-      "without pooling, the Explorer counts only people in the official " +
+      "without pooling cohabiting partners, foster children or unrelated " +
+      "children under 15, the Explorer counts only people in the official " +
       "poverty universe";
   }
   reason = reason[0].toUpperCase() + reason.slice(1);

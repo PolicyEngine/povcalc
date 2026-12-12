@@ -424,14 +424,21 @@ export function usesAnyInkind(spec) {
   );
 }
 
+// The choices that only the full SPM (cohabiting) unit can compute: Census
+// in-kind values and the work, childcare and child support deductions exist
+// per SPM unit. Link notices name these, so keep them the one list.
+export function cohabitingUnitNeeds(spec) {
+  return [
+    spec.transfer_source === "reported_receipt" &&
+      usesAnyInkind(spec) &&
+      "census_inkind",
+    spec.deduct_work_and_childcare && "work_and_childcare",
+    spec.deduct_child_support_paid && "child_support_paid",
+  ].filter(Boolean);
+}
+
 export function requiresCohabitingUnit(spec) {
-  const needsCensusInkind =
-    spec.transfer_source === "reported_receipt" && usesAnyInkind(spec);
-  return (
-    needsCensusInkind ||
-    spec.deduct_work_and_childcare ||
-    spec.deduct_child_support_paid
-  );
+  return cohabitingUnitNeeds(spec).length > 0;
 }
 
 export function usesCohabitingUnit(spec, calculatedOnly = false) {
