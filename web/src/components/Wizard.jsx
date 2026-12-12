@@ -13,7 +13,12 @@ import {
   unsupportedAnchorNotice,
 } from "../engine/povEngine.js";
 import { applyCeLinkChoices, ceChoiceLabels } from "../lib/ceChoices.js";
-import { YEARS } from "../lib/variantPresets.js";
+import { MICROCOSM_YEARS } from "../lib/bundleYears.js";
+import {
+  CPS_ONLY_VARIANTS,
+  VARIANT_PRESETS,
+  YEARS,
+} from "../lib/variantPresets.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -305,6 +310,49 @@ export function buildScenarioQuery(
   return params.toString();
 }
 
+// Shared links and the dataset switch must open the same measure.
+export function microcosmScenario(
+  scenario,
+  refData,
+  {
+    variantPresets = VARIANT_PRESETS,
+    cpsOnlyVariants = CPS_ONLY_VARIANTS,
+    requestedVariant = scenario.variantSelect,
+  } = {},
+) {
+  const { year, breakdown, variantSelect, spec } = scenario;
+  const notices = [scenario.notice];
+  const supported = MICROCOSM_YEARS.includes(year);
+  if (!supported) {
+    notices.push("Microcosm US does not cover that year, so povcalc used 2025.");
+  }
+  const reset = cpsOnlyVariants.has(requestedVariant);
+  if (reset) {
+    const label = variantPresets[requestedVariant]?.label || requestedVariant;
+    notices.push(
+      `"${label}" applies only to CPS ASEC — reset to Official SPM on Microcosm US.`,
+    );
+  } else if (spec.pool_household) {
+    notices.push("Microcosm US uses the extended SPM sharing unit.");
+  }
+  return {
+    ...scenario,
+    dataset: "microcosm",
+    year: supported ? year : 2025,
+    breakdown: breakdown === "metro" ? "overall" : breakdown,
+    activePreset: reset ? "spm" : scenario.activePreset,
+    variantSelect: reset ? "" : variantSelect,
+    spec: {
+      ...(reset ? defaultSpecForPreset("spm", refData) : spec),
+      pool_related_subfamilies: true,
+      pool_household: false,
+      tax_model: "policyengine",
+      transfer_source: "policyengine",
+    },
+    notice: notices.filter(Boolean).join(" ") || null,
+  };
+}
+
 const CE_LINK_FIELDS = new Set(CE_CHOICE_FIELDS.map(([field]) => field));
 
 /**
@@ -315,7 +363,7 @@ export function parseScenarioQuery(
   search,
   refData,
   variantPresets,
-  cpsOnlyVariants = new Set(),
+  cpsOnlyVariants = CPS_ONLY_VARIANTS,
   { ceLive = false } = {},
 ) {
   const params = new URLSearchParams(search || "");
@@ -345,14 +393,32 @@ export function parseScenarioQuery(
     ? dmRaw
     : "shapley";
 
-  const dataset = "cps";
-  const yearRaw = Number(params.get("year"));
-  const year = YEARS.includes(yearRaw) ? yearRaw : 2025;
+  const microcosm = params.get("dataset") === "microcosm";
+  const year = Number(params.get("year") ?? 2025);
   const variant = params.get("variant");
-  const validVariant =
-    variant &&
-    variantPresets[variant] &&
-    !(dataset === "microcosm" && cpsOnlyVariants.has(variant));
+  const validVariant = variant && variantPresets[variant];
+  const finish = (selection) => {
+    const scenario = {
+      tab,
+      breakdown,
+      decompMode,
+      year,
+      fromUrl: true,
+      ...selection,
+    };
+    if (microcosm) {
+      return microcosmScenario(scenario, refData, {
+        variantPresets,
+        cpsOnlyVariants,
+        requestedVariant: variant,
+      });
+    }
+    return {
+      ...scenario,
+      dataset: "cps",
+      year: YEARS.includes(year) ? year : 2025,
+    };
+  };
   const preset = params.get("preset");
   const validPreset = ["opm", "spm", "fpl", "hipm"].includes(preset);
   const base = validVariant
@@ -458,24 +524,18 @@ export function parseScenarioQuery(
   // variant's no longer, so the link opens, and links, as a custom one.
   if (!household && (validVariant || validPreset) && !ce.moved) {
     const named = withCe(base);
-    return {
-      tab,
-      breakdown,
-      decompMode,
-      dataset,
-      year,
+    return finish({
       activePreset: validVariant ? null : preset,
       variantSelect: validVariant ? variant : "",
       // Choices the link's own fields rule out stay off the named measure.
       spec: normalizeEquivalenceScale(named.moved ? base : named.spec),
-      fromUrl: true,
       // Named links ignore their sharing fields, as they ignore their
       // other fields, so the measure's own unit applies without a notice.
       notice: linkNotice(named.moved ? ce.notice : named.notice),
-    };
+    });
   }
   if (ce.moved) changed = true;
-  const unit = household ? null : cpsSharingUnitFields(ce.spec);
+  const unit = household || microcosm ? null : cpsSharingUnitFields(ce.spec);
   const notice = linkNotice(
     ce.notice,
     unit && sharingUnitLinkNotice(ce.spec, unit),
@@ -490,21 +550,15 @@ export function parseScenarioQuery(
     !params.has("breakdown")
   )
     return null;
-  return {
-    tab,
-    breakdown,
-    decompMode,
-    dataset,
-    year,
+  return finish({
     activePreset: changed ? null : "spm",
     variantSelect: "",
     // A link may pair the HHS guideline scale with another structure; store
     // and show the linear per-person scale instead. The component basket
     // applies it; the Orshansky structure uses its family matrix regardless.
     spec: normalizeEquivalenceScale({ ...ce.spec, ...unit }),
-    fromUrl: true,
     notice,
-  };
+  });
 }
 
 export function Wizard({

@@ -417,6 +417,107 @@ const poolingFlags = (pool) => ({
   exclude_unrelated_children_under_15: !pool,
 });
 
+const microcosmSources = {
+  tax_model: "policyengine",
+  transfer_source: "policyengine",
+};
+
+test("a shared Microcosm legal family keeps its year, sources and unit", () => {
+  const spec = {
+    ...defaultSpecForPreset("spm", refData),
+    ...microcosmSources,
+    ...poolingFlags(false),
+    include_housing_subsidies: false,
+    include_school_lunch: false,
+    include_wic: false,
+    include_broadband_subsidies: false,
+    deduct_work_and_childcare: false,
+    deduct_child_support_paid: false,
+  };
+  const query = buildScenarioQuery(spec, null, "", 2024, refData, "microcosm");
+  assert.doesNotMatch(query, /tax_model|transfer_source/);
+  const parsed = parseLink(query);
+  assert.equal(parsed.dataset, "microcosm");
+  assert.equal(parsed.year, 2024);
+  assert.deepEqual(parsed.spec, spec);
+  assert.equal(parsed.notice, null);
+});
+
+test("Microcosm links replace unsupported years and keep other notices", () => {
+  for (const year of [2023, 2026, "invalid"]) {
+    const parsed = parseLink(
+      `?dataset=microcosm&year=${year}&preset=opm&anchor_year=2026`,
+    );
+    assert.equal(parsed.year, 2025);
+    assert.match(parsed.notice, /Microcosm.*2025/);
+    assert.match(parsed.notice, ANCHOR_NOTICE);
+    assert.equal(parsed.activePreset, "opm");
+  }
+});
+
+test("Microcosm links reset each CPS-only variant to Official SPM", () => {
+  for (const key of CPS_ONLY_VARIANTS) {
+    const parsed = parseLink(`?dataset=microcosm&variant=${key}`);
+    assert.equal(parsed.activePreset, "spm", key);
+    assert.equal(parsed.variantSelect, "");
+    assert.deepEqual(parsed.spec, {
+      ...defaultSpecForPreset("spm", refData),
+      ...microcosmSources,
+    });
+    assert.ok(parsed.notice.includes(VARIANT_PRESETS[key].label));
+    assert.match(parsed.notice, /only to CPS ASEC.*Official SPM/);
+  }
+});
+
+test("Microcosm links drop CPS-only fields and the metro breakdown", () => {
+  const parsed = parseLink(
+    "?dataset=microcosm&pool_household=true&pool_related_subfamilies=false" +
+      "&breakdown=metro&tax_model=taxsim&transfer_source=reported_receipt",
+  );
+  assert.equal(parsed.breakdown, "overall");
+  assert.equal(parsed.spec.pool_household, false);
+  assert.equal(parsed.spec.pool_related_subfamilies, true);
+  assert.equal(parsed.spec.tax_model, "policyengine");
+  assert.equal(parsed.spec.transfer_source, "policyengine");
+  assert.match(parsed.notice, /extended SPM sharing unit/);
+  const split = parseLink("?dataset=microcosm&pool_related_subfamilies=false");
+  assert.equal(split.spec.pool_related_subfamilies, true);
+});
+
+test("every offered preset and variant round trips on its dataset", () => {
+  for (const dataset of ["cps", "microcosm"]) {
+    for (const [, key] of NAMED_LINKS) {
+      if (dataset === "microcosm" && CPS_ONLY_VARIANTS.has(key)) continue;
+      const variant = VARIANT_PRESETS[key];
+      const preset = variant ? null : key;
+      const selection = variant ? key : "";
+      const spec = {
+        ...(variant?.apply(refData) ?? defaultSpecForPreset(key, refData)),
+        ...(dataset === "microcosm" ? microcosmSources : {}),
+      };
+      for (const year of [2024, 2025]) {
+        // Keep the default 2025 CPS SPM link nonempty too.
+        const query = buildScenarioQuery(
+          spec,
+          preset,
+          selection,
+          year,
+          refData,
+          dataset,
+          { breakdown: "age" },
+        );
+        const parsed = parseLink(query);
+        assert.equal(parsed.dataset, dataset, query);
+        assert.equal(parsed.year, year, query);
+        assert.equal(parsed.activePreset, preset, query);
+        assert.equal(parsed.variantSelect, selection, query);
+        assert.deepEqual(parsed.spec, spec, query);
+        assert.equal(parsed.notice, null, query);
+      }
+    }
+  }
+});
+
 const customLink = (spec) =>
   `?${buildScenarioQuery(spec, null, "", 2025, refData)}`;
 
@@ -517,10 +618,9 @@ for (const [link, expected, reason, did] of [
     needsReason("Deducting child support paid", "needs"),
     [/so povcalc pooled cohabiting partners, foster children and unrelated children under 15, and counted unrelated children under 15\.$/],
   ],
-  // A link the page writes on Microcosm carries no transfer_source, so it
-  // opens with SPM's Census in-kind benefits, which need the full unit.
+  // A CPS link without a transfer source uses Census in-kind benefits.
   [
-    "?dataset=microcosm&pool_cohabiting_partners=false&pool_foster_children=false" +
+    "?dataset=cps&pool_cohabiting_partners=false&pool_foster_children=false" +
       "&pool_unrelated_children_under_15=false&exclude_unrelated_children_under_15=true" +
       "&include_housing_subsidies=false&include_school_lunch=false&include_wic=false" +
       "&include_broadband_subsidies=false&deduct_work_and_childcare=false" +
