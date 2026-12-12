@@ -1,7 +1,10 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   CE_CHOICE_FIELDS,
+  SPM_POOLING,
   ceChoiceRatios,
+  cohabitingUnitNeeds,
+  cpsSharingUnitFields,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   fplIncomeLimitOptions,
@@ -22,13 +25,65 @@ const WIZARD_STEPS = [
   { id: "threshold", short: "Threshold", title: "How is the poverty line set?" },
 ];
 
-const SPM_POOLING = {
-  pool_related_subfamilies: true,
-  pool_cohabiting_partners: true,
-  pool_foster_children: true,
-  pool_unrelated_children_under_15: true,
-  exclude_unrelated_children_under_15: false,
+const POOLED_GROUPS = {
+  pool_cohabiting_partners: "cohabiting partners",
+  pool_foster_children: "foster children",
+  pool_unrelated_children_under_15: "unrelated children under 15",
+  pool_related_subfamilies: "related subfamilies",
 };
+
+const COHABITING_UNIT_NEEDS = {
+  census_inkind: "counting Census-reported in-kind benefits",
+  work_and_childcare: "deducting work and childcare expenses",
+  child_support_paid: "deducting child support paid",
+};
+
+const joinList = (items) =>
+  items.length < 2
+    ? items.join("")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+// Say why a custom CPS link opened with the sharing unit the engine
+// computes (``unit``, from cpsSharingUnitFields) rather than its own fields
+// (``spec``), and what povcalc changed. Null when nothing changed.
+// cpsSharingUnitFields only ever pools a group or sets the exclusion, so
+// the notice never says povcalc stopped pooling one.
+function sharingUnitLinkNotice(spec, unit) {
+  const changed = (field) => spec[field] !== unit[field];
+  const pooled = Object.entries(POOLED_GROUPS)
+    .filter(([field]) => changed(field) && unit[field])
+    .map(([, group]) => group);
+  const actions = [
+    pooled.length > 0 && `pooled ${joinList(pooled)}`,
+    changed("exclude_unrelated_children_under_15") &&
+      (unit.exclude_unrelated_children_under_15
+        ? "left unrelated children under 15 out of the poverty count"
+        : "counted unrelated children under 15"),
+  ].filter(Boolean);
+  if (actions.length === 0) return null;
+  let reason;
+  if (unit.pool_cohabiting_partners) {
+    const needs = cohabitingUnitNeeds(spec).map(
+      (need) => COHABITING_UNIT_NEEDS[need] ?? need.replaceAll("_", " "),
+    );
+    reason =
+      needs.length > 0
+        ? `${joinList(needs)} ${needs.length > 1 ? "need" : "needs"} the ` +
+          "full SPM sharing unit, which pools cohabiting partners, foster " +
+          "children, unrelated children under 15 and related subfamilies and " +
+          "counts everyone in it"
+        : "the Explorer pools cohabiting partners, foster children and " +
+          "unrelated children under 15 together, in the full SPM sharing " +
+          "unit, which pools related subfamilies too and counts everyone in it";
+  } else {
+    reason =
+      "without pooling cohabiting partners, foster children or unrelated " +
+      "children under 15, the Explorer counts only people in the official " +
+      "poverty universe";
+  }
+  reason = reason[0].toUpperCase() + reason.slice(1);
+  return `${reason}, so povcalc ${actions.join(", and ")}.`;
+}
 
 const STARTING_CARDS = [
   {
@@ -323,6 +378,9 @@ export function parseScenarioQuery(
     ? unsupportedAnchorNotice(refData, "it ignored this link's base year")
     : null;
   let multiplierNotice = null;
+  const linkNotice = (...notices) =>
+    [anchorNotice, multiplierNotice, ...notices].filter(Boolean).join(" ") ||
+    null;
   // CE threshold choices, like the base year, are read before the preset or
   // variant return, so a named link keeps the ones its measure can honor
   // and says which it dropped.
@@ -336,9 +394,7 @@ export function parseScenarioQuery(
     return {
       spec: ce.spec,
       moved: CE_CHOICE_FIELDS.some(([field]) => ce.spec[field] !== spec[field]),
-      notice:
-        [anchorNotice, multiplierNotice, ce.notice].filter(Boolean).join(" ") ||
-        null,
+      notice: ce.notice,
     };
   };
   // The loop below applies the link's base year and other fields to the
@@ -413,11 +469,17 @@ export function parseScenarioQuery(
       // Choices the link's own fields rule out stay off the named measure.
       spec: normalizeEquivalenceScale(named.moved ? base : named.spec),
       fromUrl: true,
-      notice: named.moved ? ce.notice : named.notice,
+      // Named links ignore their sharing fields, as they ignore their
+      // other fields, so the measure's own unit applies without a notice.
+      notice: linkNotice(named.moved ? ce.notice : named.notice),
     };
   }
   if (ce.moved) changed = true;
-  const notice = ce.notice;
+  const unit = household ? null : cpsSharingUnitFields(ce.spec);
+  const notice = linkNotice(
+    ce.notice,
+    unit && sharingUnitLinkNotice(ce.spec, unit),
+  );
   if (
     !changed &&
     !legacyShareOnly &&
@@ -439,7 +501,7 @@ export function parseScenarioQuery(
     // A link may pair the HHS guideline scale with another structure; store
     // and show the linear per-person scale instead. The component basket
     // applies it; the Orshansky structure uses its family matrix regardless.
-    spec: normalizeEquivalenceScale(ce.spec),
+    spec: normalizeEquivalenceScale({ ...ce.spec, ...unit }),
     fromUrl: true,
     notice,
   };

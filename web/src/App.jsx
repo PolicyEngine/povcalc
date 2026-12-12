@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
+  SPM_POOLING,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   evaluateBundle,
@@ -517,12 +518,10 @@ export default function App() {
         refData.ce_choice_ratios,
         CE_CHOICES_LIVE,
       );
-      if (requiresCohabitingUnit(next)) {
-        next.pool_cohabiting_partners = true;
-        next.pool_foster_children = true;
-        next.pool_unrelated_children_under_15 = true;
-        next.exclude_unrelated_children_under_15 = false;
-      }
+      // The engine computes full SPM units for such a spec, so store the
+      // whole SPM sharing unit, related subfamilies included, or the
+      // exports would refuse it (#37).
+      if (requiresCohabitingUnit(next)) Object.assign(next, SPM_POOLING);
       return next;
     });
   };
@@ -567,12 +566,10 @@ export default function App() {
     setActivePreset(null);
     setSpec((prev) => {
       const next = typeof updater === "function" ? updater(prev) : updater;
-      if (requiresCohabitingUnit(next)) {
-        next.pool_cohabiting_partners = true;
-        next.pool_foster_children = true;
-        next.pool_unrelated_children_under_15 = true;
-        next.exclude_unrelated_children_under_15 = false;
-      }
+      // The engine computes full SPM units for such a spec, so store the
+      // whole SPM sharing unit, related subfamilies included, or the
+      // exports would refuse it (#37).
+      if (requiresCohabitingUnit(next)) Object.assign(next, SPM_POOLING);
       return next;
     });
   };
