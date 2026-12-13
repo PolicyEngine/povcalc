@@ -11,7 +11,13 @@ from typing import Dict, Mapping, Optional
 import numpy as np
 import pandas as pd
 
-from .asec import ASEC_RELEASES, PERSON_INCOME_COLUMNS
+from .asec import (
+    ASEC_RELEASES,
+    FAMILY_NUMBER_LIMIT,
+    HOUSEHOLD_NUMBER_LIMIT,
+    PERSON_INCOME_COLUMNS,
+    _apply_aca_3child_cap,
+)
 from .engine import (
     TAX_OVERLAY_COLUMNS,
     TRANSFER_OVERLAY_COLUMNS,
@@ -325,7 +331,9 @@ def generate_stata_do(
             "merge m:1 PH_SEQ using `hh_state', assert(match using) keep(match) nogen",
             "",
             "* 4. Related-family reconstruction + diff == 0 assertions",
-            "gen double rel_unit_id = PH_SEQ * 100 + cond(FTYPE == 3, PF1_FFPOS, PF_SEQ)",
+            f"assert PH_SEQ >= 0 & PH_SEQ < {HOUSEHOLD_NUMBER_LIMIT} & PH_SEQ == floor(PH_SEQ)",
+            f"assert PF_SEQ >= 0 & PF_SEQ < {FAMILY_NUMBER_LIMIT} & PF_SEQ == floor(PF_SEQ)",
+            f"gen double rel_unit_id = PH_SEQ * {FAMILY_NUMBER_LIMIT} + cond(FTYPE == 3, PF1_FFPOS, PF_SEQ)",
             "gen long rel_ftotval   = cond(FTYPE == 3, PF1_FTOTVAL, FTOTVAL)",
             "gen long rel_fpovcut   = cond(FTYPE == 3, PF1_FPOVCUT, FPOVCUT)",
             "gen byte rec_pov_univ  = !(FTYPE == 5 & A_AGE < 15)",
@@ -359,7 +367,12 @@ def generate_stata_do(
         unit_col = "split_unit_id"
         lines.extend(
             [
-                "gen double split_unit_id = PH_SEQ * 100 + cond(A_FAMTYP == 3, A_FAMNUM, PF_SEQ)",
+                "capture confirm variable A_FAMTYP",
+                "if _rc gen byte A_FAMTYP = -1",
+                "capture confirm variable A_FAMNUM",
+                "if _rc gen long A_FAMNUM = PF_SEQ",
+                f"assert A_FAMNUM >= 0 & A_FAMNUM < {FAMILY_NUMBER_LIMIT} & A_FAMNUM == floor(A_FAMNUM) if A_FAMTYP == 3",
+                f"gen double split_unit_id = 2 * (PH_SEQ * {FAMILY_NUMBER_LIMIT} + cond(A_FAMTYP == 3, A_FAMNUM, PF_SEQ)) + (A_FAMTYP == 3)",
                 "bysort split_unit_id: egen double alt_resources = total(raw21_income)",
             ]
         )
@@ -948,20 +961,25 @@ def build_web_unit_bundle(
     # --- Unpooled family units (related subfamilies split out, on POV_UNIV == 1) ---
     split_w = _agg_weights(rel_df, "split_unit_id")
     sgrp = rel_df.groupby("split_unit_id", sort=False)
-    split_nper = sgrp["P_SEQ"].count().loc[split_w.index].to_numpy(dtype=int)
-    s_kid_flags, s_head_age = _custom_unit_head_inputs(
-        rel_df, rel_df["split_unit_id"]
+    split_ids = rel_df["split_unit_id"]
+    split_health = (
+        _apply_aca_3child_cap(rel_df, split_ids)
+        .groupby(split_ids, sort=False)
+        .sum()
+        .loc[split_w.index]
     )
+    split_nper = sgrp["P_SEQ"].count().loc[split_w.index].to_numpy(dtype=int)
+    s_kid_flags, s_head_age = _custom_unit_head_inputs(rel_df, split_ids)
     s_is_kid = pd.Series(s_kid_flags, index=rel_df.index)
     s_hage = (
         pd.Series(s_head_age, index=rel_df.index)
-        .groupby(rel_df["split_unit_id"], sort=False)
+        .groupby(split_ids, sort=False)
         .max()
         .loc[split_w.index]
         .to_numpy(dtype=int)
     )
     split_kids = (
-        s_is_kid.groupby(rel_df["split_unit_id"], sort=False)
+        s_is_kid.groupby(split_ids, sort=False)
         .sum()
         .loc[split_w.index]
         .to_numpy(dtype=int)
@@ -1075,16 +1093,8 @@ def build_web_unit_bundle(
         )
         .astype(int)
         .tolist(),
-        "hin": np.round(
-            sgrp["hipm_person_hin"].sum().loc[split_w.index].to_numpy()
-        )
-        .astype(int)
-        .tolist(),
-        "hib": np.round(
-            sgrp["hipm_person_hib"].sum().loc[split_w.index].to_numpy()
-        )
-        .astype(int)
-        .tolist(),
+        "hin": split_health["hin"].round().astype(int).tolist(),
+        "hib": split_health["hib"].round().astype(int).tolist(),
         "prem": np.round(
             sgrp["hipm_person_prem"].sum().loc[split_w.index].to_numpy()
         )
