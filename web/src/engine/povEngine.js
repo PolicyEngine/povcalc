@@ -35,7 +35,6 @@ function betsonThreeParam(adults, kids) {
 export function getInflationFactor(refData, indexName, fromYear, toYear) {
   if (!fromYear || fromYear === toYear) return 1.0;
   const idx = refData.inflation_indices[indexName];
-  if (!idx) return 1.0;
   return idx.values[String(toYear)] / idx.values[String(fromYear)];
 }
 
@@ -654,13 +653,36 @@ function householdUnitData(bundle, baseThresholds) {
   return data;
 }
 
+// Name the first threshold rule in ``spec`` the engine does not have, or
+// null. Without this check an unknown structure sets every threshold to zero
+// and an unknown geography applies the AK/HI ratios. The inflation index
+// counts only with a base year.
+function unknownRuleNotice(spec, refData) {
+  const known = {
+    threshold_structure: [
+      "orshansky_food_multiplier",
+      "administrative_guideline",
+      "component_basket",
+    ],
+    geographic_adjustment: ["none", "acs_rent_index", "alaska_hawaii"],
+    ...(spec.anchor_year && {
+      inflation_index: Object.keys(refData.inflation_indices),
+    }),
+  };
+  const field = Object.keys(known).find((f) => !known[f].includes(spec[f]));
+  return field ? `Unknown ${field} '${spec[field]}'.` : null;
+}
+
 /**
  * Evaluate any measure-agnostic ``spec`` on a year's decoded unit bundle.
+ * Throws for a threshold rule the engine does not have.
  */
 export function evaluateBundle(
   bundle, refData, spec, { includeUnitResults = false } = {},
 ) {
   const t0 = performance.now();
+  const unknownRule = unknownRuleNotice(spec, refData);
+  if (unknownRule) throw new Error(unknownRule);
   const yr = bundle.reference_year ?? bundle.year;
   const yrStr = String(yr);
   const ancYr = spec.anchor_year;
@@ -827,6 +849,8 @@ export function evaluateBundle(
 
   // Select tax model arrays (Census Tax Model, NBER TAXSIM 35, or PolicyEngine US).
   // For calculated-only datasets (Microcosm), base arrays are already PolicyEngine US calculated.
+  // With every tax line off no model is read, so a missing one hides nothing.
+  const readsTaxModel = !isCalculatedOnly && usesAnyTax(spec);
   let taxFedBc = u.fedtax_bc;
   let taxEitc = u.eitc;
   let taxActc = u.actc;
@@ -834,7 +858,7 @@ export function evaluateBundle(
   let taxSt = u.sttax;
   let taxFica = u.fica;
   let taxModelAvailable = true;
-  if (!isCalculatedOnly && spec.tax_model === "taxsim") {
+  if (readsTaxModel && spec.tax_model === "taxsim") {
     if (u.ts_fedtax_bc) {
       taxFedBc = u.ts_fedtax_bc;
       taxEitc = u.ts_eitc;
@@ -845,7 +869,7 @@ export function evaluateBundle(
     } else {
       taxModelAvailable = false;
     }
-  } else if (!isCalculatedOnly && spec.tax_model === "policyengine") {
+  } else if (readsTaxModel && spec.tax_model === "policyengine") {
     if (u.pe_fedtax_bc) {
       taxFedBc = u.pe_fedtax_bc;
       taxEitc = u.pe_eitc;
@@ -1012,8 +1036,10 @@ export function evaluateBundle(
     // 2. Threshold
     let baseThresh = 0;
     if (spec.threshold_structure === "orshansky_food_multiplier") {
-      // Python rounds anchored OPM inflation and geography half up.
-      const roundOpm = ancYr ? Math.round : roundHalfEven;
+      // Python rounds anchored OPM inflation and geography half up. A base
+      // year equal to the year shown inflates nothing, so it rounds as no
+      // base year does.
+      const roundOpm = ancYr && ancYr !== yr ? Math.round : roundHalfEven;
       if (!useCohab && !ancYr) {
         baseThresh = u.orsh_thresh[i];
       } else {
@@ -1248,7 +1274,7 @@ export async function fetchGzipJson(url, onProgress, signal) {
 }
 
 // Keep these flags in sync with PovertyMeasure.uses_any_tax in povcalc/spec.py.
-function usesAnyTax(spec) {
+export function usesAnyTax(spec) {
   return Boolean(
     spec.include_federal_income_tax ||
       spec.include_eitc ||
@@ -1264,14 +1290,17 @@ function usesAnyTax(spec) {
 export const PE_TAX_OVERLAY_YEARS = [2021, 2022, 2023, 2024, 2025];
 export const PE_TRANSFER_OVERLAY_YEARS = [2024, 2025];
 
-/** Say why povcalc cannot load a PolicyEngine US overlay for ``year``. */
-export function overlayCoverageNotice(spec, year, dataset = "cps", checkTax = true) {
+/**
+ * Say why povcalc cannot load a PolicyEngine US overlay for ``year``. The
+ * tax overlay counts only when the spec uses a tax, as in Python.
+ */
+export function overlayCoverageNotice(spec, year, dataset = "cps") {
   if (dataset !== "cps") return null;
   const windows = [];
   const coverage = (kind, years) =>
     `${kind} overlays cover ${years[0]}–${years.at(-1)}`;
   if (
-    checkTax &&
+    usesAnyTax(spec) &&
     spec.tax_model === "policyengine" &&
     !PE_TAX_OVERLAY_YEARS.includes(year)
   ) {
@@ -1289,9 +1318,10 @@ export function overlayCoverageNotice(spec, year, dataset = "cps", checkTax = tr
 }
 
 /**
- * Say why no export can reproduce ``spec`` for reference ``year``: an
- * overlay povcalc cannot load, CE choices the engines refuse for the
- * thresholds' base year, or sharing rules the CPS bundle cannot represent.
+ * Say why no export can reproduce ``spec`` for reference ``year``: a
+ * threshold rule povcalc does not have, an overlay it cannot load, CE
+ * choices the engines refuse for the thresholds' base year, or sharing rules
+ * the CPS bundle cannot represent.
  */
 export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
   const sharingUnitMismatch =
@@ -1300,7 +1330,8 @@ export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
       ([field, value]) => spec[field] !== value,
     );
   return (
-    overlayCoverageNotice(spec, year, dataset, usesAnyTax(spec)) ??
+    unknownRuleNotice(spec, refData) ??
+    overlayCoverageNotice(spec, year, dataset) ??
     ceChoiceRatios(refData, spec.anchor_year || year, spec)?.notice ??
     (sharingUnitMismatch
       ? "The Explorer sets CPS pooling and exclusions together, so povcalc cannot export these sharing-unit settings."

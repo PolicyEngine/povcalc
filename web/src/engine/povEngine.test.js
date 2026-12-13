@@ -438,13 +438,6 @@ test("Python export needs PolicyEngine taxes only when a tax flag is on", () => 
         flag,
       );
     }
-    const bundle = unitBundle(year, {
-      fips: [6], nper: [4], kids: [2], adults: [2], cash: [31234],
-    });
-    const result = evaluateBundle(bundle, REF, spec);
-    assert.equal(result.tax_model_available, false);
-    assert.equal(headlineResult(result), null);
-
     const transferSpec = { ...spec, transfer_source: "policyengine" };
     const transferNotice = exportRefusalNotice(transferSpec, year, REF);
     assert.match(transferNotice, /transfer overlays cover 2024–2025/);
@@ -453,6 +446,74 @@ test("Python export needs PolicyEngine taxes only when a tax flag is on", () => 
     const py = generatePythonSnippetFromSpec(spec, "spm", year, REF);
     assert.match(py, /tax_model="policyengine"/);
     for (const flag of TAX_FLAGS) assert.match(py, new RegExp(`${flag}=False`));
+  }
+});
+
+test("the page needs a tax model's results only when a tax flag is on", () => {
+  const year = 2020;
+  // One unit below the threshold, one above, and no tax model's columns.
+  const bundle = unitBundle(year, {
+    fips: [6, 6], nper: [4, 4], kids: [2, 2], adults: [2, 2], cash: [1, 99999],
+  });
+  bundle.cohabiting.ce_thresh = [31234, 31234];
+  const rate = evaluateBundle(bundle, REF, spmWithoutTaxes).all_pct;
+  assert.equal(rate, 50);
+  for (const tax_model of ["policyengine", "taxsim"]) {
+    const spec = { ...spmWithoutTaxes, tax_model };
+    const result = evaluateBundle(bundle, REF, spec);
+    assert.equal(headlineResult(result)?.all_pct, rate, tax_model);
+    assert.equal(unavailableModelNotice(result, spec, year), null, tax_model);
+    assert.equal(overlayCoverageNotice(spec, year), null, tax_model);
+    for (const flag of TAX_FLAGS) {
+      const taxed = { ...spec, [flag]: true };
+      const missing = evaluateBundle(bundle, REF, taxed);
+      assert.equal(headlineResult(missing), null, `${tax_model} ${flag}`);
+      assert.match(
+        unavailableModelNotice(missing, taxed, year),
+        /results are not available for 2020/,
+        `${tax_model} ${flag}`,
+      );
+    }
+  }
+});
+
+test("the engine and the exports refuse a threshold rule povcalc does not have", () => {
+  const year = 2025;
+  const bundle = unitBundle(year, {
+    fips: [6], nper: [4], kids: [2], adults: [2], cash: [31234],
+  });
+  for (const preset of ["spm", "opm", "fpl"]) {
+    const base = defaultSpecForPreset(preset, REF);
+    for (const value of ["junk", "constructor", "__proto__", undefined]) {
+      for (const [field, spec] of [
+        ["threshold_structure", base],
+        ["geographic_adjustment", base],
+        ["inflation_index", { ...base, anchor_year: 2021 }],
+        ["inflation_index", { ...base, anchor_year: year }],
+      ]) {
+        const unknown = { ...spec, [field]: value };
+        const message = `Unknown ${field} '${value}'.`;
+        const refused = { message };
+        const label = `${preset} ${field}=${value}`;
+        assert.throws(() => evaluateBundle(bundle, REF, unknown), refused, label);
+        assert.equal(exportRefusalNotice(unknown, year, REF), message, label);
+        for (const generate of [
+          () => generatePythonSnippetFromSpec(unknown, null, year, REF),
+          () => generateStataSnippetFromSpec(unknown, null, year, REF),
+          () => generateStataSnippetFromSpec(
+            unknown, null, year, REF, "cps", "bridge",
+          ),
+        ]) {
+          assert.throws(generate, refused, label);
+        }
+      }
+      // Without a base year, no threshold reads the index.
+      const { elapsed_ms: _a, ...expected } = evaluateBundle(bundle, REF, base);
+      const { elapsed_ms: _b, ...unanchored } = evaluateBundle(
+        bundle, REF, { ...base, inflation_index: value },
+      );
+      assert.deepEqual(unanchored, expected, preset);
+    }
   }
 });
 

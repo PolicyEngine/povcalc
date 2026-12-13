@@ -988,9 +988,11 @@ def compute_thresholds(
             adjusted = base * _apply_geo_factor(
                 df, spec.geographic_adjustment, base_yr
             )
+            # A base year equal to the reference year inflates nothing, so it
+            # rounds as no base year does.
             base = (
                 np.round(adjusted)
-                if anc_yr is None
+                if anc_yr in (None, ref_year)
                 else _round_half_up(adjusted)
             )
 

@@ -292,6 +292,92 @@ for (const tab of ["explore", "decompose", "inflation", "audit", "paper"]) {
   });
 }
 
+// Every heading and bar a tab shows.
+const numbers = (tree) => ({
+  headings: find(tree, (n) => n.type === "h2").map(text),
+  bars: find(
+    tree,
+    (n) => typeof n.type === "function" && /BarChart$/.test(n.type.name),
+  ).map((n) => n.props.items),
+});
+const ageGroup = (value) => (tree) =>
+  find(tree, (n) => n.props?.ariaLabel === "Age group")[0]
+    .props.onValueChange(value);
+const click = (label) => (tree) => buttons(tree, label)[0].props.onClick();
+
+test("every age group the Decompose tab offers has numbers in each view", async () => {
+  const { page, until } = open("?tab=decompose");
+  const [select] = find(
+    await until(loaded, "the page"),
+    (n) => n.props?.ariaLabel === "Age group",
+  );
+  const ages = select.props.options.map((o) => o.value);
+  page.unmount();
+  assert.equal(new Set(ages).size, 9);
+  for (const view of ["shapley", "waterfall", "trend_19", "marginal"]) {
+    for (const age of ages) {
+      const shown = open(`?tab=decompose&decomp=${view}&decomp_age=${age}`);
+      const { bars } = numbers(await shown.until(loaded, `${view} ${age}`));
+      shown.page.unmount();
+      const values = bars.flat().flatMap(Object.values);
+      assert.ok(values.some(Number.isFinite), `${view} ${age}`);
+      assert.ok(!values.some(Number.isNaN), `${view} ${age}`);
+    }
+  }
+});
+
+test("the footnote names a PolicyEngine overlay only when the measure uses it", async () => {
+  const taxes = "include_federal_income_tax include_eitc include_refundable_ctc " +
+    "include_other_refundable_credits include_state_income_tax include_payroll_tax";
+  const off = taxes.split(" ").map((flag) => `${flag}=false`).join("&");
+  for (const [link, overlay] of [
+    ["?tax_model=policyengine", "tax"],
+    [`?tax_model=policyengine&${off}`, null],
+    ["?transfer_source=policyengine", "transfer"],
+    ["?tax_model=policyengine&transfer_source=policyengine", "tax and transfer"],
+  ]) {
+    const { page, until } = open(link);
+    const [, named] = /Active PolicyEngine US (.*?) overlay/.exec(
+      text(await until(loaded, link)).replace(/\s+/g, " "),
+    ) ?? [null, null];
+    assert.equal(named, overlay, link);
+    page.unmount();
+  }
+});
+
+for (const [link, controls, written] of [
+  ["?tab=decompose", [ageGroup("child")], "?tab=decompose&decomp_age=child"],
+  [
+    "?tab=decompose&decomp=trend_21",
+    [ageGroup("other_race")],
+    "?tab=decompose&decomp=trend_21&decomp_age=other_race",
+  ],
+  ["?tab=inflation", [click(/^Anchored SPM$/)], "?tab=inflation&inflation_measure=spm"],
+  ["?tab=inflation", [click(/^2021 base$/)], "?tab=inflation&inflation_base=2021"],
+  ["?tab=inflation", [click(/^All \d+$/)], "?tab=inflation&inflation_series=all"],
+  [
+    "?tab=inflation&year=2023",
+    [click(/^Anchored SPM$/), click(/^2021 base$/), click(/^All \d+$/)],
+    "?tab=inflation&inflation_measure=spm&inflation_base=2021&inflation_series=all&year=2023",
+  ],
+]) {
+  test(`a link shows the numbers on the sender's screen (${written})`, async () => {
+    const sender = open(link);
+    const before = numbers(await sender.until(loaded, "the page"));
+    for (const control of controls) control(sender.page.tree);
+    await sender.until(() => window.location.search === written, written);
+    const sent = numbers(sender.page.tree);
+    assert.notDeepEqual(sent, before);
+    sender.page.unmount();
+
+    const { page, until } = open(written);
+    const tree = await until(loaded, "the shared link");
+    assert.deepEqual(numbers(tree), sent);
+    assert.equal(window.location.search, written);
+    page.unmount();
+  });
+}
+
 // The page dropped Microcosm US, so its old links open on CPS ASEC.
 test("a Microcosm link shows the CPS ASEC rate of the same link and says so", async () => {
   const visit = async (link) => {

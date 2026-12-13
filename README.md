@@ -32,10 +32,10 @@ from povcalc import (
 df = load_asec_microdata(2025)
 assert verify_microdata_identities(df).all_core_zero
 
-# Start from any base and override individual toggles
-spm_no_geoadj = PovertyMeasure.from_base("spm", geographic_adjustment=False)
-spm_anchored_pce = PovertyMeasure.from_base("spm", anchor_year=2021, inflation_index="pce")
-hipm = PovertyMeasure.from_base("hipm")
+# Start from any preset and override individual settings
+spm_no_geoadj = PovertyMeasure.from_preset("spm", geographic_adjustment="none")
+spm_anchored_pce = PovertyMeasure.from_preset("spm", anchor_year=2021, inflation_index="pce")
+hipm = PovertyMeasure.from_preset("hipm")
 
 print(evaluate_measure(df, spm_no_geoadj))
 print(compute_shapley_opm_to_spm(df))

@@ -214,12 +214,18 @@ ALLOWLIST = [
             'name: "Older adults (65+)"',
             'liveResult.older_adult_pct, "#d97706"',
             "liveResult.older_adult_pct, null",
-            'value: "older_adult", label: "Older adults',
             '"Older adults (65+)", "older_adult_pct"',
             "2025 OPM (Older adults",
             "2025 SPM (Older adults",
         )
     ],
+    ExceptionSite(
+        WIZARD,
+        MODULE,
+        65,
+        'value: "older_adult", label: "Older adults',
+        REPORTING_AGE,
+    ),
     *[
         ExceptionSite(
             PAPER,

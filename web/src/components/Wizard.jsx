@@ -12,7 +12,11 @@ import {
   supportedAnchorYear,
   unsupportedAnchorNotice,
 } from "../engine/povEngine.js";
-import { applyCeLinkChoices, ceChoiceLabels } from "../lib/ceChoices.js";
+import {
+  applyCeLinkChoices,
+  ceChoiceLabels,
+  shownValue,
+} from "../lib/ceChoices.js";
 import { YEARS } from "../lib/variantPresets.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
@@ -259,6 +263,29 @@ function ToggleChip({ selected, onClick, children }) {
   );
 }
 
+// The Decompose tab's age groups.
+export const DECOMP_AGES = [
+  { value: "all", label: "All persons" },
+  { value: "child", label: "Children (<18)" },
+  { value: "working_age", label: "Working-age (18–64)" },
+  { value: "older_adult", label: "Older adults (65+)" },
+  { value: "white", label: "White (non-Hispanic)" },
+  { value: "black", label: "Black (non-Hispanic)" },
+  { value: "hispanic", label: "Hispanic" },
+  { value: "asian", label: "Asian (non-Hispanic)" },
+  { value: "other_race", label: "AIAN/NHPI/Multi (NH)" },
+];
+
+// The Decompose and Inflation tabs' own controls, by the state App keeps
+// each in: its tab, its link field and its options, the default first. Each
+// changes the tab's numbers, so a link carries it while that tab shows.
+const TAB_CONTROLS = {
+  decompAge: ["decompose", "decomp_age", DECOMP_AGES.map((o) => o.value)],
+  infBase: ["inflation", "inflation_measure", ["opm", "spm"]],
+  infAnchor: ["inflation", "inflation_base", [2019, 2021]],
+  infFilter: ["inflation", "inflation_series", ["aggregate", "all"]],
+};
+
 export function buildScenarioQuery(
   spec,
   activePreset,
@@ -274,6 +301,10 @@ export function buildScenarioQuery(
     params.set("breakdown", view.breakdown);
   if (view.decompMode && view.decompMode !== "shapley" && view.tab === "decompose")
     params.set("decomp", view.decompMode);
+  for (const [key, [tab, field, options]] of Object.entries(TAB_CONTROLS)) {
+    if (view.tab === tab && view[key] && view[key] !== options[0])
+      params.set(field, String(view[key]));
+  }
   if (dataset !== "cps") params.set("dataset", dataset);
   if (year !== 2025) params.set("year", String(year));
   if (variantSelect && !spec.pool_household) {
@@ -310,6 +341,64 @@ export const MICROCOSM_LINK_NOTICE =
 
 const CE_LINK_FIELDS = new Set(CE_CHOICE_FIELDS.map(([field]) => field));
 
+// Settings the page offered before 0770980 removed them. Links carried them
+// only when they changed the measure, so any value gets the notice.
+const REMOVED_FIELDS = [
+  "food_standard",
+  "housing_standard",
+  "include_homeowner_net_flow",
+  "homeowner_mortgage_flow_share",
+  "homeowner_free_and_clear_flow_share",
+];
+
+// The values the page knows for each link field that takes one from a list.
+// Base years, the threshold multiplier and CE threshold choices have their
+// own checks and notices. An unknown tab, breakdown or decomp changes no
+// measure, so it falls back to the default without one.
+function linkFieldValues(refData, variantPresets) {
+  const flags = Object.entries(defaultSpecForPreset("spm", refData))
+    .filter(([, value]) => typeof value === "boolean")
+    .map(([field]) => [field, ["true", "false"]]);
+  const tabControls = Object.values(TAB_CONTROLS).map(
+    ([, field, options]) => [field, options.map(String)],
+  );
+  const removed = REMOVED_FIELDS.map((field) => [field, []]);
+  return {
+    dataset: ["cps", "microcosm"],
+    year: YEARS.map(String),
+    variant: Object.keys(variantPresets),
+    preset: ["opm", "spm", "fpl", "hipm"],
+    threshold_structure: Object.keys(STRUCTURE_LABELS),
+    geographic_adjustment: Object.keys(GEO_LABELS),
+    equivalence_scale: Object.keys(SCALE_LABELS),
+    inflation_index: Object.keys(refData.inflation_indices),
+    tax_model: Object.keys(TAX_MODEL_LABELS),
+    transfer_source: Object.keys(TRANSFER_SOURCE_LABELS),
+    ...Object.fromEntries([...flags, ...tabControls, ...removed]),
+  };
+}
+
+// Delete each listed field whose value the page does not know from
+// ``params``, so the link opens as it would without it, and say which. Left
+// in, such a value changes the measure without a word: an unknown structure
+// sets every poverty line to zero, and include_snap=1 reads as false. A
+// blank value asks for nothing, so it goes without a notice.
+function dropUnknownValues(params, known) {
+  const dropped = [];
+  for (const [field, values] of Object.entries(known)) {
+    const raw = params.get(field);
+    if (raw === null || values.includes(raw)) continue;
+    params.delete(field);
+    if (raw.trim()) dropped.push(`${field}=${shownValue(raw)}`);
+  }
+  if (dropped.length === 0) return null;
+  const one = dropped.length === 1;
+  return (
+    `The Explorer does not offer this link's ${one ? "setting" : "settings"} ` +
+    `(${dropped.join(", ")}), so povcalc ignored ${one ? "it" : "them"}.`
+  );
+}
+
 /**
  * Read a shared link. ``ceLive`` is the CE threshold choices' release flag;
  * ``refData.ce_choice_ratios`` holds their ratios once they load.
@@ -323,6 +412,10 @@ export function parseScenarioQuery(
 ) {
   const params = new URLSearchParams(search || "");
   if ([...params.keys()].length === 0) return null;
+  const valueNotice = dropUnknownValues(
+    params,
+    linkFieldValues(refData, variantPresets),
+  );
 
   const tabRaw = params.get("tab");
   const tab = ["explore", "decompose", "inflation", "audit", "paper"].includes(
@@ -347,24 +440,27 @@ export function parseScenarioQuery(
   ].includes(dmRaw)
     ? dmRaw
     : "shapley";
+  const tabControls = Object.fromEntries(
+    Object.entries(TAB_CONTROLS).map(([key, [, field, options]]) => [
+      key,
+      options.find((option) => String(option) === params.get(field)) ??
+        options[0],
+    ]),
+  );
 
   // The page computes on CPS ASEC only, so a link written on Microcosm US
   // opens on CPS ASEC and says so.
   const dataset = "cps";
   const datasetNotice =
     params.get("dataset") === "microcosm" ? MICROCOSM_LINK_NOTICE : null;
-  const yearRaw = Number(params.get("year"));
-  const year = YEARS.includes(yearRaw) ? yearRaw : 2025;
+  const year = Number(params.get("year") ?? 2025);
   const variant = params.get("variant");
   const validVariant =
-    variant &&
-    variantPresets[variant] &&
-    !(dataset === "microcosm" && cpsOnlyVariants.has(variant));
+    variant && !(dataset === "microcosm" && cpsOnlyVariants.has(variant));
   const preset = params.get("preset");
-  const validPreset = ["opm", "spm", "fpl", "hipm"].includes(preset);
   const base = validVariant
     ? variantPresets[variant].apply(refData)
-    : defaultSpecForPreset(validPreset ? preset : "spm", refData);
+    : defaultSpecForPreset(preset ?? "spm", refData);
   const household = params.get("pool_household") === "true";
   // A base year without threshold tables would crash the engine, so read it
   // before the preset or variant return: every such link keeps the preset's
@@ -386,7 +482,7 @@ export function parseScenarioQuery(
     : null;
   let multiplierNotice = null;
   const linkNotice = (...notices) =>
-    [datasetNotice, anchorNotice, multiplierNotice, ...notices]
+    [datasetNotice, valueNotice, anchorNotice, multiplierNotice, ...notices]
       .filter(Boolean)
       .join(" ") ||
     null;
@@ -465,12 +561,13 @@ export function parseScenarioQuery(
   // notices, ignores its other fields, unless its CE choices take effect on
   // the measure those fields describe: then the measure is the preset's or
   // variant's no longer, so the link opens, and links, as a custom one.
-  if (!household && (validVariant || validPreset) && !ce.moved) {
+  if (!household && (validVariant || preset) && !ce.moved) {
     const named = withCe(base);
     return {
       tab,
       breakdown,
       decompMode,
+      ...tabControls,
       dataset,
       year,
       activePreset: validVariant ? null : preset,
@@ -503,6 +600,7 @@ export function parseScenarioQuery(
     tab,
     breakdown,
     decompMode,
+    ...tabControls,
     dataset,
     year,
     activePreset: changed ? null : "spm",

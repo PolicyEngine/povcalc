@@ -17,7 +17,7 @@ export function ratioChange(ratio) {
 }
 
 // A shown link value, cut short so a long one cannot flood the banner.
-function shownValue(raw) {
+export function shownValue(raw) {
   return raw.length > 24 ? `${raw.slice(0, 24)}…` : raw;
 }
 

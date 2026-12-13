@@ -1,6 +1,8 @@
 """Invariants for generated exports and their threshold arithmetic."""
 
+import re
 from dataclasses import replace
+from pathlib import Path
 from random import Random
 
 import numpy as np
@@ -399,38 +401,6 @@ def test_native_zero_threshold_multiplier_ignores_anchored_spm_approximation():
         assert "* WARNING:" in generate_stata_do(positive, year)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="A same-year Orshansky anchor changes geographic half-dollar rounding",
-)
-def test_orshansky_anchor_in_target_year_preserves_geographic_half_tie():
-    year = 2025
-    base = load_opm_threshold_matrices()[year][(1, 0, False)]
-    cash = 2 * (base // 2)
-    people, families, households = _single_adult_tables(year, cash)
-    people["SPM_GEOADJ"] = (cash + 0.5) / base
-    assert (people["SPM_GEOADJ"] * base).iat[0] == cash + 0.5
-    frame = assemble_asec_microdata(people, families, households, year)
-    spec = PovertyMeasure.from_preset(
-        "opm", geographic_adjustment="acs_rent_index"
-    )
-    anchored = replace(spec, anchor_year=year)
-    unanchored_threshold, _ = compute_thresholds(frame, spec)
-    anchored_threshold, _ = compute_thresholds(frame, anchored)
-    resource = compute_resources(frame, spec)[0]
-    evidence = (
-        f"year={year} base={base} geo={people['SPM_GEOADJ'].iat[0]!r} "
-        f"resources={resource} unanchored={unanchored_threshold[0]} "
-        f"anchored={anchored_threshold[0]} poverty="
-        f"{resource < unanchored_threshold[0]}/{resource < anchored_threshold[0]}"
-    )
-    print(evidence)
-    np.testing.assert_array_equal(
-        anchored_threshold, unanchored_threshold, err_msg=evidence
-    )
-
-
 @pytest.mark.parametrize(
     ("column", "flag"),
     [("HFDVAL", "include_snap"), ("HENGVAL", "include_liheap")],
@@ -821,3 +791,15 @@ def test_ce_choices_refuse_invalid_options(monkeypatch, field, _key):
     monkeypatch.setattr(spec_module, "ce_choice_options", lambda: options)
     with pytest.raises(ValueError, match=f"{field}='bad' is not one of"):
         replace(valid, **{field: "bad"})
+
+
+def test_the_readme_example_runs(monkeypatch, tmp_path, capsys):
+    """The README's Python example runs as written, on synthetic data."""
+    readme = Path(__file__).resolve().parents[1] / "README.md"
+    (example,) = re.findall(r"```python\n(.*?)```", readme.read_text(), re.S)
+    frame = _synthetic_asec()
+    monkeypatch.setattr(povcalc, "load_asec_microdata", lambda year: frame)
+    monkeypatch.chdir(tmp_path)
+    exec(compile(example, "README.md", "exec"), {})
+    assert "all_pct" in capsys.readouterr().out
+    assert (tmp_path / "replicate_2025.do").read_text()
