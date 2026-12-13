@@ -73,11 +73,11 @@ def sample():
         refundable_ctc=0,
         cdcc=0,
         state_income_tax=0,
-        employee_payroll_tax=0,
+        additional_medicare_tax=0,
         employee_state_payroll_tax=0,
         tax_unit_is_joint=False,
     )
-    t.loc[0] = [11, 100.236, 40.236, 10, 20, 30, -6, 99, 5, True]
+    t.loc[0] = [11, 100.236, 40.236, 10, 20, 30, -6, 94, 5, True]
     s = pd.DataFrame(
         0,
         index=tables["spm_unit"].index,
@@ -118,7 +118,7 @@ def test_amounts_and_record(sample):
     assert problems(sample, checks) == []
     assert checks["joint"] == {"filing": 2, "mismatches": 0}
     assert checks["tax_units_across_spm_units"] == 0
-    assert checks["state_payroll_tax_billions"] == 5 / 1e9
+    assert checks["state_payroll_tax_billions"] == 35 / 1e9
     snap = checks["programs"]["snap"]
     assert snap["groups"]["with_children"] == dict(
         reporters=1, paid=1, share=1
@@ -142,14 +142,13 @@ def test_dependent_tax_on_own_row(sample):
 
 def test_return_on_filer_row_and_own_payroll_tax(sample):
     p, tables, r, _ = sample
-    q, t = r.entities["person"], r.entities["tax_unit"]
+    q = r.entities["person"]
     # Person 4 joins person 5's SPM unit but stays on person 3's return.
     p.loc[4, "SPM_ID"] = 50
     q.loc[0, ["employee_social_security_tax", "employee_medicare_tax"]] = [
         7,
         3,
     ]
-    t.loc[0, "employee_payroll_tax"] = 109
     tax, transfer = build.overlay_frames(p, r, 2024)
     assert tax.iloc[:2, 2:].values.tolist() == [
         [0, 0, 0, 0, 0, 10],
@@ -331,16 +330,28 @@ def fake_year(year, out, chunks):
         tax,
         tax if year in build.engine.PE_TRANSFER_OVERLAY_YEARS else None,
     )
-    issues = ["Wrong fica: 1"] if year == 2021 else []
-    commit = "def" if year == 2022 else ENV["povcalc_commit"]
+    issues = ["Wrong fica: 1"] if year == 2023 else []
     part = dict(
-        environment=ENV | dict(povcalc_commit=commit),
         checks={"pid": os.getpid()},
         failed_checks=issues,
         income_shares=POLICY["shares"],
         grants_set_to_zero=POLICY["grants_off"],
     )
+    if year != 2021:
+        commit = "def" if year == 2022 else ENV["povcalc_commit"]
+        part["environment"] = ENV | dict(povcalc_commit=commit)
     build.write_year(year, out, source, frames, part, time.monotonic())
+
+
+@pytest.mark.parametrize("folder", ["povcalc", "scripts"])
+def test_output_under_source(tmp_path, monkeypatch, capsys, folder):
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(build, "_environment", pytest.fail)
+    with pytest.raises(SystemExit, match="2"):
+        build.main(["--out", f"{folder}/staging"])
+    assert "Choose an output directory outside" in capsys.readouterr().err
+    assert not (tmp_path / folder).exists()
 
 
 def test_nonempty_output(tmp_path, monkeypatch, capsys):
@@ -370,12 +381,16 @@ def fake_build(monkeypatch):
     monkeypatch.setattr(build, "build_year", fake_year)
 
 
-def test_crashed_year(tmp_path, fake_build, capsys):
-    args = ["--out", str(tmp_path), "--years", "2023", "2024", "2025"]
+def test_failed_years(tmp_path, fake_build, capsys):
+    args = ["--out", str(tmp_path), "--years", "2021", "2023", "2024", "2025"]
     assert build.main(args) == 1
     assert "2024" in capsys.readouterr().err
     record = json.loads((tmp_path / "policyengine_us_build.json").read_text())
-    assert record["failed_checks"] == ["2024 build failed"]
+    assert record["failed_checks"] == [
+        "2021 built from other code",
+        "2023 Wrong fica: 1",
+        "2024 build failed",
+    ]
     workers = {v["pid"] for v in record["checks"].values()}
     assert len(workers) == 2 and os.getpid() not in workers
     assert record["take_up"] == "reported"
@@ -412,7 +427,7 @@ def test_crashed_year(tmp_path, fake_build, capsys):
     "year, issues",
     [
         (2022, ["2022 built from other code"]),
-        (2021, ["2021 Wrong fica: 1"]),
+        (2023, ["2023 Wrong fica: 1"]),
         (2025, []),
     ],
 )

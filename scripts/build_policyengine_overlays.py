@@ -60,8 +60,8 @@ def model_variables(system, year):
         income=[*income, "miscellaneous_income", "general_assistance"],
         credits=list(parameter("gov.irs.credits.refundable")(date)),
         tax="""income_tax_before_refundable_credits income_tax state_income_tax
-        employee_payroll_tax employee_social_security_tax employee_medicare_tax
-        employee_state_payroll_tax self_employment_tax
+        employee_social_security_tax employee_medicare_tax
+        additional_medicare_tax employee_state_payroll_tax self_employment_tax
         dependent_income_tax tax_unit_is_joint""".split(),
     )
     if year in engine.PE_TRANSFER_OVERLAY_YEARS:
@@ -202,10 +202,7 @@ def overlay_frames(persons, results, year):
     # Each person's own Social Security and Medicare tax stay on their row;
     # the rest of the unit's payroll tax goes with its return.
     own = q.employee_social_security_tax + q.employee_medicare_tax
-    rest = (
-        t.employee_payroll_tax.to_numpy()
-        - own.groupby(p.TAX_ID.to_numpy(), sort=False).sum().to_numpy()
-    )
+    rest = t.additional_medicare_tax + t.employee_state_payroll_tax
 
     tax = p[KEYS].assign(
         fedtax_bc=on_return(before) + q.dependent_income_tax,
@@ -378,7 +375,7 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
     filers = int(filing.sum())
     checks["joint"] = dict(filing=filers, mismatches=int(wrong.sum()))
     report("Wrong tax_unit_is_joint", wrong, filers * 0.01)
-    state = _first(p.TAX_ID, t.employee_state_payroll_tax)
+    state = _on_filer(p, t.employee_state_payroll_tax)
     checks["state_payroll_tax_billions"] = (
         float(np.dot(state, p.MARSUPWT)) / 1e11
     )
@@ -475,7 +472,11 @@ def main(argv=None):
     out = args.out.resolve()
     if args.chunks < 1:
         parser.error("--chunks must be positive")
-    for folder in (engine.default_overlay_cache_dir(), ROOT / "povcalc/data"):
+    for folder in (
+        engine.default_overlay_cache_dir(),
+        ROOT / "povcalc",
+        ROOT / "scripts",
+    ):
         if out.is_relative_to(folder.resolve()):
             parser.error(f"Choose an output directory outside {folder}")
     if out.exists() and not out.is_dir():
@@ -515,7 +516,7 @@ def main(argv=None):
             record["failed_checks"].append(f"{year} build failed")
             continue
         part = json.loads(path.read_text())
-        if part.pop("environment") != environment:
+        if part.pop("environment", None) != environment:
             record["failed_checks"].append(f"{year} built from other code")
             continue
         for key in ("inputs", "overlays"):
