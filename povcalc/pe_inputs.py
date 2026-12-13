@@ -1,0 +1,263 @@
+"""Map CPS ASEC records to annual PolicyEngine US inputs.
+
+CPS reports say who receives a program; PolicyEngine US says how much. Where
+the model needs a status CPS can't show, such as an SSI disability finding,
+reported receipt supplies it.
+"""
+
+import numpy as np
+import pandas as pd
+
+from .asec import PERSON_INCOME_COLUMNS
+
+_DISABILITY = "PEDISDRS PEDISEAR PEDISEYE PEDISOUT PEDISPHY PEDISREM".split()
+CPS_HOUSEHOLD_COLUMNS = ("H_SEQ", "GESTFIPS", "GTCO", "HSUP_WGT")
+CPS_PERSON_COLUMNS = (
+    *PERSON_INCOME_COLUMNS,
+    *_DISABILITY,
+    *"""PH_SEQ PF_SEQ P_SEQ A_LINENO A_SPOUSE A_AGE A_SEX TAX_ID DEP_STAT SPM_ID
+    PEPAR1 PEPAR2 A_HSCOL A_FTPT HRSWK WKSWORK TRDINT_VAL CAP_VAL
+    PEN_SC1 PEN_SC2 PEN_VAL1 PEN_VAL2 DST_SC1 DST_SC2 DST_VAL1 DST_VAL2
+    RESNSS1 RESNSS2 RESNSSI1 RESNSSI2 PAW_TYP DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2
+    OI_OFF PHIP_VAL PMED_VAL POTC_VAL CHSP_VAL SPM_CHILDCAREXPNS
+    SPM_SNAPSUB SPM_WICVAL SPM_SCHLUNCH SPM_CAPHOUSESUB WICYN CAID""".split(),
+)
+
+_DIRECT = {
+    "WSAL_VAL": "employment_income",
+    "SEMP_VAL": "self_employment_income",
+    "FRSE_VAL": "farm_operations_income",
+    "RNT_VAL": "rental_income",
+    "UC_VAL": "unemployment_compensation",
+    "VET_VAL": "veterans_benefits",
+    "SRVS_VAL": "survivor_benefits",
+    "FIN_VAL": "financial_assistance",
+    "ED_VAL": "educational_assistance",
+    "CSP_VAL": "child_support_received",
+    "PHIP_VAL": "health_insurance_premiums_without_medicare_part_b",
+    "PMED_VAL": "other_medical_expenses",
+    "POTC_VAL": "over_the_counter_health_expenses",
+    "CHSP_VAL": "child_support_expense",
+}
+_WITHDRAWALS = {
+    1: "taxable_401k_distributions",
+    2: "taxable_403b_distributions",
+    3: "tax_exempt_ira_distributions",
+    4: "taxable_ira_distributions",
+    5: "keogh_distributions",
+    6: "taxable_sep_distributions",
+}
+_SS = {
+    "retirement": [1],
+    "disability": [2],
+    "survivors": [3, 5],
+    "dependents": [4, 6, 7],
+}
+
+
+def _income_and_expenses(p, shares, retirement_age):
+    income = {name: p[col] for col, name in _DIRECT.items()}
+    # INT_VAL adds interest credited inside retirement accounts, which isn't
+    # taxed until it is withdrawn.
+    interest = p.TRDINT_VAL * shares["interest"]
+    dividends = p.DIV_VAL * shares["dividends"]
+    gains = p.CAP_VAL * shares["capital_gains"]
+    income["taxable_interest_income"] = interest
+    income["tax_exempt_interest_income"] = p.TRDINT_VAL - interest
+    income["qualified_dividend_income"] = dividends
+    income["non_qualified_dividend_income"] = p.DIV_VAL - dividends
+    income["long_term_capital_gains"] = gains
+    income["short_term_capital_gains"] = p.CAP_VAL - gains
+
+    private = p.ANN_VAL.copy()
+    public = military = workers = 0
+    for i in (1, 2):
+        source, amount = p[f"PEN_SC{i}"], p[f"PEN_VAL{i}"]
+        govt = source.isin([3, 4, 5, 7])
+        public += amount.where(govt, 0)
+        military += amount.where(source == 6, 0)
+        private += amount.where(~govt & (source != 6), 0)
+        source, amount = p[f"DST_SC{i}"], p[f"DST_VAL{i}"]
+        for code, name in _WITHDRAWALS.items():
+            part = amount.where(source == code, 0)
+            income[name] = income.get(name, 0) + part
+        # Code 7 and unknown sources identify no specific account type.
+        private += amount.where(~source.isin(_WITHDRAWALS), 0)
+        workers += p[f"DIS_VAL{i}"].where(p[f"DIS_SC{i}"] == 1, 0)
+    income["taxable_private_pension_income"] = private
+    income["taxable_public_pension_income"] = public
+    income["military_retirement_pay"] = military
+    income["workers_compensation"] = p.WC_VAL + workers
+    income["disability_benefits"] = p.DSAB_VAL - workers
+
+    reason = p.RESNSS1.where(p.RESNSS1.isin(range(1, 8)), p.RESNSS2)
+    reason = reason.where(
+        reason.isin(range(1, 8)), np.where(p.A_AGE >= retirement_age, 1, 2)
+    )
+    for name, codes in _SS.items():
+        income[f"social_security_{name}"] = p.SS_VAL.where(
+            reason.isin(codes), 0
+        )
+    income["alimony_income"] = p.OI_VAL.where(p.OI_OFF == 20, 0)
+    income["strike_benefits"] = p.OI_VAL.where(p.OI_OFF == 12, 0)
+    income["miscellaneous_income"] = p.OI_VAL.where(
+        ~p.OI_OFF.isin([12, 20]), 0
+    )
+    income["general_assistance"] = p.PAW_VAL.where(p.PAW_TYP == 2, 0)
+    return pd.DataFrame(income, dtype=float)
+
+
+def _child_ssi(p):
+    """SSI paid for a child, which CPS records on an adult."""
+    return p.RESNSSI1.isin([3, 4]) | p.RESNSSI2.isin([3, 4])
+
+
+def build_tables(persons, households, policy):
+    """Keep people in source order and units in order of first appearance.
+
+    policy["shares"] supplies the taxable, qualified and long-term fractions
+    under interest, dividends and capital_gains, respectively.
+    """
+    for frame, columns in (
+        (persons, CPS_PERSON_COLUMNS),
+        (households, CPS_HOUSEHOLD_COLUMNS),
+    ):
+        missing = set(columns) - set(frame)
+        if missing:
+            raise ValueError(f"Missing CPS columns: {sorted(missing)}")
+    p = persons.reset_index(drop=True)
+    if ((p.PAW_VAL > 0) & ~p.PAW_TYP.isin([1, 2, 3])).any():
+        raise ValueError("Unknown PAW_TYP with positive PAW_VAL")
+
+    person = _income_and_expenses(
+        p, policy["shares"], policy["retirement_age"]
+    )
+    base = p.PH_SEQ.astype(int) * 100
+    person["person_id"] = base + p.A_LINENO.astype(int)
+    for i in (1, 2):
+        line = p[f"PEPAR{i}"]
+        person[f"parent_{i}_id"] = (base + line).where(line > 0, 0).astype(int)
+    spouse = np.maximum(p.A_LINENO, p.A_SPOUSE)
+    links = {
+        "household": p.PH_SEQ,
+        "tax_unit": p.TAX_ID,
+        "spm_unit": p.SPM_ID,
+        "family": base + p.PF_SEQ,
+        "marital_unit": (base + spouse).rank(method="dense"),
+    }
+    tables = {"person": person}
+    for entity, ids in links.items():
+        ids = ids.astype(int)
+        person[f"person_{entity}_id"] = ids
+        tables[entity] = pd.DataFrame({f"{entity}_id": ids.unique()})
+
+    household = tables["household"]
+    h = households.drop_duplicates("H_SEQ").set_index("H_SEQ")
+    h = h.loc[household.household_id].reset_index(drop=True)
+    state, county = h.GESTFIPS.astype(int), h.GTCO.astype(int)
+    household["household_weight"] = h.HSUP_WGT / 100
+    household["state_fips"] = state
+    household["county_fips"] = (
+        (state * 1000 + county).astype(str).str.zfill(5).where(county != 0, "")
+    )
+
+    child_ssi = _child_ssi(p)
+    own = (p.SSI_VAL > 0) & ~child_ssi
+    disability = own & (p.A_AGE < policy["aged"])
+    person["age"] = p.A_AGE.astype(float)
+    person["is_female"] = p.A_SEX == 2
+    person["is_household_head"] = p.P_SEQ == 1
+    person["is_tax_unit_dependent"] = p.DEP_STAT > 0
+    person["is_full_time_college_student"] = (p.A_HSCOL == 2) & (p.A_FTPT == 1)
+    person["weekly_hours_worked_before_lsr"] = p.HRSWK.clip(0).astype(float)
+    person["weeks_worked"] = p.WKSWORK.clip(0, 52).astype(int)
+    person["is_disabled"] = p[_DISABILITY].eq(1).any(axis=1) | disability
+    person["takes_up_ssi_if_eligible"] = own
+    person["receives_ssi"] = own
+    person["is_ssi_aged_blind_disabled"] = own
+    person["meets_ssi_disability_criteria"] = disability
+    person["ssi_section_1619a_continuing_recipient"] = disability
+    person["medicaid_enrolled"] = p.CAID == 1
+
+    spm = tables["spm_unit"]
+    units = p.groupby("SPM_ID", sort=False)
+    care = units.SPM_CHILDCAREXPNS.first().to_numpy(float)
+    spm["spm_unit_pre_subsidy_childcare_expenses"] = care
+    cash = p.SSI_VAL.where(child_ssi, 0).groupby(p.SPM_ID, sort=False).sum()
+    spm["snap_reported_unit_cash_assistance"] = cash.to_numpy(float)
+    tanf = (p.PAW_VAL > 0) & p.PAW_TYP.isin([1, 3])
+    spm["receives_tanf"] = tanf.groupby(p.SPM_ID, sort=False).any().to_numpy()
+    spm["takes_up_tanf_if_eligible"] = spm.receives_tanf
+    snap_units = units.SPM_SNAPSUB.max() > 0
+    snap = p.SPM_ID.map(snap_units)
+    spm["receives_snap"] = snap_units.to_numpy()
+    spm["takes_up_snap_if_eligible"] = spm.receives_snap
+    spm["takes_up_school_meals_if_eligible"] = (
+        units.SPM_SCHLUNCH.max().to_numpy() > 0
+    )
+    spm["receives_housing_assistance"] = (
+        units.SPM_CAPHOUSESUB.max().to_numpy() > 0
+    )
+    person["is_snap_abawd_discretionary_exempt"] = snap
+    person["is_snap_employment_training_or_work_incentive_student"] = snap
+    young = p.A_AGE < policy["wic_child_age"]
+    unit_wic = units.SPM_WICVAL.transform("max") > 0
+    wic = (p.WICYN == 1) | (young & unit_wic)
+    person["takes_up_wic_if_eligible"] = wic
+    person["receives_wic"] = wic
+    has_child = young.groupby(p.SPM_ID).transform("any")
+    person["is_pregnant"] = (p.WICYN == 1) & ~has_child
+
+    # The model would add these to what CPS already reports: state and county
+    # grants, Minnesota's SSI supplement, and Alaska's dividend. Census's
+    # school lunch value leaves out breakfast, which is worth nothing at the
+    # paid rate.
+    for name, entity in policy["grants_off"].items():
+        tables[entity][name] = 0.0
+    person["mn_msa_person"] = 0.0
+    person["takes_up_ak_permanent_fund_dividend_if_eligible"] = False
+    person["school_meal_child_breakfast_tier"] = "PAID"
+    spm["school_meal_breakfast_tier"] = "PAID"
+    return tables
+
+
+# Keep the income list independent so that a payment sent to a non-income
+# variable fails the same check as a missing payment.
+_PERSON_INCOMES = """
+employment_income self_employment_income farm_operations_income rental_income
+taxable_interest_income tax_exempt_interest_income qualified_dividend_income
+non_qualified_dividend_income long_term_capital_gains short_term_capital_gains
+taxable_public_pension_income taxable_private_pension_income military_retirement_pay
+taxable_401k_distributions taxable_403b_distributions tax_exempt_ira_distributions
+taxable_ira_distributions keogh_distributions taxable_sep_distributions
+social_security_retirement social_security_disability social_security_survivors
+social_security_dependents general_assistance unemployment_compensation
+workers_compensation disability_benefits veterans_benefits survivor_benefits
+financial_assistance educational_assistance alimony_income strike_benefits
+miscellaneous_income child_support_received
+""".split()
+
+
+def check_income_conserved(persons, tables):
+    """Reconcile individual income and the child SSI pooled for SNAP."""
+    p = persons.reset_index(drop=True)
+    # PNSN_VAL sums PEN_VAL1/2, DBTN_VAL sums DST_VAL1/2, DSAB_VAL includes
+    # DIS_VAL1/2 and INT_VAL includes TRDINT_VAL. Count each amount once.
+    expected = p[list(PERSON_INCOME_COLUMNS)].sum(axis=1) + p.CAP_VAL
+    expected -= p.INT_VAL - p.TRDINT_VAL
+    expected -= p.PAW_VAL.where(p.PAW_TYP.isin([1, 3]), 0)
+    expected -= p.SSI_VAL
+    mapped = tables["person"].reindex(columns=_PERSON_INCOMES, fill_value=0)
+    actual = mapped.sum(axis=1, skipna=False)
+    bad = ~np.isclose(actual, expected, atol=1, rtol=0)
+
+    child = p.SSI_VAL.where(_child_ssi(p), 0)
+    totals = child.groupby(p.SPM_ID).sum()
+    spm = tables["spm_unit"].set_index("spm_unit_id").reindex(totals.index)
+    cash = spm.get("snap_reported_unit_cash_assistance", 0)
+    wrong = ~np.isclose(cash, totals, atol=1, rtol=0)
+    reporters = (child > 0) | (p.SPM_ID.map(totals) == 0)
+    bad = bad | (reporters & p.SPM_ID.isin(totals.index[wrong]))
+    if bad.any():
+        ids = p.loc[bad, ["PH_SEQ", "P_SEQ"]].head().to_records(index=False)
+        raise ValueError(f"Income mismatch (PH_SEQ, P_SEQ): {ids.tolist()}")
