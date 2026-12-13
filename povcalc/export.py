@@ -23,7 +23,8 @@ from .engine import (
     TRANSFER_OVERLAY_COLUMNS,
     _align_and_sum_overlay,
     _custom_unit_head_inputs,
-    ce_choice_ratios,
+    _validate_transfer_overlay,
+    check_spec,
     load_cached_overlays,
 )
 from .household import HOUSEHOLD_MEMBERSHIP_COLUMNS, household_membership
@@ -43,7 +44,7 @@ from .reference import (
     load_spm_base_thresholds,
     lookup_opm_thresholds,
 )
-from .spec import PovertyMeasure, _validate_threshold_multiplier
+from .spec import PovertyMeasure
 
 
 def build_web_reference() -> dict:
@@ -70,41 +71,31 @@ def build_web_reference() -> dict:
     }
 
 
-def _check_ce_choices(spec: PovertyMeasure, reference_year: int) -> None:
-    """Raise ``ValueError`` when the engines refuse ``spec``'s CE choices.
-
-    The ratios scale the thresholds' base year: the anchor year, or the
-    reference year unanchored, as in ``compute_thresholds``. Code exported
-    for a year or cell without them would raise when run.
-    """
-    base_year = (
-        reference_year if spec.anchor_year is None else spec.anchor_year
-    )
-    ce_choice_ratios(base_year, spec)
-
-
 def _spec_literal(spec: PovertyMeasure) -> str:
     """``repr(spec)`` without CE choice fields left at BLS's choices.
 
     Code for BLS's choices then runs on a povcalc without CE choices too.
     """
     ce_fields = {name for name, _ in CE_CHOICE_FIELDS}
-    parts = [
-        f"{f.name}={getattr(spec, f.name)!r}"
-        for f in fields(spec)
-        if f.repr
-        and not (f.name in ce_fields and getattr(spec, f.name) == f.default)
-    ]
+    parts = []
+    for field in fields(spec):
+        if not field.repr:
+            continue
+        value = getattr(spec, field.name)
+        if field.name in ce_fields and value == field.default:
+            continue
+        if isinstance(value, np.generic):
+            value = value.item()
+        parts.append(f"{field.name}={value!r}")
     return f"{type(spec).__name__}({', '.join(parts)})"
 
 
 def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
     """Return a reproducible Python snippet for ``spec``.
 
-    Raises ``ValueError`` for CE choices or multipliers the engines refuse.
+    Raises ``ValueError`` for specs the engine refuses.
     """
-    _check_ce_choices(spec, reference_year)
-    _validate_threshold_multiplier(spec.threshold_multiplier)
+    check_spec(spec, reference_year)
     return (
         f"from povcalc import PovertyMeasure, evaluate_measure, "
         f"load_asec_microdata, verify_microdata_identities\n\n"
@@ -119,11 +110,12 @@ def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
 def _reported_share_lines(var: str, value: str, nper: str) -> list[str]:
     """Allocate a household's reported dollars to a unit as the engine does.
 
+    Default missing household amounts to zero, as the loader does.
     The engine computes ``np.round(value * (nper / hh_nper))``, which rounds
     halves to even; Stata's ``round()`` rounds them up.
     """
     return [
-        f"gen double {var}_x = {value} * ({nper} / _hh_nper)",
+        f"gen double {var}_x = cond({value} >= ., 0, {value}) * ({nper} / _hh_nper)",
         f"gen double {var} = cond({var}_x - floor({var}_x) == 0.5, "
         f"2 * round({var}_x / 2), round({var}_x))",
     ]
@@ -135,13 +127,30 @@ def generate_stata_do(
     """Emit a self-contained Stata ``.do`` file (``native`` or ``python_bridge``)."""
     if spec.is_household_unit:
         raise ValueError("Stata export does not support household units.")
-    if reference_year not in ASEC_RELEASES:
-        raise ValueError(f"Unsupported reference year {reference_year}.")
-    _check_ce_choices(spec, reference_year)
-    _validate_threshold_multiplier(spec.threshold_multiplier)
-    sy = int(ASEC_RELEASES[reference_year]["survey_year"])
-    yy = f"{sy % 100:02d}"
+    if mode not in ("native", "python_bridge"):
+        raise ValueError(
+            f"mode must be 'native' or 'python_bridge', got {mode!r}"
+        )
 
+    use_cohab = spec.is_full_cohabiting_unit
+    if (
+        mode == "native"
+        and not use_cohab
+        and spec.requires_cohabiting_unit_columns
+    ):
+        # The engine refuses these specs: Census publishes in-kind values and
+        # work, childcare and child support expenses only per SPM unit.
+        remedies = ["pool related subfamilies and all three cohabiting groups"]
+        if not (
+            spec.deduct_work_and_childcare or spec.deduct_child_support_paid
+        ):
+            remedies.append("use transfer_source='reported_dollars_only'")
+        raise ValueError(
+            "Census in-kind values and work, childcare and child support "
+            "expenses exist only for the full cohabiting unit, so povcalc "
+            f"cannot compute or export this spec; {' or '.join(remedies)}."
+        )
+    check_spec(spec, reference_year)
     if mode == "python_bridge":
         return (
             f"* Reproducible Stata 16+ bridge for {spec.label} (RY{reference_year})\n"
@@ -161,26 +170,9 @@ def generate_stata_do(
             f"end\n"
         )
 
-    if mode != "native":
-        raise ValueError(
-            f"mode must be 'native' or 'python_bridge', got {mode!r}"
-        )
-
+    sy = int(ASEC_RELEASES[reference_year]["survey_year"])
+    yy = f"{sy % 100:02d}"
     inc_expr = " + ".join(PERSON_INCOME_COLUMNS)
-    use_cohab = spec.is_full_cohabiting_unit
-    if not use_cohab and spec.requires_cohabiting_unit_columns:
-        # The engine refuses these specs: Census publishes in-kind values and
-        # work, childcare and child support expenses only per SPM unit.
-        remedies = ["pool related subfamilies and all three cohabiting groups"]
-        if not (
-            spec.deduct_work_and_childcare or spec.deduct_child_support_paid
-        ):
-            remedies.append("use transfer_source='reported_dollars_only'")
-        raise ValueError(
-            "Census in-kind values and work, childcare and child support "
-            "expenses exist only for the full cohabiting unit, so povcalc "
-            f"cannot compute or export this spec; {' or '.join(remedies)}."
-        )
     # Preserve SPM_GEOADJ precision before rounding an uprated guideline.
     person_import_options = "case(upper) clear"
     if (
@@ -240,7 +232,7 @@ def generate_stata_do(
                 "linear_per_person equivalence scale "
                 "(native Stata uses the published SPM scale)"
             )
-        elif (
+        elif spec.threshold_multiplier != 0 and (
             spec.anchor_year not in (None, reference_year)
             or not spec.housing_tenure_split
             or spec.geographic_adjustment == "none"
@@ -452,7 +444,6 @@ def generate_stata_do(
                 spec.include_other_refundable_credits,
                 spec.include_state_income_tax,
                 spec.include_payroll_tax,
-                spec.deduct_medical_oop,
             ]
         ):
             lines.extend(
@@ -464,7 +455,6 @@ def generate_stata_do(
                     "gen double _u_oth_cred = (_u_fed_bc - _u_fed_ac) - _u_eitc - _u_actc",
                     f"bysort {unit_col}: egen double _u_sttax  = total(STATETAX_A)",
                     f"bysort {unit_col}: egen double _u_fica   = total(FICA)",
-                    f"bysort {unit_col}: egen double _u_moop   = total(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL)",
                 ]
             )
             for flag, expr in (
@@ -474,12 +464,20 @@ def generate_stata_do(
                 (spec.include_other_refundable_credits, "+ _u_oth_cred"),
                 (spec.include_state_income_tax, "- _u_sttax"),
                 (spec.include_payroll_tax, "- _u_fica"),
-                (spec.deduct_medical_oop, "- _u_moop"),
             ):
                 if flag:
                     lines.append(
                         f"replace alt_resources = alt_resources {expr}"
                     )
+        if spec.deduct_medical_oop:
+            lines.extend(
+                [
+                    "capture confirm variable PEMCPREM",
+                    "if _rc gen double PEMCPREM = 0",
+                    f"bysort {unit_col}: egen double _u_moop = total(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL)",
+                    "replace alt_resources = alt_resources - _u_moop",
+                ]
+            )
         if spec.transfer_source == "reported_dollars_only" and (
             spec.include_snap or spec.include_liheap
         ):
@@ -693,6 +691,8 @@ def build_web_unit_bundle(
         }
     else:
         ov = dict(overlays)
+    if "policyengine_transfer" in ov:
+        _validate_transfer_overlay(ov["policyengine_transfer"])
 
     def _agg_weights(frame: pd.DataFrame, key_col: str) -> pd.DataFrame:
         w = frame["weight"].to_numpy(dtype=np.float64)
@@ -870,7 +870,8 @@ def build_web_unit_bundle(
         cohab_cols["hh_ref"] = membership["hh_ref"].astype(int).tolist()
 
     # --- Related-family units (on POV_UNIV == 1, ~60k rows) ---
-    rel_df = df[df["POV_UNIV"] == 1]
+    rel_rows = df["POV_UNIV"].eq(1).to_numpy(dtype=bool, na_value=False)
+    rel_df = df[rel_rows]
     rel_w = _agg_weights(rel_df, "opm_unit_id")
     rel_u = (
         rel_df.drop_duplicates("opm_unit_id")
@@ -1116,6 +1117,7 @@ def build_web_unit_bundle(
         key_col: str,
         unit_index: pd.Index,
         target: Dict[str, object],
+        unit_overlays: Mapping[str, pd.DataFrame],
     ) -> None:
         uid = frame[key_col]
         first_mask = ~uid.duplicated(keep="first")
@@ -1127,9 +1129,9 @@ def build_web_unit_bundle(
 
         tax_short = ("fedtax_bc", "eitc", "actc", "oth_cred", "sttax", "fica")
         for ov_key, prefix in (("taxsim", "ts_"), ("policyengine_tax", "pe_")):
-            if ov_key in ov:
+            if ov_key in unit_overlays:
                 summed = _align_and_sum_overlay(
-                    frame, ov[ov_key], uid, TAX_OVERLAY_COLUMNS
+                    frame, unit_overlays[ov_key], uid, TAX_OVERLAY_COLUMNS
                 )
                 for col, short in zip(TAX_OVERLAY_COLUMNS, tax_short):
                     arr = summed.get(col)
@@ -1138,7 +1140,7 @@ def build_web_unit_bundle(
                             arr[take_pos].astype(int).tolist()
                         )
 
-        if "policyengine_transfer" in ov:
+        if "policyengine_transfer" in unit_overlays:
             tr_short = (
                 "ssi",
                 "tanf",
@@ -1151,7 +1153,7 @@ def build_web_unit_bundle(
             )
             summed = _align_and_sum_overlay(
                 frame,
-                ov["policyengine_transfer"],
+                unit_overlays["policyengine_transfer"],
                 uid,
                 TRANSFER_OVERLAY_COLUMNS,
             )
@@ -1160,9 +1162,22 @@ def build_web_unit_bundle(
                 if arr is not None:
                     target[f"pe_{short}"] = arr[take_pos].astype(int).tolist()
 
-    _pack_overlay_cols(df, "SPM_ID", cohab_w.index, cohab_cols)
-    _pack_overlay_cols(rel_df, "opm_unit_id", rel_w.index, rel_cols)
-    _pack_overlay_cols(rel_df, "split_unit_id", split_w.index, split_cols)
+    _pack_overlay_cols(df, "SPM_ID", cohab_w.index, cohab_cols, ov)
+    # Keyed overlays can join directly to either frame. Positional overlays
+    # need the same row filter as the official poverty universe.
+    rel_ov = {
+        key: (
+            overlay
+            if {"PH_SEQ", "P_SEQ"}.issubset(overlay.columns)
+            else overlay.iloc[rel_rows]
+        )
+        for key, overlay in ov.items()
+        if key in ("taxsim", "policyengine_tax", "policyengine_transfer")
+    }
+    _pack_overlay_cols(rel_df, "opm_unit_id", rel_w.index, rel_cols, rel_ov)
+    _pack_overlay_cols(
+        rel_df, "split_unit_id", split_w.index, split_cols, rel_ov
+    )
 
     avail_tax = ["census_tax_model"]
     if "taxsim" in ov:

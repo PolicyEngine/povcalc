@@ -32,6 +32,7 @@ from .household import (
 from .reference import (
     CE_OTHER_NEEDS_MULTIPLIER,
     CE_REFERENCE_SHARE,
+    REFERENCE_YEARS,
     alaska_hawaii_factors,
     inflation_factor,
     linear_per_person_scale,
@@ -39,6 +40,8 @@ from .reference import (
     load_fpl_guidelines,
     load_hipm_benchmarks,
     load_inflation_indices,
+    load_opm_threshold_matrices,
+    load_pe_parameters,
     load_spm_base_thresholds,
     lookup_ce_choice_ratios,
     lookup_fpl_guidelines,
@@ -456,6 +459,108 @@ def _align_and_sum_overlay(
     return out
 
 
+def _check_resource_options(spec: PovertyMeasure) -> None:
+    if (
+        spec.requires_cohabiting_unit_columns
+        and not spec.uses_spm_unit_columns
+    ):
+        if spec.deduct_work_and_childcare or spec.deduct_child_support_paid:
+            raise ValueError(
+                "Work/childcare expenses and child support paid are published only "
+                "at the full cohabiting-unit level in CPS ASEC; enable "
+                "pool_cohabiting_partners, pool_foster_children, and "
+                "pool_unrelated_children_under_15."
+            )
+        raise ValueError(
+            "Census ASEC valuation of reported in-kind receipt is published only "
+            "at the full cohabiting-unit level; enable all cohabiting pooling flags "
+            "or switch transfer_source='reported_dollars_only'."
+        )
+    if spec.transfer_source not in (
+        "reported_receipt",
+        "reported_dollars_only",
+        "policyengine",
+    ):
+        raise ValueError(
+            f"Unknown transfer_source {spec.transfer_source!r}; expected "
+            "'reported_receipt', 'reported_dollars_only', or 'policyengine'."
+        )
+    if spec.uses_any_tax and spec.tax_model not in (
+        "census_tax_model",
+        "taxsim",
+        "policyengine",
+    ):
+        raise ValueError(
+            f"Unknown tax_model {spec.tax_model!r}; expected "
+            "'census_tax_model', 'taxsim', or 'policyengine'."
+        )
+
+
+def _supported_years() -> tuple[int, ...]:
+    """Intersect the same threshold tables as the browser's supportedAnchorYears."""
+    tables = (
+        load_opm_threshold_matrices(),
+        load_fpl_guidelines(),
+        load_spm_base_thresholds(),
+    )
+    string_tables = (
+        load_ce_components()["years"],
+        load_hipm_benchmarks()["years"],
+        load_pe_parameters()["derived"]["ak_hi_ratio_4p"],
+    )
+    return tuple(
+        year
+        for year in REFERENCE_YEARS
+        if all(table.get(year) is not None for table in tables)
+        and all(table.get(str(year)) is not None for table in string_tables)
+    )
+
+
+def _check_threshold_options(
+    spec: PovertyMeasure, reference_year: int
+) -> tuple[float, float, Optional[Dict[object, float]]]:
+    """Validate threshold inputs and return the multiplier, inflation factor and CE ratios."""
+    multiplier = _validate_threshold_multiplier(spec.threshold_multiplier)
+    if spec.threshold_structure not in (
+        "orshansky_food_multiplier",
+        "administrative_guideline",
+        "component_basket",
+    ):
+        raise ValueError(
+            f"Unknown threshold_structure {spec.threshold_structure!r}."
+        )
+    if spec.geographic_adjustment not in (
+        "none",
+        "acs_rent_index",
+        "alaska_hawaii",
+    ):
+        raise ValueError(
+            f"Unknown geographic_adjustment {spec.geographic_adjustment!r}."
+        )
+
+    years = _supported_years()
+    anchor = spec.anchor_year
+    base_year = reference_year if anchor is None else anchor
+    for kind, year in (("reference", reference_year), ("anchor", base_year)):
+        if year not in years:
+            raise ValueError(
+                f"Unsupported {kind} year {year}. "
+                f"povcalc covers {', '.join(map(str, years)) or 'no years'}."
+            )
+    factor = (
+        1.0
+        if anchor is None
+        else inflation_factor(spec.inflation_index, anchor, reference_year)
+    )
+    return multiplier, factor, ce_choice_ratios(base_year, spec)
+
+
+def check_spec(spec: PovertyMeasure, reference_year: int) -> None:
+    """Refuse unsupported specs before evaluating data or generating code."""
+    _check_resource_options(spec)
+    _check_threshold_options(spec, reference_year)
+
+
 def _resolve_tax_vectors(
     df: pd.DataFrame,
     spec: PovertyMeasure,
@@ -467,12 +572,6 @@ def _resolve_tax_vectors(
         return {}
     if spec.tax_model == "census_tax_model":
         return {k: ctx[k] for k in TAX_OVERLAY_COLUMNS}
-    if spec.tax_model not in ("taxsim", "policyengine"):
-        raise ValueError(
-            f"Unknown tax_model {spec.tax_model!r}; expected "
-            "'census_tax_model', 'taxsim', or 'policyengine'."
-        )
-
     ov_df = None
     if overlays is not None:
         ov_df = overlays.get("tax")
@@ -498,6 +597,18 @@ def _resolve_tax_vectors(
     )
     zeros = np.zeros(len(df), dtype=np.float64)
     return {k: aligned.get(k, zeros) for k in TAX_OVERLAY_COLUMNS}
+
+
+def _validate_transfer_overlay(overlay: pd.DataFrame) -> None:
+    unsupported = [
+        col for col in UNSUPPORTED_TRANSFER_OVERLAY_COLUMNS if col in overlay
+    ]
+    if unsupported:
+        raise ValueError(
+            "PolicyEngine transfer overlay has unsupported columns "
+            + ", ".join(unsupported)
+            + ". Remove them to use the reported amounts."
+        )
 
 
 def _resolve_transfer_vectors(
@@ -527,12 +638,6 @@ def _resolve_transfer_vectors(
 
     if spec.transfer_source == "reported_receipt":
         # Standard CPS ASEC reported receipt + Census dollar valuation of yes/no in-kind
-        if spec.uses_any_inkind_transfer and not spec.uses_spm_unit_columns:
-            raise ValueError(
-                "Census ASEC valuation of reported in-kind receipt is published only "
-                "at the full cohabiting-unit level; enable all cohabiting pooling flags "
-                "or switch transfer_source='reported_dollars_only'."
-            )
         inkind = {
             "snap": df["SPM_SNAPSUB"].to_numpy(dtype=np.float64),
             "housing": df["SPM_CAPHOUSESUB"].to_numpy(dtype=np.float64),
@@ -542,12 +647,6 @@ def _resolve_transfer_vectors(
             "broadband": df["SPM_BBSUBVAL"].to_numpy(dtype=np.float64),
         }
         return reported_cash, inkind
-
-    if spec.transfer_source != "policyengine":
-        raise ValueError(
-            f"Unknown transfer_source {spec.transfer_source!r}; expected "
-            "'reported_receipt', 'reported_dollars_only', or 'policyengine'."
-        )
 
     ov_df = None
     if overlays is not None:
@@ -568,15 +667,7 @@ def _resolve_transfer_vectors(
             f"with columns {TRANSFER_OVERLAY_COLUMNS}, or use "
             "transfer_source='reported_receipt' / 'reported_dollars_only'."
         )
-    unsupported = [
-        col for col in UNSUPPORTED_TRANSFER_OVERLAY_COLUMNS if col in ov_df
-    ]
-    if unsupported:
-        raise ValueError(
-            "PolicyEngine transfer overlay has unsupported columns "
-            + ", ".join(unsupported)
-            + ". Remove them to use the reported amounts."
-        )
+    _validate_transfer_overlay(ov_df)
     aligned = _align_and_sum_overlay(
         df, ov_df, ctx["unit_id"], TRANSFER_OVERLAY_COLUMNS
     )
@@ -604,18 +695,9 @@ def compute_resources(
     overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> np.ndarray:
     """Compute unit-level resources for every person under ``spec``."""
+    _check_resource_options(spec)
     df = _frame_for_spec(df, spec)
     ctx = _context_for_spec(df, spec, ctx)
-
-    if (
-        spec.deduct_work_and_childcare or spec.deduct_child_support_paid
-    ) and not spec.uses_spm_unit_columns:
-        raise ValueError(
-            "Work/childcare expenses and child support paid are published only "
-            "at the full cohabiting-unit level in CPS ASEC; enable "
-            "pool_cohabiting_partners, pool_foster_children, and "
-            "pool_unrelated_children_under_15."
-        )
 
     cash_vecs, inkind_vecs = _resolve_transfer_vectors(df, spec, ctx, overlays)
     tax_vecs = _resolve_tax_vectors(df, spec, ctx, overlays)
@@ -697,12 +779,8 @@ def _apply_geo_factor(
         return np.ones(len(df), dtype=np.float64)
     if geographic_adjustment == "acs_rent_index":
         return df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
-    if geographic_adjustment == "alaska_hawaii":
-        fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
-        return alaska_hawaii_factors(fips, base_year)
-    raise ValueError(
-        f"Unknown geographic_adjustment {geographic_adjustment!r}."
-    )
+    fips = df["GESTFIPS"].to_numpy(dtype=np.int64)
+    return alaska_hawaii_factors(fips, base_year)
 
 
 def _equivalence_scale_for_unit(
@@ -880,17 +958,12 @@ def compute_thresholds(
     ctx: Optional[Dict[str, object]] = None,
 ) -> Tuple[np.ndarray, Dict[str, object]]:
     """Compute modular unit-level thresholds and provenance metadata."""
-    multiplier = _validate_threshold_multiplier(spec.threshold_multiplier)
+    ref_year = df["reference_year"].iat[0]
+    multiplier, factor, ce_ratios = _check_threshold_options(spec, ref_year)
     df = _frame_for_spec(df, spec)
     ctx = _context_for_spec(df, spec, ctx)
-    ref_year = int(df["reference_year"].iloc[0])
     meta: Dict[str, object] = {}
     anc_yr = spec.anchor_year
-    factor = (
-        1.0
-        if anc_yr is None
-        else inflation_factor(spec.inflation_index, anc_yr, ref_year)
-    )
     if anc_yr is not None:
         meta["anchor_year"] = anc_yr
         meta["inflation_index"] = spec.inflation_index
@@ -935,9 +1008,8 @@ def compute_thresholds(
         if anc_yr is not None and anc_yr != ref_year:
             base = _round_half_up(base * factor)
 
-    elif spec.threshold_structure == "component_basket":
+    else:  # component_basket
         comp = _component_basket_2a2c(base_yr, spec)
-        ce_ratios = ce_choice_ratios(base_yr, spec)
         if ce_ratios is not None:
             meta["ce_choices"] = spec.ce_choice_key
             meta["ce_choice_ratios"] = {
@@ -1034,10 +1106,6 @@ def compute_thresholds(
                     df, spec.geographic_adjustment, base_yr
                 )
                 base = np.round(ref_base * eq * geo)
-    else:
-        raise ValueError(
-            f"Unknown threshold_structure {spec.threshold_structure!r}."
-        )
 
     # --- Optional orthogonal Health Insurance Need (HIPM) ---
     if spec.include_health_insurance_need:
@@ -1120,7 +1188,7 @@ def evaluate_measure(
     overlays: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> Dict[str, object]:
     """Evaluate any :class:`PovertyMeasure` on assembled ASEC microdata."""
-    _validate_threshold_multiplier(spec.threshold_multiplier)
+    check_spec(spec, df["reference_year"].iat[0])
     df = _frame_for_spec(df, spec)
     mask = (
         (df["POV_UNIV"] == 1).to_numpy()
