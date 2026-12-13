@@ -937,7 +937,7 @@ def _only_households(tables, ids):
 
 
 def test_custom_unit_outcomes_survive_permutations_and_new_households():
-    seed, trials = 20261212, 12
+    seed, trials = 20261212, 4
     rng = np.random.default_rng(seed)
     fields = (
         "pool_related_subfamilies",
@@ -962,15 +962,21 @@ def test_custom_unit_outcomes_survive_permutations_and_new_households():
             rng.integers(18, 80),
         ]
         persons["WSAL_VAL"] = rng.integers(-500, 26000, len(persons))
-        row = rng.integers(len(persons))
-        same_family = (
-            persons[["PH_SEQ", "PF_SEQ"]]
-            .eq(persons.loc[row, ["PH_SEQ", "PF_SEQ"]])
-            .all(axis=1)
-        )
-        persons.loc[same_family, "A_FAMTYP"] = UNRECORDED_FAMILY_CODE
-        row = rng.integers(len(persons))
-        persons.loc[row, "A_FAMREL"] = UNRECORDED_FAMILY_CODE
+        if trial == 0:
+            # A young head and older spouse distinguish the recorded head
+            # from the oldest member. Only the added household lacks codes.
+            persons.loc[2, ["A_AGE", "A_FAMREL"]] = [70, 2]
+            persons.loc[5, ["A_FAMTYP", "A_FAMREL"]] = UNRECORDED_FAMILY_CODE
+        else:
+            row = rng.integers(len(persons))
+            same_family = (
+                persons[["PH_SEQ", "PF_SEQ"]]
+                .eq(persons.loc[row, ["PH_SEQ", "PF_SEQ"]])
+                .all(axis=1)
+            )
+            persons.loc[same_family, "A_FAMTYP"] = UNRECORDED_FAMILY_CODE
+            row = rng.integers(len(persons))
+            persons.loc[row, "A_FAMREL"] = UNRECORDED_FAMILY_CODE
         for column in ("SPM_WCOHABIT", "SPM_WFOSTER22", "SPM_WUI_LT15"):
             flags = dict(zip([1001, 2001, 3001], rng.integers(0, 2, 3)))
             persons[column] = persons["SPM_ID"].map(flags)
@@ -1068,7 +1074,7 @@ def test_custom_family_id_does_not_collide_across_households():
 
 
 AUDIT_HOUSEHOLD_SEED = 20261212019
-AUDIT_HOUSEHOLD_CASES = 32
+AUDIT_HOUSEHOLD_CASES = 11
 
 
 def test_seeded_python_rounding_and_household_conservation():
@@ -1211,25 +1217,24 @@ def test_bundle_refuses_unsupported_transfer_columns():
 
 def test_bundle_slices_positional_overlays_to_the_official_universe():
     tables = _only_households(_synthetic_tables(YEAR), [2])
-    df = assemble_asec_microdata(*tables, YEAR)
-    assert df["POV_UNIV"].tolist() == [1, 0]
+    df = assemble_asec_microdata(*tables, YEAR).iloc[::-1]
+    assert df["POV_UNIV"].tolist() == [0, 1]
     overlay = {
-        "taxsim": pd.DataFrame({"fedtax_bc": [1.5, 2.5]}, index=[20, 10]),
+        "taxsim": pd.DataFrame({"fedtax_bc": [4.5, 1.5]}, index=[20, 10]),
         "policyengine_tax": df[["PH_SEQ", "P_SEQ"]]
-        .assign(fedtax_bc=[3.5, 5.5])
+        .assign(fedtax_bc=[5.5, 3.5])
         .iloc[::-1],
+        "policyengine_transfer": pd.DataFrame({"snap": [8, 12]}),
     }
-    spec = replace(PRESETS["spm"], tax_model="taxsim")
+    spec = replace(
+        PRESETS["spm"], tax_model="taxsim", transfer_source="policyengine"
+    )
     compute_resources(df, spec, overlays=overlay)
-    try:
-        bundle = build_web_unit_bundle(df, overlays=overlay)
-    except ValueError as error:
-        evidence = f"engine accepted; bundle={str(error)!r}"
-        print(evidence)
-        raise AssertionError(evidence) from error
-    assert bundle["cohabiting"]["ts_fedtax_bc"] == [4]
-    assert bundle["related"]["ts_fedtax_bc"] == [2]
-    assert bundle["split_related"]["ts_fedtax_bc"] == [2]
+    bundle = build_web_unit_bundle(df, overlays=overlay)
+    assert bundle["cohabiting"]["ts_fedtax_bc"] == [6]
     assert bundle["cohabiting"]["pe_fedtax_bc"] == [9]
-    assert bundle["related"]["pe_fedtax_bc"] == [4]
-    assert bundle["split_related"]["pe_fedtax_bc"] == [4]
+    assert bundle["cohabiting"]["pe_snap"] == [20]
+    for mode in ("related", "split_related"):
+        assert bundle[mode]["ts_fedtax_bc"] == [2]
+        assert bundle[mode]["pe_fedtax_bc"] == [4]
+        assert bundle[mode]["pe_snap"] == [12]

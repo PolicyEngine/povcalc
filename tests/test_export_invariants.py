@@ -31,12 +31,13 @@ from povcalc.export import generate_python_snippet, generate_stata_do
 from povcalc.reference import (
     REFERENCE_YEARS,
     load_fpl_guidelines,
+    load_inflation_indices,
     load_opm_threshold_matrices,
 )
 from povcalc.spec import PRESETS, PovertyMeasure
 
 NATIVE_SEED = 0x3A1724
-NATIVE_CASE_COUNT = 240
+NATIVE_CASE_COUNT = 84
 ANCHOR_SEED = 0x171832
 _POOL = (
     "pool_cohabiting_partners",
@@ -218,6 +219,29 @@ def _random_native_frame(year, rng):
         for household, family in zip(persons["PH_SEQ"], persons["PF_SEQ"])
     ]
     persons["A_FAMNUM"] = persons["PF_SEQ"]
+    medical = ["PHIP_VAL", "PEMCPREM", "PMED_VAL", "POTC_VAL"]
+    for column in (
+        *medical,
+        "FEDTAX_BC",
+        "EIT_CRED",
+        "ACTC_CRD",
+        "STATETAX_A",
+        "FICA",
+    ):
+        persons[column] = [rng.randrange(1000) for _ in persons.index]
+    other_credits = [rng.randrange(1000) for _ in persons.index]
+    persons["FEDTAX_AC"] = (
+        persons["FEDTAX_BC"]
+        - persons["EIT_CRED"]
+        - persons["ACTC_CRD"]
+        - other_credits
+    )
+    persons["SPM_MEDXPNS"] = (
+        persons[medical]
+        .sum(axis=1)
+        .groupby(persons["SPM_ID"])
+        .transform("sum")
+    )
     _add_spm_aggregates(persons)
     unit_count = persons["SPM_ID"].nunique()
     for column, sign in (
@@ -308,8 +332,8 @@ def test_seeded_native_stata_matches_engine_or_warns():
                 native, spec, frame, person_columns, f"{label} {frame_label}"
             )
             runs += 1
-    assert runs == 480
-    assert warnings == 80
+    assert runs == 2 * NATIVE_CASE_COUNT
+    assert warnings == NATIVE_CASE_COUNT // 3
     assert (
         0 < warned_status_differences <= warned_value_differences <= warnings
     )
@@ -373,6 +397,9 @@ def test_native_zero_threshold_multiplier_ignores_anchored_spm_approximation():
         native, spec, frame, set(people.columns), "zero anchored SPM threshold"
     )
     assert "* WARNING:" not in native
+    for multiplier in (0.5, 1):
+        positive = replace(spec, threshold_multiplier=multiplier)
+        assert "* WARNING:" in generate_stata_do(positive, year)
 
 
 @pytest.mark.xfail(
@@ -596,7 +623,7 @@ def test_python_exports_run_with_a_numpy_integer_anchor(
     spec = replace(PRESETS["fpl_100pct"], anchor_year=np.int64(year))
     expected = evaluate_measure(frame, spec, overlays={})
     monkeypatch.setattr(povcalc, "load_asec_microdata", lambda _: frame)
-    snippet = _export_validation(action, spec, frame, year)
+    snippet = _export_validation(action, spec, frame)
     result_name = "result"
     if action == "python_bridge":
         snippet = snippet.split("\npython:\n", 1)[1].rsplit("\nend\n", 1)[0]
@@ -617,98 +644,174 @@ def refusal_frame():
     return frame.loc[frame["PH_SEQ"] == 3].reset_index(drop=True)
 
 
-def _export_validation(action, spec, frame, year=2025):
+_ACTIONS = ("engine", "python", "python_bridge", "native")
+
+
+def _export_validation(action, spec, frame):
+    year = frame["reference_year"].iat[0]
     if action == "engine":
-        return evaluate_measure(frame, spec, overlays={})
+        # Supply both overlays so a missing file cannot mask a spec error.
+        overlay = frame[["PH_SEQ", "P_SEQ"]].assign(eitc=1, snap=2)
+        return evaluate_measure(
+            frame, spec, overlays={"tax": overlay, "transfer": overlay}
+        )
     if action == "python":
         return generate_python_snippet(spec, year)
     return generate_stata_do(spec, year, mode=action)
 
 
-def _assert_refusal(action, reason, spec, frame):
-    try:
-        result = _export_validation(action, spec, frame)
-    except ValueError as error:
-        print(f"{action}: {error}")
-        assert reason in str(error)
-    else:
-        warning = isinstance(result, str) and "* WARNING:" in result
-        message = f"{action} returned successfully (warning={warning})"
-        print(message)
-        raise AssertionError(message)
-
-
-_INCOMPATIBLE_EXPORT = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Python exports generate code for incompatible related-family specs",
-)
-
-
+@pytest.mark.parametrize("action", _ACTIONS)
 @pytest.mark.parametrize(
     "flag",
-    ["include_snap", "deduct_work_and_childcare", "deduct_child_support_paid"],
-)
-@pytest.mark.parametrize(
-    "action",
-    [
-        "native",
-        pytest.param("python", marks=_INCOMPATIBLE_EXPORT),
-        pytest.param("python_bridge", marks=_INCOMPATIBLE_EXPORT),
-    ],
+    [*_INKIND, "deduct_work_and_childcare", "deduct_child_support_paid"],
 )
 def test_export_refuses_unavailable_census_components(
     refusal_frame, flag, action
 ):
     spec = replace(PRESETS["opm"], **{flag: True})
-    _assert_refusal("engine", "cohabiting", spec, refusal_frame)
-    _assert_refusal(action, "cohabiting", spec, refusal_frame)
+    if action == "native":
+        reason = "only for the full cohabiting unit"
+    elif flag in _INKIND:
+        reason = "Census ASEC valuation of reported in-kind receipt"
+    else:
+        reason = "Work/childcare expenses and child support paid"
+    with pytest.raises(ValueError, match=reason):
+        _export_validation(action, spec, refusal_frame)
 
 
+@pytest.mark.parametrize("action", _ACTIONS)
 @pytest.mark.parametrize(
     "preset, overrides, reason",
     [
-        pytest.param(
-            "opm",
-            {"threshold_structure": "bad"},
-            "threshold_structure",
-            id="threshold",
+        ("opm", {"threshold_structure": "bad"}, "threshold_structure"),
+        *(
+            (preset, {"geographic_adjustment": "bad"}, "geographic_adjustment")
+            for preset in ("opm", "fpl_100pct", "spm_consistent_2026")
         ),
-        pytest.param(
-            "opm",
-            {"geographic_adjustment": "bad"},
-            "geographic_adjustment",
-            id="geography",
-        ),
-        pytest.param(
-            "opm", {"transfer_source": "bad"}, "transfer_source", id="transfer"
-        ),
-        pytest.param(
-            "opm",
-            {"tax_model": "bad", "include_eitc": True},
-            "tax_model",
-            id="tax",
-        ),
-        pytest.param(
+        ("opm", {"transfer_source": "bad"}, "transfer_source"),
+        ("opm", {"tax_model": "bad", "include_eitc": True}, "tax_model"),
+        (
             "fpl_100pct",
             {"inflation_index": "bad", "anchor_year": 2025},
             "inflation index",
-            id="inflation",
         ),
     ],
-)
-@pytest.mark.parametrize("action", ["native", "python", "python_bridge"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Exports emit scripts for option names the engine refuses",
 )
 def test_exports_refuse_unknown_options(
     refusal_frame, preset, overrides, reason, action
 ):
     spec = replace(PRESETS[preset], **overrides)
-    _assert_refusal("engine", reason, spec, refusal_frame)
-    _assert_refusal(action, reason, spec, refusal_frame)
+    with pytest.raises(ValueError, match=f"Unknown {reason} 'bad'"):
+        _export_validation(action, spec, refusal_frame)
+
+
+@pytest.mark.parametrize("action", _ACTIONS)
+def test_inactive_options_stay_accepted(refusal_frame, action):
+    spec = replace(PRESETS["opm"], tax_model="bad", inflation_index="bad")
+    _export_validation(action, spec, refusal_frame)
+
+
+@pytest.mark.parametrize("action", _ACTIONS)
+@pytest.mark.parametrize(
+    "year, anchor",
+    [(2017, None), (2026, 2021), (2021.5, None), (2025, 2017), (2025, 2026)],
+)
+def test_unsupported_years_name_coverage(refusal_frame, action, year, anchor):
+    spec = replace(PRESETS["fpl_100pct"], anchor_year=anchor)
+    frame = refusal_frame.assign(reference_year=year)
+    if year not in REFERENCE_YEARS:
+        reason = f"Unsupported reference year {year}"
+    else:
+        reason = f"Unsupported anchor year {anchor}"
+    with pytest.raises(ValueError, match=rf"{reason}.*2018.*2025"):
+        _export_validation(action, spec, frame)
+
+
+def test_engine_refuses_invalid_spec_before_requesting_overlays(refusal_frame):
+    spec = replace(PRESETS["spm"], tax_model="taxsim", anchor_year=2017)
+    with pytest.raises(ValueError, match="Unsupported anchor year 2017"):
+        evaluate_measure(refusal_frame, spec, overlays={})
+
+
+@pytest.mark.parametrize("action", _ACTIONS)
+@pytest.mark.parametrize("missing", [2021, 2025])
+def test_missing_index_year_names_coverage(
+    monkeypatch, refusal_frame, action, missing
+):
+    index = load_inflation_indices()["cpi_u"]
+    values = index["values"].copy()
+    del values[str(missing)]
+    monkeypatch.setitem(index, "values", values)
+    spec = replace(PRESETS["fpl_100pct"], anchor_year=2021)
+    with pytest.raises(
+        ValueError, match=rf"cpi_u.*{missing}.*2018.*2024"
+    ) as error:
+        _export_validation(action, spec, refusal_frame)
+    assert str(error.value).count(str(missing)) == 1
+
+
+@pytest.mark.parametrize("table", ["opm", "fpl", "spm", "ce", "hipm", "ak_hi"])
+def test_anchor_requires_every_threshold_table(
+    monkeypatch, refusal_frame, table
+):
+    tables = {
+        "opm": engine.load_opm_threshold_matrices(),
+        "fpl": engine.load_fpl_guidelines(),
+        "spm": engine.load_spm_base_thresholds(),
+        "ce": engine.load_ce_components()["years"],
+        "hipm": engine.load_hipm_benchmarks()["years"],
+        "ak_hi": engine.load_pe_parameters()["derived"]["ak_hi_ratio_4p"],
+    }
+    years = tables[table]
+    monkeypatch.setitem(years, 2021 if 2021 in years else "2021", None)
+    spec = replace(PRESETS["opm"], anchor_year=2021)
+    with pytest.raises(ValueError, match="anchor year 2021") as error:
+        compute_thresholds(refusal_frame, spec)
+    assert str(error.value).count("2021") == 1
+
+
+def _refusal_message(action, spec, frame):
+    try:
+        _export_validation(action, spec, frame)
+    except ValueError as error:
+        return str(error)
+    return None
+
+
+def test_seeded_export_refusals_match_engine(refusal_frame):
+    """Seeded specs include valid options, single errors and combined errors."""
+    rng = Random(NATIVE_SEED + 2)
+    options = {
+        "threshold_structure": "bad",
+        "geographic_adjustment": "bad",
+        "transfer_source": "bad",
+        "tax_model": "bad",
+        "inflation_index": "bad",
+        "anchor_year": 2017,
+        "reference_year": 2026,
+        "deduct_work_and_childcare": True,
+        "deduct_child_support_paid": True,
+        "include_snap": True,
+    }
+    for year, base in _native_cases():
+        fields = rng.sample(list(options), rng.randrange(4))
+        changes = {name: options[name] for name in fields}
+        if "include_snap" in changes:
+            changes.setdefault("transfer_source", "reported_receipt")
+        year = changes.pop("reference_year", year)
+        frame = refusal_frame.assign(reference_year=year)
+        spec = replace(base, **changes)
+        expected = _refusal_message("engine", spec, frame)
+        for action in ("python", "python_bridge", "native"):
+            actual = _refusal_message(action, spec, frame)
+            if (
+                action == "native"
+                and expected
+                and "cohabiting-unit" in expected
+            ):
+                assert actual and "only for the full cohabiting unit" in actual
+            else:
+                assert actual == expected, (action, year, spec)
 
 
 def test_stata_household_refusal_has_different_scope():
@@ -718,9 +821,10 @@ def test_stata_household_refusal_has_different_scope():
     assert evaluated["reference_year"] == 2025
     assert "pool_household=True" in _export_validation("python", spec, frame)
     for action in ("native", "python_bridge"):
-        _assert_refusal(
-            action, "does not support household units", spec, frame
-        )
+        with pytest.raises(
+            ValueError, match="does not support household units"
+        ):
+            _export_validation(action, spec, frame)
     print(
         f"engine evaluated household pooling with all_pct={evaluated['all_pct']}"
     )

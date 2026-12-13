@@ -50,9 +50,13 @@ def inflation_factor(index_name: str, from_year: int, to_year: int) -> float:
         )
     vals = indices[index_name]["values"]
     for yr in (from_year, to_year):
-        if str(yr) not in vals:
+        if vals.get(str(yr)) is None:
+            covered = [
+                str(y) for y in REFERENCE_YEARS if vals.get(str(y)) is not None
+            ]
             raise ValueError(
-                f"Index {index_name!r} has no annual value for {yr}."
+                f"Index {index_name!r} has no annual value for {yr}. "
+                f"povcalc covers {', '.join(covered) or 'no years'} with this index."
             )
     return float(vals[str(to_year)]) / float(vals[str(from_year)])
 

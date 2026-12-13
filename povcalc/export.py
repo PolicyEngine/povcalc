@@ -18,7 +18,7 @@ from .engine import (
     _align_and_sum_overlay,
     _custom_unit_head_inputs,
     _validate_transfer_overlay,
-    ce_choice_ratios,
+    check_spec,
     load_cached_overlays,
 )
 from .household import HOUSEHOLD_MEMBERSHIP_COLUMNS, household_membership
@@ -38,7 +38,7 @@ from .reference import (
     load_spm_base_thresholds,
     lookup_opm_thresholds,
 )
-from .spec import PovertyMeasure, _validate_threshold_multiplier
+from .spec import PovertyMeasure
 
 
 def build_web_reference() -> dict:
@@ -65,19 +65,6 @@ def build_web_reference() -> dict:
     }
 
 
-def _check_ce_choices(spec: PovertyMeasure, reference_year: int) -> None:
-    """Raise ``ValueError`` when the engines refuse ``spec``'s CE choices.
-
-    The ratios scale the thresholds' base year: the anchor year, or the
-    reference year unanchored, as in ``compute_thresholds``. Code exported
-    for a year or cell without them would raise when run.
-    """
-    base_year = (
-        reference_year if spec.anchor_year is None else spec.anchor_year
-    )
-    ce_choice_ratios(base_year, spec)
-
-
 def _spec_literal(spec: PovertyMeasure) -> str:
     """``repr(spec)`` without CE choice fields left at BLS's choices.
 
@@ -100,10 +87,9 @@ def _spec_literal(spec: PovertyMeasure) -> str:
 def generate_python_snippet(spec: PovertyMeasure, reference_year: int) -> str:
     """Return a reproducible Python snippet for ``spec``.
 
-    Raises ``ValueError`` for CE choices or multipliers the engines refuse.
+    Raises ``ValueError`` for specs the engine refuses.
     """
-    _check_ce_choices(spec, reference_year)
-    _validate_threshold_multiplier(spec.threshold_multiplier)
+    check_spec(spec, reference_year)
     return (
         f"from povcalc import PovertyMeasure, evaluate_measure, "
         f"load_asec_microdata, verify_microdata_identities\n\n"
@@ -135,13 +121,30 @@ def generate_stata_do(
     """Emit a self-contained Stata ``.do`` file (``native`` or ``python_bridge``)."""
     if spec.is_household_unit:
         raise ValueError("Stata export does not support household units.")
-    if reference_year not in ASEC_RELEASES:
-        raise ValueError(f"Unsupported reference year {reference_year}.")
-    _check_ce_choices(spec, reference_year)
-    _validate_threshold_multiplier(spec.threshold_multiplier)
-    sy = int(ASEC_RELEASES[reference_year]["survey_year"])
-    yy = f"{sy % 100:02d}"
+    if mode not in ("native", "python_bridge"):
+        raise ValueError(
+            f"mode must be 'native' or 'python_bridge', got {mode!r}"
+        )
 
+    use_cohab = spec.is_full_cohabiting_unit
+    if (
+        mode == "native"
+        and not use_cohab
+        and spec.requires_cohabiting_unit_columns
+    ):
+        # The engine refuses these specs: Census publishes in-kind values and
+        # work, childcare and child support expenses only per SPM unit.
+        remedies = ["pool related subfamilies and all three cohabiting groups"]
+        if not (
+            spec.deduct_work_and_childcare or spec.deduct_child_support_paid
+        ):
+            remedies.append("use transfer_source='reported_dollars_only'")
+        raise ValueError(
+            "Census in-kind values and work, childcare and child support "
+            "expenses exist only for the full cohabiting unit, so povcalc "
+            f"cannot compute or export this spec; {' or '.join(remedies)}."
+        )
+    check_spec(spec, reference_year)
     if mode == "python_bridge":
         return (
             f"* Reproducible Stata 16+ bridge for {spec.label} (RY{reference_year})\n"
@@ -161,26 +164,9 @@ def generate_stata_do(
             f"end\n"
         )
 
-    if mode != "native":
-        raise ValueError(
-            f"mode must be 'native' or 'python_bridge', got {mode!r}"
-        )
-
+    sy = int(ASEC_RELEASES[reference_year]["survey_year"])
+    yy = f"{sy % 100:02d}"
     inc_expr = " + ".join(PERSON_INCOME_COLUMNS)
-    use_cohab = spec.is_full_cohabiting_unit
-    if not use_cohab and spec.requires_cohabiting_unit_columns:
-        # The engine refuses these specs: Census publishes in-kind values and
-        # work, childcare and child support expenses only per SPM unit.
-        remedies = ["pool related subfamilies and all three cohabiting groups"]
-        if not (
-            spec.deduct_work_and_childcare or spec.deduct_child_support_paid
-        ):
-            remedies.append("use transfer_source='reported_dollars_only'")
-        raise ValueError(
-            "Census in-kind values and work, childcare and child support "
-            "expenses exist only for the full cohabiting unit, so povcalc "
-            f"cannot compute or export this spec; {' or '.join(remedies)}."
-        )
     # Preserve SPM_GEOADJ precision before rounding an uprated guideline.
     person_import_options = "case(upper) clear"
     if (
