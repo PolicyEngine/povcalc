@@ -1,0 +1,170 @@
+{
+ "description": "Statistical method choices for povcalc UK, each with its source. status 'sourced' values are read from a cited document; 'povcalc_choice' values are povcalc's own conventions, labelled as such; 'pending_verification' values are design choices whose published counterpart has not yet been checked against a pinned source.",
+ "methods": {
+  "headline_median_share": {
+   "value": 0.6,
+   "source": "Child Poverty Act 2010 s3(2) (relative low income: below 60% of median) and HBAI FYE 2025 table 3.5db (threshold 0.6)",
+   "source_title": "Child Poverty Act 2010 s3(2) (relative low income: below 60% of median) and HBAI FYE 2025 table 3.5db (threshold 0.6)",
+   "source_url": "https://www.legislation.gov.uk/ukpga/2010/9/enacted/section/3",
+   "status": "sourced",
+   "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2010_9_enacted.xml",
+   "cross_check": "statutory_targets.json cpa2010.relative.line_median_share"
+  },
+  "deep_median_share_50": {
+   "value": 0.5,
+   "source": "HBAI FYE 2025 data tables, population detailed breakdown, table 3.5db (income thresholds below 0.5, 0.6 and 0.7 of median)",
+   "source_title": "HBAI FYE 2025 data tables, population detailed breakdown, table 3.5db (income thresholds below 0.5, 0.6 and 0.7 of median)",
+   "source_url": "https://assets.publishing.service.gov.uk/media/69c2902a7e02b81c0d1c7762/hbai-data_tables-2025.zip",
+   "status": "sourced",
+   "pinned_file": "data/uk_benchmark_sources/hbai_fye2025/population-hbai-detailed-breakdown-2024-25-tables.ods",
+   "sheet": "3_5db"
+  },
+  "deep_median_share_40": {
+   "value": 0.4,
+   "source": "povcalc preset choice (UK design section 2.3: 40% line reported with a data-quality caveat; HBAI does not publish a 40% line)",
+   "source_title": "povcalc preset choice (UK design section 2.3: 40% line reported with a data-quality caveat; HBAI does not publish a 40% line)",
+   "source_url": "https://github.com/PolicyEngine/povcalc",
+   "status": "povcalc_choice"
+  },
+  "broad_median_share_70": {
+   "value": 0.7,
+   "source": "HBAI FYE 2025 data tables, population detailed breakdown, table 3.5db (income thresholds below 0.5, 0.6 and 0.7 of median); Child Poverty Act 2010 s4(2) (combined measure below 70% of median)",
+   "source_title": "HBAI FYE 2025 data tables, population detailed breakdown, table 3.5db (income thresholds below 0.5, 0.6 and 0.7 of median); Child Poverty Act 2010 s4(2) (combined measure below 70% of median)",
+   "source_url": "https://assets.publishing.service.gov.uk/media/69c2902a7e02b81c0d1c7762/hbai-data_tables-2025.zip",
+   "status": "sourced",
+   "pinned_file": "data/uk_benchmark_sources/hbai_fye2025/population-hbai-detailed-breakdown-2024-25-tables.ods",
+   "sheet": "3_5db"
+  },
+  "smc_median_share": {
+   "value": 0.54,
+   "source": "Social Metrics Commission, Measuring Poverty 2024 (November 2024), figure 3 (report page 17) and figure 4 (page 19): poverty threshold = 54% of three-year average of median equivalised total resources available",
+   "source_title": "Social Metrics Commission, Measuring Poverty 2024 (November 2024), figure 3 (report page 17) and figure 4 (page 19): poverty threshold = 54% of three-year average of median equivalised total resources available",
+   "source_url": "https://socialmetricscommission.org.uk/wp-content/uploads/2024/11/SMC-2024-Report-Web-Hi-Res.pdf",
+   "status": "sourced",
+   "source_sha256": "8bedff64b6df7d1cb9d623a83334e76ebcb21b7b56ad85d5e52fe985a9248965",
+   "retrieved_on": "2026-12-13",
+   "pinned_file": null,
+   "note": "Third-party report; hash recorded, file not committed."
+  },
+  "smc_smoothing_years": {
+   "value": 3,
+   "source": "Social Metrics Commission, Measuring Poverty 2024, figures 3 and 4 (three-year smoothed median of total resources available)",
+   "source_title": "Social Metrics Commission, Measuring Poverty 2024, figures 3 and 4 (three-year smoothed median of total resources available)",
+   "source_url": "https://socialmetricscommission.org.uk/wp-content/uploads/2024/11/SMC-2024-Report-Web-Hi-Res.pdf",
+   "status": "sourced",
+   "source_sha256": "8bedff64b6df7d1cb9d623a83334e76ebcb21b7b56ad85d5e52fe985a9248965",
+   "retrieved_on": "2026-12-13"
+  },
+  "mis_below_75_budget_share": {
+   "value": 0.75,
+   "source": "povcalc preset mis_below_75 (UK design Appendix A): 75% of the Minimum Income Standard. CRSP's 'Households below a Minimum Income Standard' convention for this share has not yet been checked against a pinned copy of that report",
+   "source_title": "povcalc preset mis_below_75 (UK design Appendix A): 75% of the Minimum Income Standard. CRSP's 'Households below a Minimum Income Standard' convention for this share has not yet been checked against a pinned copy of that report",
+   "source_url": "https://www.lboro.ac.uk/research/crsp/minimum-income-standard/",
+   "status": "pending_verification"
+  },
+  "energy_burden_share": {
+   "value": 0.1,
+   "source": "DESNZ, Annual Fuel Poverty Statistics in England, 2026 (2025 data), headline statistics (households required to spend more than 10% of income after housing costs on energy) and Annex C (Wales and Northern Ireland use a 10% indicator; Scotland's first leg is 10% of adjusted after-housing-costs income)",
+   "source_title": "DESNZ, Annual Fuel Poverty Statistics in England, 2026 (2025 data), headline statistics (households required to spend more than 10% of income after housing costs on energy) and Annex C (Wales and Northern Ireland use a 10% indicator; Scotland's first leg is 10% of adjusted after-housing-costs income)",
+   "source_url": "https://assets.publishing.service.gov.uk/media/6a733816201b38b4dc3c2854/2026-fuel-poverty-statistics-report.pdf",
+   "status": "sourced",
+   "source_sha256": "3f07b226c621817c76837e97567c8f4af3c7dbb5523922ab4208fb1448f5eebd",
+   "retrieved_on": "2026-12-13",
+   "note": "Wales applies its 10% indicator to income before housing costs (Annex C.2)."
+  },
+  "weeks_per_year": {
+   "value": 52,
+   "source": "policyengine_core.model_api.WEEKS_IN_YEAR, used by policyengine-uk's poverty_threshold_* variables to annualise the weekly lines (recorded in pe_uk_parameters.json constants.weeks_in_year)",
+   "source_title": "policyengine_core.model_api.WEEKS_IN_YEAR, used by policyengine-uk's poverty_threshold_* variables to annualise the weekly lines (recorded in pe_uk_parameters.json constants.weeks_in_year)",
+   "source_url": "https://pypi.org/project/policyengine-core/3.43.0/",
+   "status": "sourced",
+   "cross_check": "pe_uk_parameters.json constants.weeks_in_year"
+  },
+  "median_convention": {
+   "value": "inverse_cdf",
+   "source": "microdf-python 1.3.10 (installed with policyengine[uk]==6.27.2), MicroSeries.quantile: 'the q-th quantile is the smallest value where the cumulative weight proportion >= q'; MicroSeries.median is quantile(0.5). policyengine-uk 3.0.1 in_relative_poverty_* uses MicroSeries(income, weights=household_weight * household_count_people).median()",
+   "source_title": "microdf-python 1.3.10 (installed with policyengine[uk]==6.27.2), MicroSeries.quantile: 'the q-th quantile is the smallest value where the cumulative weight proportion >= q'; MicroSeries.median is quantile(0.5). policyengine-uk 3.0.1 in_relative_poverty_* uses MicroSeries(income, weights=household_weight * household_count_people).median()",
+   "source_url": "https://pypi.org/project/microdf-python/1.3.10/",
+   "status": "sourced"
+  },
+  "weight_scale": {
+   "value": 100,
+   "source": "povcalc UK unit bundle schema (design section 3.5): weight columns are integers scaled by 100, as the US Microcosm bundles",
+   "source_title": "povcalc UK unit bundle schema (design section 3.5): weight columns are integers scaled by 100, as the US Microcosm bundles",
+   "source_url": "https://github.com/PolicyEngine/povcalc",
+   "status": "povcalc_choice"
+  },
+  "deep_line_multiple": {
+   "value": 0.5,
+   "source": "povcalc result field deep_50_pct: share below half the line (design section 2.2)",
+   "source_title": "povcalc result field deep_50_pct: share below half the line (design section 2.2)",
+   "source_url": "https://github.com/PolicyEngine/povcalc",
+   "status": "povcalc_choice"
+  },
+  "near_line_multiple": {
+   "value": 2.0,
+   "source": "povcalc result field near_200_pct: share below twice the line (design section 2.2)",
+   "source_title": "povcalc result field near_200_pct: share below twice the line (design section 2.2)",
+   "source_url": "https://github.com/PolicyEngine/povcalc",
+   "status": "povcalc_choice"
+  },
+  "benefit_unit_allocation": {
+   "value": "household_head_benefit_unit",
+   "source": "povcalc method choice (design 2.2 and R13): household-level items (council tax, housing costs, household-level in-kind benefits) are allocated to the benefit unit of the household head; benefit-unit measures are experimental",
+   "source_title": "povcalc method choice (design 2.2 and R13): household-level items (council tax, housing costs, household-level in-kind benefits) are allocated to the benefit unit of the household head; benefit-unit measures are experimental",
+   "source_url": "https://github.com/PolicyEngine/povcalc",
+   "status": "povcalc_choice"
+  },
+  "reference_household": {
+   "value": {
+    "adults": 2,
+    "children": 0
+   },
+   "source": "HBAI convention: equivalence scales take a couple with no children as the reference (factor 1). Scottish Government, Poverty in Scotland methodology, income equivalisation; HBAI table 2.4ts reports the 60% line for a couple with no children",
+   "source_title": "HBAI convention: equivalence scales take a couple with no children as the reference (factor 1). Scottish Government, Poverty in Scotland methodology, income equivalisation; HBAI table 2.4ts reports the 60% line for a couple with no children",
+   "source_url": "https://www.gov.scot/publications/poverty-in-scotland-methodology/pages/income-equivalisation/",
+   "status": "sourced"
+  },
+  "mis_comparison_basis": {
+   "value": "ahc_excluding_childcare",
+   "source": "JRF/CRSP, A Minimum Income Standard for the United Kingdom in 2025, budget table (page 10): 'Total excluding rent, childcare, council tax and water (comparable to After Housing Cost income measure)'",
+   "source_title": "JRF/CRSP, A Minimum Income Standard for the United Kingdom in 2025, budget table (page 10): 'Total excluding rent, childcare, council tax and water (comparable to After Housing Cost income measure)'",
+   "source_url": "https://www.jrf.org.uk/sites/default/files/pdfs/a-minimum-income-standard-for-the-united-kingdom-in-2025-291bb2358c87345923b9bb56d12124a9.pdf",
+   "status": "sourced",
+   "source_sha256": "1097b57784364a1710109cb620c43b8cde025e296295c87c6093bd0c22a6613d",
+   "retrieved_on": "2026-12-13"
+  },
+  "benchmark_review_overall_pp": {
+   "value": 2.0,
+   "unit": "percentage_points",
+   "source": "povcalc review threshold (UK design section 3.6), a method choice and not a published statistic. A tier-2 benchmark cell whose gap exceeds it is flagged for investigation and must carry a written explanation in the receipt; it is not a pass/fail test, because Microcosm UK is not calibrated to poverty and PolicyEngine models entitlement and take-up rather than reported receipt. Applies to the all-people headline rate of each preset: the best-measured HBAI cell, so the tightest threshold.",
+   "source_title": "povcalc UK design section 3.6 (tier-2 review thresholds)",
+   "source_url": "https://github.com/PolicyEngine/povcalc",
+   "status": "povcalc_choice"
+  },
+  "benchmark_review_group_pp": {
+   "value": 3.0,
+   "unit": "percentage_points",
+   "source": "povcalc review threshold (UK design section 3.6), a method choice and not a published statistic. A tier-2 benchmark cell whose gap exceeds it is flagged for investigation and must carry a written explanation in the receipt; it is not a pass/fail test, because Microcosm UK is not calibrated to poverty and PolicyEngine models entitlement and take-up rather than reported receipt. Applies to the children, working-age and pensioner rates: smaller FRS samples and larger HBAI sampling error than the all-people rate, so a wider threshold.",
+   "source_title": "povcalc UK design section 3.6 (tier-2 review thresholds)",
+   "source_url": "https://github.com/PolicyEngine/povcalc",
+   "status": "povcalc_choice"
+  },
+  "benchmark_review_breakdown_pp": {
+   "value": 3.0,
+   "unit": "percentage_points",
+   "source": "povcalc review threshold (UK design section 3.6), a method choice and not a published statistic. A tier-2 benchmark cell whose gap exceeds it is flagged for investigation and must carry a written explanation in the receipt; it is not a pass/fail test, because Microcosm UK is not calibrated to poverty and PolicyEngine models entitlement and take-up rather than reported receipt. Applies to categories of a published breakdown (nation, region, tenure, family type): HBAI reports regions and nations as three-year averages and the model compares a single year, and the cells are small.",
+   "source_title": "povcalc UK design section 3.6 (tier-2 review thresholds)",
+   "source_url": "https://github.com/PolicyEngine/povcalc",
+   "status": "povcalc_choice"
+  },
+  "benchmark_review_median_share": {
+   "value": 0.05,
+   "unit": "share",
+   "source": "povcalc review threshold (UK design section 3.6), a method choice and not a published statistic. A tier-2 benchmark cell whose gap exceeds it is flagged for investigation and must carry a written explanation in the receipt; it is not a pass/fail test, because Microcosm UK is not calibrated to poverty and PolicyEngine models entitlement and take-up rather than reported receipt. Applies to the model median equivalised income versus the published HBAI median, as a relative gap (model / published - 1): the median is a level in pounds, so a relative rather than a percentage-point threshold.",
+   "source_title": "povcalc UK design section 3.6 (tier-2 review thresholds)",
+   "source_url": "https://github.com/PolicyEngine/povcalc",
+   "status": "povcalc_choice"
+  }
+ }
+}

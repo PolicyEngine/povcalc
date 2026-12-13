@@ -1,0 +1,1181 @@
+{
+ "generated_by": "scripts/uk/build_pe_uk_parameters.py",
+ "period_convention": "Keys are policyengine-uk periods: 2024 is FYE 2025 (2024-25). Each value is the parameter at the period's start instant (YYYY-01-01).",
+ "policyengine": "6.27.2",
+ "policyengine_uk": "3.0.1",
+ "policyengine_core": "3.43.0",
+ "constants": {
+  "weeks_in_year": {
+   "value": 52,
+   "source": "policyengine_core.model_api.WEEKS_IN_YEAR, the factor policyengine-uk's poverty_threshold_* variables use to turn the weekly absolute lines into annual amounts"
+  }
+ },
+ "values": {
+  "household.demographic.equiv.bhc.first_adult": {
+   "2011": 0.67,
+   "2012": 0.67,
+   "2013": 0.67,
+   "2014": 0.67,
+   "2015": 0.67,
+   "2016": 0.67,
+   "2017": 0.67,
+   "2018": 0.67,
+   "2019": 0.67,
+   "2020": 0.67,
+   "2021": 0.67,
+   "2022": 0.67,
+   "2023": 0.67,
+   "2024": 0.67,
+   "2025": 0.67,
+   "2026": 0.67,
+   "2027": 0.67,
+   "2028": 0.67,
+   "2029": 0.67,
+   "2030": 0.67
+  },
+  "household.demographic.equiv.bhc.second_adult": {
+   "2011": 0.33,
+   "2012": 0.33,
+   "2013": 0.33,
+   "2014": 0.33,
+   "2015": 0.33,
+   "2016": 0.33,
+   "2017": 0.33,
+   "2018": 0.33,
+   "2019": 0.33,
+   "2020": 0.33,
+   "2021": 0.33,
+   "2022": 0.33,
+   "2023": 0.33,
+   "2024": 0.33,
+   "2025": 0.33,
+   "2026": 0.33,
+   "2027": 0.33,
+   "2028": 0.33,
+   "2029": 0.33,
+   "2030": 0.33
+  },
+  "household.demographic.equiv.bhc.child_over_14": {
+   "2011": 0.33,
+   "2012": 0.33,
+   "2013": 0.33,
+   "2014": 0.33,
+   "2015": 0.33,
+   "2016": 0.33,
+   "2017": 0.33,
+   "2018": 0.33,
+   "2019": 0.33,
+   "2020": 0.33,
+   "2021": 0.33,
+   "2022": 0.33,
+   "2023": 0.33,
+   "2024": 0.33,
+   "2025": 0.33,
+   "2026": 0.33,
+   "2027": 0.33,
+   "2028": 0.33,
+   "2029": 0.33,
+   "2030": 0.33
+  },
+  "household.demographic.equiv.bhc.child_under_14": {
+   "2011": 0.2,
+   "2012": 0.2,
+   "2013": 0.2,
+   "2014": 0.2,
+   "2015": 0.2,
+   "2016": 0.2,
+   "2017": 0.2,
+   "2018": 0.2,
+   "2019": 0.2,
+   "2020": 0.2,
+   "2021": 0.2,
+   "2022": 0.2,
+   "2023": 0.2,
+   "2024": 0.2,
+   "2025": 0.2,
+   "2026": 0.2,
+   "2027": 0.2,
+   "2028": 0.2,
+   "2029": 0.2,
+   "2030": 0.2
+  },
+  "household.demographic.equiv.ahc.first_adult": {
+   "2011": 0.58,
+   "2012": 0.58,
+   "2013": 0.58,
+   "2014": 0.58,
+   "2015": 0.58,
+   "2016": 0.58,
+   "2017": 0.58,
+   "2018": 0.58,
+   "2019": 0.58,
+   "2020": 0.58,
+   "2021": 0.58,
+   "2022": 0.58,
+   "2023": 0.58,
+   "2024": 0.58,
+   "2025": 0.58,
+   "2026": 0.58,
+   "2027": 0.58,
+   "2028": 0.58,
+   "2029": 0.58,
+   "2030": 0.58
+  },
+  "household.demographic.equiv.ahc.second_adult": {
+   "2011": 0.42,
+   "2012": 0.42,
+   "2013": 0.42,
+   "2014": 0.42,
+   "2015": 0.42,
+   "2016": 0.42,
+   "2017": 0.42,
+   "2018": 0.42,
+   "2019": 0.42,
+   "2020": 0.42,
+   "2021": 0.42,
+   "2022": 0.42,
+   "2023": 0.42,
+   "2024": 0.42,
+   "2025": 0.42,
+   "2026": 0.42,
+   "2027": 0.42,
+   "2028": 0.42,
+   "2029": 0.42,
+   "2030": 0.42
+  },
+  "household.demographic.equiv.ahc.child_over_14": {
+   "2011": 0.42,
+   "2012": 0.42,
+   "2013": 0.42,
+   "2014": 0.42,
+   "2015": 0.42,
+   "2016": 0.42,
+   "2017": 0.42,
+   "2018": 0.42,
+   "2019": 0.42,
+   "2020": 0.42,
+   "2021": 0.42,
+   "2022": 0.42,
+   "2023": 0.42,
+   "2024": 0.42,
+   "2025": 0.42,
+   "2026": 0.42,
+   "2027": 0.42,
+   "2028": 0.42,
+   "2029": 0.42,
+   "2030": 0.42
+  },
+  "household.demographic.equiv.ahc.child_under_14": {
+   "2011": 0.2,
+   "2012": 0.2,
+   "2013": 0.2,
+   "2014": 0.2,
+   "2015": 0.2,
+   "2016": 0.2,
+   "2017": 0.2,
+   "2018": 0.2,
+   "2019": 0.2,
+   "2020": 0.2,
+   "2021": 0.2,
+   "2022": 0.2,
+   "2023": 0.2,
+   "2024": 0.2,
+   "2025": 0.2,
+   "2026": 0.2,
+   "2027": 0.2,
+   "2028": 0.2,
+   "2029": 0.2,
+   "2030": 0.2
+  },
+  "household.demographic.equiv.child_age_threshold": {
+   "2011": 14,
+   "2012": 14,
+   "2013": 14,
+   "2014": 14,
+   "2015": 14,
+   "2016": 14,
+   "2017": 14,
+   "2018": 14,
+   "2019": 14,
+   "2020": 14,
+   "2021": 14,
+   "2022": 14,
+   "2023": 14,
+   "2024": 14,
+   "2025": 14,
+   "2026": 14,
+   "2027": 14,
+   "2028": 14,
+   "2029": 14,
+   "2030": 14
+  },
+  "household.demographic.hbai.dependent_child.age_limit": {
+   "2010": 16,
+   "2011": 16,
+   "2012": 16,
+   "2013": 16,
+   "2014": 16,
+   "2015": 16,
+   "2016": 16,
+   "2017": 16,
+   "2018": 16,
+   "2019": 16,
+   "2020": 16,
+   "2021": 16,
+   "2022": 16,
+   "2023": 16,
+   "2024": 16,
+   "2025": 16,
+   "2026": 16,
+   "2027": 16,
+   "2028": 16,
+   "2029": 16,
+   "2030": 16
+  },
+  "household.demographic.hbai.dependent_child.young_person_age_limit": {
+   "2010": 20,
+   "2011": 20,
+   "2012": 20,
+   "2013": 20,
+   "2014": 20,
+   "2015": 20,
+   "2016": 20,
+   "2017": 20,
+   "2018": 20,
+   "2019": 20,
+   "2020": 20,
+   "2021": 20,
+   "2022": 20,
+   "2023": 20,
+   "2024": 20,
+   "2025": 20,
+   "2026": 20,
+   "2027": 20,
+   "2028": 20,
+   "2029": 20,
+   "2030": 20
+  },
+  "household.poverty.absolute_poverty_threshold_bhc": {
+   "2010": 251.35,
+   "2011": 261.9,
+   "2012": 268.84,
+   "2013": 274.95,
+   "2014": 277.73,
+   "2015": 278.01,
+   "2016": 280.51,
+   "2017": 288.01,
+   "2018": 294.95,
+   "2019": 300.23,
+   "2020": 301.34,
+   "2021": 356.12,
+   "2022": 393.27,
+   "2023": 419.41,
+   "2024": 431.69,
+   "2025": 446.2373624031381,
+   "2026": 460.1140329218107,
+   "2027": 475.85034912013765,
+   "2028": 485.84421248948723,
+   "2029": 496.0459349139398,
+   "2030": 506.01762665074506
+  },
+  "household.poverty.absolute_poverty_threshold_ahc": {
+   "2010": 214.9,
+   "2011": 224.15,
+   "2012": 230.08,
+   "2013": 235.29,
+   "2014": 237.43,
+   "2015": 237.43,
+   "2016": 239.8,
+   "2017": 247.15,
+   "2018": 253.08,
+   "2019": 257.59,
+   "2020": 259.01,
+   "2021": 313.82,
+   "2022": 347.44,
+   "2023": 367.0,
+   "2024": 373.89,
+   "2025": 386.4895814795555,
+   "2026": 398.5082716049382,
+   "2027": 412.1376150305272,
+   "2028": 420.79337628319945,
+   "2029": 429.6291658481154,
+   "2030": 438.26572408081506
+  },
+  "household.poverty.absolute_poverty_threshold_fye2011_bhc": {
+   "2010": 251.35,
+   "2011": 261.9,
+   "2012": 268.84,
+   "2013": 274.95,
+   "2014": 277.73,
+   "2015": 278.01,
+   "2016": 280.51,
+   "2017": 288.01,
+   "2018": 294.95,
+   "2019": 300.23,
+   "2020": 301.34,
+   "2021": 314.11,
+   "2022": 346.89,
+   "2023": 369.94,
+   "2024": 380.77,
+   "2025": 393.60142806699923,
+   "2026": 405.84127572016456,
+   "2027": 419.72141452077835,
+   "2028": 428.53645159633544,
+   "2029": 437.5348297092378,
+   "2030": 446.330310407478
+  },
+  "household.poverty.absolute_poverty_threshold_fye2011_ahc": {
+   "2010": 214.9,
+   "2011": 224.15,
+   "2012": 230.08,
+   "2013": 235.29,
+   "2014": 237.43,
+   "2015": 237.43,
+   "2016": 239.8,
+   "2017": 247.15,
+   "2018": 253.08,
+   "2019": 257.59,
+   "2020": 259.01,
+   "2021": 270.16,
+   "2022": 299.1,
+   "2023": 315.94,
+   "2024": 321.87,
+   "2025": 332.71657864833116,
+   "2026": 343.06308641975306,
+   "2027": 354.7961543498777,
+   "2028": 362.2476236975405,
+   "2029": 369.85407368887354,
+   "2030": 377.28901176787815
+  },
+  "gov.economic_assumptions.indices.obr.consumer_price_index": {
+   "2010": 1.035,
+   "2011": 1.0795,
+   "2012": 1.10865,
+   "2013": 1.13415,
+   "2014": 1.14663,
+   "2015": 1.14778,
+   "2016": 1.16041,
+   "2017": 1.1929,
+   "2018": 1.22034,
+   "2019": 1.24109,
+   "2020": 1.24854,
+   "2021": 1.29848,
+   "2022": 1.41625,
+   "2023": 1.51964,
+   "2024": 1.55763,
+   "2025": 1.61012,
+   "2026": 1.66019,
+   "2027": 1.71697,
+   "2028": 1.75303,
+   "2029": 1.78984,
+   "2030": 1.82582
+  },
+  "gov.economic_assumptions.indices.obr.cpih": {
+   "2015": 1.0,
+   "2016": 1.0,
+   "2017": 1.0,
+   "2018": 1.0,
+   "2019": 1.0,
+   "2020": 1.0,
+   "2021": 1.0,
+   "2022": 1.0,
+   "2023": 1.0679,
+   "2024": 1.10282,
+   "2025": 1.14561,
+   "2026": 1.18273,
+   "2027": 1.22176,
+   "2028": 1.24791,
+   "2029": 1.27499,
+   "2030": 1.30227
+  },
+  "gov.economic_assumptions.indices.obr.rpi": {
+   "2010": 1.008,
+   "2011": 1.02413,
+   "2012": 1.0313,
+   "2013": 1.07977,
+   "2014": 1.08625,
+   "2015": 1.10797,
+   "2016": 1.13456,
+   "2017": 1.17087,
+   "2018": 1.20131,
+   "2019": 1.22774,
+   "2020": 1.23142,
+   "2021": 1.30407,
+   "2022": 1.45508,
+   "2023": 1.59608,
+   "2024": 1.65338,
+   "2025": 1.72166,
+   "2026": 1.78347,
+   "2027": 1.86052,
+   "2028": 1.91689,
+   "2029": 1.97401,
+   "2030": 2.01921
+  },
+  "gov.economic_assumptions.indices.obr.average_earnings": {
+   "2010": 1.008,
+   "2011": 1.02413,
+   "2012": 1.0313,
+   "2013": 1.07977,
+   "2014": 1.08625,
+   "2015": 1.10797,
+   "2016": 1.13456,
+   "2017": 1.17087,
+   "2018": 1.20131,
+   "2019": 1.22774,
+   "2020": 1.23142,
+   "2021": 1.30407,
+   "2022": 1.38414,
+   "2023": 1.47023,
+   "2024": 1.54521,
+   "2025": 1.60887,
+   "2026": 1.66888,
+   "2027": 1.71878,
+   "2028": 1.75573,
+   "2029": 1.79559,
+   "2030": 1.8403
+  }
+ },
+ "metadata": {
+  "household.demographic.equiv.bhc.first_adult": {
+   "description": "Equivalisation factor for the first adult.",
+   "label": null,
+   "unit": "/1",
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "household.demographic.equiv.bhc.second_adult": {
+   "description": "Equivalisation factor for the second adult.",
+   "label": null,
+   "unit": "/1",
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "household.demographic.equiv.bhc.child_over_14": {
+   "description": "Equivalisation factor for children over 14.",
+   "label": null,
+   "unit": "/1",
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "household.demographic.equiv.bhc.child_under_14": {
+   "description": "Equivalisation factor for children under 14.",
+   "label": null,
+   "unit": "/1",
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "household.demographic.equiv.ahc.first_adult": {
+   "description": "Equivalisation factor for the first adult.",
+   "label": null,
+   "unit": "/1",
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "household.demographic.equiv.ahc.second_adult": {
+   "description": "Equivalisation factor for the second adult.",
+   "label": null,
+   "unit": "/1",
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "household.demographic.equiv.ahc.child_over_14": {
+   "description": "Equivalisation factor for children over 14.",
+   "label": null,
+   "unit": "/1",
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "household.demographic.equiv.ahc.child_under_14": {
+   "description": "Equivalisation factor for children under 14.",
+   "label": null,
+   "unit": "/1",
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "household.demographic.equiv.child_age_threshold": {
+   "description": "Age from which a dependent child takes the older-child weight in the Households Below Average Income modified OECD equivalence scale.",
+   "label": "HBAI equivalence scale older-child age",
+   "unit": "year",
+   "period": null,
+   "uprating": null,
+   "references": [
+    {
+     "title": "HBAI background information and methodology FYE 2025, Table 4 (equivalence scales)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#equivalisation-1"
+    }
+   ]
+  },
+  "household.demographic.hbai.dependent_child.age_limit": {
+   "description": "Age below which every person is a dependent child in Households Below Average Income statistics.",
+   "label": "HBAI dependent child age limit",
+   "unit": "year",
+   "period": null,
+   "uprating": null,
+   "references": [
+    {
+     "title": "HBAI background information and methodology FYE 2025, glossary (Child)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#child"
+    }
+   ]
+  },
+  "household.demographic.hbai.dependent_child.young_person_age_limit": {
+   "description": "Age below which a person in full-time non-advanced education or unwaged government training, living with parents and without a partner, is a dependent child in Households Below Average Income statistics.",
+   "label": "HBAI dependent young person age limit",
+   "unit": "year",
+   "period": null,
+   "uprating": null,
+   "references": [
+    {
+     "title": "HBAI background information and methodology FYE 2025, glossary (Child)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#child"
+    }
+   ]
+  },
+  "household.poverty.absolute_poverty_threshold_bhc": {
+   "description": "Absolute poverty threshold for equivalised household net income, before housing costs.",
+   "label": "Absolute poverty threshold, before housing costs",
+   "unit": "currency-GBP",
+   "period": "week",
+   "uprating": "gov.economic_assumptions.indices.obr.consumer_price_index",
+   "references": [
+    {
+     "title": "Households Below Average Income FYE 2025 data tables, table 2.4ts (60% of median, couple with no children, 431.6886 a week BHC in 2024/25)",
+     "href": "https://assets.publishing.service.gov.uk/media/69c2902a7e02b81c0d1c7762/hbai-data_tables-2025.zip"
+    },
+    {
+     "title": "Households Below Average Income FYE 1995 to FYE 2025, median household income (BHC median 719 a week, rounded, in FYE 2025)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-an-analysis-of-the-uk-income-distribution-fye-1995-to-fye-2025#median-household-income--increase-to-719-bhc-and-623-ahc-in-fye-2025"
+    },
+    {
+     "title": "Households Below Average Income FYE 2025, background information and methodology, section 2.3 (absolute reference year updated to FYE 2025 from FYE 2022)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#update-to-the-absolute-low-income-reference-year"
+    },
+    {
+     "title": "HBAI statistics collection, administrative-linked back series for FYE 2019 to FYE 2021 (and with it the FYE 2025 reference) moved from summer 2026 to the March 2027 release",
+     "href": "https://www.gov.uk/government/collections/households-below-average-income-hbai--2#planned-summer-2026-update-for-201819-to-202021"
+    },
+    {
+     "title": "DWP statistical notice on adjusting for inflation (CPI variant including mortgage interest payments, ground rent and dwelling insurance for BHC)",
+     "href": "https://assets.publishing.service.gov.uk/media/5a8027f7ed915d74e622ccc2/dwp-family-household-income-stats-adjusting-for-inflation-statistical-notice.pdf#page=3"
+    },
+    {
+     "title": "HBAI harmonised dataset variables guide FYE 2025, Deflators sheet (annual deflators BHCYRDEF and AHCYRDEF, financial-year averages rounded to 1 decimal place)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_variables_guide.xlsx"
+    },
+    {
+     "title": "ONS ad hoc 2863, consumer price indices series for DWP (sheet 1b, BHC deflator)",
+     "href": "https://www.ons.gov.uk/economy/inflationandpriceindices/adhocs/2863consumerpriceindicesseriesexcludingrentsmaintenancerepairsandwaterchargesfortheperiodjanuary1996toapril2025"
+    },
+    {
+     "title": "DWP, HBAI harmonised dataset FYE 1995 to FYE 2025 (UK Data Service SN 5828), net absolute median household income values over time (BHC FYE 2011 median in each year's prices, FYE 2011 to FYE 2021)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_net_absolute_median_household_income_over_time.xlsx"
+    },
+    {
+     "title": "DWP, HBAI harmonised dataset variables guide (UK Data Service SN 5828), Deflators sheet (monthly BHC deflator; the annual deflator is its financial-year mean rounded to one decimal place)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_variables_guide.xlsx"
+    },
+    {
+     "title": "Households Below Average Income FYE 2025, background information and methodology, changes to deflators (deflators for years before FYE 2022 not revised)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#changes-to-deflators"
+    },
+    {
+     "title": "Households Below Average Income FYE 2020, quality and methodology information, revision to the full time series for child maintenance income (applies to the FYE 2011 absolute line)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2020/household-below-average-income-series-quality-and-methodology-information-report-fye-2020#revision-to-full-time-series-due-to-treatment-of-income-from-child-maintenance"
+    },
+    {
+     "title": "Households Below Average Income, 2010/11 (FYE 2011 reference year; BHC median first published as 419 a week)",
+     "href": "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/200720/full_hbai12.pdf#page=35"
+    }
+   ]
+  },
+  "household.poverty.absolute_poverty_threshold_ahc": {
+   "description": "Absolute poverty threshold for equivalised household net income, after housing costs.",
+   "label": "Absolute poverty threshold, after housing costs",
+   "unit": "currency-GBP",
+   "period": "week",
+   "uprating": "gov.economic_assumptions.indices.obr.consumer_price_index",
+   "references": [
+    {
+     "title": "Households Below Average Income FYE 2025 data tables, table 2.4ts (60% of median, couple with no children, 373.8864 a week AHC in 2024/25)",
+     "href": "https://assets.publishing.service.gov.uk/media/69c2902a7e02b81c0d1c7762/hbai-data_tables-2025.zip"
+    },
+    {
+     "title": "Households Below Average Income FYE 1995 to FYE 2025, median household income (AHC median 623 a week, rounded, in FYE 2025)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-an-analysis-of-the-uk-income-distribution-fye-1995-to-fye-2025#median-household-income--increase-to-719-bhc-and-623-ahc-in-fye-2025"
+    },
+    {
+     "title": "Households Below Average Income FYE 2025, background information and methodology, section 2.3 (absolute reference year updated to FYE 2025 from FYE 2022)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#update-to-the-absolute-low-income-reference-year"
+    },
+    {
+     "title": "HBAI statistics collection, administrative-linked back series for FYE 2019 to FYE 2021 (and with it the FYE 2025 reference) moved from summer 2026 to the March 2027 release",
+     "href": "https://www.gov.uk/government/collections/households-below-average-income-hbai--2#planned-summer-2026-update-for-201819-to-202021"
+    },
+    {
+     "title": "DWP statistical notice on adjusting for inflation (CPI variant excluding rents, maintenance repairs and water charges for AHC)",
+     "href": "https://assets.publishing.service.gov.uk/media/5a8027f7ed915d74e622ccc2/dwp-family-household-income-stats-adjusting-for-inflation-statistical-notice.pdf#page=3"
+    },
+    {
+     "title": "HBAI harmonised dataset variables guide FYE 2025, Deflators sheet (annual deflators BHCYRDEF and AHCYRDEF, financial-year averages rounded to 1 decimal place)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_variables_guide.xlsx"
+    },
+    {
+     "title": "ONS ad hoc 2863, consumer price indices series for DWP (sheet 1a, AHC deflator)",
+     "href": "https://www.ons.gov.uk/economy/inflationandpriceindices/adhocs/2863consumerpriceindicesseriesexcludingrentsmaintenancerepairsandwaterchargesfortheperiodjanuary1996toapril2025"
+    },
+    {
+     "title": "DWP, HBAI harmonised dataset FYE 1995 to FYE 2025 (UK Data Service SN 5828), net absolute median household income values over time (AHC FYE 2011 median in each year's prices, FYE 2011 to FYE 2021)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_net_absolute_median_household_income_over_time.xlsx"
+    },
+    {
+     "title": "DWP, HBAI harmonised dataset variables guide (UK Data Service SN 5828), Deflators sheet (monthly AHC deflator; the annual deflator is its financial-year mean rounded to one decimal place)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_variables_guide.xlsx"
+    },
+    {
+     "title": "Households Below Average Income FYE 2025, background information and methodology, changes to deflators (deflators for years before FYE 2022 not revised)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#changes-to-deflators"
+    },
+    {
+     "title": "Households Below Average Income FYE 2020, quality and methodology information, revision to the full time series for child maintenance income (applies to the FYE 2011 absolute line)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2020/household-below-average-income-series-quality-and-methodology-information-report-fye-2020#revision-to-full-time-series-due-to-treatment-of-income-from-child-maintenance"
+    },
+    {
+     "title": "Households Below Average Income, 2010/11 (FYE 2011 reference year; AHC median first published as 359 a week)",
+     "href": "https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/200720/full_hbai12.pdf#page=35"
+    }
+   ]
+  },
+  "household.poverty.absolute_poverty_threshold_fye2011_bhc": {
+   "description": "Absolute poverty threshold on the FYE 2011 reference line for equivalised household net income, before housing costs, in every year.",
+   "label": "Absolute poverty threshold on the FYE 2011 reference line, before housing costs",
+   "unit": "currency-GBP",
+   "period": "week",
+   "uprating": "gov.economic_assumptions.indices.obr.consumer_price_index",
+   "references": [
+    {
+     "title": "Households Below Average Income FYE 2025, background information and methodology, section 2.3 (absolute reference year moved from FYE 2011 to FYE 2025 from FYE 2022)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#update-to-the-absolute-low-income-reference-year"
+    },
+    {
+     "title": "DWP, HBAI harmonised dataset FYE 1995 to FYE 2025 (UK Data Service SN 5828), net absolute median household income values over time (FYE 2011 median in each year's prices, FYE 2011 to FYE 2021)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_net_absolute_median_household_income_over_time.xlsx"
+    },
+    {
+     "title": "HBAI FYE 2022 data tables, summary table 1.2b (FYE 2011 BHC median 523.52 a week in 2021/22 prices)",
+     "href": "https://assets.publishing.service.gov.uk/media/64e763b51ff6f3000d70af47/hbai-2122-ods-table-pack.zip"
+    },
+    {
+     "title": "HBAI FYE 2023 summary tables, table 1.2b (FYE 2011 BHC median 578.14 a week in 2022/23 prices)",
+     "href": "https://assets.publishing.service.gov.uk/media/65fae6eb703c42001a58f093/summary-hbai-1994-95-2022-23-tables.ods"
+    },
+    {
+     "title": "HBAI FYE 2024 data tables, summary table 1.2b (FYE 2011 BHC median 616.56 a week in 2023/24 prices)",
+     "href": "https://assets.publishing.service.gov.uk/media/6836dae29411f0341f323689/HBAI_2324_ods_table_pack.zip"
+    },
+    {
+     "title": "HBAI FYE 2025 data tables, summary table 1.2b (FYE 2011 BHC median 634.61 a week in 2024/25 prices)",
+     "href": "https://assets.publishing.service.gov.uk/media/69c2902a7e02b81c0d1c7762/hbai-data_tables-2025.zip"
+    },
+    {
+     "title": "HBAI harmonised dataset variables guide FYE 2025, Deflators sheet (annual BHC deflator BHCYRDEF, financial-year average rounded to 1 decimal place)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_variables_guide.xlsx"
+    },
+    {
+     "title": "DWP statistical notice on adjusting for inflation (CPI variant including mortgage interest payments, ground rent and dwelling insurance for BHC)",
+     "href": "https://assets.publishing.service.gov.uk/media/5a8027f7ed915d74e622ccc2/dwp-family-household-income-stats-adjusting-for-inflation-statistical-notice.pdf#page=3"
+    }
+   ]
+  },
+  "household.poverty.absolute_poverty_threshold_fye2011_ahc": {
+   "description": "Absolute poverty threshold on the FYE 2011 reference line for equivalised household net income, after housing costs, in every year.",
+   "label": "Absolute poverty threshold on the FYE 2011 reference line, after housing costs",
+   "unit": "currency-GBP",
+   "period": "week",
+   "uprating": "gov.economic_assumptions.indices.obr.consumer_price_index",
+   "references": [
+    {
+     "title": "Households Below Average Income FYE 2025, background information and methodology, section 2.3 (absolute reference year moved from FYE 2011 to FYE 2025 from FYE 2022)",
+     "href": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#update-to-the-absolute-low-income-reference-year"
+    },
+    {
+     "title": "DWP, HBAI harmonised dataset FYE 1995 to FYE 2025 (UK Data Service SN 5828), net absolute median household income values over time (FYE 2011 median in each year's prices, FYE 2011 to FYE 2021)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_net_absolute_median_household_income_over_time.xlsx"
+    },
+    {
+     "title": "HBAI FYE 2022 data tables, summary table 1.2b (FYE 2011 AHC median 450.27 a week in 2021/22 prices)",
+     "href": "https://assets.publishing.service.gov.uk/media/64e763b51ff6f3000d70af47/hbai-2122-ods-table-pack.zip"
+    },
+    {
+     "title": "HBAI FYE 2023 summary tables, table 1.2b (FYE 2011 AHC median 498.50 a week in 2022/23 prices)",
+     "href": "https://assets.publishing.service.gov.uk/media/65fae6eb703c42001a58f093/summary-hbai-1994-95-2022-23-tables.ods"
+    },
+    {
+     "title": "HBAI FYE 2024 data tables, summary table 1.2b (FYE 2011 AHC median 526.57 a week in 2023/24 prices)",
+     "href": "https://assets.publishing.service.gov.uk/media/6836dae29411f0341f323689/HBAI_2324_ods_table_pack.zip"
+    },
+    {
+     "title": "HBAI FYE 2025 data tables, summary table 1.2b (FYE 2011 AHC median 536.45 a week in 2024/25 prices)",
+     "href": "https://assets.publishing.service.gov.uk/media/69c2902a7e02b81c0d1c7762/hbai-data_tables-2025.zip"
+    },
+    {
+     "title": "HBAI harmonised dataset variables guide FYE 2025, Deflators sheet (annual AHC deflator AHCYRDEF, financial-year average rounded to 1 decimal place)",
+     "href": "https://doc.ukdataservice.ac.uk/doc/5828/mrdoc/excel/5828_hbai_2425_harmonised_dataset_variables_guide.xlsx"
+    },
+    {
+     "title": "DWP statistical notice on adjusting for inflation (CPI variant excluding rents, maintenance repairs and water charges for AHC)",
+     "href": "https://assets.publishing.service.gov.uk/media/5a8027f7ed915d74e622ccc2/dwp-family-household-income-stats-adjusting-for-inflation-statistical-notice.pdf#page=3"
+    }
+   ]
+  },
+  "gov.economic_assumptions.indices.obr.consumer_price_index": {
+   "description": null,
+   "label": null,
+   "unit": null,
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "gov.economic_assumptions.indices.obr.cpih": {
+   "description": null,
+   "label": null,
+   "unit": null,
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "gov.economic_assumptions.indices.obr.rpi": {
+   "description": null,
+   "label": null,
+   "unit": null,
+   "period": null,
+   "uprating": null,
+   "references": []
+  },
+  "gov.economic_assumptions.indices.obr.average_earnings": {
+   "description": null,
+   "label": null,
+   "unit": null,
+   "period": null,
+   "uprating": null,
+   "references": []
+  }
+ },
+ "brackets": {
+  "gov.dwp.state_pension.age.age_by_birth_date": {
+   "instant": "2024-01-01",
+   "brackets": [
+    {
+     "threshold": 0,
+     "amount": 720
+    },
+    {
+     "threshold": 19500406,
+     "amount": 0
+    },
+    {
+     "threshold": 19541006,
+     "amount": 792
+    },
+    {
+     "threshold": 19600406,
+     "amount": 793
+    },
+    {
+     "threshold": 19600506,
+     "amount": 794
+    },
+    {
+     "threshold": 19600606,
+     "amount": 795
+    },
+    {
+     "threshold": 19600706,
+     "amount": 796
+    },
+    {
+     "threshold": 19600806,
+     "amount": 797
+    },
+    {
+     "threshold": 19600906,
+     "amount": 798
+    },
+    {
+     "threshold": 19601006,
+     "amount": 799
+    },
+    {
+     "threshold": 19601106,
+     "amount": 800
+    },
+    {
+     "threshold": 19601206,
+     "amount": 801
+    },
+    {
+     "threshold": 19610106,
+     "amount": 802
+    },
+    {
+     "threshold": 19610206,
+     "amount": 803
+    },
+    {
+     "threshold": 19610306,
+     "amount": 804
+    },
+    {
+     "threshold": 19770406,
+     "amount": 0
+    },
+    {
+     "threshold": 19780406,
+     "amount": 816
+    }
+   ],
+   "description": "People attain State Pension age when they reach this age, which depends on their date of birth; zero where the statute sets a day instead of an age.",
+   "label": "State Pension age by date of birth",
+   "unit": null,
+   "period": null,
+   "uprating": null,
+   "references": [
+    {
+     "title": "Pensions Act 1995, Schedule 4, paragraph 1 (rules for determining pensionable age)",
+     "href": "https://www.legislation.gov.uk/ukpga/1995/26/schedule/4"
+    },
+    {
+     "title": "Pensions Act 2014, section 26 (increase in pensionable age to 67)",
+     "href": "https://www.legislation.gov.uk/ukpga/2014/19/section/26"
+    },
+    {
+     "title": "Pensions Act 2011, section 1 (equalisation and increase to 66)",
+     "href": "https://www.legislation.gov.uk/ukpga/2011/19/section/1"
+    },
+    {
+     "title": "Pensions Act 2007, section 13 (increases to 66, 67 and 68)",
+     "href": "https://www.legislation.gov.uk/ukpga/2007/22/section/13"
+    },
+    {
+     "title": "Pensions (Northern Ireland) Order 1995, Schedule 2, paragraph 1 (the same timetable for Northern Ireland, with each rule numbered one higher)",
+     "href": "https://www.legislation.gov.uk/nisi/1995/3213/schedule/2"
+    }
+   ]
+  },
+  "gov.dwp.state_pension.age.day_by_birth_date": {
+   "instant": "2024-01-01",
+   "brackets": [
+    {
+     "threshold": 0,
+     "amount": 0
+    },
+    {
+     "threshold": 19500406,
+     "amount": 20100506
+    },
+    {
+     "threshold": 19500506,
+     "amount": 20100706
+    },
+    {
+     "threshold": 19500606,
+     "amount": 20100906
+    },
+    {
+     "threshold": 19500706,
+     "amount": 20101106
+    },
+    {
+     "threshold": 19500806,
+     "amount": 20110106
+    },
+    {
+     "threshold": 19500906,
+     "amount": 20110306
+    },
+    {
+     "threshold": 19501006,
+     "amount": 20110506
+    },
+    {
+     "threshold": 19501106,
+     "amount": 20110706
+    },
+    {
+     "threshold": 19501206,
+     "amount": 20110906
+    },
+    {
+     "threshold": 19510106,
+     "amount": 20111106
+    },
+    {
+     "threshold": 19510206,
+     "amount": 20120106
+    },
+    {
+     "threshold": 19510306,
+     "amount": 20120306
+    },
+    {
+     "threshold": 19510406,
+     "amount": 20120506
+    },
+    {
+     "threshold": 19510506,
+     "amount": 20120706
+    },
+    {
+     "threshold": 19510606,
+     "amount": 20120906
+    },
+    {
+     "threshold": 19510706,
+     "amount": 20121106
+    },
+    {
+     "threshold": 19510806,
+     "amount": 20130106
+    },
+    {
+     "threshold": 19510906,
+     "amount": 20130306
+    },
+    {
+     "threshold": 19511006,
+     "amount": 20130506
+    },
+    {
+     "threshold": 19511106,
+     "amount": 20130706
+    },
+    {
+     "threshold": 19511206,
+     "amount": 20130906
+    },
+    {
+     "threshold": 19520106,
+     "amount": 20131106
+    },
+    {
+     "threshold": 19520206,
+     "amount": 20140106
+    },
+    {
+     "threshold": 19520306,
+     "amount": 20140306
+    },
+    {
+     "threshold": 19520406,
+     "amount": 20140506
+    },
+    {
+     "threshold": 19520506,
+     "amount": 20140706
+    },
+    {
+     "threshold": 19520606,
+     "amount": 20140906
+    },
+    {
+     "threshold": 19520706,
+     "amount": 20141106
+    },
+    {
+     "threshold": 19520806,
+     "amount": 20150106
+    },
+    {
+     "threshold": 19520906,
+     "amount": 20150306
+    },
+    {
+     "threshold": 19521006,
+     "amount": 20150506
+    },
+    {
+     "threshold": 19521106,
+     "amount": 20150706
+    },
+    {
+     "threshold": 19521206,
+     "amount": 20150906
+    },
+    {
+     "threshold": 19530106,
+     "amount": 20151106
+    },
+    {
+     "threshold": 19530206,
+     "amount": 20160106
+    },
+    {
+     "threshold": 19530306,
+     "amount": 20160306
+    },
+    {
+     "threshold": 19530406,
+     "amount": 20160706
+    },
+    {
+     "threshold": 19530506,
+     "amount": 20161106
+    },
+    {
+     "threshold": 19530606,
+     "amount": 20170306
+    },
+    {
+     "threshold": 19530706,
+     "amount": 20170706
+    },
+    {
+     "threshold": 19530806,
+     "amount": 20171106
+    },
+    {
+     "threshold": 19530906,
+     "amount": 20180306
+    },
+    {
+     "threshold": 19531006,
+     "amount": 20180706
+    },
+    {
+     "threshold": 19531106,
+     "amount": 20181106
+    },
+    {
+     "threshold": 19531206,
+     "amount": 20190306
+    },
+    {
+     "threshold": 19540106,
+     "amount": 20190506
+    },
+    {
+     "threshold": 19540206,
+     "amount": 20190706
+    },
+    {
+     "threshold": 19540306,
+     "amount": 20190906
+    },
+    {
+     "threshold": 19540406,
+     "amount": 20191106
+    },
+    {
+     "threshold": 19540506,
+     "amount": 20200106
+    },
+    {
+     "threshold": 19540606,
+     "amount": 20200306
+    },
+    {
+     "threshold": 19540706,
+     "amount": 20200506
+    },
+    {
+     "threshold": 19540806,
+     "amount": 20200706
+    },
+    {
+     "threshold": 19540906,
+     "amount": 20200906
+    },
+    {
+     "threshold": 19541006,
+     "amount": 0
+    },
+    {
+     "threshold": 19770406,
+     "amount": 20440506
+    },
+    {
+     "threshold": 19770506,
+     "amount": 20440706
+    },
+    {
+     "threshold": 19770606,
+     "amount": 20440906
+    },
+    {
+     "threshold": 19770706,
+     "amount": 20441106
+    },
+    {
+     "threshold": 19770806,
+     "amount": 20450106
+    },
+    {
+     "threshold": 19770906,
+     "amount": 20450306
+    },
+    {
+     "threshold": 19771006,
+     "amount": 20450506
+    },
+    {
+     "threshold": 19771106,
+     "amount": 20450706
+    },
+    {
+     "threshold": 19771206,
+     "amount": 20450906
+    },
+    {
+     "threshold": 19780106,
+     "amount": 20451106
+    },
+    {
+     "threshold": 19780206,
+     "amount": 20460106
+    },
+    {
+     "threshold": 19780306,
+     "amount": 20460306
+    },
+    {
+     "threshold": 19780406,
+     "amount": 0
+    }
+   ],
+   "description": "People attain State Pension age at the commencement of this day, which depends on their date of birth; zero where the statute sets an age instead of a day.",
+   "label": "State Pension age day by date of birth",
+   "unit": null,
+   "period": null,
+   "uprating": null,
+   "references": [
+    {
+     "title": "Pensions Act 1995, Schedule 4, paragraph 1 (rules for determining pensionable age)",
+     "href": "https://www.legislation.gov.uk/ukpga/1995/26/schedule/4"
+    },
+    {
+     "title": "Pensions Act 2014, section 26 (increase in pensionable age to 67)",
+     "href": "https://www.legislation.gov.uk/ukpga/2014/19/section/26"
+    },
+    {
+     "title": "Pensions Act 2011, section 1 (equalisation and increase to 66)",
+     "href": "https://www.legislation.gov.uk/ukpga/2011/19/section/1"
+    },
+    {
+     "title": "Pensions Act 2007, section 13 (increases to 66, 67 and 68)",
+     "href": "https://www.legislation.gov.uk/ukpga/2007/22/section/13"
+    },
+    {
+     "title": "Pensions (Northern Ireland) Order 1995, Schedule 2, paragraph 1 (the same timetable for Northern Ireland, with each rule numbered one higher)",
+     "href": "https://www.legislation.gov.uk/nisi/1995/3213/schedule/2"
+    }
+   ]
+  }
+ }
+}

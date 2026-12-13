@@ -7,7 +7,7 @@
     "dev": "vite --port 4173",
     "build": "vite build",
     "preview": "vite preview --port 4173",
-    "test": "node --test src/App.test.js src/lib/adminBenchmarks.test.js src/lib/bundleLoader.test.js src/lib/bundleYears.test.js src/engine/household.test.js src/engine/povEngine.test.js src/engine/ceChoices.test.js src/components/Wizard.test.js"
+    "test": "node --test src/App.test.js src/lib/adminBenchmarks.test.js src/lib/bundleLoader.test.js src/lib/bundleYears.test.js src/engine/household.test.js src/engine/povEngine.test.js src/engine/ceChoices.test.js src/components/Wizard.test.js src/Root.test.js src/lib/country.test.js src/uk/UkApp.test.js src/uk/engine/ukEngine.test.js src/uk/engine/ukDecompose.test.js src/uk/lib/ukBundleYears.test.js src/uk/lib/ukPresets.test.js src/uk/lib/ukScenarioQuery.test.js src/uk/lib/ukSnippets.test.js src/uk/lib/ukBenchmarks.test.js src/uk/lib/ukDisplay.test.js src/uk/lib/ukTargets.test.js src/uk/lib/ukOverview.test.js src/viteConfig.test.js"
   },
   "dependencies": {
     "@policyengine/ui-kit": "^0.12.1",

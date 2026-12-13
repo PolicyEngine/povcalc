@@ -1,0 +1,43 @@
+{
+  "description": "Pins and provenance of the Microcosm UK unit bundles, written by scripts/uk/build_uk_bundles.py: package versions, the published dataset's identity, the build date and whether the step 0 compatibility gate and the tier-1 audit passed. Every value computed from the microdata (counts, gaps, diffs, rates, medians, bundle hashes) stays in the local record ~/.cache/povcalc/uk/policyengine_uk_build.local.json until publication is cleared (design A2.1).",
+  "synthetic": false,
+  "aggregates_withheld": true,
+  "data_derived_values_withheld": true,
+  "policyengine": "6.27.2",
+  "policyengine_requirement": "policyengine[uk]==6.27.2",
+  "policyengine_uk": "3.0.1",
+  "policyengine_core": "3.43.0",
+  "bundle_id": "uk-6.27.2",
+  "built_on": "2026-12-13",
+  "dataset": {
+    "repo_id": "policyengine/populace-uk-private",
+    "release": "microcosm-uk-2024-25-national",
+    "build": "uk-frs-calibration-attempt-20261211T015746Z-e735f9c8",
+    "uri": "hf://policyengine/populace-uk-private/releases/microcosm-uk-2024-25-national/uk-frs-calibration-attempt-20261211T015746Z-e735f9c8/microcosm_uk_2024_25.h5@18b2cf65b66df5c19ffe23e9b081eeeaf37f837b",
+    "revision": "18b2cf65b66df5c19ffe23e9b081eeeaf37f837b",
+    "sha256": "0171401220895e816b8e20a464b64e0ccd410f1645b70ddea10722c818e27ae7",
+    "built_with_model_version": "2.180.0",
+    "compatibility_basis": "compatibility_checked_exact_pair",
+    "certified_by": "policyengine.py bundle certification",
+    "sha256_verified": true
+  },
+  "period_convention": {
+    "2024": "FYE 2025",
+    "2025": "FYE 2026",
+    "2026": "FYE 2027"
+  },
+  "weight_scale": 100,
+  "compatibility_gate": {
+    "year": 2024,
+    "fiscal_year_label": "FYE 2025",
+    "passed": true
+  },
+  "tier1_audit": {
+    "years": [
+      2024,
+      2025,
+      2026
+    ],
+    "passed": true
+  }
+}
