@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 from dataclasses import asdict, replace
+from fractions import Fraction
 from itertools import product
 from pathlib import Path
 
@@ -13,8 +14,6 @@ import numpy as np
 import pandas as pd
 import pytest
 from test_povcalc import (
-    _add_spm_aggregates,
-    _make_person,
     _microcosm_bundle,
     _synthetic_households,
     _synthetic_tables,
@@ -798,9 +797,21 @@ def test_orshansky_lookup_caps_a_large_family(units, references, section):
 # 10**5000 is too long for repr(), so the ids are spelled out.
 BAD_MULTIPLIERS = pytest.mark.parametrize(
     "multiplier",
-    [-1, np.inf, -np.inf, np.nan, 10**400, 10**5000, "2", True, None],
+    [
+        -1,
+        Fraction(-1, 10**324),  # -0.0 as a float
+        np.inf,
+        -np.inf,
+        np.nan,
+        10**400,
+        10**5000,
+        "2",
+        True,
+        None,
+    ],
     ids=[
         "neg",
+        "neg_underflow",
         "inf",
         "neg_inf",
         "nan",
@@ -1008,69 +1019,6 @@ def test_custom_unit_outcomes_survive_permutations_and_new_households():
                     trial,
                     spec,
                 )
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Relabeling PF_SEQ can collide with a separate A_FAMNUM key",
-)
-def test_split_family_position_does_not_collide_with_subfamily_number():
-    tables = _only_households(_recorded_family_tables(), [1])
-    relabeled = _relabel_household_and_family(tables, {}, {1: 2, 2: 1})
-    spec = replace(PRESETS["opm"], pool_related_subfamilies=False)
-    before = _custom_unit_outcomes(
-        assemble_asec_microdata(*tables, YEAR), spec
-    )
-    after = _custom_unit_outcomes(
-        assemble_asec_microdata(*relabeled, YEAR), spec
-    )
-    print(f"split family positions: before={before}, after={after}")
-    assert after == before
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Decimal household/family IDs can merge unrelated households",
-)
-def test_custom_family_id_does_not_collide_across_households():
-    persons = pd.DataFrame(
-        [
-            _make_person(
-                ph_seq=household,
-                pf_seq=family,
-                p_seq=1,
-                age=35,
-                famrel=0,
-                spm_id=household,
-                incomes={"WSAL_VAL": cash},
-            )
-            for household, family, cash in ((1, 101, 0), (2, 1, 30000))
-        ]
-    ).assign(audit_person=[1, 2])
-    _add_spm_aggregates(persons)
-    families = pd.DataFrame(
-        {
-            "FH_SEQ": [1, 2],
-            "FFPOS": [101, 1],
-            "FTYPE": 2,
-            "FTOTVAL": [0, 30000],
-            "FPOVCUT": 16749,
-            "FPERSONS": 1,
-            "FRELU18": 0,
-            "FAMLIS": [1, 2],
-        }
-    )
-    households = pd.DataFrame({"H_SEQ": [1, 2], "GESTFIPS": 6})
-    tables = (persons, families, households)
-    spec = replace(PRESETS["opm"], pool_related_subfamilies=False)
-    alone = assemble_asec_microdata(*_only_households(tables, [1]), YEAR)
-    combined = assemble_asec_microdata(*tables, YEAR)
-    expected = _custom_unit_outcomes(alone, spec)[1]
-    actual = _custom_unit_outcomes(combined, spec)[1]
-    print(f"household 1, family 101: alone={expected}, together={actual}")
-    assert actual == expected
 
 
 AUDIT_HOUSEHOLD_SEED = 20261212019

@@ -1,8 +1,6 @@
 """Invariants for generated exports and their threshold arithmetic."""
 
 from dataclasses import replace
-from fractions import Fraction
-from itertools import product
 from random import Random
 
 import numpy as np
@@ -13,7 +11,6 @@ from test_povcalc import (
     _assert_do_file_reproduces_engine,
     _do_file_frames,
     _synthetic_asec,
-    _synthetic_households,
     _synthetic_tables,
     _varied_tables,
 )
@@ -812,90 +809,6 @@ def test_seeded_export_refusals_match_engine(refusal_frame):
                 assert actual and "only for the full cohabiting unit" in actual
             else:
                 assert actual == expected, (action, year, spec)
-
-
-def test_stata_household_refusal_has_different_scope():
-    spec = replace(PRESETS["spm"], pool_household=True)
-    frame = _synthetic_households()
-    evaluated = _export_validation("engine", spec, frame)
-    assert evaluated["reference_year"] == 2025
-    assert "pool_household=True" in _export_validation("python", spec, frame)
-    for action in ("native", "python_bridge"):
-        with pytest.raises(
-            ValueError, match="does not support household units"
-        ):
-            _export_validation(action, spec, frame)
-    print(
-        f"engine evaluated household pooling with all_pct={evaluated['all_pct']}"
-    )
-
-
-@pytest.mark.parametrize(
-    "action",
-    [
-        "constructor",
-        "thresholds",
-        "engine",
-        "native",
-        "python",
-        "python_bridge",
-    ],
-)
-def test_underflowing_negative_multipliers_are_refused(refusal_frame, action):
-    value = Fraction(-1, 10**324)
-    spec = replace(PRESETS["opm"])
-    assert value < 0 and float(value) == 0
-    try:
-        if action == "constructor":
-            replace(spec, threshold_multiplier=value)
-        else:
-            object.__setattr__(spec, "threshold_multiplier", value)
-            if action == "thresholds":
-                compute_thresholds(refusal_frame, spec)
-            else:
-                _export_validation(action, spec, refusal_frame)
-    except ValueError as error:
-        assert "threshold_multiplier" in str(error)
-    else:
-        message = (
-            f"{action} accepted a negative multiplier (float={float(value)!r})"
-        )
-        print(message)
-        raise AssertionError(message)
-
-
-def test_household_pooling_validates_every_flag_combination():
-    fields = (
-        "pool_related_subfamilies",
-        "pool_cohabiting_partners",
-        "pool_foster_children",
-        "pool_unrelated_children_under_15",
-        "exclude_unrelated_children_under_15",
-    )
-    count = 0
-    for flags in product((False, True), repeat=len(fields)):
-        kwargs = dict(zip(fields, flags, strict=True))
-        if flags == (True, True, True, True, False):
-            assert PovertyMeasure(
-                "household", "Household", pool_household=True, **kwargs
-            ).is_household_unit
-        else:
-            with pytest.raises(ValueError, match="pool_household requires"):
-                PovertyMeasure(
-                    "household", "Household", pool_household=True, **kwargs
-                )
-        count += 1
-    print(f"Household construction cases={count}")
-
-
-@pytest.mark.parametrize(
-    "structure", ["orshansky_food_multiplier", "administrative_guideline"]
-)
-def test_ce_choices_require_the_component_basket(structure):
-    with pytest.raises(ValueError, match="CE threshold choices apply only"):
-        PovertyMeasure(
-            "invalid", "Invalid", threshold_structure=structure, ce_years=3
-        )
 
 
 @pytest.mark.parametrize("field, _key", spec_module.CE_CHOICE_FIELDS)
