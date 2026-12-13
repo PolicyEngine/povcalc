@@ -17,7 +17,13 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from .asec import FAMILY_CODE_COLUMNS, UNRECORDED_FAMILY_CODE
+from .asec import (
+    FAMILY_CODE_COLUMNS,
+    UNRECORDED_FAMILY_CODE,
+    _apply_aca_3child_cap,
+    _id_values,
+    _split_unit_ids,
+)
 from .household import (
     SOURCE_SPM_ID,
     _betson_three_parameter_scale,
@@ -141,13 +147,11 @@ def _resolve_custom_unit_ids(
 ) -> pd.Series:
     """Construct exact sharing-unit IDs for arbitrary atomic pooling flags."""
     if spec.pool_related_subfamilies:
-        base_id = df["opm_unit_id"].to_numpy(dtype=np.int64)
+        base_id = _id_values(df["opm_unit_id"])
     elif "split_unit_id" in df.columns:
-        base_id = df["split_unit_id"].to_numpy(dtype=np.int64)
+        base_id = _id_values(df["split_unit_id"])
     else:
-        base_id = df["PH_SEQ"].to_numpy(dtype=np.int64) * 100 + df[
-            "PF_SEQ"
-        ].to_numpy(dtype=np.int64)
+        base_id = _split_unit_ids(df)
     merge_mask = np.zeros(len(df), dtype=bool)
     if spec.pool_cohabiting_partners:
         merge_mask |= df["SPM_WCOHABIT"].to_numpy() == 1
@@ -155,7 +159,9 @@ def _resolve_custom_unit_ids(
         merge_mask |= df["SPM_WFOSTER22"].to_numpy() == 1
     if spec.pool_unrelated_children_under_15:
         merge_mask |= df["SPM_WUI_LT15"].to_numpy() == 1
-    spm_key = df["SPM_ID"].to_numpy(dtype=np.int64) + 10_000_000_000
+    # Family keys are nonnegative. Complementing maps every SPM ID,
+    # including zero, to a distinct negative int64 without an offset.
+    spm_key = ~_id_values(df["SPM_ID"])
     return pd.Series(np.where(merge_mask, spm_key, base_id), index=df.index)
 
 
@@ -307,6 +313,11 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     # Dynamic atomic unit aggregation for arbitrary partial pooling flags
     uid = _resolve_custom_unit_ids(df, spec)
     grp = df.groupby(uid, sort=False)
+    health = (
+        _apply_aca_3child_cap(df, uid)
+        .groupby(uid, sort=False)
+        .transform("sum")
+    )
     nper = grp["P_SEQ"].transform("count").to_numpy(dtype=np.int64)
     is_kid, head_age = _custom_unit_head_inputs(
         df, uid, spec.pool_related_subfamilies
@@ -374,12 +385,8 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
         "moop": grp["person_moop_total"]
         .transform("sum")
         .to_numpy(dtype=np.float64),
-        "hin": grp["hipm_person_hin"]
-        .transform("sum")
-        .to_numpy(dtype=np.float64),
-        "hib": grp["hipm_person_hib"]
-        .transform("sum")
-        .to_numpy(dtype=np.float64),
+        "hin": health["hin"].to_numpy(),
+        "hib": health["hib"].to_numpy(),
         "prem": grp["hipm_person_prem"]
         .transform("sum")
         .to_numpy(dtype=np.float64),

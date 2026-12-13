@@ -5,7 +5,13 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 import pytest
-from test_povcalc import _synthetic_households, _synthetic_tables
+import test_engine_invariants as invariants
+from stata_subset import run_data_steps
+from test_povcalc import (
+    _add_spm_aggregates,
+    _synthetic_households,
+    _synthetic_tables,
+)
 
 from povcalc import (
     PRESETS,
@@ -13,6 +19,8 @@ from povcalc import (
     build_web_unit_bundle,
     compute_resources,
     compute_thresholds,
+    generate_stata_do,
+    load_hipm_benchmarks,
     load_opm_threshold_matrices,
 )
 from povcalc.asec import UNRECORDED_FAMILY_CODE
@@ -20,9 +28,12 @@ from povcalc.engine import (
     _betson_three_parameter_scale,
     _custom_unit_head_inputs,
     _equivalence_scale_for_unit,
+    _resolve_custom_unit_ids,
     _unit_context,
 )
+from povcalc.reference import lookup_state_aca_silver_annual
 
+references = invariants.references
 TARGET_FIPS = 6
 SPLIT_OPM = replace(PRESETS["opm"], pool_related_subfamilies=False)
 
@@ -243,7 +254,7 @@ def test_famrel_zero_is_a_recorded_code():
     assert unit_head == [40, 70]
 
 
-def _one_family(ages, relations):
+def _one_family_tables(ages, relations):
     people, families, households = _synthetic_tables()
     n = len(ages)
     kids = sum(
@@ -263,7 +274,11 @@ def _one_family(ages, relations):
         SPM_NUMADULTS=n - kids,
     )
     family = families.iloc[:1].assign(FPERSONS=n, FRELU18=kids)
-    return assemble_asec_microdata(people, family, households.iloc[:1], 2025)
+    return people, family, households.iloc[:1]
+
+
+def _one_family(ages, relations):
+    return assemble_asec_microdata(*_one_family_tables(ages, relations), 2025)
 
 
 def test_niece_counts_in_both_family_bundles():
@@ -304,6 +319,242 @@ def _whole(spec):
     return replace(
         spec, pool_related_subfamilies=True, **dict.fromkeys(POOLING, True)
     )
+
+
+def _sharing_tables(ages, coverage, subfamily):
+    """A secondary family alone or sharing one SPM unit with two families."""
+    target, family, households = _one_family_tables(
+        ages, [1] + [3] * (len(ages) - 1)
+    )
+    target = target.assign(
+        PF_SEQ=4, A_FAMTYP=4, A_FAMNUM=0, COV=coverage, MCARE=2
+    )
+    target.loc[target.A_AGE == 20, "MCARE"] = 1
+    family = family.assign(FFPOS=4, FTYPE=4)
+    if subfamily is not None:
+        # The subfamily shares PF_SEQ with the primary family. Its own
+        # A_FAMNUM can match the secondary family's PF_SEQ.
+        others, primary, _ = _one_family_tables(
+            [55, 20, 35, 19, 18, 17], [1, 3, 4, 4, 4, 4]
+        )
+        others = others.assign(
+            A_FAMTYP=[1, 1, 3, 3, 3, 3],
+            A_FAMNUM=[0, 0] + [subfamily] * 4,
+            A_FAMREL=[1, 3, 1, 3, 3, 3],
+            COV=1,
+            SPM_HEAD=0,
+        )
+        target = pd.concat([target, others], ignore_index=True)
+        family = pd.concat([family, primary], ignore_index=True)
+    kids = (target.A_AGE < 18).sum()
+    people = target.reset_index(drop=True).assign(
+        P_SEQ=np.arange(1, len(target) + 1),
+        SPM_NUMPER=len(target),
+        SPM_NUMKIDS=kids,
+        SPM_NUMADULTS=len(target) - kids,
+        SPM_HAGE=ages[0],
+        SPM_WCOHABIT=int(subfamily is not None),
+    )
+    _add_spm_aggregates(people)
+    return people, family, households
+
+
+def test_seeded_family_health_and_outcomes_are_independent(references):
+    """Neither other families' children nor their numbers affect this family."""
+    rng = np.random.default_rng(4601)
+    related = replace(
+        PRESETS["opm"],
+        include_health_insurance_need=True,
+        include_health_insurance_benefit=True,
+    )
+    split = replace(related, pool_related_subfamilies=False)
+    cases, expected = [], []
+    medicare = load_hipm_benchmarks()["years"]["2025"][
+        "medicare_benchmark_annual"
+    ]
+    for _ in range(8):
+        ages = [rng.integers(40, 60), 21, 20, 17, 16, 15]
+        ages.extend(rng.integers(0, 15, size=rng.integers(1, 5)))
+        coverage = rng.integers(1, 3, size=len(ages))
+        coverage[2:5] = [1, 1, 2]
+        # Age 21 counts separately. The 20-year-old has Medicare. The
+        # three highest ACA child rates belong to ages 17, 16 and 15.
+        rates = lookup_state_aca_silver_annual([6] * 6, ages[:6], 2025)
+        rates[2] = medicare
+        hin, hib = rates.sum(), rates[coverage[:6] == 1].sum()
+        for number in (None, rng.integers(5, 100), 4):
+            tables = _sharing_tables(ages, coverage, number)
+            frame = assemble_asec_microdata(*tables, 2025)
+            bundle = build_web_unit_bundle(frame, overlays={})
+            if number is None:
+                resources, thresholds, poor = invariants.cps_arrays(
+                    frame, related
+                )
+                outcome = dict(
+                    resources=resources[0],
+                    threshold=thresholds[0],
+                    poor=poor[0],
+                )
+            members = frame.PF_SEQ == 4
+            for spec, section in (
+                (related, "related"),
+                (split, "split_related"),
+            ):
+                cases.append((bundle, spec))
+                expected.append(outcome)
+                for field, amount in (("hin", hin), ("hib", hib)):
+                    assert bundle[section][field][0] == round(amount)
+                # Foster pooling leaves the families separate even though
+                # partners would pool. Exercise both bases for partial pooling.
+                for foster in (False, True):
+                    measure = replace(spec, pool_foster_children=foster)
+                    ctx = _unit_context(frame, measure)
+                    for field, amount in (("hin", hin), ("hib", hib)):
+                        np.testing.assert_allclose(
+                            ctx[field][members], amount, atol=0.001, rtol=0
+                        )
+                    res = compute_resources(
+                        frame, measure, ctx=ctx, overlays={}
+                    )
+                    cut = compute_thresholds(frame, measure, ctx=ctx)[0]
+                    np.testing.assert_array_equal(
+                        res[members], outcome["resources"]
+                    )
+                    np.testing.assert_array_equal(
+                        cut[members], outcome["threshold"]
+                    )
+    for result, outcome in zip(
+        invariants.browser(references, cases), expected, strict=True
+    ):
+        assert result["unit_results"][0] == outcome
+
+
+def test_partial_pooling_rates_only_members_present():
+    """A pooled pair of families regains two premiums when a third leaves."""
+    tables = _sharing_tables([43, 17, 16, 15, 14], [1, 1, 2, 1, 1], 4)
+    frame = assemble_asec_microdata(*tables, 2025)
+    pooled = replace(SPLIT_OPM, pool_cohabiting_partners=True)
+    pair = frame[frame.A_FAMTYP != 3]
+    # The whole unit rates children aged 20, 19 and 18. After removing
+    # the subfamily, it rates 20, 17 and 16. The 16-year-old is uninsured.
+    for members, spec, rated in (
+        (frame, _whole(pooled), [43, 55, 35, 20, 19, 18]),
+        (frame, pooled, [43, 55, 35, 20, 19, 18]),
+        (pair, pooled, [43, 55, 20, 17, 16]),
+    ):
+        ctx = _unit_context(members, spec)
+        rates = lookup_state_aca_silver_annual([6] * len(rated), rated, 2025)
+        assert ctx["unit_id"].nunique() == 1
+        np.testing.assert_allclose(ctx["hin"], rates.sum(), atol=0.001, rtol=0)
+        np.testing.assert_allclose(
+            ctx["hib"], rates[np.array(rated) != 16].sum(), atol=0.001, rtol=0
+        )
+    # Splitting also restores the subfamily's own 17-year-old, excluded
+    # from both the related family's and the whole SPM unit's benchmarks.
+    sub = frame.A_FAMTYP == 3
+    amount = lookup_state_aca_silver_annual(
+        [6] * 4, frame.A_AGE[sub], 2025
+    ).sum()
+    ctx = _unit_context(frame, SPLIT_OPM)
+    split = build_web_unit_bundle(frame, overlays={})["split_related"]
+    for field in ("hin", "hib"):
+        np.testing.assert_allclose(ctx[field][sub], amount, atol=0.001, rtol=0)
+        assert split[field][-1] == round(amount)
+
+
+def test_split_ids_preserve_order_and_match_stata_and_fallback():
+    native = generate_stata_do(SPLIT_OPM, 2025)
+    for number in (2, 4, 99):
+        tables = _sharing_tables([43, 10], [1, 1], number)
+        frame = assemble_asec_microdata(*tables, 2025)
+        ids = frame.split_unit_id
+        target, primary, sub = ids.drop_duplicates()
+        assert primary < min(target, sub)
+        assert (sub < target) == (number < 4)
+        fallback = _resolve_custom_unit_ids(
+            frame.drop(columns="split_unit_id"), SPLIT_OPM
+        )
+        np.testing.assert_array_equal(fallback, ids)
+        built = run_data_steps(native, frame, tables[0].columns)
+        np.testing.assert_array_equal(built.split_unit_id, ids)
+        np.testing.assert_array_equal(
+            built.alt_resources,
+            compute_resources(frame, SPLIT_OPM, overlays={}),
+        )
+        assert build_web_unit_bundle(frame, overlays={})["split_related"][
+            "nper"
+        ] == [2, 2, 4]
+
+    # Without person family codes, PF_SEQ alone defines the split.
+    tables = _synthetic_tables()
+    frame = assemble_asec_microdata(*tables, 2025)
+    built = run_data_steps(native, frame, tables[0].columns)
+    np.testing.assert_array_equal(built.split_unit_id, frame.split_unit_id)
+
+
+@pytest.mark.parametrize("base", ["opm_unit_id", "split_unit_id"])
+def test_partial_pooling_cannot_alias_a_family_id(base):
+    frame = pd.DataFrame(
+        {
+            base: [1, 10_000_000_001, 2, 0, 3],
+            "SPM_ID": [1, 2, 0, 3, 2**63 - 1],
+            "SPM_WCOHABIT": [1, 0, 1, 0, 1],
+        }
+    )
+    spec = replace(
+        SPLIT_OPM,
+        pool_related_subfamilies=base == "opm_unit_id",
+        pool_cohabiting_partners=True,
+    )
+    assert _resolve_custom_unit_ids(frame, spec).nunique() == len(frame)
+
+
+@pytest.mark.parametrize(
+    "column, value",
+    [
+        ("PF_SEQ", 100),
+        ("A_FAMNUM", 100),
+        ("A_FAMNUM", -1),
+        ("A_FAMNUM", 1.5),
+        ("PH_SEQ", 2**62),
+    ],
+)
+def test_invalid_family_numbers_are_rejected(column, value):
+    tables = _sharing_tables([43, 10], [1, 1], 4)
+    frame = assemble_asec_microdata(*tables, 2025).assign(**{column: value})
+    if column == "A_FAMNUM":
+        people, families, households = tables
+        with pytest.raises(ValueError, match=column):
+            assemble_asec_microdata(
+                people.assign(A_FAMNUM=value), families, households, 2025
+            )
+    with pytest.raises(ValueError, match=column):
+        _resolve_custom_unit_ids(
+            frame.drop(columns="split_unit_id"), SPLIT_OPM
+        )
+    with pytest.raises(AssertionError, match=column):
+        run_data_steps(
+            generate_stata_do(SPLIT_OPM, 2025), frame, tables[0].columns
+        )
+
+
+@pytest.mark.parametrize(
+    "column, value",
+    [
+        ("split_unit_id", -1),
+        ("SPM_ID", -1),
+        ("SPM_ID", 2**63),
+    ],
+)
+def test_invalid_pooling_ids_are_rejected(column, value):
+    frame = pd.DataFrame(
+        {"split_unit_id": [1], "SPM_ID": [2], "SPM_WCOHABIT": [1]}
+    )
+    with pytest.raises(ValueError, match=column):
+        _resolve_custom_unit_ids(
+            frame.assign(**{column: value}),
+            replace(SPLIT_OPM, pool_cohabiting_partners=True),
+        )
 
 
 def _assert_matches_spm_unit(frame, spec):
@@ -369,6 +620,9 @@ def test_minor_in_a_subfamily_is_a_child_of_the_family_that_pools_it(
     )
     assert frame.rec_opm_relu18_raw.tolist() == [kids] * 3
     assert _unit_context(frame, SPLIT_OPM)["kids"].tolist() == split_kids
+    # The page reads the bundle's units: the householder, then the subfamily.
+    split = build_web_unit_bundle(frame, overlays={})["split_related"]
+    assert split["kids"] == split_kids[:2]
     _assert_matches_spm_unit(frame, spec)
 
 
