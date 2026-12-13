@@ -483,6 +483,34 @@ def test_unanchored_opm_half_dollar(references):
     ]
 
 
+def test_same_year_anchor_moves_no_threshold(references):
+    """Anchoring to the year shown changes no threshold in either engine.
+
+    At 0.75 the two-person OPM threshold ends in exactly 50 cents, where
+    inflated thresholds round up and the rest round to even.
+    """
+    frame, ctx = _threshold_frame(
+        YEAR, fips=[6], nper=[2], kids=[0], adults=[2]
+    )
+    frame["SPM_GEOADJ"] = 0.75
+    sample = one_unit(2, 0, 16168)
+    sample["related"]["geo10k"] = [7500]
+    specs = [
+        replace(
+            PRESETS["opm"],
+            geographic_adjustment="acs_rent_index",
+            anchor_year=anchor_year,
+        )
+        for anchor_year in (None, YEAR)
+    ]
+    results = browser(references, [(sample, spec) for spec in specs])
+    for spec, result in zip(specs, results):
+        assert compute_thresholds(frame, spec, ctx)[0][0] == 16168
+        assert result["unit_results"] == [
+            {"resources": 16168, "threshold": 16168, "poor": False}
+        ]
+
+
 def test_named_opm_plus_threshold(references):
     frame, ctx = _threshold_frame(
         YEAR, fips=[6], nper=[4], kids=[2], adults=[2]

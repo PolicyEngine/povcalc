@@ -1036,8 +1036,10 @@ export function evaluateBundle(
     // 2. Threshold
     let baseThresh = 0;
     if (spec.threshold_structure === "orshansky_food_multiplier") {
-      // Python rounds anchored OPM inflation and geography half up.
-      const roundOpm = ancYr ? Math.round : roundHalfEven;
+      // Python rounds anchored OPM inflation and geography half up. A base
+      // year equal to the year shown inflates nothing, so it rounds as no
+      // base year does.
+      const roundOpm = ancYr && ancYr !== yr ? Math.round : roundHalfEven;
       if (!useCohab && !ancYr) {
         baseThresh = u.orsh_thresh[i];
       } else {
