@@ -46,6 +46,8 @@ CARE = "spm_unit_pre_subsidy_childcare_expenses"
 FLAGS = {
     "is_female": [0, 4],
     "is_household_head": [0, 6, 9],
+    "is_tax_unit_head": [0, 4, 6, 7, 9],
+    "is_tax_unit_spouse": [1, 5, 8, 10],
     "is_tax_unit_dependent": [2, 3],
     "is_full_time_college_student": [3],
     "is_disabled": [0, 2, 3, 4, 5, 6, 8],

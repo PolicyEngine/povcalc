@@ -62,7 +62,10 @@ the amounts for eligible reporters.
 Each `year_<year>.json` records that year's inputs, output hashes and checks.
 `policyengine_us_build.json` combines the records in `DIR`. If a year fails,
 the build records the failure and continues with the remaining years.
-Repeat the whole run in a new directory after fixing the problem.
+A year built from other code or package versions than the run started with
+fails too. A run claims `DIR` with `build.pending` and removes it when done,
+so a second run can't write there. Repeat the whole run in a new directory
+after fixing the problem.
 Installing the overlays is a separate step.
 
 ## Web app

@@ -213,6 +213,13 @@ def build_tables(persons, households, policy):
     person["age"] = p.A_AGE.astype(float)
     person["is_female"] = p.A_SEX == 2
     person["is_household_head"] = p.P_SEQ == 1
+    # CPS names each unit's filers: 0, 1 or 2, and two always file jointly.
+    # The model's age rule would skip filers under 18 and make a unit of
+    # only dependents a return of its own.
+    filer = p.DEP_STAT == 0
+    rank = filer.groupby(p.TAX_ID).cumsum().where(filer, 0)
+    person["is_tax_unit_head"] = rank == 1
+    person["is_tax_unit_spouse"] = rank == 2
     person["is_tax_unit_dependent"] = p.DEP_STAT > 0
     person["is_full_time_college_student"] = (p.A_HSCOL == 2) & (p.A_FTPT == 1)
     person["weekly_hours_worked_before_lsr"] = p.HRSWK.clip(0).astype(float)

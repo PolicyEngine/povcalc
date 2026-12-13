@@ -60,7 +60,8 @@ def model_variables(system, year):
         income=[*income, "miscellaneous_income", "general_assistance"],
         credits=list(parameter("gov.irs.credits.refundable")(date)),
         tax="""income_tax_before_refundable_credits income_tax state_income_tax
-        employee_payroll_tax employee_state_payroll_tax self_employment_tax
+        employee_payroll_tax employee_social_security_tax employee_medicare_tax
+        employee_state_payroll_tax self_employment_tax
         dependent_income_tax tax_unit_is_joint""".split(),
     )
     if year in engine.PE_TRANSFER_OVERLAY_YEARS:
@@ -171,6 +172,23 @@ def _has_filer(p):
     return (p.DEP_STAT == 0).groupby(p.TAX_ID, sort=False).any().to_numpy()
 
 
+def _filers(dep_stat):
+    return int((dep_stat == 0).sum())
+
+
+def _on_filer(p, amounts):
+    """Place tax-unit amounts on the unit's first nondependent, who files.
+
+    A unit of only dependents uses its first member. A unit can span SPM
+    units, so the filer's row decides whose resources the amounts change.
+    """
+    filer = p.DEP_STAT == 0
+    candidate = filer | ~p.TAX_ID.map(filer.groupby(p.TAX_ID).any())
+    first = candidate & ~p.TAX_ID.where(candidate).duplicated()
+    units = pd.Series(np.asarray(amounts, float), index=p.TAX_ID.unique())
+    return p.TAX_ID.map(units).where(first, 0.0)
+
+
 def overlay_frames(persons, results, year):
     p = persons.reset_index(drop=True)
     q, t = results.entities["person"], results.entities["tax_unit"]
@@ -179,7 +197,15 @@ def overlay_frames(persons, results, year):
     has_filer = _has_filer(p)
 
     def on_return(amount):
-        return _first(p.TAX_ID, amount.where(has_filer, 0))
+        return _on_filer(p, amount.where(has_filer, 0))
+
+    # Each person's own Social Security and Medicare tax stay on their row;
+    # the rest of the unit's payroll tax goes with its return.
+    own = q.employee_social_security_tax + q.employee_medicare_tax
+    rest = (
+        t.employee_payroll_tax.to_numpy()
+        - own.groupby(p.TAX_ID.to_numpy(), sort=False).sum().to_numpy()
+    )
 
     tax = p[KEYS].assign(
         fedtax_bc=on_return(before) + q.dependent_income_tax,
@@ -187,7 +213,7 @@ def overlay_frames(persons, results, year):
         actc=on_return(t.refundable_ctc),
         other_credits=on_return(other),
         sttax=on_return(t.state_income_tax),
-        fica=_first(p.TAX_ID, t.employee_payroll_tax) + q.self_employment_tax,
+        fica=own.to_numpy() + _on_filer(p, rest) + q.self_employment_tax,
     )
     if year not in engine.PE_TRANSFER_OVERLAY_YEARS:
         return tax.round(2), None
@@ -330,12 +356,17 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
     tax = frames[0].reindex(p.index)
     rest = set(results.variables["credits"]) - {"eitc", "refundable_ctc"}
     total = t[sorted(rest)].sum(axis=1, skipna=False)
-    delta = tax.other_credits - _first(p.TAX_ID, total.where(_has_filer(p), 0))
+    delta = tax.other_credits - _on_filer(p, total.where(_has_filer(p), 0))
     # The model's amounts are single precision: 3 cents apart at $500,000.
     matches = delta.abs() <= 0.05
     report("Refundable other_credits", ~matches & tax.other_credits.notna())
     earned = p[list(asec.EARNINGS_COLUMNS)].ne(0).any(axis=1)
     units = p.groupby("TAX_ID", sort=False)
+    # pe_inputs makes the first two filers head and spouse.
+    report("Tax units with three filers", units.DEP_STAT.agg(_filers) > 2)
+    checks["tax_units_across_spm_units"] = int(
+        (units.SPM_ID.nunique() > 1).sum()
+    )
     totals = tax.fica.groupby(p.TAX_ID, sort=False).sum().to_numpy()
     wages = units.WSAL_VAL.max().to_numpy() > 0
     earned = earned.groupby(p.TAX_ID, sort=False).any().to_numpy()
@@ -356,7 +387,7 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
 
 def build_year(year, out, chunks):
     start = time.monotonic()
-    part = dict(checks={})
+    part = dict(checks={}, environment=_environment())
     from policyengine_us.system import system
     from policyengine_us.tools.geography import county_helpers
 
@@ -385,6 +416,8 @@ def build_year(year, out, chunks):
     )
     part["income_shares"] = policy["shares"]
     part["grants_set_to_zero"] = policy["grants_off"]
+    if _environment() != part["environment"]:
+        raise SystemExit(f"povcalc or its packages changed during {year}")
     write_year(year, out, source, frames, part, start)
 
 
@@ -440,15 +473,30 @@ def main(argv=None):
     parser.add_argument("--chunks", type=int, default=16)
     args = parser.parse_args(argv)
     out = args.out.resolve()
-    if out.exists() and (not out.is_dir() or any(out.iterdir())):
-        parser.error("--out must be a new or empty directory")
     if args.chunks < 1:
         parser.error("--chunks must be positive")
     for folder in (engine.default_overlay_cache_dir(), ROOT / "povcalc/data"):
         if out.is_relative_to(folder.resolve()):
             parser.error(f"Choose an output directory outside {folder}")
+    if out.exists() and not out.is_dir():
+        parser.error("--out must be a new or empty directory")
+    out.mkdir(parents=True, exist_ok=True)
+    # Claim the folder before looking in it, so two builds can't share it.
+    pending = out / "build.pending"
+    try:
+        pending.touch(exist_ok=False)
+    except FileExistsError:
+        parser.error("Another build has claimed --out")
+    if any(path != pending for path in out.iterdir()):
+        pending.unlink()
+        parser.error("--out must be a new or empty directory")
+    try:
+        environment = _environment()
+    except BaseException:
+        pending.unlink()
+        raise
     record = dict(
-        **_environment(),
+        **environment,
         chunks=args.chunks,
         generated_by="scripts/build_policyengine_overlays.py",
         take_up="reported",
@@ -457,7 +505,6 @@ def main(argv=None):
         overlays={},
         failed_checks=[],
     )
-    out.mkdir(parents=True, exist_ok=True)
     spawn = get_context("spawn").Process
     for year in dict.fromkeys(args.years):
         path = out / f"year_{year}.json"
@@ -468,6 +515,9 @@ def main(argv=None):
             record["failed_checks"].append(f"{year} build failed")
             continue
         part = json.loads(path.read_text())
+        if part.pop("environment") != environment:
+            record["failed_checks"].append(f"{year} built from other code")
+            continue
         for key in ("inputs", "overlays"):
             record[key].update(part.pop(key))
         for problem in part.pop("failed_checks"):
@@ -477,6 +527,7 @@ def main(argv=None):
     record["built_at"] = datetime.now(UTC).isoformat()
     manifest = out / "policyengine_us_build.json"
     manifest.write_text(json.dumps(record, indent=2) + "\n")
+    pending.unlink()
     for problem in record["failed_checks"]:
         print(problem, file=sys.stderr)
     return int(bool(record["failed_checks"]))

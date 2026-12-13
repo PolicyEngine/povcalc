@@ -61,6 +61,7 @@ def sample():
         ssi=["ssi", "supplement"],
     )
     q["dependent_income_tax"] = q["self_employment_tax"] = q["wic"] = 0.0
+    q["employee_social_security_tax"] = q["employee_medicare_tax"] = 0.0
     q.loc[1:2, "self_employment_tax"] = [1.256, 14]
     q.loc[2, "wic"] = 53
     q["ssi"] = p.SSI_VAL.where(p.RESNSSI2 == 0, 0)
@@ -98,9 +99,10 @@ def test_amounts_and_record(sample):
     p, _, r, (tax, transfer) = sample
     assert list(tax) == [*build.KEYS, *TAX_OVERLAY_COLUMNS]
     assert list(transfer) == [*build.KEYS, *TRANSFER_OVERLAY_COLUMNS]
+    # Person 1 files the return that claims person 0.
     assert tax.iloc[:3, 2:].values.tolist() == [
-        [100.24, 10, 20, 30, -6, 99],
-        [0, 0, 0, 0, 0, 1.26],
+        [0, 0, 0, 0, 0, 0],
+        [100.24, 10, 20, 30, -6, 100.26],
         [0, 0, 0, 0, 0, 14],
     ]
     assert transfer.iloc[:4, 2:].values.tolist() == [
@@ -115,6 +117,7 @@ def test_amounts_and_record(sample):
     checks = {}
     assert problems(sample, checks) == []
     assert checks["joint"] == {"filing": 2, "mismatches": 0}
+    assert checks["tax_units_across_spm_units"] == 0
     assert checks["state_payroll_tax_billions"] == 5 / 1e9
     snap = checks["programs"]["snap"]
     assert snap["groups"]["with_children"] == dict(
@@ -135,6 +138,36 @@ def test_dependent_tax_on_own_row(sample):
         [12.34, 0, 0, 0, 0, 1.26],
     ]
     assert not problems((p, tables, r, (tax, transfer)))
+
+
+def test_return_on_filer_row_and_own_payroll_tax(sample):
+    p, tables, r, _ = sample
+    q, t = r.entities["person"], r.entities["tax_unit"]
+    # Person 4 joins person 5's SPM unit but stays on person 3's return.
+    p.loc[4, "SPM_ID"] = 50
+    q.loc[0, ["employee_social_security_tax", "employee_medicare_tax"]] = [
+        7,
+        3,
+    ]
+    t.loc[0, "employee_payroll_tax"] = 109
+    tax, transfer = build.overlay_frames(p, r, 2024)
+    assert tax.iloc[:2, 2:].values.tolist() == [
+        [0, 0, 0, 0, 0, 10],
+        [100.24, 10, 20, 30, -6, 100.26],
+    ]
+    checks = {}
+    assert not problems((p, tables, r, (tax, transfer)), checks)
+    assert checks["tax_units_across_spm_units"] == 1
+
+
+def test_three_filers(sample):
+    p, tables, r, _ = sample
+    p.loc[0, "DEP_STAT"] = 0
+    p.loc[2, "TAX_ID"] = 11
+    t = r.entities["tax_unit"]
+    r.entities["tax_unit"] = t.drop(index=1).reset_index(drop=True)
+    frames = build.overlay_frames(p, r, 2024)
+    assert "Tax units with three filers: 1" in problems((p, tables, r, frames))
 
 
 def test_only_dependents(sample):
@@ -230,6 +263,17 @@ def test_school_lunch_without_children(sample):
     ]
 
 
+def test_childless_snap_and_tanf_checked(sample):
+    """Only school lunch excuses SPM units without children."""
+    p = sample[0]
+    p.loc[6:, "SPM_SNAPSUB"] = 50
+    p.loc[6:, ["PAW_VAL", "PAW_TYP"]] = [60, 1]
+    assert problems(sample) == [
+        "No payments snap without_children: 30",
+        "No payments tanf without_children: 30",
+    ]
+
+
 def test_missing_general_assistance(sample):
     p, tables, r, _ = sample
     r.entities["person"].loc[2, "general_assistance"] = 0
@@ -288,7 +332,9 @@ def fake_year(year, out, chunks):
         tax if year in build.engine.PE_TRANSFER_OVERLAY_YEARS else None,
     )
     issues = ["Wrong fica: 1"] if year == 2021 else []
+    commit = "def" if year == 2022 else ENV["povcalc_commit"]
     part = dict(
+        environment=ENV | dict(povcalc_commit=commit),
         checks={"pid": os.getpid()},
         failed_checks=issues,
         income_shares=POLICY["shares"],
@@ -306,6 +352,16 @@ def test_nonempty_output(tmp_path, monkeypatch, capsys):
     assert "--out must be a new or empty directory" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == [existing]
     assert existing.read_text() == "keep"
+
+
+def test_claimed_output(tmp_path, monkeypatch, capsys):
+    claim = tmp_path / "build.pending"
+    claim.touch()
+    monkeypatch.setattr(build, "_environment", pytest.fail)
+    with pytest.raises(SystemExit, match="2"):
+        build.main(["--out", str(tmp_path)])
+    assert "Another build has claimed --out" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == [claim]
 
 
 @pytest.fixture
@@ -353,7 +409,12 @@ def test_crashed_year(tmp_path, fake_build, capsys):
 
 
 @pytest.mark.parametrize(
-    "year, issues", [(2021, ["2021 Wrong fica: 1"]), (2025, [])]
+    "year, issues",
+    [
+        (2022, ["2022 built from other code"]),
+        (2021, ["2021 Wrong fica: 1"]),
+        (2025, []),
+    ],
 )
 def test_new_output(tmp_path, fake_build, year, issues):
     out = tmp_path / "new"
@@ -361,3 +422,4 @@ def test_new_output(tmp_path, fake_build, year, issues):
     assert build.main(args) == int(bool(issues))
     record = json.loads((out / "policyengine_us_build.json").read_text())
     assert record["failed_checks"] == issues
+    assert not (out / "build.pending").exists()

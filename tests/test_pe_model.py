@@ -363,6 +363,10 @@ def test_chunked_overlays():
         [dict(A_AGE=policy["aged"])],
         [dict(PEDISPHY=1), child],
         [{}],
+        # A unit of only dependents files no return of its own, so gets no
+        # EITC, and a filer under 18 heads one.
+        [dict(A_AGE=30, DEP_STAT=1, WSAL_VAL=deduction // 2)],
+        [dict(A_AGE=17, FILESTAT=5, WSAL_VAL=2 * deduction)],
         [dict(FILESTAT=4, WSAL_VAL=4 * deduction), earner],
         [FILER | dict(FILESTAT=4), child],
     ]
