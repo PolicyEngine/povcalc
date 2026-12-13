@@ -336,6 +336,71 @@ def test_removing_rule_breaks_zero_check(omit, name, group):
         _assert_zero(amounts)
 
 
+def _cps(homes, interleave=False):
+    """CPS person and household rows: one household, SPM and tax unit a home."""
+    rows = [
+        dict(
+            PH_SEQ=h,
+            TAX_ID=h,
+            SPM_ID=h,
+            PF_SEQ=1,
+            P_SEQ=i,
+            A_LINENO=i,
+            A_AGE=35,
+            A_SEX=1,
+            FILESTAT=6,
+            SPM_HEAD=int(i == 1),
+            SPM_NUMKIDS=sum("DEP_STAT" in m for m in members),
+            MARSUPWT=100 * h + 50,
+        )
+        | person
+        for h, members in enumerate(homes, 1)
+        for i, person in enumerate(members, 1)
+    ]
+    if interleave:
+        # Interleave the last two tax units so neighbors need not file together.
+        rows[-3], rows[-2] = rows[-2], rows[-3]
+    columns = [*pe.CPS_PERSON_COLUMNS, "FILESTAT", "MARSUPWT"]
+    columns += build.TRANSFER_COLUMNS
+    persons = pd.DataFrame(rows, columns=columns).fillna(0).astype(int)
+    ids = np.arange(1, len(homes) + 1)
+    households = pd.DataFrame(
+        dict(H_SEQ=ids, GESTFIPS=39, GTCO=0, HSUP_WGT=100 * ids + 50)
+    )
+    return persons, households
+
+
+def _assert_net_federal_tax(tax, persons, results):
+    """The overlay's SPM net federal tax is the model's."""
+    net = tax.fedtax_bc - tax.eitc - tax.actc - tax.other_credits
+    spm = results.entities["spm_unit"].set_index("spm_unit_id")
+    np.testing.assert_allclose(
+        net.groupby(persons.SPM_ID).sum().loc[spm.index],
+        spm.spm_unit_federal_tax,
+        rtol=0,
+        atol=0.05,
+    )
+
+
+def test_tax_unit_roles_2021():
+    """CPS decides who files: in 2021 the rebate shows a return the model adds."""
+    year = 2021
+    wages = FILER["WSAL_VAL"]
+    persons, households = _cps(
+        [
+            [dict(A_AGE=18, DEP_STAT=1, WSAL_VAL=wages)],
+            [dict(A_AGE=17, FILESTAT=5, WSAL_VAL=wages)],
+        ]
+    )
+    tables = pe.build_tables(persons, households, pe.read_policy(system, year))
+    variables = build.model_variables(system, year)
+    variables["test"] = ["spm_unit_federal_tax"]
+    results = build.run_year(tables, year, variables, 1)
+    tax, transfer = build.overlay_frames(persons, results, year)
+    assert transfer is None
+    _assert_net_federal_tax(tax, persons, results)
+
+
 def test_chunked_overlays():
     year = 2025
     policy = pe.read_policy(system, year)
@@ -370,34 +435,7 @@ def test_chunked_overlays():
         [dict(FILESTAT=4, WSAL_VAL=4 * deduction), earner],
         [FILER | dict(FILESTAT=4), child],
     ]
-    rows = [
-        dict(
-            PH_SEQ=h,
-            TAX_ID=h,
-            SPM_ID=h,
-            PF_SEQ=1,
-            P_SEQ=i,
-            A_LINENO=i,
-            A_AGE=35,
-            A_SEX=1,
-            FILESTAT=6,
-            SPM_HEAD=int(i == 1),
-            SPM_NUMKIDS=sum("DEP_STAT" in m for m in members),
-            MARSUPWT=100 * h + 50,
-        )
-        | person
-        for h, members in enumerate(homes, 1)
-        for i, person in enumerate(members, 1)
-    ]
-    # Interleave the last two tax units so neighbors need not file together.
-    rows[-3], rows[-2] = rows[-2], rows[-3]
-    columns = [*pe.CPS_PERSON_COLUMNS, "FILESTAT", "MARSUPWT"]
-    columns += build.TRANSFER_COLUMNS
-    persons = pd.DataFrame(rows, columns=columns).fillna(0).astype(int)
-    ids = np.arange(1, len(homes) + 1)
-    households = pd.DataFrame(
-        dict(H_SEQ=ids, GESTFIPS=39, GTCO=0, HSUP_WGT=100 * ids + 50)
-    )
+    persons, households = _cps(homes, interleave=True)
     tables = pe.build_tables(persons, households, policy)
     variables = build.model_variables(system, year)
     variables["test"] = ["spm_unit_federal_tax"]
@@ -440,13 +478,6 @@ def test_chunked_overlays():
             assert transfer.loc[persons.PH_SEQ == home, name].sum() > 0, name
         assert tax.fica.max() > 0
         assert results.entities["person"].dependent_income_tax.max() > 0
-        net = tax.fedtax_bc - tax.eitc - tax.actc - tax.other_credits
-        spm = results.entities["spm_unit"].set_index("spm_unit_id")
-        np.testing.assert_allclose(
-            net.groupby(persons.SPM_ID).sum().loc[spm.index],
-            spm.spm_unit_federal_tax,
-            rtol=0,
-            atol=0.05,
-        )
+        _assert_net_federal_tax(tax, persons, results)
     for a, b in zip(*overlays):
         pd.testing.assert_frame_equal(a, b, check_exact=True)
