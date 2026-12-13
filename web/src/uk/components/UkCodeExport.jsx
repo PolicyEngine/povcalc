@@ -1,4 +1,32 @@
 import React from "react";
+import {
+  Button,
+  Callout,
+  Card,
+  EmptyState,
+  IconBadge,
+  IconButton,
+  Note,
+  SubTabs,
+} from "../ui/index.js";
+
+const LANGUAGES = [
+  { id: "python", label: "Python", icon: "python", title: "Python (povcalc.uk)", caption: "povcalc.uk, for any measure", file: "povcalc_uk_measure.py", mime: "text/x-python" },
+  { id: "stata", label: "Stata", icon: "stata", title: "Stata (HBAI, SN 5828)", caption: "HBAI, SN 5828, official HBAI presets only", file: "povcalc_uk_hbai.do", mime: "text/plain" },
+];
+
+// Saves the snippet as a local file. Runs only on click, in the browser.
+function downloadText(text, filename, mime) {
+  if (typeof document === "undefined" || typeof Blob === "undefined") return;
+  const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 /**
  * The code drawer: a Python snippet using povcalc.uk for any spec, and a
@@ -17,60 +45,67 @@ export function UkCodeExport({
 }) {
   if (!open) return null;
   const current = codeTab === "stata" ? stata : python;
+  const lang = LANGUAGES.find((l) => l.id === codeTab) || LANGUAGES[0];
   return (
-    <div
+    <Card
       className="drawer uk-code-drawer"
       role="dialog"
       aria-modal="false"
       aria-labelledby="uk-code-title"
     >
-      <div className="drawer-header">
-        <h3 id="uk-code-title" className="uk-h3">
+      <div className="uk-code-head">
+        <IconBadge icon="codeExport" size="md" />
+        <h3 id="uk-code-title" className="uk-h3 uk-code-title">
           Reproduce this measure
         </h3>
-        <button type="button" className="text-btn" onClick={onClose}>
-          Close
-        </button>
+        <IconButton icon="close" label="Close" variant="ghost" onClick={onClose} />
       </div>
-      <div className="segment" role="tablist" aria-label="Language">
-        {[
-          ["python", "Python (povcalc.uk)"],
-          ["stata", "Stata (HBAI, SN 5828)"],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={codeTab === id}
-            className={codeTab === id ? "active" : ""}
-            onClick={() => onCodeTab(id)}
-          >
-            {label}
-          </button>
-        ))}
+
+      <div className="uk-code-lang">
+        <SubTabs
+          ariaLabel="Language"
+          size="sm"
+          value={codeTab}
+          onChange={onCodeTab}
+          options={LANGUAGES.map(({ id, label, icon, title }) => ({ id, label, icon, title }))}
+        />
+        <span className="uk-code-caption">{lang.caption}</span>
       </div>
+
       {current?.refusal ? (
-        <p className="pov-progress-banner" role="status">
+        <Callout tone="info" icon="info" role="status">
           {current.refusal}
-        </p>
+        </Callout>
       ) : current?.text ? (
-        <>
-          <pre className="code-box" aria-label={`${codeTab} code`}>
+        <div className="uk-code-box-wrap">
+          <div className="uk-code-actions">
+            <Button
+              size="sm"
+              icon={copied ? "copied" : "copy"}
+              onClick={() => onCopy(current.text)}
+            >
+              {copied ? "Copied" : "Copy code"}
+            </Button>
+            <IconButton
+              icon="download"
+              label={`Download ${lang.file}`}
+              onClick={() => downloadText(current.text, lang.file, lang.mime)}
+            />
+          </div>
+          <pre className="code-box uk-code-box" aria-label={`${codeTab} code`}>
             <code>{current.text}</code>
           </pre>
-          <button type="button" className="btn-outline" onClick={() => onCopy(current.text)}>
-            {copied ? "Copied" : "Copy code"}
-          </button>
-        </>
+        </div>
       ) : (
-        <p className="uk-muted">Code export is not available in this build.</p>
+        <EmptyState icon="codeExport" title="Code export is not available in this build." />
       )}
+
       {codeTab === "stata" && !current?.refusal && current?.text && (
-        <p className="pov-pumf-note">
+        <Note icon="licence">
           Runs on the HBAI dataset from the UK Data Service for researchers
           with their own licence; povcalc does not distribute it.
-        </p>
+        </Note>
       )}
-    </div>
+    </Card>
   );
 }

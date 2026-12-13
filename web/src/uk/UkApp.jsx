@@ -23,7 +23,6 @@
 // fetchBundle(kind, year, {signal, onProgress}) loads one unit bundle.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
-import { PeSelect } from "../components/PeSelect.jsx";
 import { CountrySwitch } from "../components/CountrySwitch.jsx";
 import { bundleState, loadBundleYears } from "../lib/bundleLoader.js";
 import { UkBreakdowns, UkTrend } from "./components/UkBreakdowns.jsx";
@@ -36,6 +35,7 @@ import {
 } from "./components/UkDataBanner.jsx";
 import { DECOMP_MODES, UkDecompose } from "./components/UkDecompose.jsx";
 import {
+  ApproxBadge,
   UkHeadline,
   UkTwinBasis,
   universeGroup,
@@ -68,6 +68,27 @@ import {
   summaryResult,
   summaryYears,
 } from "./components/ukData.jsx";
+import {
+  Button,
+  Callout,
+  Chip,
+  EmptyState,
+  Icon,
+  IconBadge,
+  InfoChip,
+  PeMark,
+  PillSelect,
+  StatusChip,
+  SubTabs,
+  TAB_ICONS,
+  TabBar,
+  Toolbar,
+  UkFooter,
+  basisIcon,
+  groupIcon,
+  presetIcon,
+  presetMeta,
+} from "./ui/index.js";
 
 export const UK_TABS = [
   ["overview", "Overview"],
@@ -171,6 +192,16 @@ export default function UkApp({
   const [codeTab, setCodeTab] = useState("python");
   const [copied, setCopied] = useState(false);
   const [copyLinkStatus, setCopyLinkStatus] = useState("idle");
+  // Rows picked for the Inflation and Verification detail panels (not in
+  // the link).
+  const [selectedIndex, setSelectedIndex] = useState(null);
+  const [selectedBenchmark, setSelectedBenchmark] = useState(null);
+  // Presentation state, not in the link: the Overview's "who / where"
+  // measure (null = default), the wizard's step-1 family (null = the
+  // active preset's family) and the Verification tier 2 dimension filter.
+  const [overviewMeasure, setOverviewMeasure] = useState(null);
+  const [wizardFamily, setWizardFamily] = useState(null);
+  const [benchDim, setBenchDim] = useState("all");
 
   const published = useMemo(() => publishedBundles(refData), [refData]);
   const bundleKind = published.years.length ? published.kind : "synthetic";
@@ -209,10 +240,10 @@ export default function UkApp({
           sum,
           refPublished.years.length ? refPublished.years : engine.bundleYears,
         );
+        // The latest year the data cover, unless the summary names one.
         const fallbackYear =
-          [sum?.default_year, sum?.base_year].find((y) =>
-            yearsAvailable.includes(Number(y)),
-          ) ?? yearsAvailable[0];
+          [sum?.default_year].find((y) => yearsAvailable.includes(Number(y))) ??
+          yearsAvailable.at(-1);
         const linkYear = Number(parsed?.year);
         setYear(
           yearsAvailable.includes(linkYear) ? linkYear : Number(fallbackYear),
@@ -228,7 +259,13 @@ export default function UkApp({
           ...(Array.isArray(parsed?.notices) ? parsed.notices : []),
           ...(parsed?.notice ? [parsed.notice] : []),
         ];
-        if (parsed?.year != null && !yearsAvailable.includes(linkYear)) {
+        // Only when the link itself named a year: the real parseQuery
+        // fills in its default year for a link without one.
+        if (
+          new URLSearchParams(search).has("year") &&
+          parsed?.year != null &&
+          !yearsAvailable.includes(linkYear)
+        ) {
           notices.push(
             `The link asks for ${parsed.year}, which has no UK data; showing ${fiscalYearLabel(fallbackYear, sum)}.`,
           );
@@ -611,21 +648,29 @@ export default function UkApp({
 
   if (error) {
     return (
-      <PolicyEngineShell country="uk">
-        <div className="pov-shell">
-          <p role="alert">Failed to load the UK data: {error}</p>
+      <PolicyEngineShell country="uk" showFooter={false}>
+        <div className="uk-app">
+          <div className="pov-shell uk-shell uk-state-screen">
+            <EmptyState icon="error" tone="danger" role="alert">
+              Failed to load the UK data: {error}
+            </EmptyState>
+          </div>
+          <UkFooter />
         </div>
       </PolicyEngineShell>
     );
   }
   if (!summary || !refData || !spec || year === null) {
     return (
-      <PolicyEngineShell country="uk">
-        <div className="pov-shell">
-          <div className="pov-loading-screen" role="status" aria-live="polite">
-            <div className="pov-spinner lg" />
-            <div>Loading the UK poverty workbench…</div>
+      <PolicyEngineShell country="uk" showFooter={false}>
+        <div className="uk-app">
+          <div className="pov-shell uk-shell uk-state-screen">
+            <div className="pov-loading-screen" role="status" aria-live="polite">
+              <div className="pov-spinner lg" />
+              <div>Loading the UK poverty workbench…</div>
+            </div>
           </div>
+          <UkFooter />
         </div>
       </PolicyEngineShell>
     );
@@ -641,79 +686,94 @@ export default function UkApp({
     Array.isArray(p) ? p : [p, presetLabel(presets, p)],
   );
   const topKeys = new Set(topPresets.map(([k]) => k));
+  const yearOptions = years.map((y) => ({
+    value: String(y),
+    label: fiscalYearLabel(y, summary, bundles[y]),
+  }));
+  const basisWords = spec.housing_costs === "none" ? "before" : "after";
+  // A year after the data's base year is a projection (no outturn yet).
+  const baseYear =
+    summary?.bundles?.[String(year)]?.base_year ?? bundles[year]?.base_year;
+  const isProjection = baseYear != null && Number(year) > Number(baseYear);
+  const measureDescription = presets[activePreset || basePreset]?.description;
 
   return (
-    <PolicyEngineShell country="uk">
-      <div className="pov-tool-bar">
-        <div className="pov-tool-bar-inner">
-          <div className="pov-tool-title">Poverty Explorer</div>
-          <CountrySwitch country="uk" />
-          <nav className="pov-nav" aria-label="UK Poverty Explorer">
-            {UK_TABS.map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={`pov-nav-link ${tab === id ? "active" : ""}`}
-                aria-current={tab === id ? "page" : undefined}
-                onClick={() => setTab(id)}
+    <PolicyEngineShell country="uk" showFooter={false}>
+      <div className="uk-app">
+        <div className="pov-tool-bar">
+          <div className="pov-tool-bar-inner uk-band-inner">
+            <div className="uk-band-title">
+              <a
+                className="uk-band-home"
+                href="https://policyengine.org/uk"
+                aria-label="PolicyEngine home"
               >
-                {label}
-              </button>
-            ))}
-            <a
-              className="pov-code-pill"
-              href="https://github.com/PolicyEngine/povcalc"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Code
-            </a>
-          </nav>
-        </div>
-      </div>
-
-      <div className="pov-shell uk-shell">
-        <UkDataBanner mode={mode} />
-
-        {linkNotices.length > 0 && (
-          <div
-            className="pov-progress-banner uk-link-notice"
-            role="status"
-            style={{ justifyContent: "space-between" }}
-          >
-            <span>{linkNotices.join(" ")}</span>
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => setLinkNotices([])}
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {tab === "overview" && (
-          <>
-            <div className="action-bar">
-              <div className="inline-controls" />
-              <div className="inline-controls">
-                <span className="section-title" style={{ margin: 0 }}>
-                  Year
-                </span>
-                <PeSelect
-                  ariaLabel="Overview financial year"
-                  size="sm"
-                  className="w-[190px]"
-                  value={String(year)}
-                  onValueChange={(v) => setYear(Number(v))}
-                  options={years.map((y) => ({
-                    value: String(y),
-                    label: fiscalYearLabel(y, summary, bundles[y]),
-                  }))}
-                />
-              </div>
+                <PeMark className="uk-band-logo" />
+              </a>
+              <h1 className="pov-tool-title uk-band-h1">UK poverty calculator</h1>
             </div>
-            {summary ? (
+            <div className="uk-band-controls">
+              <span className="uk-band-country">
+                <Icon icon="country" size="md" />
+                <CountrySwitch country="uk" />
+              </span>
+              <PillSelect
+                variant="band"
+                icon="year"
+                label="Year"
+                ariaLabel="Financial year"
+                value={String(year)}
+                onValueChange={(v) => setYear(Number(v))}
+                options={yearOptions}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="uk-tabstrip">
+          <div className="uk-tabstrip-inner">
+            <TabBar
+              ariaLabel="UK poverty calculator"
+              tabs={UK_TABS.map(([id, label]) => ({ id, label, icon: TAB_ICONS[id] }))}
+              value={tab}
+              onChange={setTab}
+              trailing={
+                <a
+                  className="pov-code-pill uk-code-link"
+                  href="https://github.com/PolicyEngine/povcalc"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Icon icon="code" size="sm" />
+                  Code
+                  <Icon icon="external" size="xs" label="(opens in a new tab)" />
+                </a>
+              }
+            />
+          </div>
+        </div>
+
+        <div className="pov-shell uk-shell">
+          <UkDataBanner mode={mode} />
+
+          {linkNotices.length > 0 && (
+            <Callout
+              tone="info"
+              icon="link"
+              role="status"
+              className="uk-link-notice"
+              actions={
+                <Button variant="ghost" size="sm" icon="close" onClick={() => setLinkNotices([])}>
+                  Dismiss
+                </Button>
+              }
+            >
+              <span>{linkNotices.join(" ")}</span>
+            </Callout>
+          )}
+
+          {tab === "overview" &&
+            (summary ? (
               <UkOverview
                 summary={summary}
                 refData={refData}
@@ -727,343 +787,364 @@ export default function UkApp({
                   selectPreset(k);
                   setTab("explore");
                 }}
+                onOpenTab={setTab}
                 geo={overviewGeo}
                 onGeo={setOverviewGeo}
+                measure={overviewMeasure}
+                onMeasure={setOverviewMeasure}
+                projection={isProjection}
               />
             ) : (
               <div className="hero-row" role="status">
-                Loading the published summary…
+                <EmptyState icon="loading" role={null} title="Loading the published summary…" />
               </div>
-            )}
-          </>
-        )}
+            ))}
 
-        {tab === "explore" && (
-          <>
-            <div className="action-bar">
-              <div className="inline-controls">
-                <div className="segment" role="tablist" aria-label="Configuration mode">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={configMode === "guided"}
-                    className={configMode === "guided" ? "active" : ""}
-                    onClick={() => setConfigMode("guided")}
-                  >
-                    Guided
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={configMode === "all"}
-                    className={configMode === "all" ? "active" : ""}
-                    onClick={() => setConfigMode("all")}
-                  >
-                    All controls
-                  </button>
-                </div>
-                {configMode === "all" && (
+          {tab === "explore" && (
+            <>
+              <Toolbar
+                ariaLabel="Measure set-up"
+                start={
                   <>
-                    {topPresets.length > 0 && (
-                      <div className="segment" role="group" aria-label="Headline presets">
-                        {topPresets.map(([id, lbl]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            aria-pressed={activePreset === id}
-                            className={activePreset === id ? "active" : ""}
-                            onClick={() => selectPreset(id)}
-                          >
-                            {lbl}
-                          </button>
-                        ))}
-                      </div>
+                    <SubTabs
+                      ariaLabel="Configuration mode"
+                      value={configMode}
+                      onChange={setConfigMode}
+                      options={[
+                        { id: "guided", label: "Guided", icon: "guided" },
+                        { id: "all", label: "All controls", icon: "allControls" },
+                      ]}
+                    />
+                    {configMode === "all" && topPresets.length > 0 && (
+                      <SubTabs
+                        role="group"
+                        size="sm"
+                        ariaLabel="Headline presets"
+                        value={activePreset}
+                        onChange={selectPreset}
+                        options={topPresets.map(([id, lbl]) => ({
+                          id,
+                          label: lbl,
+                          icon: presetIcon(id),
+                        }))}
+                      />
                     )}
-                    <PeSelect
-                      ariaLabel="More presets"
-                      size="sm"
-                      className="w-[260px] max-w-full"
-                      value={activePreset && !topKeys.has(activePreset) ? activePreset : ""}
-                      placeholder="More measures…"
-                      onValueChange={(k) => k && selectPreset(k)}
-                      options={Object.keys(presets)
-                        .filter((k) => !topKeys.has(k))
-                        .map((k) => ({ value: k, label: presetLabel(presets, k) }))}
-                    />
+                    {configMode === "all" && (
+                      <PillSelect
+                        variant="light"
+                        icon="filter"
+                        ariaLabel="More presets"
+                        placeholder="More measures…"
+                        value={activePreset && !topKeys.has(activePreset) ? activePreset : ""}
+                        onValueChange={(k) => k && selectPreset(k)}
+                        options={Object.keys(presets)
+                          .filter((k) => !topKeys.has(k))
+                          .map((k) => ({ value: k, label: presetLabel(presets, k) }))}
+                      />
+                    )}
                   </>
-                )}
-              </div>
-              <div className="inline-controls">
-                <button type="button" className="btn-outline" onClick={copyShareLink}>
-                  {copyLinkStatus === "copied" ? "Copied link" : "Copy link"}
-                </button>
-                <button
-                  type="button"
-                  className="btn-outline"
-                  aria-expanded={showCode}
-                  onClick={() => setShowCode((v) => !v)}
-                >
-                  {showCode ? "Hide code" : "Code"}
-                </button>
-                <span className="section-title" style={{ margin: 0 }}>
-                  Year
-                </span>
-                <PeSelect
-                  ariaLabel="Financial year"
-                  size="sm"
-                  className="w-[190px]"
-                  value={String(year)}
-                  onValueChange={(v) => setYear(Number(v))}
-                  options={years.map((y) => ({
-                    value: String(y),
-                    label: fiscalYearLabel(y, summary, bundles[y]),
-                  }))}
-                />
-              </div>
-            </div>
-
-            <UkCodeExport
-              open={showCode}
-              onClose={() => setShowCode(false)}
-              codeTab={codeTab}
-              onCodeTab={setCodeTab}
-              python={code.python}
-              stata={code.stata}
-              copied={copied}
-              onCopy={copyCode}
-            />
-
-            <div className={`explorer-layout${configMode === "guided" ? " guided" : ""}`}>
-              <aside
-                className={`rail${configMode === "guided" ? " guided-rail" : ""}`}
-                aria-label="Measure settings"
-              >
-                {configMode === "guided" ? (
-                  wizardComplete ? (
-                    <UkWizardSummary
-                      spec={spec}
-                      activePreset={activePreset}
-                      basePreset={basePreset}
-                      presets={presets}
-                      onEditStep={(s) => {
-                        setWizardStep(Math.min(s, UK_WIZARD_STEPS.length - 1));
-                        setWizardComplete(false);
-                      }}
-                      onReset={resetWizard}
-                      onSwitchAllControls={() => setConfigMode("all")}
-                      copyLinkStatus={copyLinkStatus}
-                      onCopyLink={copyShareLink}
-                    />
-                  ) : (
-                    <UkWizard
-                      step={wizardStep}
-                      setStep={setWizardStep}
-                      spec={spec}
-                      activePreset={activePreset}
-                      presets={presets}
-                      onPreset={selectPreset}
-                      onField={updateField}
-                      onDone={() => setWizardComplete(true)}
-                      onReset={resetWizard}
-                      shareOptions={shareOptions.median}
-                      regionCodes={codes?.region}
-                      presetDescription={(k) => presets[k]?.description}
-                    />
-                  )
-                ) : (
-                  <UkControls
-                    spec={spec}
-                    refData={refData}
-                    onField={updateField}
-                    openGroups={openGroups}
-                    onToggleGroup={toggleGroup}
-                    shareOptions={shareOptions.median}
-                    budgetShareOptions={shareOptions.budget}
-                    regionCodes={codes?.region}
-                    bundleYears={bundleYears}
-                    baseYear={summary.base_year ?? bundles[year]?.base_year}
-                    year={year}
-                    smoothingYears={refData.methods?.smc_smoothing_years?.value}
-                  />
-                )}
-              </aside>
-
-              <main className="results-canvas">
-                {notices.length > 0 && (
-                  <div className="pov-progress-banner uk-notice" role="status">
-                    <ul>
-                      {notices.map((n) => (
-                        <li key={n}>{n}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {bundleStatus === "failed" && headline && (
-                  <div className="pov-progress-banner" role="alert">
-                    <span>
-                      The microdata bundle for {fyLabel} did not download, so
-                      custom settings are unavailable for this year.
-                    </span>
-                    <button
-                      type="button"
-                      className="text-btn"
-                      style={{ padding: 0, textDecoration: "underline" }}
-                      onClick={retryBundles}
+                }
+                end={
+                  <>
+                    <Button
+                      icon={copyLinkStatus === "copied" ? "copied" : "link"}
+                      onClick={copyShareLink}
                     >
-                      Retry
-                    </button>
-                  </div>
-                )}
-                {loadProgress && !bundles[year] && (
-                  <div className="pov-progress-banner" role="status" aria-live="polite">
-                    <div className="pov-spinner" />
-                    <span>
-                      Loading microdata for{" "}
-                      {fiscalYearLabel(loadProgress.activeYear, summary)}
-                      {isFiniteNumber(loadProgress.pct) ? ` (${loadProgress.pct}%)` : "…"}
-                    </span>
-                  </div>
-                )}
+                      {copyLinkStatus === "copied" ? "Copied link" : "Copy link"}
+                    </Button>
+                    <Button
+                      icon="codeExport"
+                      aria-expanded={showCode}
+                      onClick={() => setShowCode((v) => !v)}
+                    >
+                      {showCode ? "Hide code" : "Code"}
+                    </Button>
+                  </>
+                }
+              />
 
-                <div className="uk-measure-head">
-                  <h2 className="uk-h2">{measureLabel}</h2>
-                </div>
+              <UkCodeExport
+                open={showCode}
+                onClose={() => setShowCode(false)}
+                codeTab={codeTab}
+                onCodeTab={setCodeTab}
+                python={code.python}
+                stata={code.stata}
+                copied={copied}
+                onCopy={copyCode}
+              />
 
-                {twin && <UkTwinBasis twin={twin} onSelect={setBasis} />}
-
-                {headline ? (
-                  <div className="hero-row">
-                    <UkHeadline
-                      result={headline}
+              <div className={`explorer-layout${configMode === "guided" ? " guided" : ""}`}>
+                <aside
+                  className={`rail${configMode === "guided" ? " guided-rail" : ""}`}
+                  aria-label="Measure settings"
+                >
+                  {configMode === "guided" ? (
+                    wizardComplete ? (
+                      <UkWizardSummary
+                        spec={spec}
+                        activePreset={activePreset}
+                        basePreset={basePreset}
+                        presets={presets}
+                        onEditStep={(s) => {
+                          setWizardStep(Math.min(s, UK_WIZARD_STEPS.length - 1));
+                          setWizardComplete(false);
+                        }}
+                        onReset={resetWizard}
+                        onSwitchAllControls={() => setConfigMode("all")}
+                        copyLinkStatus={copyLinkStatus}
+                        onCopyLink={copyShareLink}
+                      />
+                    ) : (
+                      <UkWizard
+                        step={wizardStep}
+                        setStep={setWizardStep}
+                        spec={spec}
+                        activePreset={activePreset}
+                        presets={presets}
+                        onPreset={selectPreset}
+                        onField={updateField}
+                        onDone={() => setWizardComplete(true)}
+                        onReset={resetWizard}
+                        shareOptions={shareOptions.median}
+                        regionCodes={codes?.region}
+                        presetDescription={(k) => presets[k]?.description}
+                        family={wizardFamily}
+                        onFamily={setWizardFamily}
+                        refData={refData}
+                      />
+                    )
+                  ) : (
+                    <UkControls
                       spec={spec}
-                      label={`${groupLabel} · ${spec.housing_costs === "none" ? "before" : "after"} housing costs`}
-                      fyLabel={fyLabel}
-                      origin={headlineOrigin}
-                      universe={spec.universe}
-                      comparator={comparator}
-                      context={comparatorContext}
-                      approximation={approximation}
-                      approximationReason={presets[activePreset || basePreset]?.description}
+                      refData={refData}
+                      onField={updateField}
+                      openGroups={openGroups}
+                      onToggleGroup={toggleGroup}
+                      shareOptions={shareOptions.median}
+                      budgetShareOptions={shareOptions.budget}
+                      regionCodes={codes?.region}
+                      bundleYears={bundleYears}
+                      baseYear={summary.base_year ?? bundles[year]?.base_year}
+                      year={year}
+                      smoothingYears={refData.methods?.smc_smoothing_years?.value}
                     />
-                  </div>
-                ) : live?.error ? (
-                  <div className="hero-row" role="alert">
-                    The measure could not be computed: {live.error}
-                  </div>
-                ) : bundleStatus === "failed" ? (
-                  <div className="hero-row" role="alert">
-                    <div style={{ padding: "12px 0" }}>
-                      <div style={{ fontWeight: 600 }}>
-                        The microdata bundle for {fyLabel} did not download.
-                      </div>
-                      <div className="hero-caption" style={{ marginTop: 4 }}>
-                        <button
-                          type="button"
-                          className="text-btn"
-                          style={{ padding: 0, textDecoration: "underline" }}
-                          onClick={retryBundles}
-                        >
+                  )}
+                </aside>
+
+                <main className="results-canvas">
+                  {notices.length > 0 && (
+                    <Callout
+                      tone="info"
+                      role="status"
+                      className="pov-progress-banner uk-notice"
+                    >
+                      <ul>
+                        {notices.map((n) => (
+                          <li key={n}>{n}</li>
+                        ))}
+                      </ul>
+                    </Callout>
+                  )}
+                  {bundleStatus === "failed" && headline && (
+                    <Callout
+                      tone="danger"
+                      role="alert"
+                      actions={
+                        <Button variant="ghost" size="sm" icon="retry" onClick={retryBundles}>
                           Retry
-                        </button>
+                        </Button>
+                      }
+                    >
+                      <span>
+                        The microdata bundle for {fyLabel} did not download, so
+                        custom settings are unavailable for this year.
+                      </span>
+                    </Callout>
+                  )}
+                  {loadProgress && !bundles[year] && (
+                    <Callout tone="info" icon="loading" role="status" aria-live="polite">
+                      <span>
+                        Loading microdata for{" "}
+                        {fiscalYearLabel(loadProgress.activeYear, summary)}
+                        {isFiniteNumber(loadProgress.pct) ? ` (${loadProgress.pct}%)` : "…"}
+                      </span>
+                    </Callout>
+                  )}
+
+                  <div className="uk-measure-head">
+                    <IconBadge
+                      icon={activePreset ? presetIcon(activePreset) : "custom"}
+                      shape="circle"
+                      size="lg"
+                    />
+                    <div className="uk-measure-head-text">
+                      <h2 className="uk-h2">{measureLabel}</h2>
+                      <div className="uk-measure-chips">
+                        <Chip icon={basisIcon(spec.housing_costs)}>
+                          {basisWords === "before" ? "Before" : "After"} housing costs
+                        </Chip>
+                        <Chip icon={groupIcon(group)}>{groupLabel}</Chip>
+                        <Chip icon="year">{fyLabel}</Chip>
+                        {isProjection && <StatusChip status="projection" />}
+                        {approximation && <ApproxBadge reason={measureDescription} />}
+                        {measureDescription && (
+                          <InfoChip icon="about" tip={measureDescription}>
+                            About this measure
+                          </InfoChip>
+                        )}
                       </div>
                     </div>
                   </div>
-                ) : (
-                  <div className="hero-row" role="status">
-                    <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 0" }}>
-                      <div className="pov-spinner lg" />
-                      <div>
-                        <div style={{ fontWeight: 600 }}>
-                          Calculating the {fyLabel} measure…
-                        </div>
-                        <div className="hero-caption" style={{ marginTop: 2 }}>
-                          Waiting for the microdata bundle to finish downloading.
-                        </div>
-                      </div>
+
+                  {twin && <UkTwinBasis twin={twin} onSelect={setBasis} />}
+
+                  {headline ? (
+                    <div className="hero-row">
+                      <UkHeadline
+                        result={headline}
+                        spec={spec}
+                        label={`${groupLabel} · ${basisWords} housing costs`}
+                        fyLabel={fyLabel}
+                        origin={headlineOrigin}
+                        universe={spec.universe}
+                        comparator={comparator}
+                        context={comparatorContext}
+                        approximation={approximation}
+                        approximationReason={measureDescription}
+                        projection={isProjection}
+                      />
                     </div>
-                  </div>
-                )}
+                  ) : live?.error ? (
+                    <div className="hero-row" role="alert">
+                      <EmptyState icon="error" tone="danger" role={null}>
+                        The measure could not be computed: {live.error}
+                      </EmptyState>
+                    </div>
+                  ) : bundleStatus === "failed" ? (
+                    <div className="hero-row" role="alert">
+                      <EmptyState
+                        icon="error"
+                        tone="danger"
+                        role={null}
+                        title={`The microdata bundle for ${fyLabel} did not download.`}
+                        action={
+                          <Button icon="retry" onClick={retryBundles}>
+                            Retry
+                          </Button>
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <div className="hero-row" role="status">
+                      <EmptyState
+                        icon="loading"
+                        tone="accent"
+                        role={null}
+                        title={`Calculating the ${fyLabel} measure…`}
+                      >
+                        Waiting for the microdata bundle to finish downloading.
+                      </EmptyState>
+                    </div>
+                  )}
 
-                <UkTrend
-                  years={years}
-                  modelValues={trendValues}
-                  published={pubSeries}
-                  publishedLabel="Published"
-                  selectedYear={year}
-                  onSelectYear={(y) => setYear(Number(y))}
-                  groupLabel={groupLabel.toLowerCase()}
-                  failedYears={failedYears}
-                />
+                  <UkTrend
+                    years={years}
+                    modelValues={trendValues}
+                    published={pubSeries}
+                    publishedLabel="Published"
+                    selectedYear={year}
+                    onSelectYear={(y) => setYear(Number(y))}
+                    groupLabel={groupLabel.toLowerCase()}
+                    failedYears={failedYears}
+                    projection={isProjection}
+                  />
 
-                <UkBreakdowns
-                  result={headline}
-                  breakdown={breakdown}
-                  onBreakdown={setBreakdown}
-                  codes={codes}
-                  headGroup={group}
-                />
-              </main>
-            </div>
-          </>
-        )}
+                  <UkBreakdowns
+                    result={headline}
+                    breakdown={breakdown}
+                    onBreakdown={setBreakdown}
+                    codes={codes}
+                    headGroup={group}
+                    projection={isProjection}
+                  />
+                </main>
+              </div>
+            </>
+          )}
 
-        {tab === "decompose" && (
-          <UkDecompose
-            mode={decompMode}
-            onMode={setDecompMode}
-            group={decompGroup}
-            onGroup={setDecompGroup}
-            year={year}
-            years={years}
-            onYear={setYear}
-            fyLabel={fyLabel}
-            data={decomposition.data}
-            origins={decomposition.origins}
-          />
-        )}
+          {tab === "decompose" && (
+            <UkDecompose
+              mode={decompMode}
+              onMode={setDecompMode}
+              group={decompGroup}
+              onGroup={setDecompGroup}
+              year={year}
+              years={years}
+              onYear={setYear}
+              fyLabel={fyLabel}
+              data={decomposition.data}
+              origins={decomposition.origins}
+              projection={isProjection}
+            />
+          )}
 
-        {tab === "inflation" && (
-          <UkInflation
-            rows={inflation.rows}
-            anchor={infAnchor}
-            onAnchor={setInfAnchor}
-            basis={infBasis}
-            onBasis={setInfBasis}
-            fyLabel={fyLabel}
-            origin={inflation.origin}
-            relative={inflation.relative}
-            defaultIndex="hbai_deflator"
-            indexSources={inflation.indexSources}
-          />
-        )}
+          {tab === "inflation" && (
+            <UkInflation
+              rows={inflation.rows}
+              anchor={infAnchor}
+              onAnchor={setInfAnchor}
+              basis={infBasis}
+              onBasis={setInfBasis}
+              fyLabel={fyLabel}
+              origin={inflation.origin}
+              relative={inflation.relative}
+              defaultIndex="hbai_deflator"
+              indexSources={inflation.indexSources}
+              selectedIndex={selectedIndex}
+              onSelectIndex={setSelectedIndex}
+              projection={isProjection}
+            />
+          )}
 
-        {tab === "verification" && (
-          <UkVerification
-            summary={summary}
-            refData={refData}
-            bundle={bundles[year]}
-            year={year}
-            fyLabel={fyLabel}
-            synthetic={mode === "synthetic"}
-            benchmarkRows={benchmarkRows(summary, refData, presets)}
-            dataModeLabel={dataLabel}
-            flaggedOnly={flaggedOnly}
-            onFlaggedOnly={setFlaggedOnly}
-          />
-        )}
+          {tab === "verification" && (
+            <UkVerification
+              summary={summary}
+              refData={refData}
+              bundle={bundles[year]}
+              year={year}
+              fyLabel={fyLabel}
+              synthetic={mode === "synthetic"}
+              benchmarkRows={benchmarkRows(summary, refData, presets)}
+              dataModeLabel={dataLabel}
+              flaggedOnly={flaggedOnly}
+              onFlaggedOnly={setFlaggedOnly}
+              selectedBenchmark={selectedBenchmark}
+              onSelectBenchmark={setSelectedBenchmark}
+              dimension={benchDim}
+              onDimension={setBenchDim}
+              presetMeta={(k) => presetMeta(refData, k)}
+              projection={isProjection}
+            />
+          )}
 
-        {tab === "reference" && (
-          <UkReference
-            refData={refData}
-            year={year}
-            fyLabel={fyLabel}
-            presets={presets}
-            synthetic={mode === "synthetic"}
-            resultForPreset={(p) => evaluatePreset(p, year)}
-          />
-        )}
+          {tab === "reference" && (
+            <UkReference
+              refData={refData}
+              year={year}
+              fyLabel={fyLabel}
+              presets={presets}
+              synthetic={mode === "synthetic"}
+              resultForPreset={(p) => evaluatePreset(p, year)}
+              projection={isProjection}
+            />
+          )}
 
-        {tab === "methods" && <UkMethods refData={refData} presets={presets} />}
+          {tab === "methods" && (
+            <UkMethods refData={refData} presets={presets} projection={isProjection} />
+          )}
+        </div>
+        <UkFooter />
       </div>
     </PolicyEngineShell>
   );

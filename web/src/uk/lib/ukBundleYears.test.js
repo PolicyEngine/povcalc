@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   UK_BUNDLE_KINDS,
   UK_BUNDLE_YEARS,
+  UK_DEFAULT_YEAR,
   ukBundleKindForYear,
   ukBundleUrl,
   ukDataUrl,
@@ -54,4 +55,8 @@ test("real bundles load only for years reference.json publishes", () => {
   assert.equal(ukBundleKindForYear(ref, second), "synthetic");
   assert.equal(ukBundleKindForYear({ published_bundles: [second] }, second), "microcosm_uk");
   assert.equal(ukBundleKindForYear({}, first, { local: true }), "local");
+});
+
+test("the default year is the latest listed bundle year", () => {
+  assert.equal(UK_DEFAULT_YEAR, UK_BUNDLE_YEARS[UK_BUNDLE_YEARS.length - 1]);
 });

@@ -1,39 +1,74 @@
 import React from "react";
-import { UkBenchmarkTable } from "./UkBenchmarkTable.jsx";
-import { reviewThresholds } from "../lib/ukBenchmarks.js";
+import { UkBenchmarkTable, ThresholdNote } from "./UkBenchmarkTable.jsx";
+import { benchmarkCounts, reviewThresholds } from "../lib/ukBenchmarks.js";
 import {
   auditPasses,
   auditSections,
   fmtNumber,
   gateRows,
 } from "../lib/ukDisplay.js";
+import {
+  Callout,
+  Card,
+  ChartCard,
+  Chip,
+  Disclosure,
+  EmptyState,
+  FactGrid,
+  Icon,
+  IconBullets,
+  Note,
+  StatGrid,
+  StatTile,
+  StatusChip,
+  TableWrap,
+  Takeaway,
+  listPhrase,
+} from "../ui/index.js";
 
-function KeyValueTable({ rows, caption }) {
-  if (!rows.length) return null;
+const HASHLIKE = /sha|build|hash|release/i;
+
+/** A check table: a pass / check icon per row, the label and the value. */
+function CheckTable({ rows, caption }) {
+  if (!rows?.length) return null;
   return (
-    <div className="table-scroll">
-      <table className="clean-table uk-kv">
+    <TableWrap className="uk-ver-checks">
+      <table className="clean-table uk-table uk-kv">
         <caption className="uk-visually-hidden">{caption}</caption>
         <tbody>
           {rows.map(({ key, label, text, bad, note }, i) => (
-            <tr key={`${key}-${i}`} className={bad ? "uk-flagged" : ""}>
+            <tr key={`${key}-${i}`} className={bad ? "uk-flagged" : undefined}>
+              <td className={bad ? "uk-ver-icon is-bad" : "uk-ver-icon is-ok"}>
+                <Icon icon={bad ? "fail" : "pass"} size="sm" />
+                <span className="uk-visually-hidden">{bad ? "Check" : "Pass"}</span>
+              </td>
               <th scope="row">{label}</th>
-              <td className={/sha|build|hash|release/i.test(key) ? "uk-mono" : ""}>
+              <td
+                className={
+                  HASHLIKE.test(key)
+                    ? "uk-mono uk-ver-value"
+                    : /^[-−+]?[\d.,]+%?$/.test(String(text))
+                      ? "uk-num uk-ver-value"
+                      : "uk-ver-value"
+                }
+              >
                 {text}
-                {bad && (
-                  <>
-                    {" "}
-                    <span className="uk-badge uk-badge-flag">Check</span>
-                  </>
-                )}
-                {note && <div className="uk-hint">{note}</div>}
+                {note && <span className="uk-hint">{note}</span>}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </TableWrap>
   );
+}
+
+const countBad = (rows) => rows.filter((r) => r.bad).length;
+
+function checksPreview(rows) {
+  const b = countBad(rows);
+  const n = `${rows.length} ${rows.length === 1 ? "check" : "checks"}`;
+  return b ? `${n}, ${b} ${b === 1 ? "problem" : "problems"}` : `${n}, all pass`;
 }
 
 /**
@@ -69,22 +104,71 @@ const PIN_LABELS = {
   households: "Households in the bundle",
 };
 
+const pinText = (v) =>
+  v === true ? "Yes" : v === false ? "No" : typeof v === "number" ? fmtNumber(v) : String(v);
+
 function pinRows(obj) {
   return Object.entries(obj)
     .filter(([, v]) => v !== undefined && v !== null)
     .map(([key, v]) => ({
       key,
       label: PIN_LABELS[key] || key,
-      text:
-        v === true ? "Yes" : v === false ? "No" : typeof v === "number" ? fmtNumber(v) : String(v),
+      text: pinText(v),
       bad: false,
       note: null,
     }));
 }
 
+const defined = (...vals) => vals.find((v) => v !== undefined && v !== null && v !== "");
+
 /**
- * The Verification tab: data and model pins, the step 0 compatibility
- * gate, the tier-1 reconstruction audit and the tier-2 benchmark table.
+ * One fact, from the first source that has it: { value, fromGate }. When
+ * the summary and the loaded bundle both carry the fact and disagree,
+ * both are shown.
+ */
+function mergedFact(summaryValue, bundleValue, gateValue) {
+  const s = summaryValue ?? null;
+  const b = bundleValue ?? null;
+  if (s !== null && b !== null && String(s) !== String(b)) {
+    return { fromGate: false, value: (
+      <span className="uk-ver-differs">
+        <span>
+          {pinText(s)} <span className="uk-muted">(summary)</span>
+        </span>
+        <span>
+          {pinText(b)} <span className="uk-muted">(bundle)</span>
+        </span>
+        <StatusChip status="flag">Differs</StatusChip>
+      </span>
+    ) };
+  }
+  const v = defined(s, b);
+  if (v !== undefined) return { fromGate: false, value: pinText(v) };
+  const g = defined(gateValue);
+  return { fromGate: g !== undefined, value: g === undefined ? null : pinText(g) };
+}
+
+const gateFact = (v) => {
+  const g = defined(v);
+  return { fromGate: g !== undefined, value: g === undefined ? null : pinText(g) };
+};
+const loadedFact = (v) => ({ fromGate: false, value: v ?? null });
+
+const VERSION_KEYS_SHOWN = new Set(["policyengine_uk", "dataset", "release", "build", "synthetic"]);
+
+/** The status-strip tiles link to their section. */
+function TileLink({ href, children }) {
+  return (
+    <a className="uk-ver-tile-link" href={href}>
+      {children}
+    </a>
+  );
+}
+
+/**
+ * The Verification tab: the status strip, the dataset and model facts
+ * once, the step 0 compatibility gate, the tier-1 reconstruction audit
+ * and the tier-2 benchmark table.
  */
 export function UkVerification({
   summary,
@@ -97,6 +181,12 @@ export function UkVerification({
   dataModeLabel,
   flaggedOnly = false,
   onFlaggedOnly,
+  dimension = "all",
+  onDimension,
+  presetMeta,
+  selectedBenchmark = null,
+  onSelectBenchmark,
+  projection = false,
 }) {
   const audit = auditFor(summary, bundle, year);
   const sections = auditSections(audit);
@@ -109,18 +199,7 @@ export function UkVerification({
         (s) => !/^Integer bundle/.test(s.title || ""),
       )
     : [];
-  const pins = pinRows({ ...(summary?.versions || {}) });
-  const bundlePins = bundle
-    ? pinRows({
-        dataset: bundle.dataset,
-        release: bundle.release,
-        build: bundle.build,
-        policyengine_uk_version: bundle.policyengine_uk_version,
-        synthetic: bundle.synthetic,
-        weight_scale: bundle.weight_scale,
-        households: bundle.household?.w_all?.length,
-      })
-    : [];
+  const versions = summary?.versions || {};
   const gate =
     summary?.compatibility_gate ?? refData?.compatibility_gate ?? null;
   const gateList = gateRows(gate);
@@ -129,110 +208,372 @@ export function UkVerification({
     ...reviewThresholds(refData?.methods),
     ...(summary?.benchmark_comparison?.review_thresholds || {}),
   };
+  const rows = benchmarkRows || [];
+  const counts = rows.length ? benchmarkCounts(rows) : null;
+  const tier1Problems = sections.reduce((n, s) => n + countBad(s.rows), 0);
+
+  // ---- Takeaway, built from the records ----
+  const parts = [
+    gate ? `the compatibility gate ${gatePassed ? "passed" : "did not pass"}` : null,
+    sections.length
+      ? passes === false
+        ? `tier 1 reports ${tier1Problems} ${tier1Problems === 1 ? "problem" : "problems"} for ${fyLabel}`
+        : `tier 1 reports all checks passing for ${fyLabel}`
+      : null,
+    counts
+      ? `${counts.flagged} of ${counts.compared} tier 2 cells are flagged for review`
+      : null,
+  ].filter(Boolean);
+  const sentence = parts.length ? listPhrase(parts) : null;
+  const takeaway = sentence
+    ? `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`
+    : null;
+
+  // ---- Facts, once ----
+  const sha = gate?.dataset_sha256_verified;
+  const households = bundle?.household?.w_all?.length;
+  const facts = [
+    { key: "py", icon: "enginePy", label: "policyengine.py", ...gateFact(gate?.policyengine) },
+    {
+      key: "uk",
+      icon: "engineUk",
+      label: "policyengine-uk",
+      ...mergedFact(versions.policyengine_uk, bundle?.policyengine_uk_version, gate?.policyengine_uk),
+    },
+    { key: "core", icon: "engineCore", label: "policyengine-core", ...gateFact(gate?.policyengine_core) },
+    { key: "dataset", icon: "dataSource", label: "Dataset", ...mergedFact(versions.dataset, bundle?.dataset) },
+    {
+      key: "release",
+      icon: "release",
+      label: "Dataset release",
+      mono: true,
+      ...mergedFact(versions.release, bundle?.release, gate?.dataset_release),
+    },
+    {
+      key: "build",
+      icon: "build",
+      label: "Build",
+      mono: true,
+      ...mergedFact(versions.build, bundle?.build, gate?.dataset_build),
+    },
+    {
+      key: "sha",
+      icon: "checksum",
+      label: "Checksum",
+      fromGate: sha === true || sha === false,
+      value:
+        sha === true ? (
+          <StatusChip status="passed">Verified</StatusChip>
+        ) : sha === false ? (
+          <StatusChip status="failed">Not verified</StatusChip>
+        ) : null,
+    },
+    {
+      key: "hh",
+      icon: "households",
+      label: `Households in the ${fyLabel} bundle`,
+      ...loadedFact(households != null ? fmtNumber(households) : null),
+    },
+    { key: "built", icon: "year", label: "Built on", ...gateFact(gate?.built_on) },
+    {
+      key: "synthetic",
+      icon: "dataSynthetic",
+      label: "Synthetic data",
+      ...mergedFact(versions.synthetic, bundle?.synthetic),
+    },
+    {
+      key: "scale",
+      icon: "equivalence",
+      label: "Weight scale (integer weights ÷)",
+      ...loadedFact(bundle?.weight_scale != null ? pinText(bundle.weight_scale) : null),
+    },
+  ];
+  // On synthetic data the gate record describes the real-data build, not
+  // the loaded bundles: its facts are shown apart, labelled as such.
+  const gateApart = Boolean(synthetic || summary?.synthetic) && Boolean(gate);
+  const has = (f) => f.value != null && f.value !== "";
+  const loadedFacts = gateApart ? facts.filter((f) => !f.fromGate) : facts;
+  const gateFacts = gateApart ? facts.filter((f) => f.fromGate) : [];
+  const hasFacts = facts.some(has);
+  const otherPins = pinRows(
+    Object.fromEntries(Object.entries(versions).filter(([k]) => !VERSION_KEYS_SHOWN.has(k))),
+  );
+
   return (
-    <div className="uk-verification">
-      <h2 className="uk-h2">Verification</h2>
-      <p className="chart-sub">
-        Two tiers, as on the US side: tier 1 checks that the bundle reproduces
-        PolicyEngine UK's own HBAI incomes and poverty flags exactly; tier 2
-        compares the model with published statistics and reports the gaps.
-        Data: {dataModeLabel}.
-      </p>
-
-      <section className="chart-block" aria-labelledby="uk-pins">
-        <h3 id="uk-pins" className="uk-h3">
-          Dataset and model
-        </h3>
-        <KeyValueTable rows={pins} caption="Versions and pins" />
-        {bundlePins.length > 0 && (
-          <>
-            <div className="chart-sub">Loaded bundle for {fyLabel}</div>
-            <KeyValueTable rows={bundlePins} caption="Loaded bundle" />
-          </>
-        )}
-        {!pins.length && !bundlePins.length && (
-          <p className="uk-muted">No version record in the summary.</p>
-        )}
-      </section>
-
-      <section className="chart-block" aria-labelledby="uk-gate">
-        <h3 id="uk-gate" className="uk-h3">
-          Step 0: compatibility gate
-        </h3>
-        {gate ? (
-          <>
-            <p
-              className={gatePassed ? "chart-sub" : "uk-alert"}
-              role={gatePassed ? undefined : "alert"}
-            >
-              {gatePassed
-                ? "The gate passed: every model variable the bundle reads exists, the enumerations match and the release aggregates are within tolerance."
-                : "The gate did not pass; see the failures below."}
-            </p>
-            <KeyValueTable rows={gateList} caption="Compatibility gate" />
-          </>
-        ) : (
-          <p className="uk-muted">
-            The gate record (step 0 of the build) is not in this summary.
-          </p>
-        )}
-      </section>
-
-      <section className="chart-block" aria-labelledby="uk-tier1">
-        <h3 id="uk-tier1" className="uk-h3">
-          Tier 1: reconstruction audit, {fyLabel}
-        </h3>
-        {sections.length ? (
-          <>
-            <p
-              className={passes === false ? "uk-alert" : "chart-sub"}
-              role={passes === false ? "alert" : undefined}
-            >
-              {passes === false
-                ? "At least one check reports a mismatch beyond what rounding allows."
-                : "Every check passes: incomes, equivalence factors and poverty flags reproduce the model's own, with flag differences only within £1 of the line from integer rounding."}
-            </p>
-            {sections.map((s, i) => (
-              <div key={s.title || i}>
-                {s.title && <div className="chart-sub">{s.title}</div>}
-                <KeyValueTable rows={s.rows} caption={s.title || "Tier-1 audit"} />
-              </div>
-            ))}
-            {recordedSections.map((s, i) => (
-              <div key={`rec-${s.title || i}`}>
-                <div className="chart-sub">
-                  Recorded when the bundle was built
-                  {s.title ? `: ${s.title.toLowerCase()}` : ""}
-                </div>
-                <KeyValueTable rows={s.rows} caption={s.title || "Build audit"} />
-              </div>
-            ))}
-          </>
-        ) : (
-          <p className="uk-muted">No audit for this year yet.</p>
-        )}
-      </section>
-
-      <section className="chart-block" aria-labelledby="uk-tier2">
-        <h3 id="uk-tier2" className="uk-h3">
-          Tier 2: model versus published statistics
-        </h3>
-        <p className="chart-sub">
-          Reported gaps, not pass/fail tests: Microcosm UK is not calibrated to
-          poverty, and PolicyEngine models entitlement and take-up rather than
-          reported receipt. A flagged cell needs a written explanation in the
-          build receipt; where none is recorded yet the row says so. Published
-          statistics defined differently from the model measure are shown as
-          context, without a gap.
-        </p>
-        <UkBenchmarkTable
-          rows={benchmarkRows}
-          synthetic={synthetic}
-          limits={limits}
-          flaggedOnly={flaggedOnly}
-          onFlaggedOnly={onFlaggedOnly}
+    <div className="uk-verification uk-story">
+      <Card accent className="uk-ver-intro">
+        <div className="uk-ver-intro-chips">
+          {dataModeLabel && <Chip icon="dataSource">{dataModeLabel}</Chip>}
+          {fyLabel && <Chip icon="year">{fyLabel}</Chip>}
+        </div>
+        <Takeaway>{takeaway}</Takeaway>
+        <IconBullets
+          columns="2"
+          items={[
+            { key: "t1", icon: "audit", text: "Tier 1: the bundle reproduces PolicyEngine UK's own incomes and poverty flags" },
+            { key: "t2", icon: "benchmark", text: "Tier 2: model rates beside published statistics, with the gaps reported" },
+          ]}
         />
-      </section>
+        <Disclosure compact icon="about" title="About this page">
+          <p className="uk-ver-about">
+            Two tiers, as on the US side: tier 1 checks that the bundle
+            reproduces PolicyEngine UK's own HBAI incomes and poverty flags
+            exactly; tier 2 compares the model with published statistics and
+            reports the gaps. Data: {dataModeLabel}.
+          </p>
+        </Disclosure>
+      </Card>
+
+      <StatGrid columns="3" className="uk-ver-status">
+        <TileLink href="#uk-gate">
+          <StatTile
+            icon="gate"
+            label="Compatibility gate"
+            tone={gate ? (gatePassed ? "success" : "danger") : "neutral"}
+            value={
+              gate ? (
+                <StatusChip status={gatePassed ? "passed" : "failed"} />
+              ) : (
+                <StatusChip status="pending">No record</StatusChip>
+              )
+            }
+            sub="Step 0 of the build"
+          />
+        </TileLink>
+        <TileLink href="#uk-tier1">
+          <StatTile
+            icon="audit"
+            label="Tier 1 reconstruction"
+            tone={sections.length ? (passes === false ? "danger" : "success") : "neutral"}
+            value={
+              !sections.length ? (
+                <StatusChip status="pending">No audit yet</StatusChip>
+              ) : passes === false ? (
+                <StatusChip status="failed">
+                  {tier1Problems} {tier1Problems === 1 ? "problem" : "problems"}
+                </StatusChip>
+              ) : (
+                <StatusChip status="passed">All checks pass</StatusChip>
+              )
+            }
+            sub={fyLabel}
+          />
+        </TileLink>
+        <TileLink href="#uk-tier2">
+          <StatTile
+            icon="benchmark"
+            label="Tier 2 benchmarks"
+            tone={counts?.flagged ? "danger" : "accent"}
+            value={
+              counts ? (
+                <span className="uk-num">
+                  {counts.flagged} of {counts.compared} flagged
+                </span>
+              ) : (
+                <StatusChip status="pending">No comparators</StatusChip>
+              )
+            }
+            sub={
+              counts
+                ? [
+                    counts.unexplained ? `${counts.unexplained} without an explanation` : null,
+                    counts.context ? `${counts.context} context only` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", ") || null
+                : null
+            }
+          />
+        </TileLink>
+      </StatGrid>
+
+      <ChartCard id="uk-pins" icon="versionPin" title="Dataset and model" level={2} watermark={false}>
+        {hasFacts ? (
+          <div className="uk-ver-facts">
+            {loadedFacts.some(has) && <FactGrid items={loadedFacts} />}
+            {gateFacts.some(has) && (
+              <div className="uk-ver-facts-gate">
+                <p className="uk-ver-facts-label">
+                  <Icon icon="gate" size="sm" />
+                  <span>
+                    From the compatibility gate record
+                    {gate?.applies_to ? `: ${gate.applies_to}` : ""}
+                  </span>
+                </p>
+                <FactGrid items={gateFacts} />
+              </div>
+            )}
+          </div>
+        ) : (
+          <EmptyState icon="versionPin" title="No version record in the summary." />
+        )}
+        {otherPins.length > 0 && (
+          <Disclosure icon="table" title="Show all version fields" preview={`${otherPins.length} more`}>
+            <CheckTable rows={otherPins} caption="Other version fields" />
+          </Disclosure>
+        )}
+      </ChartCard>
+
+      <ChartCard
+        id="uk-gate"
+        icon="gate"
+        title="Step 0: compatibility gate"
+        level={2}
+        watermark={false}
+        badge={gate ? <StatusChip status={gatePassed ? "passed" : "failed"} /> : null}
+      >
+        {gate ? (
+          <div className="uk-ver-section">
+            {gatePassed ? (
+              <p className="uk-ver-summary">
+                <Icon icon="pass" size="md" className="uk-ver-ok" />
+                <span>
+                  The gate passed: every model variable the bundle reads
+                  exists, the enumerations match and the release aggregates
+                  are within tolerance.
+                </span>
+              </p>
+            ) : (
+              <Callout tone="danger" role="alert">
+                The gate did not pass; see the failures below.
+              </Callout>
+            )}
+            {gate.note && <Note icon="about">{gate.note}</Note>}
+            <Disclosure
+              icon="audit"
+              title="Show all checks"
+              preview={checksPreview(gateList)}
+              defaultOpen={gatePassed === false}
+            >
+              <CheckTable rows={gateList} caption="Compatibility gate" />
+            </Disclosure>
+          </div>
+        ) : (
+          <EmptyState
+            icon="gate"
+            title="The gate record (step 0 of the build) is not in this summary."
+          />
+        )}
+      </ChartCard>
+
+      <ChartCard
+        id="uk-tier1"
+        icon="audit"
+        title={`Tier 1: reconstruction audit, ${fyLabel}`}
+        level={2}
+        watermark={false}
+        badge={
+          sections.length ? (
+            <StatusChip status={passes === false ? "failed" : "passed"} />
+          ) : null
+        }
+      >
+        {sections.length ? (
+          <div className="uk-ver-section">
+            {passes === false ? (
+              <Callout tone="danger" role="alert">
+                At least one check reports a mismatch beyond what rounding allows.
+              </Callout>
+            ) : (
+              <p className="uk-ver-summary">
+                <Icon icon="pass" size="md" className="uk-ver-ok" />
+                <span>
+                  Every check passes: incomes, equivalence factors and poverty
+                  flags reproduce the model's own, with flag differences only
+                  within £1 of the line from integer rounding.
+                </span>
+              </p>
+            )}
+            <div className="uk-ver-disclosures">
+              {sections.map((s, i) => (
+                <Disclosure
+                  key={s.title || i}
+                  icon="audit"
+                  title={s.title || "Reconstruction checks"}
+                  preview={checksPreview(s.rows)}
+                  defaultOpen={countBad(s.rows) > 0}
+                >
+                  <CheckTable rows={s.rows} caption={s.title || "Tier-1 audit"} />
+                </Disclosure>
+              ))}
+              {recordedSections.length > 0 && (
+                <Disclosure
+                  icon="buildTime"
+                  title="Recorded when the bundle was built"
+                  preview={checksPreview(recordedSections.flatMap((s) => s.rows))}
+                >
+                  {recordedSections.map((s, i) => (
+                    <div key={`rec-${s.title || i}`} className="uk-ver-recorded">
+                      <p className="uk-ver-recorded-title">
+                        <Icon icon={countBad(s.rows) ? "fail" : "pass"} size="sm" />
+                        <span>
+                          {s.title || "Build checks"}: {checksPreview(s.rows)}
+                        </span>
+                      </p>
+                      <CheckTable rows={s.rows} caption={s.title || "Build audit"} />
+                    </div>
+                  ))}
+                </Disclosure>
+              )}
+            </div>
+          </div>
+        ) : (
+          <EmptyState icon="audit" title="No audit for this year yet." />
+        )}
+      </ChartCard>
+
+      <ChartCard
+        id="uk-tier2"
+        icon="benchmark"
+        title="Tier 2: model versus published statistics"
+        level={2}
+        watermark={false}
+        takeaway={
+          counts
+            ? `${counts.flagged} of ${counts.compared} compared cells are beyond the review threshold${
+                counts.flagged ? `; ${counts.unexplained} have no written explanation` : ""
+              }.`
+            : null
+        }
+        aboutTitle="About this table"
+        about={
+          <>
+            <p className="uk-ver-about">
+              Reported gaps, not pass/fail tests: Microcosm UK is not
+              calibrated to poverty, and PolicyEngine models entitlement and
+              take-up rather than reported receipt. A flagged cell needs a
+              written explanation in the build receipt; where none is
+              recorded yet the row says so. Published statistics defined
+              differently from the model measure are shown as context,
+              without a gap.
+            </p>
+            {counts && <ThresholdNote limits={limits} counts={counts} />}
+          </>
+        }
+      >
+        <div className="uk-ver-section">
+          <IconBullets
+            items={[
+              { key: "gaps", icon: "benchmark", text: "Reported gaps, not pass or fail tests" },
+              { key: "calib", icon: "info", text: "Microcosm UK is not calibrated to poverty" },
+              { key: "ctx", icon: "contextOnly", text: "Differently defined statistics are context, without a gap" },
+            ]}
+          />
+          <UkBenchmarkTable
+            rows={benchmarkRows}
+            synthetic={synthetic}
+            limits={limits}
+            flaggedOnly={flaggedOnly}
+            onFlaggedOnly={onFlaggedOnly}
+            dimension={dimension}
+            onDimension={onDimension}
+            presetMeta={presetMeta}
+            selectedBenchmark={selectedBenchmark}
+            onSelectBenchmark={onSelectBenchmark}
+            projection={projection}
+          />
+        </div>
+      </ChartCard>
     </div>
   );
 }

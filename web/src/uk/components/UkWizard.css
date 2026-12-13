@@ -1,0 +1,463 @@
+/* Guided set-up (UkWizard.jsx): icon step indicator, family cards,
+   preset chips, option cards and the summary. */
+.uk-app .uk-wz {
+  gap: var(--uk-space-5);
+}
+
+/* Step indicator: icon circles joined by a progress line */
+.uk-wz-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uk-wz-step {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.uk-wz-step + .uk-wz-step::before {
+  content: "";
+  position: absolute;
+  top: 17px;
+  right: 50%;
+  left: -50%;
+  height: 2px;
+  background: var(--border);
+}
+
+.uk-wz-step.is-done + .uk-wz-step::before,
+.uk-wz-step.is-done + .uk-wz-step.is-active::before {
+  background: var(--uk-accent-strong);
+}
+
+.uk-app .uk-wz-step-btn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--uk-space-2);
+  padding: 0 var(--uk-space-1);
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: var(--uk-fs-micro);
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.uk-app .uk-wz-step-btn.active,
+.uk-app .uk-wz-step-btn.done {
+  border: 0;
+  background: transparent;
+}
+
+.uk-wz-step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  background: var(--uk-surface);
+  color: var(--muted-foreground);
+  transition:
+    border-color var(--uk-motion) ease,
+    background-color var(--uk-motion) ease;
+}
+
+.uk-wz-step.is-done .uk-wz-step-dot {
+  border-color: var(--uk-accent-strong);
+  background: var(--uk-accent-strong);
+  color: var(--primary-foreground);
+}
+
+.uk-wz-step.is-active .uk-wz-step-dot {
+  border-color: var(--uk-accent-strong);
+  background: var(--uk-tint);
+  color: var(--uk-accent-strong);
+}
+
+.uk-app .uk-wz-step-btn.active {
+  color: var(--uk-accent-strong);
+  font-weight: 600;
+}
+
+.uk-app .uk-wz-step-btn.done {
+  color: var(--uk-accent-text);
+}
+
+.uk-wz-step-name {
+  overflow-wrap: anywhere;
+}
+
+/* Step body */
+.uk-wz-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5);
+}
+
+.uk-wz-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--uk-space-3);
+}
+
+.uk-wz-step-titles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-1);
+  min-width: 0;
+}
+
+.uk-app .uk-wz .wiz-title {
+  margin: 0;
+  font-size: var(--uk-fs-section);
+  font-weight: 700;
+  color: var(--color-gray-900);
+}
+
+.uk-app .uk-wz .wiz-subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+  margin: 0;
+  font-size: var(--uk-fs-small);
+  color: var(--muted-foreground);
+}
+
+.uk-app .uk-wz-subhead {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--uk-space-2);
+  margin: 0 0 var(--uk-space-2);
+  font-size: var(--uk-fs-small);
+  font-weight: 600;
+  color: var(--color-gray-900);
+}
+
+.uk-wz-subhead .uk-icon {
+  color: var(--uk-accent-text);
+}
+
+.uk-wz-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-2);
+}
+
+/* Family cards */
+.uk-wz-families {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3);
+}
+
+.uk-wz-family {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-3);
+  width: 100%;
+  padding: var(--uk-space-3) var(--uk-space-4);
+  border: 1px solid var(--uk-card-border);
+  border-radius: var(--uk-radius-lg);
+  background: var(--uk-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--uk-motion) ease,
+    background-color var(--uk-motion) ease,
+    box-shadow var(--uk-motion) ease;
+}
+
+.uk-wz-family:hover {
+  border-color: var(--color-teal-200);
+  background: color-mix(in srgb, var(--uk-tint) 50%, var(--uk-surface));
+}
+
+.uk-wz-family.active {
+  border-color: var(--uk-accent-strong);
+  box-shadow: 0 0 0 1px var(--uk-accent-strong);
+  background: var(--uk-tint);
+}
+
+.uk-wz-family-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.uk-wz-family-title {
+  font-size: var(--uk-fs-small);
+  font-weight: 600;
+  color: var(--color-gray-900);
+}
+
+.uk-wz-family-desc {
+  font-size: var(--uk-fs-caption);
+  line-height: 1.35;
+  color: var(--muted-foreground);
+}
+
+.uk-wz-family-count {
+  flex: none;
+  min-width: 24px;
+  padding: 0 var(--uk-space-2);
+  border-radius: var(--uk-radius-pill);
+  background: var(--muted);
+  font-size: var(--uk-fs-micro);
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.uk-wz-family.active .uk-wz-family-count {
+  background: var(--uk-surface);
+  color: var(--uk-accent-text);
+}
+
+/* Presets of the open family */
+.uk-wz-presets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-4);
+  margin: calc(var(--uk-space-1) * -1) 0 var(--uk-space-1) var(--uk-space-5);
+  padding: var(--uk-space-4);
+  border: 1px solid var(--uk-tint-border);
+  border-radius: var(--uk-radius-lg);
+  background: var(--uk-surface);
+  box-shadow: var(--uk-shadow-faint);
+}
+
+.uk-wz-threshold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--uk-space-3);
+}
+
+.uk-wz-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2);
+}
+
+.uk-wz-chip-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-1);
+}
+
+.uk-wz-act {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-1);
+}
+
+.uk-wz-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uk-wz-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-wz-row-btn {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+/* Option cards (steps 2 to 5) */
+.uk-wz-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3);
+}
+
+.uk-app .uk-wz-option {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--uk-space-3);
+  padding: var(--uk-space-3) var(--uk-space-6) var(--uk-space-3) var(--uk-space-4);
+}
+
+.uk-wz-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.uk-app .uk-wz-option .wiz-option-title {
+  font-size: var(--uk-fs-small);
+  font-weight: 600;
+  color: var(--color-gray-900);
+}
+
+.uk-app .uk-wz-option .wiz-option-desc {
+  font-size: var(--uk-fs-caption);
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+
+.uk-wz-option-icon {
+  flex: none;
+}
+
+.uk-wz-option-check {
+  position: absolute;
+  top: var(--uk-space-3);
+  right: var(--uk-space-3);
+  color: var(--uk-accent-strong);
+}
+
+.uk-wz-income {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5);
+}
+
+.uk-wz-income .check-row {
+  align-items: flex-start;
+  line-height: 1.4;
+}
+
+.uk-wz-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--uk-space-2);
+  margin: 0;
+  font-size: var(--uk-fs-small);
+  color: var(--muted-foreground);
+}
+
+.uk-app .uk-wz .uk-wz-label {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-wz-label .uk-icon {
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-wz-footer {
+  gap: var(--uk-space-3);
+  border-top-color: var(--uk-card-border);
+  background: color-mix(in srgb, var(--uk-surface) 96%, transparent);
+}
+
+.uk-wz-nav {
+  display: flex;
+  gap: var(--uk-space-2);
+}
+
+.uk-wz-foot-chip {
+  display: flex;
+}
+
+.uk-app .uk-wz-step-btn:focus-visible,
+.uk-wz-family:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Summary */
+.uk-wz-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-4);
+}
+
+.uk-app .uk-wz-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--uk-space-3);
+}
+
+.uk-app .uk-wz-summary .wiz-title {
+  margin: 0;
+  font-size: var(--uk-fs-section);
+  font-weight: 700;
+}
+
+.uk-app .uk-wz-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uk-app .uk-wz-summary-row {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-3);
+  padding: var(--uk-space-3) 0;
+}
+
+.uk-app .uk-wz-summary-row + .uk-wz-summary-row {
+  border-top: 1px solid var(--uk-card-border);
+}
+
+.uk-wz-summary-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.uk-app .uk-wz-summary .wiz-summary-sec-head {
+  font-size: var(--uk-fs-micro);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted-foreground);
+}
+
+.uk-wz-summary-value {
+  overflow-wrap: anywhere;
+  font-size: var(--uk-fs-small);
+  line-height: 1.4;
+  color: var(--color-gray-900);
+}
+
+.uk-wz-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uk-wz-step-dot,
+  .uk-wz-family {
+    transition: none;
+  }
+}

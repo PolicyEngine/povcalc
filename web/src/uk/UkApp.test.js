@@ -87,7 +87,10 @@ export function mount(Component, props = {}) {
   r.render();
   return r;
 }
-export default { createElement, Fragment, useEffect, useMemo, useRef, useState };
+// lucide-react wraps each icon in forwardRef; icons stay object-typed
+// nodes with no text, which the harness leaves unexpanded.
+export function forwardRef(render) { return { $$typeof: "forwardRef", render }; }
+export default { createElement, forwardRef, Fragment, useEffect, useMemo, useRef, useState };
 `;
 
 const STUBS = [
@@ -367,8 +370,10 @@ const heroNumber = (t) =>
 const allBundles = (calls) =>
   YEARS.every((y) => calls.some((c) => c.endsWith(`:${y}`)));
 
-// The Explore tab (the page opens on the Overview).
-const EXPLORE = "?country=uk&tab=explore";
+// The Explore tab (the page opens on the Overview), pinned to the first
+// stub year: a link without a year opens the latest year the summary
+// covers, and these tests assert the first year's values.
+const EXPLORE = "?country=uk&tab=explore&year=2024";
 
 // ---------- tests ----------
 
@@ -380,10 +385,10 @@ test("loads the summary and reference, then the bundles year by year", async () 
   assert.ok(calls.indexOf("json:summary.json") < firstBundle);
   assert.ok(calls.indexOf("json:reference.json") < firstBundle);
   // No real bundle is listed, so the synthetic ones are requested, the
-  // default year first.
+  // default year (the latest the summary covers, 2025 in the stub) first.
   assert.deepEqual(
     calls.filter((c) => c.startsWith("bundle:")),
-    ["bundle:synthetic:2024", "bundle:synthetic:2025", "bundle:synthetic:2026"],
+    ["bundle:synthetic:2025", "bundle:synthetic:2024", "bundle:synthetic:2026"],
   );
   page.unmount();
 });
@@ -507,7 +512,7 @@ test("restores the scenario from a link", async () => {
   // A link opens the guided summary, not the first wizard step.
   assert.equal(byName(t, "UkWizardSummary").length, 1);
 
-  const custom = open("?country=uk&preset=hbai_relative_bhc&include_universal_credit=false");
+  const custom = open("?country=uk&preset=hbai_relative_bhc&include_universal_credit=false&year=2024");
   // 2024 bundle base 14, BHC, without Universal Credit: 19.
   const t2 = await custom.until((x) => heroNumber(x) === "19.0%", "the custom link");
   assert.match(text(t2), /Custom measure \(from Relative low income, BHC \(stub\)\)/);
@@ -547,7 +552,7 @@ test("marks a failed year with a retry that reloads it", async () => {
 
 test("a failed year with a custom measure shows the retry in the hero", async () => {
   const { page, until } = open(
-    "?country=uk&preset=hbai_relative_ahc&include_universal_credit=false",
+    "?country=uk&preset=hbai_relative_ahc&include_universal_credit=false&year=2024",
     { bundle: (year) => (year === 2024 ? null : { year, base: 1, codes: {} }) },
   );
   const t = await until((x) => buttons(x, /^Retry$/).length > 0, "the retry");
@@ -586,7 +591,7 @@ test("the country switch in the tool bar marks the UK as current", async () => {
 });
 
 test("opens on the overview, with a card per headline measure", async () => {
-  const { page, until } = open("");
+  const { page, until } = open("?country=uk&tab=overview&year=2024");
   const t = await until(
     (x) => byName(x, "UkOverview").length > 0,
     "the overview",
@@ -620,5 +625,29 @@ test("the written link always names the tab", async () => {
   const { page, urls, until } = open("");
   await until((x) => byName(x, "UkOverview").length > 0, "the overview");
   await until(() => /tab=overview/.test(urls.at(-1) || ""), "the tab in the URL");
+  page.unmount();
+});
+
+test("a bare link opens on the latest year the summary covers", async () => {
+  const { page, until } = open("?country=uk");
+  const t = await until(loaded, "the page");
+  const [year] = find(t, (n) => n.props?.ariaLabel === "Financial year");
+  // The stub summary covers 2024 and 2025.
+  assert.equal(year.props.value, "2025");
+  // No "the link asks for" notice: the link named no year.
+  assert.doesNotMatch(text(t), /The link asks for/);
+  page.unmount();
+});
+
+test("the UK shell has its own one-line footer and no band data chip", async () => {
+  const { page, until } = open("?country=uk");
+  const t = await until(loaded, "the page");
+  const [shell] = find(t, (n) => n.type?.name === "PolicyEngineShell");
+  assert.equal(shell.props.showFooter, false);
+  assert.equal(byName(t, "UkFooter").length, 1);
+  const [home] = find(t, (n) => n.props?.className === "uk-band-home");
+  assert.equal(home.props.href, "https://policyengine.org/uk");
+  const [band] = find(t, (n) => n.props?.className === "pov-tool-bar");
+  assert.equal(find(band, (n) => /uk-chip/.test(n.props?.className || "")).length, 0);
   page.unmount();
 });

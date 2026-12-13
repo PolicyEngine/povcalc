@@ -1,0 +1,127 @@
+/* Decompose tab (agent C). Only .uk-dc- selectors, scoped to .uk-app. */
+
+.uk-app .uk-dc-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5);
+}
+
+.uk-app .uk-dc-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-app .uk-dc-kicker-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: var(--uk-space-2);
+  font-size: var(--uk-fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-dc-title {
+  margin: 0;
+}
+
+.uk-app .uk-dc-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--uk-space-4);
+}
+
+/* Mode switcher: icon pills that wrap on narrow screens. */
+.uk-app .uk-dc-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2);
+  max-width: 100%;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.uk-app .uk-dc-modes > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+  min-height: 40px;
+  padding: var(--uk-space-2) var(--uk-space-4);
+  border: 1px solid var(--uk-card-border);
+  border-radius: 999px;
+  background: var(--background);
+  color: var(--color-gray-700);
+  font-size: var(--uk-fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--uk-motion) ease, border-color var(--uk-motion) ease,
+    color var(--uk-motion) ease;
+}
+
+.uk-app .uk-dc-modes > button:hover {
+  border-color: var(--primary);
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-dc-modes > button.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.uk-app .uk-dc-modes > button:focus-visible {
+  outline: 2px solid var(--ring, var(--primary));
+  outline-offset: 2px;
+}
+
+.uk-app .uk-dc-mode-desc {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--uk-space-2);
+  margin: 0;
+  font-size: var(--uk-fs-body);
+  line-height: 1.5;
+  color: var(--color-gray-700);
+}
+
+.uk-app .uk-dc-mode-desc .uk-icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--uk-accent-text);
+}
+
+/* One mode's result: takeaway, card and origin chip, card-spaced. */
+.uk-app .uk-dc-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-gap-card);
+}
+
+.uk-app .uk-dc-origin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2);
+}
+
+.uk-app .uk-dc-error {
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.uk-app .uk-dc-trend-table th[scope="row"] {
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .uk-app .uk-dc-modes > button {
+    white-space: normal;
+  }
+}

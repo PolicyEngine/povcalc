@@ -17,7 +17,13 @@ import * as ukScenarioQuery from "./lib/ukScenarioQuery.js";
 import * as ukSnippets from "./lib/ukSnippets.js";
 import * as ukDataVersion from "./lib/ukDataVersion.js";
 import UkApp from "./UkApp.jsx";
+// Styles: the shell and tokens, the shared primitives, then each tab's
+// own stylesheet. Only this file imports CSS (component imports would
+// break the esbuild test bundle). The glob picks up every
+// components/*.css that exists, so a tab without one needs no placeholder.
 import "./uk.css";
+import "./ui/ui.css";
+import.meta.glob("./components/*.css", { eager: true });
 
 // Short labels for the preset buttons in the tool row; the full label of
 // every preset comes from the engine with its share from the data.

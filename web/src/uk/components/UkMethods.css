@@ -1,0 +1,260 @@
+/* Methods tab (UkMethods.jsx). Prefix: uk-m-. */
+
+.uk-app .uk-m-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5);
+}
+
+.uk-app .uk-m-intro-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--uk-space-4);
+}
+
+.uk-app .uk-m-title {
+  margin: 0;
+}
+
+.uk-app .uk-m-lead {
+  margin: var(--uk-space-1) 0 0;
+  color: var(--color-gray-800);
+  font-size: var(--uk-fs-lead);
+  line-height: 1.5;
+}
+
+.uk-app .uk-m-toc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+  padding-top: var(--uk-space-4);
+  border-top: 1px solid var(--border);
+}
+
+.uk-app .uk-m-toc-label {
+  margin-right: var(--uk-space-2);
+  color: var(--muted-foreground);
+  font-size: var(--uk-fs-caption);
+  font-weight: 600;
+}
+
+.uk-app .uk-m-toc-chip {
+  text-decoration: none;
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-m-toc-chip:hover {
+  border-color: var(--uk-accent);
+}
+
+.uk-app .uk-m-toc-chip:focus-visible,
+.uk-app .uk-m-doc:focus-visible {
+  outline: 2px solid var(--uk-accent-strong);
+  outline-offset: 2px;
+}
+
+/* Five-step flow: a row on wide screens, a column below 900px. */
+.uk-app .uk-m-flow {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--uk-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: none;
+}
+
+.uk-app .uk-m-flow-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-2);
+  min-width: 0;
+}
+
+/* Progress line joining the steps. */
+.uk-app .uk-m-flow-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 18px;
+  left: calc(100% - var(--uk-space-3));
+  width: calc(var(--uk-space-5) + var(--uk-space-3));
+  border-top: 2px solid var(--uk-tint-border);
+}
+
+.uk-app .uk-m-flow-head {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-app .uk-m-flow-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--uk-radius-pill);
+  background: var(--uk-accent-strong);
+  color: var(--primary-foreground);
+  font-size: var(--uk-fs-caption);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.uk-app .uk-m-flow-name {
+  margin: var(--uk-space-1) 0 0;
+  font-size: var(--uk-fs-body);
+  font-weight: 600;
+}
+
+.uk-app .uk-m-flow-line {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--uk-fs-small);
+  line-height: 1.5;
+}
+
+.uk-app .uk-m-flow-more p {
+  margin: 0 0 var(--uk-space-2);
+  font-size: var(--uk-fs-small);
+  line-height: 1.55;
+}
+
+@media (max-width: 900px) {
+  .uk-app .uk-m-flow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .uk-app .uk-m-flow-step:not(:last-child)::after {
+    display: none;
+  }
+}
+
+/* Approximation cards */
+.uk-app .uk-m-approx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--uk-gap-card);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uk-app .uk-m-approx-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--uk-space-3);
+  padding: var(--uk-space-5);
+  border: 1px solid var(--uk-card-border, var(--border));
+  border-radius: var(--uk-radius-lg);
+  background: var(--uk-surface);
+}
+
+.uk-app .uk-m-approx-ref {
+  background: var(--muted);
+}
+
+.uk-app .uk-m-approx-head {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-3);
+}
+
+.uk-app .uk-m-approx-name {
+  font-size: var(--uk-fs-body);
+  line-height: 1.35;
+}
+
+.uk-app .uk-m-approx-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--uk-fs-caption);
+  line-height: 1.55;
+}
+
+.uk-app .uk-m-approx-note a {
+  color: var(--uk-accent-text);
+}
+
+/* Equivalence scales */
+.uk-app .uk-m-scale-name {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--uk-space-2);
+}
+
+.uk-app .uk-m-scale-name .uk-icon {
+  margin-top: 2px;
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-m-scale-name .uk-hint {
+  display: block;
+}
+
+.uk-app .uk-m-scales .uk-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.uk-app .uk-m-source-once {
+  margin-top: var(--uk-space-4);
+}
+
+/* Documents */
+.uk-app .uk-m-docs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--uk-gap-card);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uk-app .uk-m-doc {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--uk-space-4);
+  height: 100%;
+  padding: var(--uk-space-5);
+  border: 1px solid var(--uk-card-border, var(--border));
+  border-radius: var(--uk-radius-lg);
+  background: var(--uk-surface);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color var(--uk-motion, 160ms) ease,
+    box-shadow var(--uk-motion, 160ms) ease;
+}
+
+.uk-app .uk-m-doc:hover {
+  border-color: var(--uk-accent);
+  box-shadow: var(--uk-shadow-faint);
+}
+
+.uk-app .uk-m-doc-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--uk-space-1);
+  min-width: 0;
+}
+
+.uk-app .uk-m-doc-title {
+  color: var(--uk-accent-text);
+  font-weight: 600;
+}
+
+.uk-app .uk-m-doc-desc {
+  color: var(--muted-foreground);
+  font-size: var(--uk-fs-caption);
+  line-height: 1.5;
+}
+
+.uk-app .uk-m-doc-ext {
+  flex: none;
+  color: var(--muted-foreground);
+}

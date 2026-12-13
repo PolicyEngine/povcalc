@@ -1,0 +1,133 @@
+/* All controls rail (UkControls.jsx): icon sections, accordions, fields. */
+.uk-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5);
+}
+
+.uk-ctl-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3);
+}
+
+.uk-ctl-section + .uk-ctl-section {
+  padding-top: var(--uk-space-5);
+  border-top: 1px solid var(--uk-card-border);
+}
+
+.uk-app .uk-ctl-title {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+  margin: 0;
+  font-size: var(--uk-fs-small);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-gray-900);
+}
+
+.uk-ctl-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3);
+}
+
+.uk-app .uk-ctl .field {
+  margin: 0;
+}
+
+.uk-app .uk-ctl .uk-ctl-label {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+  margin-bottom: var(--uk-space-1);
+  font-size: var(--uk-fs-caption);
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.uk-ctl-label-icon {
+  flex: none;
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-ctl-check {
+  align-items: flex-start;
+  gap: var(--uk-space-2);
+  font-size: var(--uk-fs-caption);
+  line-height: 1.4;
+}
+
+.uk-app .uk-ctl-check input {
+  margin-top: 2px;
+  flex: none;
+}
+
+.uk-ctl-acc {
+  border: 1px solid var(--uk-card-border);
+  border-radius: var(--uk-radius-md);
+  background: var(--uk-surface);
+}
+
+.uk-app .uk-ctl-acc-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+  padding: var(--uk-space-3);
+}
+
+.uk-ctl-acc-icon {
+  flex: none;
+  color: var(--uk-accent-text);
+}
+
+.uk-ctl-acc-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.uk-app .uk-ctl-acc-meta {
+  flex: none;
+  padding: 0 var(--uk-space-2);
+  border-radius: var(--uk-radius-pill);
+  background: var(--muted);
+  font-size: var(--uk-fs-micro);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.uk-ctl-acc-chevron {
+  flex: none;
+  color: var(--muted-foreground);
+  transition: transform var(--uk-motion) ease;
+}
+
+.uk-ctl-acc.is-open .uk-ctl-acc-chevron {
+  transform: rotate(180deg);
+}
+
+.uk-app .uk-ctl-acc-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--uk-space-2);
+  padding: 0 var(--uk-space-3) var(--uk-space-3);
+}
+
+.uk-ctl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2);
+}
+
+.uk-ctl .uk-number {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uk-ctl-acc-chevron {
+    transition: none;
+  }
+}

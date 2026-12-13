@@ -1,6 +1,7 @@
 import React from "react";
 import { InfoTip } from "../../components/InfoTip.jsx";
 import { PeSelect } from "../../components/PeSelect.jsx";
+import { ChoiceChip, Icon, IconBadge, InfoChip } from "../ui/index.js";
 import { codeLabel, isFiniteNumber } from "./ukData.jsx";
 
 // Field labels follow section 2.1 of the UK design. The values offered are
@@ -132,24 +133,48 @@ export function indexOptions(refData) {
   }));
 }
 
-function Accordion({ id, title, meta, openGroups, onToggleGroup, children }) {
+/** Section of the rail: an icon title and its fields. */
+function Section({ icon, title, children }) {
+  return (
+    <section className="uk-ctl-section" aria-label={title}>
+      <div className="section-title uk-ctl-title">
+        <IconBadge icon={icon} size="sm" />
+        <span>{title}</span>
+      </div>
+      <div className="uk-ctl-fields">{children}</div>
+    </section>
+  );
+}
+
+/** A field label with a leading icon and an optional InfoTip. */
+function FieldLabel({ htmlFor, icon, children, tip }) {
+  return (
+    <label htmlFor={htmlFor} className="pov-label-tip uk-ctl-label">
+      {icon && <Icon icon={icon} size="sm" className="uk-ctl-label-icon" />}
+      <span>{children}</span>
+      {tip}
+    </label>
+  );
+}
+
+function Accordion({ id, title, icon, meta, openGroups, onToggleGroup, children }) {
   const open = openGroups?.has(id);
   return (
-    <div className="accordion">
+    <div className={`accordion uk-ctl-acc${open ? " is-open" : ""}`}>
       <button
         type="button"
-        className="accordion-trigger"
+        className="accordion-trigger uk-ctl-acc-trigger"
         aria-expanded={Boolean(open)}
         aria-controls={`uk-acc-${id}`}
         onClick={() => onToggleGroup(id)}
       >
-        <span>{title}</span>
-        <span className="accordion-meta">
-          {meta} {open ? "−" : "+"}
-        </span>
+        {icon && <Icon icon={icon} size="sm" className="uk-ctl-acc-icon" />}
+        <span className="uk-ctl-acc-title">{title}</span>
+        <span className="accordion-meta uk-ctl-acc-meta uk-num">{meta}</span>
+        <Icon icon="chevronDown" size="sm" className="uk-ctl-acc-chevron" />
       </button>
       {open && (
-        <div className="accordion-body" id={`uk-acc-${id}`}>
+        <div className="accordion-body uk-ctl-acc-body" id={`uk-acc-${id}`}>
           {children}
         </div>
       )}
@@ -159,26 +184,28 @@ function Accordion({ id, title, meta, openGroups, onToggleGroup, children }) {
 
 export function CheckList({ fields, spec, onField, idPrefix = "uk" }) {
   return fields.map(([key, label]) => (
-    <label className="check-row" key={key} htmlFor={`${idPrefix}-${key}`}>
+    <label className="check-row uk-ctl-check" key={key} htmlFor={`${idPrefix}-${key}`}>
       <input
         id={`${idPrefix}-${key}`}
         type="checkbox"
         checked={Boolean(spec[key])}
         onChange={(e) => onField(key, e.target.checked)}
       />
-      {label}
+      <span>{label}</span>
     </label>
   ));
 }
 
-function NumberField({ id, label, value, step, min, max, onChange, hint }) {
+function NumberField({ id, label, icon, value, step, min, max, onChange, hint }) {
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
+    <div className="field uk-ctl-field">
+      <FieldLabel htmlFor={id} icon={icon}>
+        {label}
+      </FieldLabel>
       <input
         id={id}
         type="number"
-        className="uk-number"
+        className="uk-number uk-num"
         value={isFiniteNumber(value) ? value : ""}
         step={step}
         min={min}
@@ -197,18 +224,37 @@ function NumberField({ id, label, value, step, min, max, onChange, hint }) {
 export function ShareChips({ values, current, onPick, label }) {
   if (!values?.length) return null;
   return (
-    <div className="wiz-chip-group" role="group" aria-label={label}>
+    <div className="wiz-chip-group uk-ctl-chips" role="group" aria-label={label}>
       {values.map((v) => (
-        <button
+        <ChoiceChip
           key={v}
-          type="button"
-          className={`wiz-chip${current === v ? " active" : ""}`}
-          aria-pressed={current === v}
+          icon="median"
+          className="uk-ctl-share"
+          active={current === v}
           onClick={() => onPick(v)}
         >
           {Math.round(v * 1000) / 10}%
-        </button>
+        </ChoiceChip>
       ))}
+    </div>
+  );
+}
+
+function SelectField({ id, label, icon, tip, ariaLabel, value, onValueChange, options }) {
+  return (
+    <div className="field uk-ctl-field">
+      <FieldLabel htmlFor={id} icon={icon} tip={tip}>
+        {label}
+      </FieldLabel>
+      <PeSelect
+        id={id}
+        ariaLabel={ariaLabel || label}
+        size="sm"
+        className="w-full"
+        value={value}
+        onValueChange={onValueChange}
+        options={options}
+      />
     </div>
   );
 }
@@ -216,8 +262,8 @@ export function ShareChips({ values, current, onPick, label }) {
 const countOn = (spec, fields) => fields.filter(([k]) => spec[k]).length;
 
 /**
- * Every field of the UK measure grammar, grouped as in the design: unit and
- * universe, income components, costs, threshold, data.
+ * Every field of the UK measure grammar, grouped as in the design: who
+ * and where, income components, costs, threshold, data.
  */
 export function UkControls({
   spec,
@@ -235,175 +281,162 @@ export function UkControls({
 }) {
   const structure = spec.threshold_structure || "median_share";
   return (
-    <div className="uk-controls">
-      <div className="section-title">Who and where</div>
-      <div className="field">
-        <label htmlFor="uk-universe">Headline group</label>
-        <PeSelect
+    <div className="uk-controls uk-ctl">
+      <Section icon="geography" title="Who and where">
+        <SelectField
           id="uk-universe"
-          ariaLabel="Headline group"
-          size="sm"
-          className="w-full"
+          icon="allPeople"
+          label="Headline group"
           value={spec.universe}
           onValueChange={(v) => onField("universe", v)}
           options={UNIVERSE_OPTIONS}
         />
-      </div>
-      <div className="field">
-        <label htmlFor="uk-geography" className="pov-label-tip">
-          Geography
-          <InfoTip
-            title="Geography"
-            concept="Restricts the people counted to one nation or ITL1 region."
-            method="The median stays UK-wide unless you choose a local median, as HBAI's regional tables do."
-          />
-        </label>
-        <PeSelect
+        <SelectField
           id="uk-geography"
-          ariaLabel="Geography"
-          size="sm"
-          className="w-full"
+          icon="region"
+          label="Geography"
+          tip={
+            <InfoTip
+              title="Geography"
+              concept="Restricts the people counted to one nation or ITL1 region."
+              method="The median stays UK-wide unless you choose a local median, as HBAI's regional tables do."
+            />
+          }
           value={spec.geography}
           onValueChange={(v) => onField("geography", v)}
           options={geographyOptions(regionCodes)}
         />
-      </div>
-      {spec.geography !== "uk" && (
-        <label className="check-row" htmlFor="uk-median-geo">
-          <input
-            id="uk-median-geo"
-            type="checkbox"
-            checked={spec.median_geography === "same_as_geography"}
-            onChange={(e) =>
-              onField(
-                "median_geography",
-                e.target.checked ? "same_as_geography" : "uk",
-              )
-            }
-          />
-          Use the median of this area, not the UK median
-        </label>
-      )}
-      <div className="field">
-        <label htmlFor="uk-unit" className="pov-label-tip">
-          Income-sharing unit
-          <InfoTip
-            title="Income-sharing unit"
-            concept="HBAI assumes everyone in a household shares income."
-            method="The benefit unit (a single adult or couple and their dependent children) is offered as an experimental alternative; household-level costs go to the head's benefit unit."
-          />
-        </label>
-        <PeSelect
+        {spec.geography !== "uk" && (
+          <label className="check-row uk-ctl-check" htmlFor="uk-median-geo">
+            <input
+              id="uk-median-geo"
+              type="checkbox"
+              checked={spec.median_geography === "same_as_geography"}
+              onChange={(e) =>
+                onField(
+                  "median_geography",
+                  e.target.checked ? "same_as_geography" : "uk",
+                )
+              }
+            />
+            <span>Use the median of this area, not the UK median</span>
+          </label>
+        )}
+        <SelectField
           id="uk-unit"
-          ariaLabel="Income-sharing unit"
-          size="sm"
-          className="w-full"
+          icon="unit"
+          label="Income-sharing unit"
+          tip={
+            <InfoTip
+              title="Income-sharing unit"
+              concept="HBAI assumes everyone in a household shares income."
+              method="The benefit unit (a single adult or couple and their dependent children) is offered as an experimental alternative; household-level costs go to the head's benefit unit."
+            />
+          }
           value={spec.unit}
           onValueChange={(v) => onField("unit", v)}
           options={UNIT_OPTIONS}
         />
-      </div>
+      </Section>
 
-      <div className="section-title">Income</div>
-      <Accordion
-        id="market"
-        title="Market and private income"
-        meta={`${countOn(spec, MARKET_FIELDS)}/${MARKET_FIELDS.length}`}
-        openGroups={openGroups}
-        onToggleGroup={onToggleGroup}
-      >
-        <CheckList fields={MARKET_FIELDS} spec={spec} onField={onField} />
-      </Accordion>
-      <Accordion
-        id="state"
-        title="State support"
-        meta={`${countOn(spec, STATE_FIELDS)}/${STATE_FIELDS.length}`}
-        openGroups={openGroups}
-        onToggleGroup={onToggleGroup}
-      >
-        <CheckList fields={STATE_FIELDS} spec={spec} onField={onField} />
-        <p className="uk-hint">
-          Removing a benefit is a static "without this income" counterfactual:
-          nobody's behaviour or other entitlements change.
-        </p>
-      </Accordion>
-      <Accordion
-        id="deductions"
-        title="Taxes and deductions"
-        meta={`${countOn(spec, DEDUCTION_FIELDS)}/${DEDUCTION_FIELDS.length}`}
-        openGroups={openGroups}
-        onToggleGroup={onToggleGroup}
-      >
-        <CheckList fields={DEDUCTION_FIELDS} spec={spec} onField={onField} />
-      </Accordion>
+      <Section icon="income" title="Income">
+        <Accordion
+          id="market"
+          icon="marketIncome"
+          title="Market and private income"
+          meta={`${countOn(spec, MARKET_FIELDS)}/${MARKET_FIELDS.length}`}
+          openGroups={openGroups}
+          onToggleGroup={onToggleGroup}
+        >
+          <CheckList fields={MARKET_FIELDS} spec={spec} onField={onField} />
+        </Accordion>
+        <Accordion
+          id="state"
+          icon="stateSupport"
+          title="State support"
+          meta={`${countOn(spec, STATE_FIELDS)}/${STATE_FIELDS.length}`}
+          openGroups={openGroups}
+          onToggleGroup={onToggleGroup}
+        >
+          <CheckList fields={STATE_FIELDS} spec={spec} onField={onField} />
+          <InfoChip
+            icon="about"
+            tip={'Removing a benefit is a static "without this income" counterfactual: nobody\'s behaviour or other entitlements change.'}
+          >
+            Static counterfactual
+          </InfoChip>
+        </Accordion>
+        <Accordion
+          id="deductions"
+          icon="taxes"
+          title="Taxes and deductions"
+          meta={`${countOn(spec, DEDUCTION_FIELDS)}/${DEDUCTION_FIELDS.length}`}
+          openGroups={openGroups}
+          onToggleGroup={onToggleGroup}
+        >
+          <CheckList fields={DEDUCTION_FIELDS} spec={spec} onField={onField} />
+        </Accordion>
+      </Section>
 
-      <div className="section-title">Costs</div>
-      <div className="field">
-        <label htmlFor="uk-housing" className="pov-label-tip">
-          Housing costs
-          <InfoTip
-            title="Before or after housing costs"
-            concept="AHC deducts rent, water and sewerage, mortgage interest, structural insurance and service charges."
-            method="Exactly the five subtracts of policyengine-uk's hbai_household_net_income_ahc, after the BHC zero reset, so AHC income can be negative."
-          />
-        </label>
-        <PeSelect
+      <Section icon="costs" title="Costs">
+        <SelectField
           id="uk-housing"
-          ariaLabel="Housing costs"
-          size="sm"
-          className="w-full"
+          icon="ahc"
+          label="Housing costs"
+          tip={
+            <InfoTip
+              title="Before or after housing costs"
+              concept="AHC deducts rent, water and sewerage, mortgage interest, structural insurance and service charges."
+              method="Exactly the five subtracts of policyengine-uk's hbai_household_net_income_ahc, after the BHC zero reset, so AHC income can be negative."
+            />
+          }
           value={spec.housing_costs}
           onValueChange={(v) => onField("housing_costs", v)}
           options={HOUSING_OPTIONS}
         />
-      </div>
-      <CheckList fields={COST_FIELDS} spec={spec} onField={onField} />
+        <CheckList fields={COST_FIELDS} spec={spec} onField={onField} />
+      </Section>
 
-      <div className="section-title">Threshold</div>
-      <div className="field">
-        <label htmlFor="uk-structure">Structure</label>
-        <PeSelect
+      <Section icon="threshold" title="Threshold">
+        <SelectField
           id="uk-structure"
+          icon="thresholds"
+          label="Structure"
           ariaLabel="Threshold structure"
-          size="sm"
-          className="w-full"
           value={structure}
           onValueChange={(v) => onField("threshold_structure", v)}
           options={STRUCTURE_OPTIONS}
         />
-      </div>
-      {structure === "median_share" && (
-        <>
-          <NumberField
-            id="uk-median-share"
-            label="Share of median"
-            value={spec.median_share}
-            step={0.01}
-            min={0.01}
-            max={2}
-            onChange={(v) => onField("median_share", v)}
-            hint="As a fraction of the median; the chips are the published lines."
-          />
-          <ShareChips
-            label="Published shares"
-            values={shareOptions}
-            current={spec.median_share}
-            onPick={(v) => onField("median_share", v)}
-          />
-          <div className="field">
-            <label htmlFor="uk-anchor" className="pov-label-tip">
-              Median anchor
-              <InfoTip
-                title="Relative or absolute"
-                concept="Relative low income uses this year's median; absolute low income holds an earlier year's line fixed in real terms."
-                method="FYE 2025 is the current HBAI absolute anchor; FYE 2011 is the legacy HBAI and statutory anchor (Child Poverty Act 2010, Child Poverty (Scotland) Act 2017)."
-              />
-            </label>
-            <PeSelect
+        {structure === "median_share" && (
+          <>
+            <NumberField
+              id="uk-median-share"
+              icon="median"
+              label="Share of median"
+              value={spec.median_share}
+              step={0.01}
+              min={0.01}
+              max={2}
+              onChange={(v) => onField("median_share", v)}
+              hint="As a fraction of the median; the chips are the published lines."
+            />
+            <ShareChips
+              label="Published shares"
+              values={shareOptions}
+              current={spec.median_share}
+              onPick={(v) => onField("median_share", v)}
+            />
+            <SelectField
               id="uk-anchor"
-              ariaLabel="Median anchor"
-              size="sm"
-              className="w-full"
+              icon="anchor"
+              label="Median anchor"
+              tip={
+                <InfoTip
+                  title="Relative or absolute"
+                  concept="Relative low income uses this year's median; absolute low income holds an earlier year's line fixed in real terms."
+                  method="FYE 2025 is the current HBAI absolute anchor; FYE 2011 is the legacy HBAI and statutory anchor (Child Poverty Act 2010, Child Poverty (Scotland) Act 2017)."
+                />
+              }
               value={spec.anchor}
               onValueChange={(v) => {
                 onField("anchor", v);
@@ -413,15 +446,11 @@ export function UkControls({
               }}
               options={ANCHOR_OPTIONS}
             />
-          </div>
-          {spec.anchor === "bundle_year" && (
-            <div className="field">
-              <label htmlFor="uk-anchor-year">Anchor year</label>
-              <PeSelect
+            {spec.anchor === "bundle_year" && (
+              <SelectField
                 id="uk-anchor-year"
-                ariaLabel="Anchor year"
-                size="sm"
-                className="w-full"
+                icon="year"
+                label="Anchor year"
                 value={spec.anchor_year == null ? "" : String(spec.anchor_year)}
                 onValueChange={(v) => onField("anchor_year", Number(v))}
                 options={(bundleYears || []).map((y) => ({
@@ -429,31 +458,24 @@ export function UkControls({
                   label: String(y),
                 }))}
               />
-            </div>
-          )}
-          {spec.anchor !== "contemporary" && (
-            <div className="field">
-              <label htmlFor="uk-index">Uprating index</label>
-              <PeSelect
+            )}
+            {spec.anchor !== "contemporary" && (
+              <SelectField
                 id="uk-index"
-                ariaLabel="Uprating index"
-                size="sm"
-                className="w-full"
+                icon="inflation"
+                label="Uprating index"
                 value={spec.inflation_index}
                 onValueChange={(v) => onField("inflation_index", v)}
                 options={indexOptions(refData)}
               />
-            </div>
-          )}
-          {spec.anchor === "contemporary" && (
-            <>
-              <div className="field">
-                <label htmlFor="uk-median-source">Median</label>
-                <PeSelect
+            )}
+            {spec.anchor === "contemporary" && (
+              <>
+                <SelectField
                   id="uk-median-source"
+                  icon="median"
+                  label="Median"
                   ariaLabel="Median source"
-                  size="sm"
-                  className="w-full"
                   value={spec.median_source}
                   onValueChange={(v) => onField("median_source", v)}
                   options={[
@@ -461,56 +483,50 @@ export function UkControls({
                     { value: "published", label: "Published HBAI median" },
                   ]}
                 />
-              </div>
-              {isFiniteNumber(smoothingYears) && smoothingYears > 1 && (
-                <label className="check-row" htmlFor="uk-smoothing">
-                  <input
-                    id="uk-smoothing"
-                    type="checkbox"
-                    checked={spec.median_smoothing_years > 1}
-                    onChange={(e) =>
-                      onField(
-                        "median_smoothing_years",
-                        e.target.checked ? smoothingYears : 1,
-                      )
-                    }
-                  />
-                  Average the median over {smoothingYears} bundle years (as
-                  the SMC does)
-                </label>
-              )}
-            </>
-          )}
-          <div className="field">
-            <label htmlFor="uk-scale" className="pov-label-tip">
-              Equivalence scale
-              <InfoTip
-                title="Equivalence scale"
-                concept="Adjusts income for household size and composition; the reference household is a couple with no children."
-                method="Modified OECD weights come from policyengine-uk's parameters, with the AHC companion weights under AHC."
-              />
-            </label>
-            <PeSelect
+                {isFiniteNumber(smoothingYears) && smoothingYears > 1 && (
+                  <label className="check-row uk-ctl-check" htmlFor="uk-smoothing">
+                    <input
+                      id="uk-smoothing"
+                      type="checkbox"
+                      checked={spec.median_smoothing_years > 1}
+                      onChange={(e) =>
+                        onField(
+                          "median_smoothing_years",
+                          e.target.checked ? smoothingYears : 1,
+                        )
+                      }
+                    />
+                    <span>
+                      Average the median over {smoothingYears} bundle years
+                      (as the SMC does)
+                    </span>
+                  </label>
+                )}
+              </>
+            )}
+            <SelectField
               id="uk-scale"
-              ariaLabel="Equivalence scale"
-              size="sm"
-              className="w-full"
+              icon="equivalence"
+              label="Equivalence scale"
+              tip={
+                <InfoTip
+                  title="Equivalence scale"
+                  concept="Adjusts income for household size and composition; the reference household is a couple with no children."
+                  method="Modified OECD weights come from policyengine-uk's parameters, with the AHC companion weights under AHC."
+                />
+              }
               value={spec.equivalence_scale}
               onValueChange={(v) => onField("equivalence_scale", v)}
               options={SCALE_OPTIONS}
             />
-          </div>
-        </>
-      )}
-      {structure === "budget_standard" && (
-        <>
-          <div className="field">
-            <label htmlFor="uk-budget">Budget standard</label>
-            <PeSelect
+          </>
+        )}
+        {structure === "budget_standard" && (
+          <>
+            <SelectField
               id="uk-budget"
-              ariaLabel="Budget standard"
-              size="sm"
-              className="w-full"
+              icon="mis"
+              label="Budget standard"
               value={spec.budget_standard}
               onValueChange={(v) => onField("budget_standard", v)}
               options={[
@@ -521,60 +537,60 @@ export function UkControls({
                 },
               ]}
             />
-          </div>
+            <NumberField
+              id="uk-budget-share"
+              icon="mis"
+              label="Share of the budget"
+              value={spec.budget_share}
+              step={0.05}
+              min={0.05}
+              max={2}
+              onChange={(v) => onField("budget_share", v)}
+            />
+            <ShareChips
+              label="Published shares"
+              values={budgetShareOptions}
+              current={spec.budget_share}
+              onPick={(v) => onField("budget_share", v)}
+            />
+          </>
+        )}
+        {structure === "expenditure_share" && (
           <NumberField
-            id="uk-budget-share"
-            label="Share of the budget"
-            value={spec.budget_share}
-            step={0.05}
-            min={0.05}
-            max={2}
-            onChange={(v) => onField("budget_share", v)}
+            id="uk-energy-share"
+            icon="fuelPoverty"
+            label="Energy spending share of income"
+            value={spec.expenditure_share_limit}
+            step={0.01}
+            min={0.01}
+            max={1}
+            onChange={(v) => onField("expenditure_share_limit", v)}
           />
-          <ShareChips
-            label="Published shares"
-            values={budgetShareOptions}
-            current={spec.budget_share}
-            onPick={(v) => onField("budget_share", v)}
-          />
-        </>
-      )}
-      {structure === "expenditure_share" && (
+        )}
         <NumberField
-          id="uk-energy-share"
-          label="Energy spending share of income"
-          value={spec.expenditure_share_limit}
-          step={0.01}
-          min={0.01}
-          max={1}
-          onChange={(v) => onField("expenditure_share_limit", v)}
+          id="uk-multiplier"
+          icon="threshold"
+          label="Line multiplier"
+          value={spec.threshold_multiplier}
+          step={0.05}
+          min={0}
+          max={5}
+          onChange={(v) => onField("threshold_multiplier", v)}
         />
-      )}
-      <NumberField
-        id="uk-multiplier"
-        label="Line multiplier"
-        value={spec.threshold_multiplier}
-        step={0.05}
-        min={0}
-        max={5}
-        onChange={(v) => onField("threshold_multiplier", v)}
-      />
+      </Section>
 
-      <div className="section-title">Data</div>
-      <div className="field">
-        <label htmlFor="uk-benefit-source" className="pov-label-tip">
-          Benefit amounts
-          <InfoTip
-            title="Modelled or reported benefits"
-            concept="PolicyEngine models entitlement and take-up; the FRS records what people say they received."
-            method="Reported amounts exist only for the base year of the data."
-          />
-        </label>
-        <PeSelect
+      <Section icon="dataSource" title="Data">
+        <SelectField
           id="uk-benefit-source"
-          ariaLabel="Benefit amounts"
-          size="sm"
-          className="w-full"
+          icon="stateSupport"
+          label="Benefit amounts"
+          tip={
+            <InfoTip
+              title="Modelled or reported benefits"
+              concept="PolicyEngine models entitlement and take-up; the FRS records what people say they received."
+              method="Reported amounts exist only for the base year of the data."
+            />
+          }
           value={spec.benefit_source}
           onValueChange={(v) => onField("benefit_source", v)}
           options={[
@@ -582,7 +598,7 @@ export function UkControls({
             { value: "reported", label: "FRS reported (base year only)" },
           ]}
         />
-      </div>
+      </Section>
     </div>
   );
 }

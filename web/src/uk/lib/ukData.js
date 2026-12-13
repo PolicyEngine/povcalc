@@ -62,11 +62,18 @@ const CODE_LABELS = {
 };
 
 /** A readable label for an enum code such as ``EAST_OF_ENGLAND``. */
+// Acronyms that keep their capitals when a code is turned into words.
+const ACRONYMS = /\b(lilee|hbai|smc|mis|jrf|bhc|ahc|epc|uk|frs)\b/g;
+
 export function codeLabel(code) {
   if (code == null) return "";
   const key = String(code);
   if (CODE_LABELS[key]) return CODE_LABELS[key];
-  const words = key.replace(/[_-]+/g, " ").trim().toLowerCase();
+  const words = key
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase()
+    .replace(ACRONYMS, (m) => m.toUpperCase());
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -341,6 +348,10 @@ export function recordLabel(record, path) {
   if (record?.geography && !["UK", "uk"].includes(record.geography)) {
     parts.push(codeLabel(record.geography));
   }
+  // A series published as both a rate and a count: say which this row is.
+  const unit = String(record?.unit || "");
+  if (parts.length && /million|count|number/.test(unit)) parts.push("number of people");
+  else if (parts.length && /percent|share/.test(unit) && record?.measure) parts.push("rate");
   if (parts.length) return parts.join(" · ");
   return path
     .filter((p) => !/^\d+$/.test(p) && p !== "records")

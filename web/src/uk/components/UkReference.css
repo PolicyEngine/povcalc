@@ -1,0 +1,194 @@
+/* Targets and reference tab (UkReference.jsx). Tokens only. */
+
+.uk-ref-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5, 24px);
+}
+
+.uk-app .uk-ref-intro-title {
+  margin: 0;
+}
+
+.uk-ref-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2, 8px);
+}
+
+.uk-app .uk-ref-toc .uk-chip-link {
+  text-decoration: none;
+  color: var(--uk-accent-text);
+  background: var(--uk-surface);
+  border: 1px solid var(--uk-tint-border);
+}
+
+.uk-app .uk-ref-toc .uk-chip-link:hover {
+  background: var(--uk-tint);
+  border-color: var(--uk-accent);
+}
+
+.uk-app .uk-ref-toc .uk-chip-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.uk-ref-about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3, 12px);
+  max-width: 72ch;
+  font-size: var(--uk-fs-small, 0.875rem);
+  line-height: 1.6;
+  color: var(--color-gray-700);
+}
+
+.uk-ref-about p {
+  margin: 0;
+}
+
+/* Statutory targets */
+.uk-ref-targets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-6, 32px);
+}
+
+.uk-ref-act {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-4, 16px);
+}
+
+.uk-ref-act-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2, 8px) var(--uk-space-3, 12px);
+  padding-bottom: var(--uk-space-3, 12px);
+  border-bottom: 1px solid var(--border);
+}
+
+.uk-ref-act-icon {
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-ref-act-title {
+  margin: 0;
+  font-size: var(--uk-fs-card-title, 1.125rem);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.uk-ref-act-sources {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.uk-ref-target-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-6, 32px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uk-ref-target .uk-progress-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.uk-ref-source-once {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2, 8px);
+  margin: 0;
+}
+
+/* Record tables */
+.uk-ref-records {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3, 12px);
+}
+
+.uk-app .uk-records th,
+.uk-app .uk-records td {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  vertical-align: top;
+}
+
+.uk-app .uk-records th[scope="row"] {
+  font-weight: 500;
+}
+
+.uk-ref-item {
+  display: block;
+}
+
+.uk-ref-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.uk-ref-period {
+  white-space: nowrap;
+  color: var(--color-gray-700);
+}
+
+.uk-app .uk-ref-nosource {
+  color: var(--muted-foreground);
+}
+
+.uk-ref-empty {
+  margin: 0;
+}
+
+/* Budget bars */
+.uk-ref-budget {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-4, 16px);
+}
+
+.uk-ref-budget-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
+}
+
+.uk-ref-budget-caption {
+  font-size: var(--uk-fs-small, 0.875rem);
+  font-weight: 600;
+  color: var(--color-gray-800);
+  margin-right: var(--uk-space-2, 8px);
+}
+
+.uk-app .uk-targets .uk-hint {
+  display: block;
+}
+
+.uk-ref-period .uk-hint {
+  display: block;
+  font-size: var(--uk-fs-micro, 0.75rem);
+}
+
+/* In-page links land below the sticky header and tab bar. */
+.uk-reference .uk-chart-card,
+.uk-reference [id] {
+  scroll-margin-top: calc(var(--spacing-header, 58px) + var(--uk-tabbar-h, 48px) + 16px);
+}
+
+.uk-app .uk-targets th,
+.uk-app .uk-targets td {
+  white-space: normal;
+  vertical-align: top;
+}

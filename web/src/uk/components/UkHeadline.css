@@ -1,0 +1,156 @@
+/* Explore result panel (UkHeadline.jsx): hero, line and median, depth,
+   group bars and the foot row. The wrapper .hero-row is the card. */
+.uk-app .hero-row > .uk-hl {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.uk-hl {
+  display: flex;
+  flex-direction: column;
+  /* .uk-headline (uk.css) wraps; a wrapping column sizes its line to the
+     widest child and overflows narrow screens. */
+  gap: var(--uk-space-6);
+  width: 100%;
+  min-width: 0;
+}
+
+.uk-app .uk-headline.uk-hl {
+  flex-wrap: nowrap;
+}
+
+.uk-hl > * {
+  min-width: 0;
+}
+
+.uk-hl-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3);
+}
+
+.uk-hl-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+  margin: 0;
+  font-size: var(--uk-fs-small);
+  font-weight: 600;
+  color: var(--uk-accent-text);
+}
+
+.uk-hl-number-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--uk-space-3);
+}
+
+.uk-app .uk-hl .hero-number {
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.uk-hl-number-unit {
+  font-size: var(--uk-fs-lead);
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.uk-hl-compare,
+.uk-hl-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-hl-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-4);
+}
+
+.uk-hl-subhead {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+  margin: 0;
+  font-size: var(--uk-fs-small);
+  font-weight: 600;
+  color: var(--color-gray-900);
+}
+
+.uk-hl-subhead .uk-icon {
+  color: var(--uk-accent-text);
+}
+
+.uk-hl .uk-stat-grid {
+  gap: var(--uk-space-4);
+}
+
+.uk-hl .uk-stat-tile {
+  background: var(--uk-surface);
+}
+
+.uk-hl-foot {
+  padding-top: var(--uk-space-4);
+  border-top: 1px solid var(--uk-card-border);
+}
+
+.uk-hl .uk-result-notices {
+  margin: 0;
+}
+
+/* Twin BHC / AHC cards */
+.uk-hl-twin {
+  gap: var(--uk-space-4);
+}
+
+.uk-app .uk-hl-twin-card {
+  position: relative;
+  gap: var(--uk-space-2);
+  padding: var(--uk-space-4) var(--uk-space-5);
+  border-radius: var(--uk-radius-lg);
+}
+
+.uk-app .uk-hl-twin-card.active {
+  border-width: 1px;
+  border-color: var(--uk-accent-strong);
+  box-shadow: 0 0 0 1px var(--uk-accent-strong);
+  background: var(--uk-tint);
+}
+
+.uk-hl-twin-head {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-3);
+}
+
+.uk-hl-twin-names {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.uk-hl-twin-check {
+  position: absolute;
+  top: var(--uk-space-3);
+  right: var(--uk-space-3);
+  color: var(--uk-accent-strong);
+}
+
+.uk-app .uk-hl-twin-card .uk-twin-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-1);
+}
+
+@media (max-width: 720px) {
+  .uk-hl .uk-stat-grid-3,
+  .uk-hl .uk-stat-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
