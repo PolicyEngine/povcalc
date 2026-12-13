@@ -19,7 +19,7 @@ export const CPS_ONLY_VARIANTS = new Set([
 // The research variants the wizard offers and shared links may name.
 export const VARIANT_PRESETS = {
   opm_plus: {
-    label: "OPM+ (Cash + In-Kind vs. Orshansky)",
+    label: "OPM+ (Cash + In-Kind vs. Orshansky, 2021 base, CPI-U)",
     apply: (refData) => ({
       ...defaultSpecForPreset("opm", refData),
       anchor_year: 2021,

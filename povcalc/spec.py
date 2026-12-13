@@ -408,7 +408,7 @@ PRESETS: Dict[str, PovertyMeasure] = {
     ),
     "opm_plus": PovertyMeasure(
         name="opm_plus",
-        label="OPM+ (Cash + In-Kind Transfers vs. Orshansky Threshold)",
+        label="OPM+ (Cash + In-Kind Transfers vs. Orshansky Threshold, 2021 base, CPI-U)",
         pool_related_subfamilies=True,
         pool_cohabiting_partners=True,
         pool_foster_children=True,

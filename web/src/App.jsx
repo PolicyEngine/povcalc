@@ -42,7 +42,7 @@ import {
   YEARS,
 } from "./lib/variantPresets.js";
 
-const DATA_VERSION = "2026-12-10-v3";
+const DATA_VERSION = "2026-12-12-v1";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -2161,7 +2161,7 @@ export default function App() {
             return (
               <div>
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                  {year} 10-Step Sequential Bridge (OPM → OPM+ → SPM)
+                  {year} 10-Step Sequential Bridge (OPM → SPM)
                 </h2>
                 <p className="chart-sub">
                   Exact microdata progression from Census OPM (0 diffs) to Census SPM (0 diffs).

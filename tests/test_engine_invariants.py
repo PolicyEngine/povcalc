@@ -32,6 +32,7 @@ from povcalc import (
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
 )
+from povcalc.engine import _equivalence_scale_for_unit, _unit_context
 from povcalc.export import generate_python_snippet, generate_stata_do
 from povcalc.household import _betson_three_parameter_scale
 from povcalc.microcosm import microcosm_uses_cohabiting_unit
@@ -707,32 +708,83 @@ def test_microcosm_uses_cohabiting_unit_for_individual_flags(
     assert browser_result["n_units"] == result["n_units"]
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="#27: packed related-family scales lose the tenth child",
-)
-def test_large_related_family_betson_scale(units, references):
-    frame = units.iloc[:11].assign(
+def _adult_with_ten_children(units):
+    return units.iloc[:11].assign(
+        A_AGE=[40] + [5] * 10,
+        A_FAMTYP=1,
+        A_FAMREL=[1] + [3] * 10,
         rec_opm_nper=11,
         rec_opm_relu18_raw=10,
         rec_opm_relu18=9,
-        rec_opm_raw21_sum=66155,
+        rec_opm_head_age=40,
+        SPM_NUMPER=11,
+        SPM_NUMKIDS=10,
+        SPM_NUMADULTS=1,
+        SPM_EQUIVSCALE=(1.8 + 0.5 * 9) ** 0.7 / 3**0.7,
         SPM_TENMORTSTATUS=3,
         SPM_GEOADJ=1.0,
     )
+
+
+# An OPM spec keeps the orshansky_48cell scale when a user changes only the
+# threshold structure, and both engines then fall back to the Betson scale.
+@pytest.mark.parametrize(
+    "scale", ["three_parameter", "orshansky_48cell", "nas_two_parameter"]
+)
+@pytest.mark.parametrize("section", ["related", "split_related"])
+def test_scales_count_every_child_in_a_large_family(
+    units, references, section, scale
+):
+    """One adult and ten children get the scale the same people get as an
+    SPM unit, and the same threshold in both engines (#27)."""
+    frame = _adult_with_ten_children(units)
     spec = replace(
         PRESETS["opm"],
         threshold_structure="component_basket",
-        equivalence_scale="three_parameter",
+        equivalence_scale=scale,
         housing_tenure_split=True,
+        pool_related_subfamilies=section == "related",
     )
-    _, expected, poor = cps_arrays(frame, spec)
+    whole = replace(
+        spec,
+        pool_related_subfamilies=True,
+        pool_cohabiting_partners=True,
+        pool_foster_children=True,
+        pool_unrelated_children_under_15=True,
+    )
+    np.testing.assert_allclose(
+        _equivalence_scale_for_unit(_unit_context(frame, spec), spec),
+        _equivalence_scale_for_unit(_unit_context(frame, whole), whole),
+    )
+    threshold = compute_thresholds(frame, spec)[0]
+    cash = int(threshold[0]) - 1
+    frame = frame.assign(
+        rec_opm_raw21_sum=cash, raw21_income=[cash] + [0] * 10
+    )
     bundle = build_web_unit_bundle(frame, overlays={})
+    assert bundle[section]["kids"] == [10]
     (result,) = browser(references, [(bundle, spec)])
     assert result["unit_results"] == [
-        {"resources": 66155, "threshold": expected[0], "poor": bool(poor[0])}
+        {"resources": cash, "threshold": threshold[0], "poor": True}
     ]
+
+
+@pytest.mark.parametrize("section", ["related", "split_related"])
+def test_orshansky_lookup_caps_a_large_family(units, references, section):
+    """The Orshansky table stops at nine people and eight children, and each
+    engine caps the count itself when it looks up an anchored threshold."""
+    frame = _adult_with_ten_children(units)
+    spec = replace(
+        PRESETS["opm"],
+        anchor_year=YEAR,
+        threshold_multiplier=1.0,
+        pool_related_subfamilies=section == "related",
+    )
+    expected = load_opm_threshold_matrices()[YEAR][9, 8, False]
+    assert compute_thresholds(frame, spec)[0].tolist() == [expected] * 11
+    bundle = build_web_unit_bundle(frame, overlays={})
+    (result,) = browser(references, [(bundle, spec)])
+    assert [u["threshold"] for u in result["unit_results"]] == [expected]
 
 
 # 10**5000 is too long for repr(), so the ids are spelled out.
