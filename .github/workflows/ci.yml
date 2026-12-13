@@ -24,7 +24,19 @@ jobs:
       run:
         working-directory: web
     steps:
+      # Depth 2 includes the parent: a pull request's base, or the last main.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # Browsers cache these files by DATA_VERSION.
+      - name: Changed web data has a new DATA_VERSION
+        run: |
+          version() { git show "$1:web/src/App.jsx" | grep '^const DATA_VERSION = '; }
+          if ! git diff --quiet HEAD^ HEAD -- public/data public/papers &&
+            [ "$(version HEAD^)" = "$(version HEAD)" ]; then
+            echo "::error::public/data or public/papers changed. Give DATA_VERSION in web/src/App.jsx a new value."
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
