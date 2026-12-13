@@ -880,8 +880,10 @@ def build_web_unit_bundle(
         .loc[rel_w.index]
     )
     rel_nper = rel_u["rec_opm_nper"].to_numpy(dtype=int)
-    rel_kids_raw = rel_u["rec_opm_relu18_raw"].to_numpy(dtype=int)
-    rel_adults = np.maximum(rel_nper - rel_kids_raw, 1)
+    # Equivalence scales count every child. The Orshansky lookups cap the
+    # count themselves, here and in the browser.
+    rel_kids = rel_u["rec_opm_relu18_raw"].to_numpy(dtype=int)
+    rel_adults = np.maximum(rel_nper - rel_kids, 1)
     rel_cols = {
         "w_all": np.round(rel_w["w_all"].to_numpy() * 100)
         .astype(int)
@@ -924,7 +926,7 @@ def build_web_unit_bundle(
         .tolist(),
         "fips": rel_u["GESTFIPS"].astype(int).tolist(),
         "nper": rel_nper.tolist(),
-        "kids": rel_u["rec_opm_relu18"].astype(int).tolist(),
+        "kids": rel_kids.tolist(),
         "adults": rel_adults.tolist(),
         "hage": rel_u["rec_opm_head_age"].astype(int).tolist(),
         "ten": rel_u["SPM_TENMORTSTATUS"].astype(int).tolist(),
@@ -973,15 +975,14 @@ def build_web_unit_bundle(
         .loc[split_w.index]
         .to_numpy(dtype=int)
     )
-    split_kids_raw = (
+    split_kids = (
         s_is_kid.groupby(rel_df["split_unit_id"], sort=False)
         .sum()
         .loc[split_w.index]
         .to_numpy(dtype=int)
     )
-    split_kids = np.minimum(split_kids_raw, np.maximum(split_nper - 1, 0))
-    split_kids_c = np.minimum(split_kids, 9)
-    split_adults = np.maximum(split_nper - split_kids_raw, 1)
+    split_kids = np.minimum(split_kids, split_nper - 1)
+    split_adults = np.maximum(split_nper - split_kids, 1)
     split_u = (
         rel_df.drop_duplicates("split_unit_id")
         .set_index("split_unit_id")
@@ -998,7 +999,7 @@ def build_web_unit_bundle(
         s_hh_nper > 0, s_hh_nper, 1.0
     )
     split_orsh = lookup_opm_thresholds(
-        split_nper, split_kids_c, s_hage, ref_year
+        split_nper, split_kids, s_hage, ref_year
     ).astype(int)
     split_cols = {
         "w_all": np.round(split_w["w_all"].to_numpy() * 100)
@@ -1042,7 +1043,7 @@ def build_web_unit_bundle(
         .tolist(),
         "fips": split_u["GESTFIPS"].astype(int).tolist(),
         "nper": split_nper.tolist(),
-        "kids": split_kids_c.tolist(),
+        "kids": split_kids.tolist(),
         "adults": split_adults.tolist(),
         "hage": s_hage.tolist(),
         "ten": split_u["SPM_TENMORTSTATUS"].astype(int).tolist(),

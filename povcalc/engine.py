@@ -177,13 +177,16 @@ def _unit_mode(spec: PovertyMeasure) -> str:
 
 
 def _custom_unit_head_inputs(
-    df: pd.DataFrame, uid
+    df: pd.DataFrame, uid, pool_related: bool = False
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Per person: 1 if they count as a child, and their age if they can head.
 
-    A unit whose members all have recorded family codes counts children by
-    relationship (A_FAMREL 3, under 18) and takes its head from A_FAMREL 0
-    or 1. Any other unit counts everyone under 18 and takes its oldest
+    A unit whose members all have recorded family codes takes its head from
+    A_FAMREL 0 or 1 and counts its minors who are own children or other
+    relatives (A_FAMREL 3 or 4). When related subfamilies pool with their
+    primary family (``pool_related``), a minor parent or spouse in one
+    (A_FAMTYP 3) is that family's child too, as in the official measure
+    (#34). Any other unit counts everyone under 18 and takes its oldest
     member. Deciding per unit keeps one household's codes from changing
     another's threshold (#24). A missing column counts as unrecorded, as
     assemble_asec_microdata marks it.
@@ -205,7 +208,10 @@ def _custom_unit_head_inputs(
         .to_numpy(dtype=bool)
     )
     age = df["A_AGE"].to_numpy(dtype=np.int64)
-    is_kid = np.where(recorded, (age < 18) & (famrel == 3), age < 18)
+    relative = np.isin(famrel, (3, 4))
+    if pool_related:
+        relative |= codes["A_FAMTYP"] == 3
+    is_kid = (age < 18) & (~recorded | relative)
     head_age = np.where(recorded & ~np.isin(famrel, (0, 1)), -1, age)
     return is_kid.astype(np.int64), head_age
 
@@ -255,9 +261,8 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
 
     if mode == "related":
         nper = df["rec_opm_nper"].to_numpy(dtype=np.int64)
-        kids = df["rec_opm_relu18"].to_numpy(dtype=np.int64)
-        kids_raw = df["rec_opm_relu18_raw"].to_numpy(dtype=np.int64)
-        adults = np.maximum(nper - kids_raw, 1)
+        kids = df["rec_opm_relu18_raw"].to_numpy(dtype=np.int64)
+        adults = np.maximum(nper - kids, 1)
         return {
             "mode": mode,
             "unit_id": df["opm_unit_id"],
@@ -293,28 +298,40 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
             "nonprem_moop": df["opm_unit_nonprem_moop"].to_numpy(
                 dtype=np.float64
             ),
-            "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
+            "three_param_eq": _betson_three_parameter_scale(adults, kids),
         }
 
     # Dynamic atomic unit aggregation for arbitrary partial pooling flags
     uid = _resolve_custom_unit_ids(df, spec)
     grp = df.groupby(uid, sort=False)
     nper = grp["P_SEQ"].transform("count").to_numpy(dtype=np.int64)
-    is_kid, head_age = _custom_unit_head_inputs(df, uid)
+    is_kid, head_age = _custom_unit_head_inputs(
+        df, uid, spec.pool_related_subfamilies
+    )
     hage = (
         pd.Series(head_age, index=df.index)
         .groupby(uid)
         .transform("max")
         .to_numpy(dtype=np.int64)
     )
-    kids_raw = (
+    kids = (
         pd.Series(is_kid, index=df.index)
         .groupby(uid)
         .transform("sum")
         .to_numpy(dtype=np.int64)
     )
-    kids = np.minimum(kids_raw, np.maximum(nper - 1, 0))
-    adults = np.maximum(nper - kids_raw, 1)
+    # Someone heads every unit, even one whose members are all minors.
+    kids = np.minimum(kids, nper - 1)
+    # Family codes don't relate the members of different families. When
+    # pooling joins them into a whole SPM unit, use its own count and head.
+    whole_spm = (
+        (grp["opm_unit_id"].transform("nunique").to_numpy() > 1)
+        & (grp["SPM_ID"].transform("nunique").to_numpy() == 1)
+        & (nper == df["SPM_NUMPER"].to_numpy())
+    )
+    kids = np.where(whole_spm, df["SPM_NUMKIDS"].to_numpy(np.int64), kids)
+    hage = np.where(whole_spm, df["SPM_HAGE"].to_numpy(np.int64), hage)
+    adults = np.maximum(nper - kids, 1)
     fed_ac = grp["FEDTAX_AC"].transform("sum").to_numpy(dtype=np.float64)
     fed_bc = grp["FEDTAX_BC"].transform("sum").to_numpy(dtype=np.float64)
     eitc = grp["EIT_CRED"].transform("sum").to_numpy(dtype=np.float64)
@@ -331,7 +348,7 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
         "mode": mode,
         "unit_id": uid,
         "nper": nper,
-        "kids": np.minimum(kids, 9),
+        "kids": kids,
         "adults": adults,
         "hage": hage,
         "cash": grp["raw21_income"]
@@ -366,7 +383,7 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
         "nonprem_moop": grp["hipm_person_nonprem_moop"]
         .transform("sum")
         .to_numpy(dtype=np.float64),
-        "three_param_eq": _betson_three_parameter_scale(adults, kids_raw),
+        "three_param_eq": _betson_three_parameter_scale(adults, kids),
     }
 
 
