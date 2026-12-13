@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -22,6 +23,7 @@ from test_povcalc import (
 
 from povcalc import (
     PRESETS,
+    REFERENCE_YEARS,
     assemble_asec_microdata,
     build_web_unit_bundle,
     compute_resources,
@@ -34,15 +36,22 @@ from povcalc import (
     load_inflation_indices,
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
+    write_web_unit_bundle,
 )
 from povcalc.asec import UNRECORDED_FAMILY_CODE
-from povcalc.engine import _equivalence_scale_for_unit, _unit_context
+from povcalc.engine import (
+    PE_TAX_OVERLAY_YEARS,
+    PE_TRANSFER_OVERLAY_YEARS,
+    _equivalence_scale_for_unit,
+    _unit_context,
+)
 from povcalc.export import generate_python_snippet, generate_stata_do
 from povcalc.household import (
     _betson_three_parameter_scale,
     build_household_frame,
 )
 from povcalc.microcosm import microcosm_uses_cohabiting_unit
+from scripts.build_all_artifacts import PE_BUILD_IN, check_overlays
 
 YEAR = 2025
 ROOT = Path(__file__).resolve().parents[1]
@@ -1189,6 +1198,99 @@ def test_bundle_refuses_unsupported_transfer_columns():
         )
         print(evidence)
         raise AssertionError(evidence)
+
+
+@pytest.mark.parametrize("keyed", [True, False])
+@pytest.mark.parametrize("bad", [None, np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize(
+    "model, column, options",
+    [
+        ("taxsim", "fedtax_bc", {"tax_model": "taxsim"}),
+        ("policyengine_transfer", "snap", {"transfer_source": "policyengine"}),
+    ],
+)
+def test_incomplete_overlay(tmp_path, keyed, bad, model, column, options):
+    df = _synthetic_households()
+    overlay = df[["PH_SEQ", "P_SEQ"] if keyed else []].copy()
+    overlay[column] = 123.45
+    if bad is None:
+        if keyed:
+            overlay.iloc[:2, 0] *= -1
+        else:
+            overlay = overlay.iloc[2:]
+    else:
+        overlay.iloc[:2, -1] = bad
+    overlays = {model: overlay}
+    spec = replace(PRESETS["spm"], **options)
+    with pytest.raises(ValueError) as error:
+        compute_resources(df, spec, overlays=overlays)
+    message = str(error.value)
+    assert column in message and "123.45" not in message
+    assert ("2 missing" if bad is None else "2 of") in message
+    household = replace(spec, pool_household=True)
+    with pytest.raises(ValueError) as pooled:
+        compute_resources(df, household, overlays=overlays)
+    assert str(pooled.value) == message
+    path = tmp_path / "units.json.gz"
+    with pytest.raises(ValueError) as bundle:
+        write_web_unit_bundle(df, path, overlays=overlays)
+    assert str(bundle.value) == message
+    assert not path.exists()
+
+
+def test_cached_overlay_with_extra_people(tmp_path, monkeypatch):
+    monkeypatch.setenv("POVCALC_OVERLAY_CACHE", str(tmp_path))
+    people = _synthetic_households()
+    df = people.query("PH_SEQ == 4").copy()
+    tax = people[["PH_SEQ", "P_SEQ"]].assign(eitc=1.0)
+    tax.loc[~tax.index.isin(df.index), "eitc"] = np.nan
+    path = tmp_path / f"taxsim_{YEAR}.csv.gz"
+    tax.iloc[::-1].to_csv(path, index=False)
+    spec = replace(PRESETS["spm"], tax_model="taxsim")
+    matching = {"taxsim": tax.loc[df.index]}
+    np.testing.assert_array_equal(
+        compute_resources(df, spec),
+        compute_resources(df, spec, overlays=matching),
+    )
+    bundle = build_web_unit_bundle(df)
+    assert bundle == build_web_unit_bundle(df, overlays=matching)
+    assert "ts_eitc" in bundle["cohabiting"]
+    tax.loc[df.index[1:]].to_csv(path, index=False)
+    with pytest.raises(ValueError, match="eitc"):
+        build_web_unit_bundle(df)
+
+
+def test_artifact_overlays_match_record(tmp_path):
+    hashes = json.loads(PE_BUILD_IN.read_text())["overlays"]
+    assert set(hashes) == {
+        f"policyengine_tax_{year}.csv.gz" for year in PE_TAX_OVERLAY_YEARS
+    } | {
+        f"policyengine_transfer_{year}.csv.gz"
+        for year in PE_TRANSFER_OVERLAY_YEARS
+    }
+    for year in REFERENCE_YEARS:
+        (tmp_path / f"taxsim_{year}.csv.gz").touch()
+    for name in hashes:
+        data = name.encode()
+        (tmp_path / name).write_bytes(data)
+        hashes[name] = hashlib.sha256(data).hexdigest()
+    record = {"overlays": hashes}
+    check_overlays(tmp_path, record)
+
+    (tmp_path / "taxsim_2018.csv.gz").unlink()
+    (tmp_path / "policyengine_tax_2021.csv.gz").unlink()
+    (tmp_path / "policyengine_tax_2023.csv.gz").write_bytes(b"changed")
+    (tmp_path / "policyengine_transfer_2024.csv.gz").write_bytes(b"changed")
+    del hashes["policyengine_tax_2025.csv.gz"]
+    with pytest.raises(ValueError) as error:
+        check_overlays(tmp_path, record)
+    assert set(str(error.value).splitlines()) == {
+        "Missing taxsim_2018.csv.gz",
+        "Missing policyengine_tax_2021.csv.gz",
+        "SHA-256 mismatch for policyengine_tax_2023.csv.gz",
+        "SHA-256 mismatch for policyengine_transfer_2024.csv.gz",
+        "No recorded SHA-256 for policyengine_tax_2025.csv.gz",
+    }
 
 
 def test_bundle_slices_positional_overlays_to_the_official_universe():
