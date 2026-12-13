@@ -2,6 +2,7 @@
 
 from importlib.metadata import distributions
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -18,6 +19,7 @@ if not INSTALLED.issuperset(PINS.read_text().split()):
 from policyengine_us import Microsimulation
 from policyengine_us.data.dataset_schema import USSingleYearDataset
 from policyengine_us.system import system
+from policyengine_us.tools.calculate_chunked import calculate_chunked
 
 STATES = [f for f in range(1, 57) if f not in (3, 7, 14, 43, 52)]
 CA_COUNTIES = (1, 13, 37, 41, 59, 65, 71, 75, 81, 85)
@@ -337,7 +339,13 @@ def test_removing_rule_breaks_zero_check(omit, name, group):
 def test_chunked_overlays():
     year = 2025
     policy = pe.read_policy(system, year)
+    irs = system.parameters.get_child("gov.irs")(f"{year}-01-01")
+    deduction = irs.deductions.standard.amount.SINGLE
     child = dict(A_AGE=9, DEP_STAT=1, PEPAR1=1)
+    earner = child | dict(
+        A_AGE=irs.dependent.ineligible_age.non_student - 1,
+        WSAL_VAL=2 * deduction,
+    )
     ssi = dict(SSI_VAL=5_000, RESNSSI1=1)
     homes = [
         [FILER | dict(FILESTAT=4)],
@@ -355,6 +363,8 @@ def test_chunked_overlays():
         [dict(A_AGE=policy["aged"])],
         [dict(PEDISPHY=1), child],
         [{}],
+        [dict(FILESTAT=4, WSAL_VAL=4 * deduction), earner],
+        [FILER | dict(FILESTAT=4), child],
     ]
     rows = [
         dict(
@@ -369,36 +379,70 @@ def test_chunked_overlays():
             FILESTAT=6,
             SPM_HEAD=int(i == 1),
             SPM_NUMKIDS=sum("DEP_STAT" in m for m in members),
-            MARSUPWT=250,
+            MARSUPWT=100 * h + 50,
         )
         | person
         for h, members in enumerate(homes, 1)
         for i, person in enumerate(members, 1)
     ]
+    # Interleave the last two tax units so neighbors need not file together.
+    rows[-3], rows[-2] = rows[-2], rows[-3]
     columns = [*pe.CPS_PERSON_COLUMNS, "FILESTAT", "MARSUPWT"]
     columns += build.TRANSFER_COLUMNS
     persons = pd.DataFrame(rows, columns=columns).fillna(0).astype(int)
+    ids = np.arange(1, len(homes) + 1)
     households = pd.DataFrame(
-        dict(H_SEQ=range(1, len(homes) + 1), GESTFIPS=39, GTCO=0, HSUP_WGT=250)
+        dict(H_SEQ=ids, GESTFIPS=39, GTCO=0, HSUP_WGT=100 * ids + 50)
     )
     tables = pe.build_tables(persons, households, policy)
     variables = build.model_variables(system, year)
+    variables["test"] = ["spm_unit_federal_tax"]
     earlier = build.model_variables(system, 2021)
     assert "cdcc" in earlier["credits"]
+    assert "general_assistance" in earlier["income"]
     assert not {"ssi", "benefits"}.intersection(earlier)
-    results = build.run_year(tables, year, variables, 2)
-    frames = build.overlay_frames(persons, results, year)
-    problems = build.check_year(
-        persons, tables, results, frames, policy, [], {}
-    )
-    assert not problems
-    for home, name in enumerate(
-        ("tanf", "ssi", "wic", "school_lunch", "snap"), 2
-    ):
-        assert frames[1].loc[persons.PH_SEQ == home, name].sum() > 0, name
-    assert frames[0].fica.max() > 0
+    weights = households.set_index("H_SEQ").HSUP_WGT / 100
+    people = tables["person"]
+    overlays = []
+    for chunks in (2, 3):
+        with patch(
+            "policyengine_us.tools.calculate_chunked.calculate_chunked",
+            wraps=calculate_chunked,
+        ) as calculate:
+            results = build.run_year(tables, year, variables, chunks)
+        np.testing.assert_array_equal(
+            calculate.call_args.kwargs["household_chunks"],
+            np.arange(len(homes)) % chunks,
+        )
+        for entity, frame in results.entities.items():
+            key = f"{entity}_id"
+            link = key if entity == "person" else f"person_{key}"
+            owner = people.groupby(link).person_household_id.first()
+            expected = frame[key].map(owner).map(weights)
+            np.testing.assert_array_equal(
+                frame.weight, expected, err_msg=entity
+            )
 
-    other = build.run_year(tables, year, variables, 3)
-    assert not other.input_problems
-    for a, b in zip(frames, build.overlay_frames(persons, other, year)):
+        frames = build.overlay_frames(persons, results, year)
+        overlays.append(frames)
+        problems = build.check_year(
+            persons, tables, results, frames, policy, [], {}
+        )
+        assert not problems
+        tax, transfer = frames
+        for home, name in enumerate(
+            ("tanf", "ssi", "wic", "school_lunch", "snap"), 2
+        ):
+            assert transfer.loc[persons.PH_SEQ == home, name].sum() > 0, name
+        assert tax.fica.max() > 0
+        assert results.entities["person"].dependent_income_tax.max() > 0
+        net = tax.fedtax_bc - tax.eitc - tax.actc - tax.other_credits
+        spm = results.entities["spm_unit"].set_index("spm_unit_id")
+        np.testing.assert_allclose(
+            net.groupby(persons.SPM_ID).sum().loc[spm.index],
+            spm.spm_unit_federal_tax,
+            rtol=0,
+            atol=0.05,
+        )
+    for a, b in zip(*overlays):
         pd.testing.assert_frame_equal(a, b, check_exact=True)

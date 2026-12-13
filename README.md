@@ -46,7 +46,8 @@ open("replicate_2025.do", "w").write(generate_stata_do(spm_anchored_pce, 2025))
 
 With the CPS ASEC ZIP files in the local cache and all changes under
 `povcalc/` and `scripts/` committed, run this command from the repository
-root. Replace `DIR` with a separate output directory.
+root. Choose a new or empty directory for `DIR` outside the overlay cache
+and `povcalc/data`.
 
 ```bash
 uv run --no-project --python 3.13 --with-requirements scripts/requirements-policyengine.txt --with-editable . python scripts/build_policyengine_overlays.py --out DIR
@@ -60,8 +61,9 @@ the amounts for eligible reporters.
 
 Each `year_<year>.json` records that year's inputs, output hashes and checks.
 `policyengine_us_build.json` combines the records in `DIR`. If a year fails,
-append `--years 2024` (using the failed year) to rerun just that year in
-the same directory. Installing the overlays is a separate step.
+the build records the failure and continues with the remaining years.
+Repeat the whole run in a new directory after fixing the problem.
+Installing the overlays is a separate step.
 
 ## Web app
 

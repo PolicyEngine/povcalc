@@ -22,10 +22,6 @@ from povcalc import asec, engine
 from povcalc import pe_inputs as pe
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMON_FIELDS = "version policyengine_core povcalc_commit chunks".split()
-YEAR_FIELDS = (
-    "minutes peak_memory_gb income_shares grants_set_to_zero checks".split()
-)
 KNOWN_LIMITS = [
     "Without rent data, SNAP's shelter deduction covers at most utilities.",
     "Without asset data, everyone passes asset tests.",
@@ -38,6 +34,7 @@ KNOWN_LIMITS = [
     "Survivor benefits are untaxed.",
     "Every year uses the interest and dividend shares from 2020.",
     "Everyone eligible gets the EITC.",
+    "The model has no variable for dependents' own state income tax.",
     "Homes without a county code use the state's first county.",
     "The model excludes Minnesota's SSI supplement.",
     "Payroll tax includes state contributions, such as California's disability insurance. Census counts federal payroll tax only.",
@@ -60,15 +57,14 @@ def model_variables(system, year):
         for name in group(date)
     ]
     variables = dict(
-        income=[*income, "miscellaneous_income"],
+        income=[*income, "miscellaneous_income", "general_assistance"],
         credits=list(parameter("gov.irs.credits.refundable")(date)),
         tax="""income_tax_before_refundable_credits income_tax state_income_tax
         employee_payroll_tax employee_state_payroll_tax self_employment_tax
-        tax_unit_is_joint""".split(),
+        dependent_income_tax tax_unit_is_joint""".split(),
     )
     if year in engine.PE_TRANSFER_OVERLAY_YEARS:
-        cash = ["tanf", "general_assistance"]
-        variables["benefits"] = ["snap", *cash, "wic", *MEALS]
+        variables["benefits"] = ["snap", "tanf", "wic", *MEALS]
         variables["ssi"] = []
         for name in sources.children[ssi](date):
             var = system.variables[name]
@@ -116,11 +112,9 @@ def check_inputs(sim, tables, year):
                     same = actual == expected
                 else:
                     same = actual.astype(str) == expected.astype(str)
-                count = np.count_nonzero(~same)
-                if count:
-                    problems.append(
-                        f"Input changed {name} in {period}: {count}"
-                    )
+                n = np.count_nonzero(~same)
+                if n:
+                    problems.append(f"Input changed {name} in {period}: {n}")
     return problems
 
 
@@ -173,17 +167,26 @@ def _first(ids, amounts):
     return values
 
 
+def _has_filer(p):
+    return (p.DEP_STAT == 0).groupby(p.TAX_ID, sort=False).any().to_numpy()
+
+
 def overlay_frames(persons, results, year):
     p = persons.reset_index(drop=True)
     q, t = results.entities["person"], results.entities["tax_unit"]
     before = t.income_tax_before_refundable_credits.astype(float)
     other = before - t.income_tax - t.eitc - t.refundable_ctc
+    has_filer = _has_filer(p)
+
+    def on_return(amount):
+        return _first(p.TAX_ID, amount.where(has_filer, 0))
+
     tax = p[KEYS].assign(
-        fedtax_bc=_first(p.TAX_ID, before),
-        eitc=_first(p.TAX_ID, t.eitc),
-        actc=_first(p.TAX_ID, t.refundable_ctc),
-        other_credits=_first(p.TAX_ID, other),
-        sttax=_first(p.TAX_ID, t.state_income_tax),
+        fedtax_bc=on_return(before) + q.dependent_income_tax,
+        eitc=on_return(t.eitc),
+        actc=on_return(t.refundable_ctc),
+        other_credits=on_return(other),
+        sttax=on_return(t.state_income_tax),
         fica=_first(p.TAX_ID, t.employee_payroll_tax) + q.self_employment_tax,
     )
     if year not in engine.PE_TRANSFER_OVERLAY_YEARS:
@@ -232,9 +235,11 @@ def _check_programs(p, results, policy, checks, report):
         for label, group in groups.items():
             selected = reporters & group
             n, k = int(selected.sum()), int((selected & paid).sum())
-            shares[label] = dict(
-                reporters=n, paid=k, share=k / n if n else None
-            )
+            share = k / n if n else None
+            shares[label] = dict(reporters=n, paid=k, share=share)
+            # A student can be too old for the model's school meals.
+            if name == "school_lunch" and label == "without_children":
+                continue
             if n >= 30 and not k:
                 report(f"No payments {name} {label}", selected)
         # CPS reports WIC dollars by SPM unit. The model pays each person.
@@ -293,7 +298,8 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
         problems.append(f"Input income mismatch: {error.count}")
 
     cps = p[list(asec.PERSON_INCOME_COLUMNS)].sum(axis=1)
-    cps -= p.SSI_VAL + p.PAW_VAL + (p.INT_VAL - p.TRDINT_VAL)
+    cps -= p.SSI_VAL + p.PAW_VAL.where(p.PAW_TYP != 2, 0)
+    cps -= p.INT_VAL - p.TRDINT_VAL
     actual = pd.Series(0.0, index=p.index)
     ids = dict(tax_unit=p.TAX_ID, household=p.PH_SEQ, spm_unit=p.SPM_ID)
     for entity, table in results.entities.items():
@@ -323,8 +329,8 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
     t = results.entities["tax_unit"]
     tax = frames[0].reindex(p.index)
     rest = set(results.variables["credits"]) - {"eitc", "refundable_ctc"}
-    listed = t[sorted(rest)].sum(axis=1, skipna=False)
-    delta = tax.other_credits - _first(p.TAX_ID, listed)
+    total = t[sorted(rest)].sum(axis=1, skipna=False)
+    delta = tax.other_credits - _first(p.TAX_ID, total.where(_has_filer(p), 0))
     # The model's amounts are single precision: 3 cents apart at $500,000.
     matches = delta.abs() <= 0.05
     report("Refundable other_credits", ~matches & tax.other_credits.notna())
@@ -338,10 +344,9 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
     status = units.FILESTAT.min().reset_index(drop=True)
     filing = status != 6
     wrong = filing & (status.isin([1, 2, 3]) != t.tax_unit_is_joint)
-    checks["joint"] = dict(
-        filing=int(filing.sum()), mismatches=int(wrong.sum())
-    )
-    report("Wrong tax_unit_is_joint", wrong, filing.sum() * 0.01)
+    filers = int(filing.sum())
+    checks["joint"] = dict(filing=filers, mismatches=int(wrong.sum()))
+    report("Wrong tax_unit_is_joint", wrong, filers * 0.01)
     state = _first(p.TAX_ID, t.employee_state_payroll_tax)
     checks["state_payroll_tax_billions"] = (
         float(np.dot(state, p.MARSUPWT)) / 1e11
@@ -351,7 +356,7 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
 
 def build_year(year, out, chunks):
     start = time.monotonic()
-    part = dict(**_environment(), chunks=chunks, checks={})
+    part = dict(checks={})
     from policyengine_us.system import system
     from policyengine_us.tools.geography import county_helpers
 
@@ -435,6 +440,8 @@ def main(argv=None):
     parser.add_argument("--chunks", type=int, default=16)
     args = parser.parse_args(argv)
     out = args.out.resolve()
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        parser.error("--out must be a new or empty directory")
     if args.chunks < 1:
         parser.error("--chunks must be positive")
     for folder in (engine.default_overlay_cache_dir(), ROOT / "povcalc/data"):
@@ -451,33 +458,24 @@ def main(argv=None):
         failed_checks=[],
     )
     out.mkdir(parents=True, exist_ok=True)
-    manifest = out / "policyengine_us_build.json"
-    manifest.unlink(missing_ok=True)
-    spawn = get_context("spawn")
-    for year in args.years:
+    spawn = get_context("spawn").Process
+    for year in dict.fromkeys(args.years):
         path = out / f"year_{year}.json"
-        path.unlink(missing_ok=True)
-        job = (year, out, args.chunks)
-        worker = spawn.Process(target=build_year, args=job)
+        worker = spawn(target=build_year, args=(year, out, args.chunks))
         worker.start()
         worker.join()
         if worker.exitcode or not path.is_file():
-            path.unlink(missing_ok=True)
             record["failed_checks"].append(f"{year} build failed")
-
-    for path in sorted(out.glob("year_*.json")):
-        year = path.stem.removeprefix("year_")
+            continue
         part = json.loads(path.read_text())
-        for key in COMMON_FIELDS:
-            if part[key] != record[key]:
-                raise SystemExit(f"{path.name} has a different {key}")
         for key in ("inputs", "overlays"):
-            record[key].update(part[key])
-        for problem in part["failed_checks"]:
+            record[key].update(part.pop(key))
+        for problem in part.pop("failed_checks"):
             record["failed_checks"].append(f"{year} {problem}")
-        for key in YEAR_FIELDS:
-            record.setdefault(key, {})[year] = part[key]
+        for key, value in part.items():
+            record.setdefault(key, {})[year] = value
     record["built_at"] = datetime.now(UTC).isoformat()
+    manifest = out / "policyengine_us_build.json"
     manifest.write_text(json.dumps(record, indent=2) + "\n")
     for problem in record["failed_checks"]:
         print(problem, file=sys.stderr)

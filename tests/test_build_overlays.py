@@ -29,6 +29,7 @@ def sample():
     p["TAX_ID"] = [11, 11, 9, 3, 3, 4, *extra]
     p["SPM_ID"] = p.PH_SEQ * 10
     p["A_AGE"], p["MARSUPWT"], p["FILESTAT"] = 35, 100, 6
+    p.loc[0, "DEP_STAT"] = 1
     p.loc[1, ["SPM_HEAD", "MARSUPWT"]] = [1, 700]
     p.loc[1, ["FILESTAT", "WSAL_VAL"]] = [2, 3000]
     p.loc[2, ["A_AGE", "FILESTAT", "FRSE_VAL"]] = [2, 4, 500]
@@ -51,6 +52,7 @@ def sample():
             farm_operations_income=p.FRSE_VAL,
             interest_income=p.TRDINT_VAL,
             rental_income=p.RNT_VAL,
+            general_assistance=tables["person"].general_assistance,
         )
     )
     variables = dict(
@@ -58,10 +60,9 @@ def sample():
         credits=["eitc", "refundable_ctc", "cdcc"],
         ssi=["ssi", "supplement"],
     )
-    q["self_employment_tax"] = q["wic"] = 0.0
+    q["dependent_income_tax"] = q["self_employment_tax"] = q["wic"] = 0.0
     q.loc[1:2, "self_employment_tax"] = [1.256, 14]
     q.loc[2, "wic"] = 53
-    q["general_assistance"] = tables["person"].general_assistance
     q["ssi"] = p.SSI_VAL.where(p.RESNSSI2 == 0, 0)
     q["supplement"] = q.ssi.gt(0) * 5
     t = tables["tax_unit"].assign(
@@ -122,6 +123,31 @@ def test_amounts_and_record(sample):
     assert snap["cps_billions"] == 80 * 7 / 1e9
     assert snap["model_billions"] == 85 * 7 / 1e9
     assert checks["programs"]["wic"]["model_billions"] == 53 / 1e9
+
+
+def test_dependent_tax_on_own_row(sample):
+    p, tables, r, _ = sample
+    p.loc[:1, "DEP_STAT"] = [0, 1]
+    r.entities["person"].loc[1, "dependent_income_tax"] = 12.34
+    tax, transfer = build.overlay_frames(p, r, 2024)
+    assert tax.iloc[:2, 2:].values.tolist() == [
+        [100.24, 10, 20, 30, -6, 99],
+        [12.34, 0, 0, 0, 0, 1.26],
+    ]
+    assert not problems((p, tables, r, (tax, transfer)))
+
+
+def test_only_dependents(sample):
+    p, tables, r, _ = sample
+    p.loc[:1, "DEP_STAT"] = 1
+    p.loc[:1, "FILESTAT"] = 6
+    r.entities["person"].loc[:1, "dependent_income_tax"] = [7, 13]
+    tax, transfer = build.overlay_frames(p, r, 2024)
+    assert tax.iloc[:2, 2:].values.tolist() == [
+        [7, 0, 0, 0, 0, 99],
+        [13, 0, 0, 0, 0, 1.26],
+    ]
+    assert not problems((p, tables, r, (tax, transfer)))
 
 
 def test_validate_inputs():
@@ -188,6 +214,29 @@ def test_younger_ssi(sample):
     assert problems(sample) == ["Unpaid SSI without other income: 1"]
 
 
+def test_school_lunch_without_children(sample):
+    p, tables, r, _ = sample
+    p.loc[:2, "SPM_SCHLUNCH"] = 0
+    p.loc[6:, "SPM_SCHLUNCH"] = 20
+    r.entities["spm_unit"][build.MEALS] = 0
+    frames = build.overlay_frames(p, r, 2024)
+    checks = {}
+    assert not problems((p, tables, r, frames), checks)
+    groups = checks["programs"]["school_lunch"]["groups"]
+    assert groups["without_children"] == dict(reporters=30, paid=0, share=0)
+    p.loc[6:, "SPM_NUMKIDS"] = 1
+    assert problems((p, tables, r, frames)) == [
+        "No payments school_lunch with_children: 30"
+    ]
+
+
+def test_missing_general_assistance(sample):
+    p, tables, r, _ = sample
+    r.entities["person"].loc[2, "general_assistance"] = 0
+    frames = build.overlay_frames(p, r, 2024)
+    assert problems((p, tables, r, frames)) == ["Model money income: 1"]
+
+
 def test_missing_farm_and_doubled_credit(sample):
     _, _, r, _ = sample
     r.entities["person"]["farm_operations_income"] = 0
@@ -229,7 +278,7 @@ ENV = dict(
 
 
 def fake_year(year, out, chunks):
-    if (out / f"crash_{year}").exists():
+    if year == 2024:
         raise RuntimeError("synthetic failure")
     source = out / f"input_{year}.zip"
     source.write_bytes(b"input")
@@ -238,10 +287,8 @@ def fake_year(year, out, chunks):
         tax,
         tax if year in build.engine.PE_TRANSFER_OVERLAY_YEARS else None,
     )
-    issues = ["Wrong fica: 1"] if (out / "wrong").exists() else []
+    issues = ["Wrong fica: 1"] if year == 2021 else []
     part = dict(
-        **ENV,
-        chunks=chunks,
         checks={"pid": os.getpid()},
         failed_checks=issues,
         income_shares=POLICY["shares"],
@@ -250,33 +297,45 @@ def fake_year(year, out, chunks):
     build.write_year(year, out, source, frames, part, time.monotonic())
 
 
-def test_build_and_resume(tmp_path, monkeypatch, capsys):
+def test_nonempty_output(tmp_path, monkeypatch, capsys):
+    existing = tmp_path / ".keep"
+    existing.write_text("keep")
+    monkeypatch.setattr(build, "_environment", pytest.fail)
+    with pytest.raises(SystemExit, match="2"):
+        build.main(["--out", str(tmp_path)])
+    assert "--out must be a new or empty directory" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == [existing]
+    assert existing.read_text() == "keep"
+
+
+@pytest.fixture
+def fake_build(monkeypatch):
     monkeypatch.setattr(build, "_environment", lambda: ENV)
     monkeypatch.setattr(build, "build_year", fake_year)
-    out = ["--out", str(tmp_path)]
-    manifest = tmp_path / "policyengine_us_build.json"
-    crash = tmp_path / "crash_2024"
-    crash.touch()
-    assert build.main(out + ["--years", "2023", "2024", "2025"]) == 1
+
+
+def test_crashed_year(tmp_path, fake_build, capsys):
+    args = ["--out", str(tmp_path), "--years", "2023", "2024", "2025"]
+    assert build.main(args) == 1
     assert "2024" in capsys.readouterr().err
-    failed = json.loads(manifest.read_text())
-    assert failed["failed_checks"] == ["2024 build failed"]
-    assert set(failed["checks"]) == {"2023", "2025"}
-    assert (
-        len({os.getpid(), *(v["pid"] for v in failed["checks"].values())}) == 3
-    )
-    crash.unlink()
-    args = out + ["--years", "2024"]
-    assert build.main(args) == 0
-    record = json.loads(manifest.read_text())
-    assert not record["failed_checks"]
+    record = json.loads((tmp_path / "policyengine_us_build.json").read_text())
+    assert record["failed_checks"] == ["2024 build failed"]
+    workers = {v["pid"] for v in record["checks"].values()}
+    assert len(workers) == 2 and os.getpid() not in workers
     assert record["take_up"] == "reported"
     assert record["version"] == "1" and record["chunks"] == 16
-    assert len(record["overlays"]) == 5
-    assert (
-        record["inputs"]["input_2024.zip"]
-        == hashlib.sha256(b"input").hexdigest()
+    assert any(
+        "dependents' own state income tax" in s for s in record["known_limits"]
     )
+    assert set(record["overlays"]) == {
+        "policyengine_tax_2023.csv.gz",
+        "policyengine_tax_2025.csv.gz",
+        "policyengine_transfer_2025.csv.gz",
+    }
+    assert record["inputs"] == {
+        f"input_{year}.zip": hashlib.sha256(b"input").hexdigest()
+        for year in (2023, 2025)
+    }
     for name, digest in record["overlays"].items():
         data = (tmp_path / name).read_bytes()
         assert data[4:8] == bytes(4)
@@ -288,17 +347,17 @@ def test_build_and_resume(tmp_path, monkeypatch, capsys):
         "income_shares",
         "grants_set_to_zero",
     ):
-        assert set(record[key]) == {"2023", "2024", "2025"}
-    (tmp_path / "wrong").touch()
-    assert build.main(args) == 1
-    wrong = json.loads(manifest.read_text())
-    assert wrong["overlays"] == record["overlays"]
-    assert wrong["failed_checks"] == ["2024 Wrong fica: 1"]
+        assert set(record[key]) == {"2023", "2025"}
     with pytest.raises(ValueError, match="overlay checks failed"):
-        check_overlays(tmp_path, wrong)
-    monkeypatch.setattr(
-        build, "_environment", lambda: ENV | {"povcalc_commit": "other"}
-    )
-    with pytest.raises(SystemExit, match="povcalc_commit"):
-        build.main(args)
-    assert not manifest.exists()
+        check_overlays(tmp_path, record)
+
+
+@pytest.mark.parametrize(
+    "year, issues", [(2021, ["2021 Wrong fica: 1"]), (2025, [])]
+)
+def test_new_output(tmp_path, fake_build, year, issues):
+    out = tmp_path / "new"
+    args = ["--out", str(out), "--years", str(year)]
+    assert build.main(args) == int(bool(issues))
+    record = json.loads((out / "policyengine_us_build.json").read_text())
+    assert record["failed_checks"] == issues
