@@ -13,6 +13,7 @@ import {
   normalizeCeChoices,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
+  usesAnyTax,
   requiresCohabitingUnit,
   snapGrossIncomeLimit,
 } from "./engine/povEngine.js";
@@ -683,10 +684,14 @@ export default function App() {
       summary.microcosm?.build ||
       "populace-us-2024-spm-20260915",
   };
-  const peOverlayActive =
-    dataset === "cps" &&
-    (spec.tax_model === "policyengine" ||
-      spec.transfer_source === "policyengine");
+  // The tax model counts only when the measure uses a tax.
+  const peOverlays =
+    dataset === "cps"
+      ? [
+          spec.tax_model === "policyengine" && usesAnyTax(spec) && "tax",
+          spec.transfer_source === "policyengine" && "transfer",
+        ].filter(Boolean)
+      : [];
 
   const countOn = (keys) => keys.filter((k) => spec[k]).length;
   const unitKeys = [
@@ -2060,17 +2065,11 @@ export default function App() {
                   <>
                     Computed with <code>povcalc v{versions.povcalc}</code> from CPS ASEC
                     public-use microdata (2018–2025; 0 row-level arithmetic mismatches).
-                    {peOverlayActive && (
+                    {peOverlays.length > 0 && (
                       <>
                         {" "}
-                        Active PolicyEngine US{" "}
-                        {spec.tax_model === "policyengine" &&
-                        spec.transfer_source === "policyengine"
-                          ? "tax and transfer"
-                          : spec.tax_model === "policyengine"
-                            ? "tax"
-                            : "transfer"}{" "}
-                        overlay built with{" "}
+                        Active PolicyEngine US {peOverlays.join(" and ")} overlay
+                        built with{" "}
                         <code>policyengine-us v{versions.policyengine_us}</code>.
                       </>
                     )}{" "}

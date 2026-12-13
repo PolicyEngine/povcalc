@@ -1274,7 +1274,7 @@ export async function fetchGzipJson(url, onProgress, signal) {
 }
 
 // Keep these flags in sync with PovertyMeasure.uses_any_tax in povcalc/spec.py.
-function usesAnyTax(spec) {
+export function usesAnyTax(spec) {
   return Boolean(
     spec.include_federal_income_tax ||
       spec.include_eitc ||

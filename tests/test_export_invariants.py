@@ -1,6 +1,8 @@
 """Invariants for generated exports and their threshold arithmetic."""
 
+import re
 from dataclasses import replace
+from pathlib import Path
 from random import Random
 
 import numpy as np
@@ -789,3 +791,15 @@ def test_ce_choices_refuse_invalid_options(monkeypatch, field, _key):
     monkeypatch.setattr(spec_module, "ce_choice_options", lambda: options)
     with pytest.raises(ValueError, match=f"{field}='bad' is not one of"):
         replace(valid, **{field: "bad"})
+
+
+def test_the_readme_example_runs(monkeypatch, tmp_path, capsys):
+    """The README's Python example runs as written, on synthetic data."""
+    readme = Path(__file__).resolve().parents[1] / "README.md"
+    (example,) = re.findall(r"```python\n(.*?)```", readme.read_text(), re.S)
+    frame = _synthetic_asec()
+    monkeypatch.setattr(povcalc, "load_asec_microdata", lambda year: frame)
+    monkeypatch.chdir(tmp_path)
+    exec(compile(example, "README.md", "exec"), {})
+    assert "all_pct" in capsys.readouterr().out
+    assert (tmp_path / "replicate_2025.do").read_text()
