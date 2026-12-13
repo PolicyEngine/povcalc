@@ -1,0 +1,357 @@
+"""Run synthetic CPS households through the pinned PolicyEngine US."""
+
+from importlib.metadata import distributions
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from povcalc import pe_inputs as pe
+
+PINS = Path(__file__).parents[1] / "scripts/requirements-policyengine.txt"
+INSTALLED = {f"{d.name}=={d.version}" for d in distributions()}
+if not INSTALLED.issuperset(PINS.read_text().split()):
+    pytest.skip("needs the pinned PolicyEngine US", allow_module_level=True)
+
+from policyengine_us import Microsimulation
+from policyengine_us.data.dataset_schema import USSingleYearDataset
+from policyengine_us.system import system
+
+STATES = [f for f in range(1, 57) if f not in (3, 7, 14, 43, 52)]
+CA_COUNTIES = (1, 13, 37, 41, 59, 65, 71, 75, 81, 85)
+CHILD_SSI = 6_000
+FILER = dict(
+    WSAL_VAL=30_000,
+    FRSE_VAL=5_000,
+    INT_VAL=3_000,
+    TRDINT_VAL=1_000,
+    PNSN_VAL=4_000,
+    PEN_SC1=1,
+    PEN_VAL1=2_500,
+    PEN_SC2=3,
+    PEN_VAL2=1_500,
+    CAP_VAL=1_000,
+)
+
+
+def _population(policy, year):
+    rows, homes = [], {}
+
+    def home(name, *members, state=39, county=0, **reports):
+        # Each household has one family, tax unit and SPM unit.
+        h = len(homes) + 1
+        homes[name] = (h, state, county, 250)
+        for line, member in enumerate(members, 1):
+            row = dict(
+                PH_SEQ=h,
+                PF_SEQ=1,
+                TAX_ID=h,
+                SPM_ID=h,
+                P_SEQ=line,
+                A_LINENO=line,
+                A_SEX=1,
+                A_AGE=35,
+            )
+            rows.append(row | reports | member)
+
+    def child(age, **fields):
+        return dict(A_AGE=age, DEP_STAT=1, PEPAR1=1, **fields)
+
+    older = dict(A_AGE=policy["aged"] + 5)
+    schoolchild = child(9)
+    parent = dict(PAW_VAL=2_000, PAW_TYP=1)
+    mother = dict(A_SEX=2, WICYN=1)
+    ssi = dict(SSI_VAL=5_000, RESNSSI1=1)
+    for state in STATES:
+        home(f"aged-{state}", older, state=state)
+        home(f"disabled-{state}", dict(PEDISPHY=1), schoolchild, state=state)
+        home(
+            f"reports-{state}",
+            mother | parent | ssi,
+            child(policy["wic_child_age"] - 1, CAID=1),
+            schoolchild,
+            state=state,
+            SPM_SNAPSUB=2_000,
+            SPM_WICVAL=500,
+            SPM_SCHLUNCH=500,
+        )
+
+    dc_age = system.parameters.get_child(
+        "gov.states.dc.dhs.power.age_threshold.older"
+    )(f"{year}-01-01")
+    home(
+        "grant-DC", dict(A_AGE=dc_age), schoolchild, state=11, SPM_SNAPSUB=500
+    )
+    wa_ages = system.parameters.get_child(
+        "gov.states.wa.dshs.sfa.student_pathway.age_eligible"
+    )(f"{year}-01-01")
+    pupil = dict(A_AGE=wa_ages.thresholds[1], A_HSCOL=1, A_FTPT=1)
+    home("grant-WA", pupil, state=53, SPM_SNAPSUB=500)
+    for state in (8, 22, 25, 36):
+        home(f"grant-{state}", older, state=state, SPM_SNAPSUB=500)
+    for county in CA_COUNTIES:
+        home(
+            f"grant-CA-{county}",
+            older,
+            state=6,
+            county=county,
+            SPM_SNAPSUB=500,
+        )
+
+    home("younger", ssi | dict(PEDISEYE=2))
+    home("single", older | ssi)
+    home(
+        "couple",
+        older | ssi | dict(A_SPOUSE=2),
+        older | dict(A_SPOUSE=1, A_SEX=2),
+    )
+    for amount in (0, CHILD_SSI):
+        adult = parent | dict(SSI_VAL=amount, RESNSSI1=3 if amount else 0)
+        home(f"child-ssi-{amount}", adult, schoolchild, SPM_SNAPSUB=2_000)
+    student = dict(A_HSCOL=2, A_FTPT=1)
+    home("student", student | dict(A_AGE=21), SPM_SNAPSUB=1_000)
+    home("childless", {}, SPM_SNAPSUB=1_000)
+    home("pregnant", mother, SPM_WICVAL=400)
+    home("mother", mother, child(0), SPM_WICVAL=400)
+    home("lunch", {}, schoolchild, SPM_SCHLUNCH=500, SPM_CHILDCAREXPNS=750)
+    home("alaska", dict(WSAL_VAL=FILER["WSAL_VAL"]), state=2)
+    home("filer", FILER)
+    ages = system.parameters.get_child("gov.irs.dependent.ineligible_age")(
+        f"{year}-01-01"
+    )
+    earner = dict(A_AGE=45, WSAL_VAL=15_000, HRSWK=25, WKSWORK=48)
+    for age in range(ages.non_student, ages.student):
+        home(f"college-{age}", earner, child(age, **student))
+        home(f"nonstudent-{age}", earner, child(age))
+
+    # Exercise income and expense inputs that otherwise only carry zeros.
+    income = {c: i * 100 for i, c in enumerate(pe.PERSON_INCOME_COLUMNS, 1)}
+    income.update(
+        SSI_VAL=0,
+        PAW_TYP=2,
+        PEN_SC1=6,
+        PEN_VAL1=income["PNSN_VAL"],
+        DST_VAL1=income["DBTN_VAL"],
+        PHIP_VAL=350,
+        PMED_VAL=200,
+        POTC_VAL=50,
+        CHSP_VAL=400,
+        SPM_CAPHOUSESUB=900,
+    )
+    for code, reason in enumerate((12, 20, 99, 12, 20, 99), 1):
+        sources = dict(DST_SC1=code, RESNSS1=code, OI_OFF=reason)
+        home(f"income-{code}", older | income | sources)
+
+    persons = (
+        pd.DataFrame(rows, columns=pe.CPS_PERSON_COLUMNS).fillna(0).astype(int)
+    )
+    households = pd.DataFrame.from_dict(
+        homes, orient="index", columns=pe.CPS_HOUSEHOLD_COLUMNS
+    )
+    tables = pe.build_tables(persons, households, policy)
+    pe.check_income_conserved(persons, tables)
+    return tables, households.index
+
+
+class Model:
+    def __init__(self, year, omit=None):
+        self.year = year
+        self.months = [f"{year}-{month:02d}" for month in range(1, 13)]
+        self.policy = pe.read_policy(system, year)
+        self.tables, self.homes = _population(self.policy, year)
+        self.people = self.homes[self.tables["person"].person_household_id - 1]
+        drop = [omit] if omit else []
+        if omit == "grants":
+            drop = list(self.policy["grants_off"])
+        elif omit == "take-up":
+            drop = [
+                name
+                for table in self.tables.values()
+                for name in table
+                if name.startswith("takes_up_")
+            ]
+        data = {
+            entity: table.drop(columns=drop, errors="ignore")
+            for entity, table in self.tables.items()
+        }
+        dataset = USSingleYearDataset(**data, time_period=year)
+        self.sim = Microsimulation(dataset=dataset, dataset_end_year=year)
+
+    def calculate(self, name, period):
+        return np.asarray(self.sim.calculate(name, period, use_weights=False))
+
+    def amounts(self, name, period=None):
+        person = system.variables[name].entity.key == "person"
+        return pd.Series(
+            self.calculate(name, period or self.year),
+            index=self.people if person else self.homes,
+            name=name,
+        )
+
+
+@pytest.fixture(scope="module", params=[2024, 2025])
+def model(request):
+    return Model(request.param)
+
+
+def test_every_input_reaches_the_model(model):
+    for entity, table in model.tables.items():
+        for name, column in table.items():
+            if name.endswith("_id") and not name.startswith("parent_"):
+                continue
+            assert name in system.variables
+            variable = system.variables[name]
+            assert variable.entity.key == entity, name
+            monthly = variable.definition_period == "month"
+            expected = column.to_numpy()
+            if monthly and column.dtype.kind == "f":
+                expected = expected / 12
+            for period in model.months if monthly else [model.year]:
+                actual = model.calculate(name, period)
+                label = f"{name} in {period}"
+                if column.dtype.kind == "f":
+                    np.testing.assert_allclose(
+                        actual, expected, rtol=1e-6, err_msg=label
+                    )
+                elif column.dtype.kind in "biu":
+                    np.testing.assert_array_equal(
+                        actual, expected, err_msg=label
+                    )
+                else:
+                    np.testing.assert_array_equal(
+                        actual.astype(str), expected.astype(str), err_msg=label
+                    )
+
+
+def _assert_zero(amounts):
+    assert not amounts.empty
+    assert (amounts == 0).all(), amounts[amounts != 0]
+
+
+def test_no_report_no_benefit(model):
+    ssi = system.parameters.get_child(
+        "gov.household.census_money_income_sources.supplemental_security_income"
+    )(f"{model.year}-01-01")
+    homes = model.homes[model.homes.str.startswith(("aged-", "disabled-"))]
+    for name in (
+        "snap",
+        "tanf",
+        "wic",
+        "free_school_meals",
+        "reduced_price_school_meals",
+        *ssi,
+    ):
+        _assert_zero(model.amounts(name).loc[homes])
+
+
+def test_no_unreported_grants(model):
+    homes = model.homes[model.homes.str.startswith("grant-")]
+    for month in model.months:
+        _assert_zero(model.amounts("snap_unearned_income", month).loc[homes])
+
+
+def test_reporters_are_paid(model, capsys):
+    homes = [f"reports-{state}" for state in STATES]
+    states = model.amounts("state_code").loc[homes]
+    for name in ("snap", "ssi", "tanf", "wic", "free_school_meals"):
+        paid = model.amounts(name).groupby(level=0).sum().loc[homes]
+        if name in ("snap", "ssi"):
+            assert (paid > 0).all(), states[paid <= 0]
+        else:
+            with capsys.disabled():
+                print(
+                    f"{model.year} {name} zero in {states[paid == 0].tolist()}"
+                )
+            assert (paid > 0).sum() > len(STATES) / 2
+
+
+def test_ssi_status(model):
+    ssi = model.amounts("ssi")
+    assert ssi["younger"] > 0
+    assert ssi["single"] > 0
+    assert ssi["couple"].tolist() == [ssi["single"], 0]
+
+
+def test_child_ssi_counts_for_snap_only(model):
+    without, with_ssi = "child-ssi-0", f"child-ssi-{CHILD_SSI}"
+    income = sum(
+        model.amounts("snap_unearned_income", m).astype(float)
+        for m in model.months
+    )
+    assert income[with_ssi] - income[without] == CHILD_SSI
+    tanf = model.amounts("tanf")
+    assert tanf[with_ssi] == tanf[without] > 0
+
+
+def test_snap_without_work(model):
+    snap = model.amounts("snap")
+    assert snap["student"] > 0
+    assert snap["childless"] > 0
+
+
+def test_wic(model):
+    wic = model.amounts("wic")
+    assert wic["reports-39"].iloc[1] > 0
+    assert wic["mother"].iloc[0] > 0
+    assert wic["pregnant"] > 0
+
+
+def test_lunch_only(model):
+    meals = system.parameters.get_child("gov.usda.school_meals")(
+        f"{model.year}-01-01"
+    )
+    rates = meals.amount.nslp.CONTIGUOUS_US
+    lunch = (rates.FREE - rates.PAID) * meals.school_days
+    assert model.amounts("free_school_meals")["lunch"] == pytest.approx(lunch)
+    assert model.amounts("reduced_price_school_meals")["lunch"] == 0
+
+
+def test_adjusted_gross_income(model):
+    agi = model.amounts("adjusted_gross_income")
+    assert model.amounts("ak_permanent_fund_dividend")["alaska"] == 0
+    assert agi["alaska"] == FILER["WSAL_VAL"]
+    shares = model.policy["shares"]
+    gains = FILER["CAP_VAL"] * shares["capital_gains"]
+    assert model.amounts("long_term_capital_gains")["filer"] == pytest.approx(
+        gains
+    )
+    expected = (
+        FILER["WSAL_VAL"]
+        + FILER["FRSE_VAL"]
+        + FILER["PNSN_VAL"]
+        + FILER["TRDINT_VAL"] * shares["interest"]
+        + gains
+        + model.amounts("short_term_capital_gains")["filer"]
+        - model.amounts("self_employment_tax_ald")["filer"]
+    )
+    assert agi["filer"] == pytest.approx(expected, abs=0.01)
+
+
+def test_college_dependents_count_for_eitc(model):
+    counts = model.amounts("eitc_child_count")
+    assert (counts[counts.index.str.startswith("college-")] == 1).all()
+    assert (counts[counts.index.str.startswith("nonstudent-")] == 0).all()
+
+
+@pytest.mark.parametrize(
+    "omit, name, group",
+    [
+        ("is_ssi_aged_blind_disabled", "ak_ssp", "aged-"),
+        ("mn_msa_person", "mn_msa", "aged-"),
+        ("grants", "snap_unearned_income", "grant-"),
+        ("take-up", "snap", "disabled-"),
+    ],
+)
+def test_removing_rule_breaks_zero_check(omit, name, group):
+    model = Model(2024, omit)
+    homes = model.homes[model.homes.str.startswith(group)]
+    if omit == "grants":
+        assert any(
+            (model.amounts(grant).loc[homes] > 0).any()
+            for grant in model.policy["grants_off"]
+        )
+    amounts = model.amounts(name).loc[homes]
+    assert (amounts > 0).any()
+    with pytest.raises(AssertionError):
+        _assert_zero(amounts)

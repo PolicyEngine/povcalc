@@ -55,6 +55,52 @@ _SS = {
 }
 
 
+def read_policy(system, year):
+    """Read the parameters and grant entities used by build_tables."""
+
+    def at(path, as_of=year):
+        return system.parameters.get_child(path)(f"{as_of}-01-01")
+
+    def share(first, second, as_of):
+        a = at(f"calibration.gov.irs.soi.{first}", as_of)
+        b = at(f"calibration.gov.irs.soi.{second}", as_of)
+        return a / (a + b)
+
+    # Use the last year with IRS data for both parts of each share.
+    # Later values are projections.
+    shares = {
+        "interest": share(
+            "taxable_interest_income", "tax_exempt_interest_income", 2020
+        ),
+        "dividends": share(
+            "qualified_dividend_income", "non_qualified_dividend_income", 2020
+        ),
+        "capital_gains": share(
+            "long_term_capital_gains",
+            "short_term_capital_gains",
+            min(year, 2022),
+        ),
+    }
+    grants = set(at("gov.usda.snap.income.sources.unearned_spm_unit"))
+    grants.update(
+        at("gov.household.census_money_income_sources.public_assistance")
+    )
+    grants -= {
+        "tanf",
+        "general_assistance",
+        "snap_reported_unit_cash_assistance",
+    }
+    return {
+        "aged": at("gov.ssa.ssi.eligibility.aged_threshold"),
+        "retirement_age": at("gov.ssa.social_security.minimum_retirement_age"),
+        "wic_child_age": at("gov.usda.wic.age_limit.child"),
+        "shares": shares,
+        "grants_off": {
+            name: system.variables[name].entity.key for name in sorted(grants)
+        },
+    }
+
+
 def _income_and_expenses(p, shares, retirement_age):
     income = {name: p[col] for col, name in _DIRECT.items()}
     # INT_VAL adds interest credited inside retirement accounts, which isn't
