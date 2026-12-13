@@ -2,8 +2,9 @@
 
 Read the cached CPS zips for income years 2018-2025 or the selected
 ``--years``. Write ``taxsim_<year>.csv.gz`` and ``taxsim_build.json`` to
-``--out DIR``. Each overlay has one row per (PH_SEQ, P_SEQ). The primary
-filer carries the taxes and credits for the whole TAX_ID.
+``--out DIR``. Each overlay has one row per (PH_SEQ, P_SEQ). A tax unit's
+first filer carries its taxes and credits, and dependents with taxable
+income carry their own.
 
 Requires PolicyEngine/taxsim at 9465d26 or later, built with its
 ``tools/build.sh``. Set POVCALC_TAXSIM_BIN to the checkout's build/taxsim.
@@ -32,6 +33,7 @@ from povcalc.asec import (
     ensure_asec_zip,
     find_zip_member,
 )
+from povcalc.reference import pe_parameter
 
 # Exact inverse of NBER TAXSIM SOI state codes (1=AL..51=WY)
 FIPS_TO_SOI: Dict[int, int] = {
@@ -117,47 +119,25 @@ DEFAULT_TAXSIM_BIN = Path(
 # ten youngest.
 TAXSIM_MAX_AGES = 10
 
-TAXSIM_PERSON_COLS = (
-    "PH_SEQ",
-    "P_SEQ",
-    "TAX_ID",
-    "FILESTAT",
-    "DEP_STAT",
-    "A_AGE",
-    "A_HSCOL",
-    "A_FTPT",
-    "WSAL_VAL",
-    "SEMP_VAL",
-    "FRSE_VAL",
-    "TRDINT_VAL",
-    "DIV_VAL",
-    "RNT_VAL",
-    "PNSN_VAL",
-    "ANN_VAL",
-    "DBTN_VAL",
-    "SS_VAL",
-    "UC_VAL",
-    "OI_VAL",
-    "FIN_VAL",
-    "ED_VAL",
-    "SRVS_VAL",
-    "VET_VAL",
-    "WC_VAL",
-    "DSAB_VAL",
-    "DIS_SC1",
-    "DIS_SC2",
-    "DIS_VAL1",
-    "DIS_VAL2",
-    "SPM_ID",
-    "SPM_CHILDCAREXPNS",
+TAXSIM_PERSON_COLS = tuple(
+    """
+    PH_SEQ P_SEQ TAX_ID DEP_STAT A_AGE A_FTPT WSAL_VAL SEMP_VAL FRSE_VAL
+    TRDINT_VAL DIV_VAL RNT_VAL ANN_VAL UC_VAL OI_VAL OI_OFF
+    SS_VAL RESNSS1 RESNSS2
+    PEN_SC1 PEN_SC2 PEN_VAL1 PEN_VAL2 DST_SC1 DST_SC2 DST_VAL1 DST_VAL2
+    SUR_SC1 SUR_SC2 SUR_VAL1 SUR_VAL2 DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2
+    SPM_ID SPM_CHILDCAREXPNS
+    """.split()
 )
+# CPS lacks capital gains in some years, and has state rebates only in 2022.
+OPTIONAL_COLS = ("CAP_VAL", "STTAXREB")
 
 
 def _load_tax_inputs(reference_year: int) -> pd.DataFrame:
     path = ensure_asec_zip(reference_year)
     sy = int(ASEC_RELEASES[reference_year]["survey_year"])
     yy = f"{sy % 100:02d}"
-    want = set(TAXSIM_PERSON_COLS) | {"CAP_VAL"}
+    want = {*TAXSIM_PERSON_COLS, *OPTIONAL_COLS}
     with zipfile.ZipFile(path) as archive:
         with archive.open(
             find_zip_member(archive, f"pppub{yy}.csv")
@@ -167,198 +147,168 @@ def _load_tax_inputs(reference_year: int) -> pd.DataFrame:
             find_zip_member(archive, f"hhpub{yy}.csv")
         ) as handle:
             hh = pd.read_csv(handle, usecols=["H_SEQ", "GESTFIPS"])
-    if "CAP_VAL" not in pp.columns:
-        pp["CAP_VAL"] = 0
-    pp = pp.merge(
+    for column in OPTIONAL_COLS:
+        if column not in pp:
+            pp[column] = 0
+    return pp.merge(
         hh.rename(columns={"H_SEQ": "PH_SEQ"}),
         on="PH_SEQ",
         how="left",
         validate="many_to_one",
     )
-    return pp
+
+
+def _taxable_income(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
+    """Sort each person's taxable income into TAXSIM's fields.
+
+    A source is taxable if Census's own tax model taxes it (Lin 2022, "Methods
+    and Assumptions of the CPS ASEC Tax Model", Table 1), except that Roth IRA
+    withdrawals aren't. Untaxed income isn't sent: TAXSIM's ``transfers``
+    field makes more Social Security taxable (PolicyEngine/taxsim#116).
+    """
+
+    def paid(kind: str, *sources: int) -> pd.Series:
+        return sum(
+            pp[f"{kind}_VAL{i}"].where(pp[f"{kind}_SC{i}"].isin(sources), 0)
+            for i in (1, 2)
+        )
+
+    def other(*sources: int) -> pd.Series:
+        return pp["OI_VAL"].where(pp["OI_OFF"].isin(sources), 0)
+
+    # An employer's disability pay counts as earnings for the EITC until the
+    # plan's retirement age (IRS Publication 596), and TAXSIM counts nonprop
+    # that way. Use Social Security's earliest age for every plan.
+    retirement_age = pe_parameter(
+        "gov.ssa.social_security.minimum_retirement_age", reference_year
+    )
+    earned = paid("DIS", 2, 3, 5).where(pp["A_AGE"] < retirement_age, 0)
+    # Benefits paid on behalf of children are the children's income.
+    reasons = pp[["RESNSS1", "RESNSS2"]]
+    childrens = reasons.eq(7).any(axis=1) & reasons.isin([0, 7]).all(axis=1)
+    railroad = paid("PEN", 7) + paid("SUR", 5) + paid("DIS", 6)
+    return pd.DataFrame(
+        {
+            "wages": pp["WSAL_VAL"],
+            "semp": pp["SEMP_VAL"] + pp["FRSE_VAL"],
+            "ui": pp["UC_VAL"],
+            "dividends": pp["DIV_VAL"],
+            "intrec": pp["TRDINT_VAL"],
+            "ltcg": pp["CAP_VAL"],
+            # Alimony (source 20) goes here because otherprop would count
+            # toward the EITC's investment income limit.
+            "pensions": paid("PEN", 1, 2, 3, 4, 5, 6, 8)
+            + pp["ANN_VAL"]
+            + paid("DST", 1, 2, 4, 5, 6, 7)
+            + paid("SUR", 1, 2, 3, 4, 9, 10)
+            + paid("DIS", 2, 3, 4, 5, 9, 10)
+            - earned
+            + other(20),
+            "gssi": pp["SS_VAL"].mask(childrens, 0) + railroad,
+            # Rents, royalties, estates and trusts
+            "otherprop": pp["RNT_VAL"] + other(7, 8) + paid("SUR", 8),
+            "nonprop": earned,
+        }
+    )
 
 
 def build_taxsim_inputs(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
-    """Return one row per TAX_ID, indexed by the primary filer's row position."""
-    # Identify primary filer, spouse, and dependents within each TAX_ID
-    is_dep = pp["DEP_STAT"].to_numpy() > 0
+    """Return one row per tax return, indexed by the filer's row position.
 
-    # Order within TAX_ID: non-dependents first (by P_SEQ), then dependents (by age asc)
-    pp = pp.copy()
-    pp["_is_dep"] = is_dep.astype(np.int8)
-    pp["_row_idx"] = np.arange(len(pp), dtype=np.int64)
-    ordered = pp.sort_values(["TAX_ID", "_is_dep", "P_SEQ"], kind="mergesort")
-
-    # Assign role within each TAX_ID
-    rank_in_tax = ordered.groupby("TAX_ID").cumcount().to_numpy()
-    nd_flag = ordered["_is_dep"].to_numpy() == 0
-    joint_flag = ordered["FILESTAT"].isin([1, 2, 3]).to_numpy()
-
-    is_primary = rank_in_tax == 0
-    is_spouse = (rank_in_tax == 1) & nd_flag & joint_flag
-    is_dep_row = (~is_primary) & (~is_spouse)
-
-    # Primary filer table (one row per TAX_ID)
-    prim = ordered.loc[
-        is_primary,
-        [
-            "_row_idx",
-            "TAX_ID",
-            "PH_SEQ",
-            "P_SEQ",
-            "GESTFIPS",
-            "FILESTAT",
-            "A_AGE",
-            "WSAL_VAL",
-            "SEMP_VAL",
-            "FRSE_VAL",
-            "UC_VAL",
-            "SPM_ID",
-            "SPM_CHILDCAREXPNS",
-        ],
-    ].set_index("TAX_ID")
-
-    sp = ordered.loc[
-        is_spouse,
-        [
-            "TAX_ID",
-            "A_AGE",
-            "WSAL_VAL",
-            "SEMP_VAL",
-            "FRSE_VAL",
-            "UC_VAL",
-        ],
-    ].set_index("TAX_ID")
-
-    # Unit-level unearned & capital income summed across primary + spouse
-    filers = ordered.loc[is_primary | is_spouse].copy()
-    workers = sum(
-        filers[f"DIS_VAL{i}"].clip(lower=0).where(filers[f"DIS_SC{i}"] == 1, 0)
-        for i in (1, 2)
+    Each tax unit's nondependents (one person or a married couple) file one
+    return, and each dependent with taxable income files another.
+    """
+    pp = pp.reset_index(drop=True)
+    income = _taxable_income(pp, reference_year)
+    is_dep = pp["DEP_STAT"] > 0
+    deps = pp[is_dep]
+    filers = pp[~is_dep].sort_values(["TAX_ID", "P_SEQ"])
+    position = filers.groupby("TAX_ID").cumcount()
+    if position.max() > 1:
+        raise ValueError("A tax unit has more than two nondependents")
+    first = filers[position == 0]
+    units = first["TAX_ID"]
+    # Each unit's spouse, as a row position in pp. No spouse is -1.
+    spouse = (
+        filers[position == 1]
+        .reset_index()
+        .set_index("TAX_ID")["index"]
+        .reindex(units, fill_value=-1)
+        .to_numpy()
     )
-    filers["nonprop"] = filers["OI_VAL"].clip(lower=0) + (
-        filers["DSAB_VAL"] - workers
-    ).clip(lower=0)
-    transfers = ["ED_VAL", "FIN_VAL", "SRVS_VAL", "VET_VAL", "WC_VAL"]
-    filers["transfers"] = filers[transfers].clip(lower=0).sum(axis=1) + workers
-    fgrp = filers.groupby("TAX_ID")
-    dividends = fgrp["DIV_VAL"].sum()
-    intrec = fgrp["TRDINT_VAL"].sum()
-    pensions = (
-        fgrp["PNSN_VAL"].sum() + fgrp["ANN_VAL"].sum() + fgrp["DBTN_VAL"].sum()
-    )
-    gssi = fgrp["SS_VAL"].sum()
-    other = fgrp[["RNT_VAL", "nonprop", "transfers"]].sum().reindex(prim.index)
-    ltcg = fgrp["CAP_VAL"].sum()
+    joint = spouse >= 0
+    own = deps[(income.loc[deps.index].drop(columns="gssi") != 0).any(axis=1)]
 
-    # Send each dependent's age, so TAXSIM applies each year's credit ages.
-    # Its counts by age can't express 2021's higher credit for young children,
-    # and from 2024 it gives the child tax credit to everyone in dep18.
-    deps = ordered.loc[is_dep_row]
-    student = (deps["A_HSCOL"] == 2) & (deps["A_FTPT"] == 1)
-    # Full-time students under 24 qualify for the EITC alone, as 18-year-olds
-    # do. TAXSIM reads age 0 as no dependent, so infants count as 1.
-    age = (
-        deps["A_AGE"]
-        .mask(student & deps["A_AGE"].between(19, 23), 18)
-        .clip(lower=1)
-    )
+    # TAXSIM knows dependents only by age. Census counts someone over 18 as a
+    # dependent only if they study or have a disability, and all but part-time
+    # students then qualify for the EITC, as an 18-year-old does. TAXSIM reads
+    # age 0 as no dependent, so infants count as 1.
+    part_time = deps["A_AGE"].between(19, 23) & (deps["A_FTPT"] == 2)
+    age = deps["A_AGE"].clip(lower=1)
+    age = age.where((age < 19) | part_time, 18)
     ages = (
         deps.assign(age=age)
         .sort_values("age", kind="stable")
         .assign(slot=lambda d: d.groupby("TAX_ID").cumcount() + 1)
         .pivot(index="TAX_ID", columns="slot", values="age")
-        .reindex(index=prim.index, columns=range(1, TAXSIM_MAX_AGES + 1))
+        .reindex(index=units, columns=range(1, TAXSIM_MAX_AGES + 1))
         .fillna(0)
-        .astype(np.int64)
     )
-    depx = deps.groupby("TAX_ID").size().reindex(prim.index, fill_value=0)
     # CPS reports childcare costs for the SPM unit. Split them among its tax
     # units by their children under 13, so no cost counts twice.
-    young = (
-        (deps["A_AGE"] < 13)
-        .groupby(deps["TAX_ID"])
-        .sum()
-        .reindex(prim.index, fill_value=0)
-    )
-    spm_young = young.groupby(prim["SPM_ID"]).transform("sum").clip(lower=1)
-    childcare = (
-        prim["SPM_CHILDCAREXPNS"].clip(lower=0) * young / spm_young
-    ).round()
+    young = units.map((deps["A_AGE"] < 13).groupby(deps["TAX_ID"]).sum())
+    young = young.fillna(0)
+    spm_young = young.groupby(first["SPM_ID"]).transform("sum").clip(lower=1)
+    childcare = first["SPM_CHILDCAREXPNS"].clip(lower=0) * young / spm_young
 
-    n_units = len(prim)
-    has_sp = prim.index.isin(sp.index)
-    mstat = np.where(has_sp, 2, 1)
+    filer_age = pp["A_AGE"].clip(lower=1)
+    if reference_year == 2021:
+        # The childless EITC started at 19 that year, but at 24 for students.
+        student = pp["A_AGE"].between(19, 23) & (pp["A_FTPT"] == 1)
+        filer_age = filer_age.mask(student, 18)
 
-    return pd.DataFrame(
-        {
-            "taxsimid": np.arange(1, n_units + 1, dtype=np.int64),
-            "year": np.full(n_units, reference_year, dtype=np.int64),
-            "state": prim["GESTFIPS"]
-            .map(FIPS_TO_SOI)
-            .fillna(0)
-            .astype(np.int64)
-            .to_numpy(),
-            "mstat": mstat,
-            "page": np.maximum(prim["A_AGE"].to_numpy(dtype=np.int64), 1),
-            "sage": sp["A_AGE"]
-            .reindex(prim.index, fill_value=0)
-            .to_numpy(dtype=np.int64),
-            "depx": depx.to_numpy(dtype=np.int64),
-            **{f"age{i}": ages[i].to_numpy() for i in ages},
-            "pwages": prim["WSAL_VAL"].to_numpy(dtype=np.int64),
-            "swages": sp["WSAL_VAL"]
-            .reindex(prim.index, fill_value=0)
-            .to_numpy(dtype=np.int64),
-            "psemp": (prim["SEMP_VAL"] + prim["FRSE_VAL"]).to_numpy(
-                dtype=np.int64
-            ),
-            "ssemp": (
-                sp["SEMP_VAL"].reindex(prim.index, fill_value=0)
-                + sp["FRSE_VAL"].reindex(prim.index, fill_value=0)
-            ).to_numpy(dtype=np.int64),
-            "dividends": np.maximum(
-                dividends.reindex(prim.index, fill_value=0).to_numpy(
-                    dtype=np.int64
-                ),
-                0,
-            ),
-            "intrec": np.maximum(
-                intrec.reindex(prim.index, fill_value=0).to_numpy(
-                    dtype=np.int64
-                ),
-                0,
-            ),
-            "ltcg": ltcg.reindex(prim.index, fill_value=0).to_numpy(
-                dtype=np.int64
-            ),
-            "pensions": np.maximum(
-                pensions.reindex(prim.index, fill_value=0).to_numpy(
-                    dtype=np.int64
-                ),
-                0,
-            ),
-            "gssi": np.maximum(
-                gssi.reindex(prim.index, fill_value=0).to_numpy(
-                    dtype=np.int64
-                ),
-                0,
-            ),
-            "pui": np.maximum(prim["UC_VAL"].to_numpy(dtype=np.int64), 0),
-            "sui": np.maximum(
-                sp["UC_VAL"]
-                .reindex(prim.index, fill_value=0)
-                .to_numpy(dtype=np.int64),
-                0,
-            ),
-            "otherprop": other["RNT_VAL"].to_numpy(dtype=np.int64),
-            "nonprop": other["nonprop"].to_numpy(dtype=np.int64),
-            "transfers": other["transfers"].to_numpy(dtype=np.int64),
-            "childcare": childcare.to_numpy(dtype=np.int64),
-            "idtl": np.full(n_units, 2, dtype=np.int64),
-        },
-        index=prim["_row_idx"],
+    def returns(people: pd.DataFrame) -> pd.DataFrame:
+        """Start each filer's return with their own age, pay and state."""
+        return pd.DataFrame(
+            {
+                "state": people["GESTFIPS"].map(FIPS_TO_SOI).fillna(0),
+                "mstat": 1,
+                "page": filer_age[people.index],
+                "pwages": income["wages"][people.index],
+                "psemp": income["semp"][people.index],
+                "pui": income["ui"][people.index],
+            }
+        )
+
+    unit_returns = returns(first).assign(
+        mstat=np.where(joint, 2, 1),
+        depx=units.map(deps.groupby("TAX_ID").size()).fillna(0),
+        **{f"age{i}": ages[i].to_numpy() for i in ages},
+        childcare=childcare,
     )
+    for field, values in (
+        ("sage", filer_age),
+        ("swages", income["wages"]),
+        ("ssemp", income["semp"]),
+        ("sui", income["ui"]),
+    ):
+        unit_returns[field] = np.where(joint, values.to_numpy()[spouse], 0)
+    # Leave out dependents' state income tax, about $2 billion a year. TAXSIM
+    # gives them no state standard deduction in many states, returns no
+    # number in Oregon, and stops altogether in New Jersey.
+    dep_returns = returns(own).assign(mstat=8, state=0)
+    shared = income.drop(columns=["wages", "semp", "ui"])
+    together = shared.loc[filers.index].groupby(filers["TAX_ID"]).sum()
+    out = pd.concat(
+        [
+            unit_returns.join(together.loc[units].set_axis(first.index)),
+            dep_returns.join(shared),
+        ]
+    ).fillna(0)
+    out.insert(0, "taxsimid", range(1, len(out) + 1))
+    out.insert(1, "year", reference_year)
+    whole = out.columns.drop("childcare")
+    return out.astype({c: np.int64 for c in whole}).assign(idtl=2)
 
 
 def _run_taxsim(ts_in: pd.DataFrame, taxsim_bin: Path) -> pd.DataFrame:
@@ -391,7 +341,7 @@ def _check_taxsim(year: int, taxsim_bin: Path) -> None:
     """Check each income field against AGI before processing CPS records."""
     fields = (
         "pwages swages psemp ssemp dividends intrec ltcg pensions gssi "
-        "pui sui otherprop nonprop transfers"
+        "pui sui otherprop nonprop"
     ).split()
     # High joint wages make both Social Security and unemployment taxable.
     base = pd.DataFrame(0, index=fields, columns=fields).assign(
@@ -410,8 +360,7 @@ def _check_taxsim(year: int, taxsim_bin: Path) -> None:
     before = _run_taxsim(base, taxsim_bin)["v10"].to_numpy()
     after = _run_taxsim(raised, taxsim_bin)["v10"].to_numpy()
     for field, change in zip(fields, after - before, strict=True):
-        valid = change == 0 if field == "transfers" else change > 0
-        if not np.isfinite(change) or not valid:
+        if not change > 0:
             raise RuntimeError(
                 f"TAXSIM {year}: {field} changed AGI by {change}"
             )
@@ -420,67 +369,50 @@ def _check_taxsim(year: int, taxsim_bin: Path) -> None:
 def build_taxsim_year(
     reference_year: int, taxsim_bin: Path = DEFAULT_TAXSIM_BIN
 ) -> pd.DataFrame:
-    """Run TAXSIM on CPS tax units and assign the results to primary filers."""
+    """Run TAXSIM on CPS tax returns and assign the results to their filers."""
     t0 = time.time()
     pp = _load_tax_inputs(reference_year)
     ts_in = build_taxsim_inputs(pp, reference_year)
-    n_units = len(ts_in)
-    ts_out = _run_taxsim(ts_in, taxsim_bin)
+    ts_out = _run_taxsim(ts_in, taxsim_bin).set_axis(ts_in.index)
 
-    fiitax = ts_out["fiitax"].to_numpy(dtype=np.float64)
-    siitax = ts_out["siitax"].to_numpy(dtype=np.float64)
-    # tfica = taxpayer (employee + SE) FICA; fica in TAXSIM includes employer share
-    tfica = ts_out["tfica"].to_numpy(dtype=np.float64)
-    eitc = ts_out["v25"].to_numpy(dtype=np.float64)
-    actc = (
-        ts_out["actc"].to_numpy(dtype=np.float64)
-        if "actc" in ts_out.columns
-        else ts_out["v23"].to_numpy(dtype=np.float64)
-    )
-    cares = (
-        ts_out["cares"].to_numpy(dtype=np.float64)
-        if "cares" in ts_out.columns
-        else (
-            ts_out["v45"].to_numpy(dtype=np.float64)
-            if "v45" in ts_out.columns
-            else np.zeros(n_units, dtype=np.float64)
-        )
-    )
+    fiitax, siitax, cares = ts_out["fiitax"], ts_out["siitax"], ts_out["cares"]
+    eitc, actc = ts_out["v25"], ts_out["actc"]
+    if reference_year == 2020:
+        # The law pays the two stimulus payments for children under 17 (26
+        # U.S.C. 6428 and 6428A), but TAXSIM stops at 12. Take the payments,
+        # and nothing else, from a second run with older children sent as 12.
+        ages = ts_in.filter(regex=r"^age\d")
+        younger = ts_in.assign(**ages.mask(ages.isin(range(13, 17)), 12))
+        paid = _run_taxsim(younger, taxsim_bin).set_axis(ts_in.index)["cares"]
+        fiitax, cares = fiitax + cares - paid, paid
+    if reference_year == 2022:
+        # Use Census's state rebates. TAXSIM leaves out California's, among
+        # others. Census records them on each person who files.
+        siitax = siitax + ts_out["srebate"]
+
     # The child and dependent care credit (v24) was refundable only in 2021.
-    other_credits = cares
-    if reference_year == 2021:
-        other_credits = cares + ts_out["v24"].to_numpy(dtype=np.float64)
+    other_credits = cares + (ts_out["v24"] if reference_year == 2021 else 0)
     # Count any other refund as a credit too, so tax before credits is never
     # negative and fedtax_bc - eitc - actc - other_credits equals fiitax.
     credits = eitc + actc + other_credits
-    other_credits = other_credits + np.maximum(0.0, -(fiitax + credits))
-    fedtax_bc = fiitax + eitc + actc + other_credits
-
-    # Map back onto person-level rows (primary filer carries tax-unit totals, 0 elsewhere)
-    n_persons = len(pp)
+    other_credits = other_credits + (-(fiitax + credits)).clip(lower=0)
     out = pd.DataFrame(
         {
-            "PH_SEQ": pp["PH_SEQ"].to_numpy(dtype=np.int64),
-            "P_SEQ": pp["P_SEQ"].to_numpy(dtype=np.int64),
-            "fedtax_bc": np.zeros(n_persons, dtype=np.float64),
-            "eitc": np.zeros(n_persons, dtype=np.float64),
-            "actc": np.zeros(n_persons, dtype=np.float64),
-            "other_credits": np.zeros(n_persons, dtype=np.float64),
-            "sttax": np.zeros(n_persons, dtype=np.float64),
-            "fica": np.zeros(n_persons, dtype=np.float64),
+            "fedtax_bc": fiitax + eitc + actc + other_credits,
+            "eitc": eitc,
+            "actc": actc,
+            "other_credits": other_credits,
+            "sttax": siitax,
+            # tfica leaves out the employer's share, which fica includes
+            "fica": ts_out["tfica"],
         }
-    )
-    p_idx = ts_in.index
-    out.loc[p_idx, "fedtax_bc"] = np.round(fedtax_bc, 2)
-    out.loc[p_idx, "eitc"] = np.round(eitc, 2)
-    out.loc[p_idx, "actc"] = np.round(actc, 2)
-    out.loc[p_idx, "other_credits"] = np.round(other_credits, 2)
-    out.loc[p_idx, "sttax"] = np.round(siitax, 2)
-    out.loc[p_idx, "fica"] = np.round(tfica, 2)
-
-    elapsed = time.time() - t0
+    ).reindex(range(len(pp)), fill_value=0)
+    if reference_year == 2022:
+        out["sttax"] -= pp["STTAXREB"].clip(lower=0)
+    out = pd.concat([pp[["PH_SEQ", "P_SEQ"]], out.round(2)], axis=1)
     print(
-        f"TAXSIM35 RY{reference_year}: {n_units:,} tax units in {elapsed:.1f}s"
+        f"TAXSIM35 RY{reference_year}: {len(ts_in):,} returns in "
+        f"{time.time() - t0:.1f}s"
     )
     return out
 
@@ -513,6 +445,7 @@ def main(argv: list[str] | None = None) -> None:
         "generated_by": "scripts/build_taxsim_overlays.py",
         "taxsim_repo": "PolicyEngine/taxsim",
         "taxsim_commit": _git(repo, "rev-parse", "HEAD"),
+        "taxsim_sha256": _sha256_file(binary),
         "povcalc_commit": _git(
             Path(__file__).resolve().parents[1], "rev-parse", "HEAD"
         ),
