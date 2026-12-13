@@ -438,13 +438,6 @@ test("Python export needs PolicyEngine taxes only when a tax flag is on", () => 
         flag,
       );
     }
-    const bundle = unitBundle(year, {
-      fips: [6], nper: [4], kids: [2], adults: [2], cash: [31234],
-    });
-    const result = evaluateBundle(bundle, REF, spec);
-    assert.equal(result.tax_model_available, false);
-    assert.equal(headlineResult(result), null);
-
     const transferSpec = { ...spec, transfer_source: "policyengine" };
     const transferNotice = exportRefusalNotice(transferSpec, year, REF);
     assert.match(transferNotice, /transfer overlays cover 2024–2025/);
@@ -453,6 +446,34 @@ test("Python export needs PolicyEngine taxes only when a tax flag is on", () => 
     const py = generatePythonSnippetFromSpec(spec, "spm", year, REF);
     assert.match(py, /tax_model="policyengine"/);
     for (const flag of TAX_FLAGS) assert.match(py, new RegExp(`${flag}=False`));
+  }
+});
+
+test("the page needs a tax model's results only when a tax flag is on", () => {
+  const year = 2020;
+  // One unit below the threshold, one above, and no tax model's columns.
+  const bundle = unitBundle(year, {
+    fips: [6, 6], nper: [4, 4], kids: [2, 2], adults: [2, 2], cash: [1, 99999],
+  });
+  bundle.cohabiting.ce_thresh = [31234, 31234];
+  const rate = evaluateBundle(bundle, REF, spmWithoutTaxes).all_pct;
+  assert.equal(rate, 50);
+  for (const tax_model of ["policyengine", "taxsim"]) {
+    const spec = { ...spmWithoutTaxes, tax_model };
+    const result = evaluateBundle(bundle, REF, spec);
+    assert.equal(headlineResult(result)?.all_pct, rate, tax_model);
+    assert.equal(unavailableModelNotice(result, spec, year), null, tax_model);
+    assert.equal(overlayCoverageNotice(spec, year), null, tax_model);
+    for (const flag of TAX_FLAGS) {
+      const taxed = { ...spec, [flag]: true };
+      const missing = evaluateBundle(bundle, REF, taxed);
+      assert.equal(headlineResult(missing), null, `${tax_model} ${flag}`);
+      assert.match(
+        unavailableModelNotice(missing, taxed, year),
+        /results are not available for 2020/,
+        `${tax_model} ${flag}`,
+      );
+    }
   }
 });
 

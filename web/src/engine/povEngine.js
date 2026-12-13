@@ -849,6 +849,8 @@ export function evaluateBundle(
 
   // Select tax model arrays (Census Tax Model, NBER TAXSIM 35, or PolicyEngine US).
   // For calculated-only datasets (Microcosm), base arrays are already PolicyEngine US calculated.
+  // With every tax line off no model is read, so a missing one hides nothing.
+  const readsTaxModel = !isCalculatedOnly && usesAnyTax(spec);
   let taxFedBc = u.fedtax_bc;
   let taxEitc = u.eitc;
   let taxActc = u.actc;
@@ -856,7 +858,7 @@ export function evaluateBundle(
   let taxSt = u.sttax;
   let taxFica = u.fica;
   let taxModelAvailable = true;
-  if (!isCalculatedOnly && spec.tax_model === "taxsim") {
+  if (readsTaxModel && spec.tax_model === "taxsim") {
     if (u.ts_fedtax_bc) {
       taxFedBc = u.ts_fedtax_bc;
       taxEitc = u.ts_eitc;
@@ -867,7 +869,7 @@ export function evaluateBundle(
     } else {
       taxModelAvailable = false;
     }
-  } else if (!isCalculatedOnly && spec.tax_model === "policyengine") {
+  } else if (readsTaxModel && spec.tax_model === "policyengine") {
     if (u.pe_fedtax_bc) {
       taxFedBc = u.pe_fedtax_bc;
       taxEitc = u.pe_eitc;
@@ -1286,14 +1288,17 @@ function usesAnyTax(spec) {
 export const PE_TAX_OVERLAY_YEARS = [2021, 2022, 2023, 2024, 2025];
 export const PE_TRANSFER_OVERLAY_YEARS = [2024, 2025];
 
-/** Say why povcalc cannot load a PolicyEngine US overlay for ``year``. */
-export function overlayCoverageNotice(spec, year, dataset = "cps", checkTax = true) {
+/**
+ * Say why povcalc cannot load a PolicyEngine US overlay for ``year``. The
+ * tax overlay counts only when the spec uses a tax, as in Python.
+ */
+export function overlayCoverageNotice(spec, year, dataset = "cps") {
   if (dataset !== "cps") return null;
   const windows = [];
   const coverage = (kind, years) =>
     `${kind} overlays cover ${years[0]}–${years.at(-1)}`;
   if (
-    checkTax &&
+    usesAnyTax(spec) &&
     spec.tax_model === "policyengine" &&
     !PE_TAX_OVERLAY_YEARS.includes(year)
   ) {
@@ -1324,7 +1329,7 @@ export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
     );
   return (
     unknownRuleNotice(spec, refData) ??
-    overlayCoverageNotice(spec, year, dataset, usesAnyTax(spec)) ??
+    overlayCoverageNotice(spec, year, dataset) ??
     ceChoiceRatios(refData, spec.anchor_year || year, spec)?.notice ??
     (sharingUnitMismatch
       ? "The Explorer sets CPS pooling and exclusions together, so povcalc cannot export these sharing-unit settings."
