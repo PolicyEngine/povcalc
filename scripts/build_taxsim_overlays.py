@@ -349,9 +349,10 @@ def _check_taxsim(year: int, taxsim_bin: Path) -> None:
         "pwages swages psemp ssemp dividends intrec ltcg pensions gssi "
         "pui sui otherprop nonprop"
     ).split()
-    # High joint wages make both Social Security and unemployment taxable.
+    # High joint wages make both Social Security and unemployment taxable. All
+    # rows share an ID so that only income differs between them.
     rows = pd.DataFrame(0, index=["control", *fields], columns=fields).assign(
-        taxsimid=range(1, len(fields) + 2),
+        taxsimid=1,
         year=year,
         state=5,
         mstat=2,

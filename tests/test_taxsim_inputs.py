@@ -311,6 +311,16 @@ def test_guard_rejects_an_ignored_field(monkeypatch, field):
         ts._check_taxsim(2025, ts.DEFAULT_TAXSIM_BIN)
 
 
+def test_guard_rejects_an_id_read_as_income(monkeypatch):
+    def reads_id(frame, binary):
+        sent = [*FIELDS, "taxsimid"]
+        return {"v10": frame[sent].sum(axis=1) - frame["otherprop"]}
+
+    monkeypatch.setattr(ts, "_run_taxsim", reads_id)
+    with pytest.raises(RuntimeError, match="otherprop"):
+        ts._check_taxsim(2025, ts.DEFAULT_TAXSIM_BIN)
+
+
 def test_guard_rejects_one_answer_for_every_return(monkeypatch):
     def repeats(frame, binary):
         total = frame[FIELDS].to_numpy().sum()
