@@ -3,8 +3,8 @@
 Read the cached CPS zips for income years 2018-2025 or the selected
 ``--years``. Write ``taxsim_<year>.csv.gz`` and ``taxsim_build.json`` to
 ``--out DIR``. Each overlay has one row per (PH_SEQ, P_SEQ). A tax unit's
-first filer carries its taxes and credits, and dependents with taxable
-income carry their own.
+first filer carries its taxes and credits, and dependents with income of
+their own carry theirs.
 
 Requires PolicyEngine/taxsim at 9465d26 or later, built with its
 ``tools/build.sh``. Set POVCALC_TAXSIM_BIN to the checkout's build/taxsim.
@@ -121,8 +121,8 @@ TAXSIM_MAX_AGES = 10
 
 TAXSIM_PERSON_COLS = tuple(
     """
-    PH_SEQ P_SEQ TAX_ID DEP_STAT A_AGE A_FTPT WSAL_VAL SEMP_VAL FRSE_VAL
-    TRDINT_VAL DIV_VAL RNT_VAL ANN_VAL UC_VAL OI_VAL OI_OFF
+    PH_SEQ P_SEQ TAX_ID DEP_STAT A_AGE A_HSCOL A_FTPT WSAL_VAL SEMP_VAL
+    FRSE_VAL TRDINT_VAL DIV_VAL RNT_VAL ANN_VAL UC_VAL OI_VAL OI_OFF
     SS_VAL RESNSS1 RESNSS2
     PEN_SC1 PEN_SC2 PEN_VAL1 PEN_VAL2 DST_SC1 DST_SC2 DST_VAL1 DST_VAL2
     SUR_SC1 SUR_SC2 SUR_VAL1 SUR_VAL2 DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2
@@ -162,9 +162,11 @@ def _taxable_income(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
     """Sort each person's taxable income into TAXSIM's fields.
 
     A source is taxable if Census's own tax model taxes it (Lin 2022, "Methods
-    and Assumptions of the CPS ASEC Tax Model", Table 1), except that Roth IRA
-    withdrawals aren't. Untaxed income isn't sent: TAXSIM's ``transfers``
-    field makes more Social Security taxable (PolicyEngine/taxsim#116).
+    and Assumptions of the CPS ASEC Tax Model", Table 1). The exceptions follow
+    the law: strike pay is taxed, and Roth IRA withdrawals and interest inside
+    retirement accounts aren't. Untaxed income isn't sent: TAXSIM's
+    ``transfers`` field makes more Social Security taxable
+    (PolicyEngine/taxsim#116).
     """
 
     def paid(kind: str, *sources: int) -> pd.Series:
@@ -176,9 +178,10 @@ def _taxable_income(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
     def other(*sources: int) -> pd.Series:
         return pp["OI_VAL"].where(pp["OI_OFF"].isin(sources), 0)
 
-    # An employer's disability pay counts as earnings for the EITC until the
-    # plan's retirement age (IRS Publication 596), and TAXSIM counts nonprop
-    # that way. Use Social Security's earliest age for every plan.
+    # TAXSIM counts nonprop as earnings for the EITC. Strike pay (source 12)
+    # belongs there, as does an employer's disability pay until the plan's
+    # retirement age (IRS Publication 596). Use Social Security's earliest age
+    # for every plan.
     retirement_age = pe_parameter(
         "gov.ssa.social_security.minimum_retirement_age", reference_year
     )
@@ -207,7 +210,7 @@ def _taxable_income(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
             "gssi": pp["SS_VAL"].mask(childrens, 0) + railroad,
             # Rents, royalties, estates and trusts
             "otherprop": pp["RNT_VAL"] + other(7, 8) + paid("SUR", 8),
-            "nonprop": earned,
+            "nonprop": earned + other(12),
         }
     )
 
@@ -216,7 +219,7 @@ def build_taxsim_inputs(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
     """Return one row per tax return, indexed by the filer's row position.
 
     Each tax unit's nondependents (one person or a married couple) file one
-    return, and each dependent with taxable income files another.
+    return, and each dependent with income of their own files another.
     """
     pp = pp.reset_index(drop=True)
     income = _taxable_income(pp, reference_year)
@@ -237,12 +240,13 @@ def build_taxsim_inputs(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
         .to_numpy()
     )
     joint = spouse >= 0
-    own = deps[(income.loc[deps.index].drop(columns="gssi") != 0).any(axis=1)]
+    own = deps[(income.loc[deps.index] != 0).any(axis=1)]
 
     # TAXSIM knows dependents only by age. Census counts someone over 18 as a
-    # dependent only if they study or have a disability, and all but part-time
-    # students then qualify for the EITC, as an 18-year-old does. TAXSIM reads
-    # age 0 as no dependent, so infants count as 1.
+    # dependent only if they study or have a disability. Full-time students
+    # under 24 and people with a permanent disability qualify for the EITC, as
+    # an 18-year-old does, so send everyone but part-time students as 18.
+    # TAXSIM reads age 0 as no dependent, so infants count as 1.
     part_time = deps["A_AGE"].between(19, 23) & (deps["A_FTPT"] == 2)
     age = deps["A_AGE"].clip(lower=1)
     age = age.where((age < 19) | part_time, 18)
@@ -263,8 +267,10 @@ def build_taxsim_inputs(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
 
     filer_age = pp["A_AGE"].clip(lower=1)
     if reference_year == 2021:
-        # The childless EITC started at 19 that year, but at 24 for students.
-        student = pp["A_AGE"].between(19, 23) & (pp["A_FTPT"] == 1)
+        # The childless EITC started at 19 that year, but at 24 for college
+        # students (26 U.S.C. 32(n)).
+        college = (pp["A_HSCOL"] == 2) & (pp["A_FTPT"] == 1)
+        student = pp["A_AGE"].between(19, 23) & college
         filer_age = filer_age.mask(student, 18)
 
     def returns(people: pd.DataFrame) -> pd.DataFrame:
@@ -344,22 +350,22 @@ def _check_taxsim(year: int, taxsim_bin: Path) -> None:
         "pui sui otherprop nonprop"
     ).split()
     # High joint wages make both Social Security and unemployment taxable.
-    base = pd.DataFrame(0, index=fields, columns=fields).assign(
-        taxsimid=range(1, len(fields) + 1),
+    rows = pd.DataFrame(0, index=["control", *fields], columns=fields).assign(
+        taxsimid=range(1, len(fields) + 2),
         year=year,
         state=5,
         mstat=2,
         page=40,
         sage=40,
+        depx=1,
+        age1=5,
         pwages=200_000,
         idtl=2,
     )
-    raised = base.copy()
     for field in fields:
-        raised.loc[field, field] += 1_000
-    before = _run_taxsim(base, taxsim_bin)["v10"].to_numpy()
-    after = _run_taxsim(raised, taxsim_bin)["v10"].to_numpy()
-    for field, change in zip(fields, after - before, strict=True):
+        rows.loc[field, field] += 1_000
+    agi = _run_taxsim(rows, taxsim_bin)["v10"].to_numpy()
+    for field, change in zip(fields, agi[1:] - agi[0], strict=True):
         if not change > 0:
             raise RuntimeError(
                 f"TAXSIM {year}: {field} changed AGI by {change}"
@@ -373,6 +379,10 @@ def build_taxsim_year(
     t0 = time.time()
     pp = _load_tax_inputs(reference_year)
     ts_in = build_taxsim_inputs(pp, reference_year)
+    if reference_year == 2022:
+        # Use Census's state rebates, below. TAXSIM leaves out California's,
+        # among others. Option 27 set to 2 turns TAXSIM's off.
+        ts_in = ts_in.assign(opt1=27, opt1v=2)
     ts_out = _run_taxsim(ts_in, taxsim_bin).set_axis(ts_in.index)
 
     fiitax, siitax, cares = ts_out["fiitax"], ts_out["siitax"], ts_out["cares"]
@@ -385,10 +395,6 @@ def build_taxsim_year(
         younger = ts_in.assign(**ages.mask(ages.isin(range(13, 17)), 12))
         paid = _run_taxsim(younger, taxsim_bin).set_axis(ts_in.index)["cares"]
         fiitax, cares = fiitax + cares - paid, paid
-    if reference_year == 2022:
-        # Use Census's state rebates. TAXSIM leaves out California's, among
-        # others. Census records them on each person who files.
-        siitax = siitax + ts_out["srebate"]
 
     # The child and dependent care credit (v24) was refundable only in 2021.
     other_credits = cares + (ts_out["v24"] if reference_year == 2021 else 0)
@@ -408,6 +414,7 @@ def build_taxsim_year(
         }
     ).reindex(range(len(pp)), fill_value=0)
     if reference_year == 2022:
+        # Census records the rebate on each person who files, and -1 for none.
         out["sttax"] -= pp["STTAXREB"].clip(lower=0)
     out = pd.concat([pp[["PH_SEQ", "P_SEQ"]], out.round(2)], axis=1)
     print(

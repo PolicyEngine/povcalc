@@ -68,7 +68,7 @@ SOURCES = {
         *[
             (
                 ("OI_VAL", "OI_OFF", code),
-                {7: "otherprop", 8: "otherprop"}.get(
+                {7: "otherprop", 8: "otherprop", 12: "nonprop"}.get(
                     code, "pensions" if code == 20 else None
                 ),
             )
@@ -114,19 +114,21 @@ def test_benefits_paid_for_children_are_not_the_parents(reasons, kept):
     assert sent(p).gssi[5] == 900 * kept
 
 
-def test_dependents_with_taxable_income_file_their_own_returns():
+def test_dependents_with_income_file_their_own_returns():
     p = people()
     before = sent(p)
     p["A_AGE"] = 17
-    p.loc[2, ["WSAL_VAL", "SS_VAL"]] = [300, 40]
+    p.loc[2, ["WSAL_VAL", "TRDINT_VAL"]] = [300, 70]
     p.loc[6, "SS_VAL"] = 40
     p["GESTFIPS"] = 6
     out = sent(p)
-    assert out.index.tolist() == [*before.index, 2]
+    assert out.index.tolist() == [*before.index, 2, 6]
     assert (out.loc[before.index, FIELDS] == 0).all(axis=None)
     assert (out.state[before.index] == 5).all()
-    expected = dict(year=2025, mstat=8, page=17, pwages=300, gssi=40, idtl=2)
-    assert out.loc[2].to_dict() == {**dict.fromkeys(out, 0), **expected}
+    blank = {**dict.fromkeys(out, 0), "year": 2025, "mstat": 8, "idtl": 2}
+    blank["page"] = 17
+    assert out.loc[2].to_dict() == {**blank, "pwages": 300, "intrec": 70}
+    assert out.loc[6].to_dict() == {**blank, "gssi": 40}
 
 
 def test_only_units_with_a_nondependent_get_a_return():
@@ -163,34 +165,36 @@ def test_a_large_family_sends_its_ten_youngest():
     assert dependent_ages(p) == ([12], [list(range(1, 11))])
 
 
-def test_students_filing_for_themselves_in_2021():
+def test_college_students_filing_for_themselves_in_2021():
     p = people()
-    p["A_AGE"], p["A_FTPT"] = [23, 24, 5, 19, 18, 23, 5, 0], 1
-    p.loc[5, "A_FTPT"] = 2
-    for year, students in ((2020, [23, 19]), (2021, [18, 18])):
-        out = sent(p, year)
-        couple, other = students
-        assert out.page.to_dict() == {0: couple, 3: other, 5: 23, 7: 1}
-        assert out.sage.to_dict() == {0: 24, 3: 18, 5: 0, 7: 0}
+    p["A_AGE"] = [23, 20, 5, 19, 24, 23, 5, 0]
+    p["A_HSCOL"], p["A_FTPT"] = 2, 1
+    # Person 5 studies part time in one case and is in high school in another.
+    for level, load in ((2, 2), (1, 1)):
+        p.loc[5, ["A_HSCOL", "A_FTPT"]] = level, load
+        out = sent(p, 2020)
+        assert out.page.to_dict() == {3: 19, 0: 23, 5: 23, 7: 1}
+        assert out.sage.to_dict() == {3: 24, 0: 20, 5: 0, 7: 0}
+        out = sent(p, 2021)
+        assert out.page.to_dict() == {3: 18, 0: 18, 5: 23, 7: 1}
+        assert out.sage.to_dict() == {3: 24, 0: 18, 5: 0, 7: 0}
 
 
 def test_childcare_costs_count_once():
     """Two tax units share one SPM unit's costs by their children under 13."""
     p = people()
-    p["SPM_ID"], p["SPM_CHILDCAREXPNS"] = (
-        [7] * 5 + [8] * 3,
-        [901] * 5 + [0] * 3,
-    )
-    p["A_AGE"], p["DEP_STAT"] = [40, 12, 13, 40, 9, 40, 5, 40], 0
-    p.loc[[1, 2, 4, 6], "DEP_STAT"] = 1
-    out = sent(p)
-    assert out.childcare.to_dict() == {3: 450.5, 0: 450.5, 5: 0, 7: 0}
+    p["SPM_ID"] = [7] * 5 + [8] * 3
+    p["SPM_CHILDCAREXPNS"] = [901] * 5 + [600] * 3
+    p["A_AGE"] = [40, 12, 9, 40, 5, 40, 13, 40]
+    p["DEP_STAT"] = [0, 1, 1, 0, 1, 0, 1, 0]
+    expected = {3: 901 / 3, 0: 901 * 2 / 3, 5: 0, 7: 0}
+    assert sent(p).childcare.to_dict() == pytest.approx(expected)
 
 
 def run_year(monkeypatch, year, p, **results):
     """Build a year's overlay from made-up TAXSIM results, one per return."""
     defaults = dict.fromkeys(
-        "fiitax siitax tfica v24 v25 actc cares srebate".split(), 0
+        "fiitax siitax tfica v24 v25 actc cares".split(), 0
     )
     monkeypatch.setattr(ts, "_load_tax_inputs", lambda year: p)
     monkeypatch.setattr(
@@ -227,7 +231,6 @@ def test_refundable_credits_by_year(monkeypatch):
             actc=200,
             cares=30,
             v24=500,
-            srebate=5,
         )
         out = everyone.iloc[[3, 0, 5, 7]]
         assert out.other_credits.tolist() == credit
@@ -241,7 +244,8 @@ def test_refundable_credits_by_year(monkeypatch):
 
 def test_2020_payments_reach_children_under_17(monkeypatch):
     """Like TAXSIM, the stand-in pays $1,100 a child only up to age 12. It
-    also cuts other tax by $9 for them, which must not carry over."""
+    also cuts other federal tax by $9 and state tax by $8 for them, which must
+    not carry over."""
     p = people()
     p["TAX_ID"], p["DEP_STAT"] = [1, 2, 2, 2, 2, 2, 2, 3], [0, 0, *[1] * 5, 0]
     p["A_AGE"] = [40, 40, 12, 13, 16, 17, 0, 40]
@@ -251,9 +255,8 @@ def test_2020_payments_reach_children_under_17(monkeypatch):
         young = ((ages > 0) & (ages <= 12)).sum(axis=1)
         out = {"cares": 1_800 + 1_100 * young}
         out["fiitax"] = 5_000 - 9 * young - out["cares"]
-        return pd.DataFrame(out).assign(
-            siitax=0, v25=0, actc=0, tfica=0, v24=0
-        )
+        out["siitax"] = 100 - 8 * young
+        return pd.DataFrame(out).assign(v25=0, actc=0, tfica=0, v24=0)
 
     monkeypatch.setattr(ts, "_load_tax_inputs", lambda year: p)
     monkeypatch.setattr(ts, "_run_taxsim", run)
@@ -262,20 +265,27 @@ def test_2020_payments_reach_children_under_17(monkeypatch):
         payment = 1_800 + 1_100 * children
         assert out.other_credits.tolist() == [1800, payment, *[0] * 5, 1800]
         assert net(out)[1] == 5_000 - 9 * 2 - payment
+        assert out.sttax[1] == 100 - 8 * 2
 
 
 def test_2022_state_rebates_are_censuss(monkeypatch):
-    """Census records a rebate on each person who files, and -1 where the
-    state had none."""
+    """Census records a rebate on each person who files, and -1 for none."""
     p = people()
     p["STTAXREB"] = [0, 500, 60, -1, -1, 0, 0, 350]
-    for year, taxes in (
-        (2021, [20, 0, 0, -90, 0, 20, 0, 20]),
-        (2022, [50, -500, -60, -60, 0, 50, 0, -300]),
-    ):
-        siitax = [-90, 20, 20, 20]
-        out = run_year(monkeypatch, year, p, siitax=siitax, srebate=30)
-        assert out.sttax.tolist() == taxes
+    options = []
+
+    def run(frame, binary):
+        options.append(frame.filter(regex="^opt").drop_duplicates().to_dict())
+        zero = dict.fromkeys("fiitax tfica v24 v25 actc cares".split(), 0)
+        return pd.DataFrame({"siitax": [-90, 20, 20, 20], **zero})
+
+    monkeypatch.setattr(ts, "_load_tax_inputs", lambda year: p)
+    monkeypatch.setattr(ts, "_run_taxsim", run)
+    out = ts.build_taxsim_year(2021)
+    assert out.sttax.tolist() == [20, 0, 0, -90, 0, 20, 0, 20]
+    out = ts.build_taxsim_year(2022)
+    assert out.sttax.tolist() == [20, -500, -60, -90, 0, 20, 0, -330]
+    assert options == [{}, {"opt1": {3: 27}, "opt1v": {3: 2}}]
 
 
 def test_results_must_match_the_returns_sent(tmp_path):
@@ -298,6 +308,16 @@ def test_guard_rejects_an_ignored_field(monkeypatch, field):
 
     monkeypatch.setattr(ts, "_run_taxsim", ignores_field)
     with pytest.raises(RuntimeError, match=f"2025.*{field}"):
+        ts._check_taxsim(2025, ts.DEFAULT_TAXSIM_BIN)
+
+
+def test_guard_rejects_one_answer_for_every_return(monkeypatch):
+    def repeats(frame, binary):
+        total = frame[FIELDS].to_numpy().sum()
+        return pd.DataFrame({"v10": total}, index=frame.index)
+
+    monkeypatch.setattr(ts, "_run_taxsim", repeats)
+    with pytest.raises(RuntimeError, match="pwages"):
         ts._check_taxsim(2025, ts.DEFAULT_TAXSIM_BIN)
 
 
@@ -336,7 +356,7 @@ def test_build_record_and_stable_hashes(tmp_path, monkeypatch):
     out = tmp_path / "out"
     args = ["--out", str(out), "--years", "2025"]
     ts.main(args)
-    assert batches == [13, 13, 4]
+    assert batches == [14, 4]
     overlay = out / "taxsim_2025.csv.gz"
     assert pd.read_csv(overlay).fedtax_bc.tolist() == [2, 0, 0, 1, 0, 3, 0, 4]
     data = overlay.read_bytes()
