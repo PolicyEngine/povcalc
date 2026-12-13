@@ -1,37 +1,37 @@
-"""Precompute NBER TAXSIM 35 tax overlays on CPS ASEC (reference years 2018-2025).
+"""Build TAXSIM 35 overlays from CPS ASEC person and household files.
 
-Uses the exact Census ``TAX_ID`` tax-unit structure from CPS ASEC so the
-comparison against the Census Tax Model is strictly apples-to-apples.
+Read the cached CPS zips for income years 2018-2025 or the selected
+``--years``. Write ``taxsim_<year>.csv.gz`` and ``taxsim_build.json`` to
+``--out DIR``. Each overlay has one row per (PH_SEQ, P_SEQ). The primary
+filer carries the taxes and credits for the whole TAX_ID.
 
-Output per year (``~/.cache/povcalc/overlays/taxsim_<year>.csv.gz``):
-person-level DataFrame keyed by ``(PH_SEQ, P_SEQ)`` with columns:
-``fedtax_bc``, ``eitc``, ``actc``, ``other_credits``, ``sttax``, ``fica``
-assigned to the tax-unit primary filer (0 for other members of the same
-``TAX_ID``) so unit summation over ``SPM_ID``, ``opm_unit_id``, or
-``split_unit_id`` is exact and double-count-free.
-
-Uses the PolicyEngine/taxsim Fortran build (commit ``550e194``, upstream
-NBER TAXSIM 35 compilation date ``2026120313``), which implements federal
-and state tax law through 2025 (``parameter(last=2025)`` in ``taxsim.for``
-and state modules) and FICA through 2026.
+Requires PolicyEngine/taxsim at 9465d26 or later, built with its
+``tools/build.sh``. Set POVCALC_TAXSIM_BIN to the checkout's build/taxsim.
 """
 
 from __future__ import annotations
 
+import argparse
 import io
+import json
 import os
 import subprocess
 import tempfile
 import time
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Dict, Tuple
 
 import numpy as np
 import pandas as pd
 
-from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata
-from povcalc.asec import ASEC_RELEASES, ensure_asec_zip, find_zip_member
+from povcalc.asec import (
+    ASEC_RELEASES,
+    _sha256_file,
+    ensure_asec_zip,
+    find_zip_member,
+)
 
 # Exact inverse of NBER TAXSIM SOI state codes (1=AL..51=WY)
 FIPS_TO_SOI: Dict[int, int] = {
@@ -113,12 +113,9 @@ DEFAULT_TAXSIM_BIN = Path(
     )
 )
 
-OVERLAY_CACHE_DIR = Path(
-    os.environ.get(
-        "POVCALC_OVERLAY_CACHE",
-        str(Path.home() / ".cache" / "povcalc" / "overlays"),
-    )
-)
+# TAXSIM reads the ages of up to ten dependents. Send a larger family's
+# ten youngest.
+TAXSIM_MAX_AGES = 10
 
 TAXSIM_PERSON_COLS = (
     "PH_SEQ",
@@ -127,10 +124,12 @@ TAXSIM_PERSON_COLS = (
     "FILESTAT",
     "DEP_STAT",
     "A_AGE",
+    "A_HSCOL",
+    "A_FTPT",
     "WSAL_VAL",
     "SEMP_VAL",
     "FRSE_VAL",
-    "INT_VAL",
+    "TRDINT_VAL",
     "DIV_VAL",
     "RNT_VAL",
     "PNSN_VAL",
@@ -142,7 +141,14 @@ TAXSIM_PERSON_COLS = (
     "FIN_VAL",
     "ED_VAL",
     "SRVS_VAL",
+    "VET_VAL",
+    "WC_VAL",
     "DSAB_VAL",
+    "DIS_SC1",
+    "DIS_SC2",
+    "DIS_VAL1",
+    "DIS_VAL2",
+    "SPM_ID",
     "SPM_CHILDCAREXPNS",
 )
 
@@ -172,13 +178,8 @@ def _load_tax_inputs(reference_year: int) -> pd.DataFrame:
     return pp
 
 
-def build_taxsim_year(
-    reference_year: int, taxsim_bin: Path = DEFAULT_TAXSIM_BIN
-) -> pd.DataFrame:
-    """Run NBER TAXSIM 35 on all CPS ASEC ``TAX_ID`` units for ``reference_year``."""
-    t0 = time.time()
-    pp = _load_tax_inputs(reference_year)
-
+def build_taxsim_inputs(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
+    """Return one row per TAX_ID, indexed by the primary filer's row position."""
     # Identify primary filer, spouse, and dependents within each TAX_ID
     is_dep = pp["DEP_STAT"].to_numpy() > 0
 
@@ -212,6 +213,7 @@ def build_taxsim_year(
             "SEMP_VAL",
             "FRSE_VAL",
             "UC_VAL",
+            "SPM_ID",
             "SPM_CHILDCAREXPNS",
         ],
     ].set_index("TAX_ID")
@@ -229,51 +231,66 @@ def build_taxsim_year(
     ].set_index("TAX_ID")
 
     # Unit-level unearned & capital income summed across primary + spouse
-    filers = ordered.loc[is_primary | is_spouse]
+    filers = ordered.loc[is_primary | is_spouse].copy()
+    workers = sum(
+        filers[f"DIS_VAL{i}"].clip(lower=0).where(filers[f"DIS_SC{i}"] == 1, 0)
+        for i in (1, 2)
+    )
+    filers["nonprop"] = filers["OI_VAL"].clip(lower=0) + (
+        filers["DSAB_VAL"] - workers
+    ).clip(lower=0)
+    transfers = ["ED_VAL", "FIN_VAL", "SRVS_VAL", "VET_VAL", "WC_VAL"]
+    filers["transfers"] = filers[transfers].clip(lower=0).sum(axis=1) + workers
     fgrp = filers.groupby("TAX_ID")
     dividends = fgrp["DIV_VAL"].sum()
-    intrec = fgrp["INT_VAL"].sum()
+    intrec = fgrp["TRDINT_VAL"].sum()
     pensions = (
         fgrp["PNSN_VAL"].sum() + fgrp["ANN_VAL"].sum() + fgrp["DBTN_VAL"].sum()
     )
     gssi = fgrp["SS_VAL"].sum()
-    otherprop = fgrp["RNT_VAL"].sum()
-    otherinc = (
-        fgrp["OI_VAL"].sum()
-        + fgrp["FIN_VAL"].sum()
-        + fgrp["ED_VAL"].sum()
-        + fgrp["SRVS_VAL"].sum()
-        + fgrp["DSAB_VAL"].sum()
-    )
+    other = fgrp[["RNT_VAL", "nonprop", "transfers"]].sum().reindex(prim.index)
     ltcg = fgrp["CAP_VAL"].sum()
 
-    # Dependents: count + standard TAXSIM35 age-bracket counts (handles 4+ kids cleanly!)
-    deps = ordered.loc[is_dep_row, ["TAX_ID", "A_AGE"]].copy()
+    # Send each dependent's age, so TAXSIM applies each year's credit ages.
+    # Its counts by age can't express 2021's higher credit for young children,
+    # and from 2024 it gives the child tax credit to everyone in dep18.
+    deps = ordered.loc[is_dep_row]
+    student = (deps["A_HSCOL"] == 2) & (deps["A_FTPT"] == 1)
+    # Full-time students under 24 qualify for the EITC alone, as 18-year-olds
+    # do. TAXSIM reads age 0 as no dependent, so infants count as 1.
+    age = (
+        deps["A_AGE"]
+        .mask(student & deps["A_AGE"].between(19, 23), 18)
+        .clip(lower=1)
+    )
+    ages = (
+        deps.assign(age=age)
+        .sort_values("age", kind="stable")
+        .assign(slot=lambda d: d.groupby("TAX_ID").cumcount() + 1)
+        .pivot(index="TAX_ID", columns="slot", values="age")
+        .reindex(index=prim.index, columns=range(1, TAXSIM_MAX_AGES + 1))
+        .fillna(0)
+        .astype(np.int64)
+    )
     depx = deps.groupby("TAX_ID").size().reindex(prim.index, fill_value=0)
-    dep13 = (
-        deps[deps["A_AGE"] < 13]
-        .groupby("TAX_ID")
-        .size()
+    # CPS reports childcare costs for the SPM unit. Split them among its tax
+    # units by their children under 13, so no cost counts twice.
+    young = (
+        (deps["A_AGE"] < 13)
+        .groupby(deps["TAX_ID"])
+        .sum()
         .reindex(prim.index, fill_value=0)
     )
-    dep17 = (
-        deps[deps["A_AGE"] < 17]
-        .groupby("TAX_ID")
-        .size()
-        .reindex(prim.index, fill_value=0)
-    )
-    dep18 = (
-        deps[deps["A_AGE"] < 19]
-        .groupby("TAX_ID")
-        .size()
-        .reindex(prim.index, fill_value=0)
-    )
+    spm_young = young.groupby(prim["SPM_ID"]).transform("sum").clip(lower=1)
+    childcare = (
+        prim["SPM_CHILDCAREXPNS"].clip(lower=0) * young / spm_young
+    ).round()
 
     n_units = len(prim)
     has_sp = prim.index.isin(sp.index)
     mstat = np.where(has_sp, 2, 1)
 
-    ts_in = pd.DataFrame(
+    return pd.DataFrame(
         {
             "taxsimid": np.arange(1, n_units + 1, dtype=np.int64),
             "year": np.full(n_units, reference_year, dtype=np.int64),
@@ -288,9 +305,7 @@ def build_taxsim_year(
             .reindex(prim.index, fill_value=0)
             .to_numpy(dtype=np.int64),
             "depx": depx.to_numpy(dtype=np.int64),
-            "dep13": dep13.to_numpy(dtype=np.int64),
-            "dep17": dep17.to_numpy(dtype=np.int64),
-            "dep18": dep18.to_numpy(dtype=np.int64),
+            **{f"age{i}": ages[i].to_numpy() for i in ages},
             "pwages": prim["WSAL_VAL"].to_numpy(dtype=np.int64),
             "swages": sp["WSAL_VAL"]
             .reindex(prim.index, fill_value=0)
@@ -336,27 +351,21 @@ def build_taxsim_year(
                 .to_numpy(dtype=np.int64),
                 0,
             ),
-            "otherprop": (
-                otherprop.reindex(prim.index, fill_value=0)
-                + np.maximum(otherinc.reindex(prim.index, fill_value=0), 0)
-            ).to_numpy(dtype=np.int64),
-            "childcare": np.where(
-                depx.to_numpy() > 0,
-                np.maximum(
-                    prim["SPM_CHILDCAREXPNS"].to_numpy(dtype=np.int64), 0
-                ),
-                0,
-            ),
+            "otherprop": other["RNT_VAL"].to_numpy(dtype=np.int64),
+            "nonprop": other["nonprop"].to_numpy(dtype=np.int64),
+            "transfers": other["transfers"].to_numpy(dtype=np.int64),
+            "childcare": childcare.to_numpy(dtype=np.int64),
             "idtl": np.full(n_units, 2, dtype=np.int64),
-        }
+        },
+        index=prim["_row_idx"],
     )
 
-    csv_buf = io.StringIO()
-    ts_in.to_csv(csv_buf, index=False)
+
+def _run_taxsim(ts_in: pd.DataFrame, taxsim_bin: Path) -> pd.DataFrame:
     with tempfile.TemporaryDirectory() as tmpdir:
         proc = subprocess.run(
             [str(taxsim_bin)],
-            input=csv_buf.getvalue().encode("ascii"),
+            input=ts_in.to_csv(index=False).encode("ascii"),
             capture_output=True,
             cwd=tmpdir,
             check=False,
@@ -369,11 +378,54 @@ def build_taxsim_year(
         )
     ts_out = pd.read_csv(io.BytesIO(proc.stdout))
     ts_out.columns = [c.strip() for c in ts_out.columns]
-    if len(ts_out) != n_units:
+    if ts_out["taxsimid"].tolist() != ts_in["taxsimid"].tolist():
         raise RuntimeError(
-            f"TAXSIM returned {len(ts_out)} rows for {n_units} inputs. "
+            f"TAXSIM returned {len(ts_out)} rows for {len(ts_in)} inputs, or "
+            "returned them out of order. "
             f"stderr={proc.stderr.decode('utf-8', 'replace')[:400]}"
         )
+    return ts_out
+
+
+def _check_taxsim(year: int, taxsim_bin: Path) -> None:
+    """Check each income field against AGI before processing CPS records."""
+    fields = (
+        "pwages swages psemp ssemp dividends intrec ltcg pensions gssi "
+        "pui sui otherprop nonprop transfers"
+    ).split()
+    # High joint wages make both Social Security and unemployment taxable.
+    base = pd.DataFrame(0, index=fields, columns=fields).assign(
+        taxsimid=range(1, len(fields) + 1),
+        year=year,
+        state=5,
+        mstat=2,
+        page=40,
+        sage=40,
+        pwages=200_000,
+        idtl=2,
+    )
+    raised = base.copy()
+    for field in fields:
+        raised.loc[field, field] += 1_000
+    before = _run_taxsim(base, taxsim_bin)["v10"].to_numpy()
+    after = _run_taxsim(raised, taxsim_bin)["v10"].to_numpy()
+    for field, change in zip(fields, after - before, strict=True):
+        valid = change == 0 if field == "transfers" else change > 0
+        if not np.isfinite(change) or not valid:
+            raise RuntimeError(
+                f"TAXSIM {year}: {field} changed AGI by {change}"
+            )
+
+
+def build_taxsim_year(
+    reference_year: int, taxsim_bin: Path = DEFAULT_TAXSIM_BIN
+) -> pd.DataFrame:
+    """Run TAXSIM on CPS tax units and assign the results to primary filers."""
+    t0 = time.time()
+    pp = _load_tax_inputs(reference_year)
+    ts_in = build_taxsim_inputs(pp, reference_year)
+    n_units = len(ts_in)
+    ts_out = _run_taxsim(ts_in, taxsim_bin)
 
     fiitax = ts_out["fiitax"].to_numpy(dtype=np.float64)
     siitax = ts_out["siitax"].to_numpy(dtype=np.float64)
@@ -394,10 +446,14 @@ def build_taxsim_year(
             else np.zeros(n_units, dtype=np.float64)
         )
     )
-    # Any residual refundable credits (e.g. 2021 refundable CDCC v24) so
-    # fedtax_bc >= 0 and fedtax_bc - eitc - actc - other_credits == fiitax identically
-    rem_refund = np.maximum(0.0, -(fiitax + eitc + actc + cares))
-    other_credits = cares + rem_refund
+    # The child and dependent care credit (v24) was refundable only in 2021.
+    other_credits = cares
+    if reference_year == 2021:
+        other_credits = cares + ts_out["v24"].to_numpy(dtype=np.float64)
+    # Count any other refund as a credit too, so tax before credits is never
+    # negative and fedtax_bc - eitc - actc - other_credits equals fiitax.
+    credits = eitc + actc + other_credits
+    other_credits = other_credits + np.maximum(0.0, -(fiitax + credits))
     fedtax_bc = fiitax + eitc + actc + other_credits
 
     # Map back onto person-level rows (primary filer carries tax-unit totals, 0 elsewhere)
@@ -414,7 +470,7 @@ def build_taxsim_year(
             "fica": np.zeros(n_persons, dtype=np.float64),
         }
     )
-    p_idx = prim["_row_idx"].to_numpy(dtype=np.int64)
+    p_idx = ts_in.index
     out.loc[p_idx, "fedtax_bc"] = np.round(fedtax_bc, 2)
     out.loc[p_idx, "eitc"] = np.round(eitc, 2)
     out.loc[p_idx, "actc"] = np.round(actc, 2)
@@ -429,50 +485,59 @@ def build_taxsim_year(
     return out
 
 
-def main() -> None:
-    import sys
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.check_output(
+        ["git", "-C", repo, *args], text=True
+    ).strip()
 
-    OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    years = (
-        [int(a) for a in sys.argv[1:]]
-        if len(sys.argv) > 1
-        else list(TAXSIM_YEARS)
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--years",
+        type=int,
+        nargs="+",
+        choices=TAXSIM_YEARS,
+        default=TAXSIM_YEARS,
     )
-    for ry in years:
-        ov = build_taxsim_year(ry)
-        out_path = OVERLAY_CACHE_DIR / f"taxsim_{ry}.csv.gz"
-        ov.to_csv(out_path, index=False, compression="gzip")
+    args = parser.parse_args(argv)
 
-        # Audit against Census Tax Model on the same ASEC year
-        df = load_asec_microdata(ry)
-        r_cen = evaluate_measure(df, PovertyMeasure.from_preset("spm"))
-        r_ts = evaluate_measure(
-            df,
-            PovertyMeasure.from_preset("spm", tax_model="taxsim"),
-            overlays={"tax": ov},
+    binary = DEFAULT_TAXSIM_BIN.resolve()
+    repo = binary.parents[1]
+    if _git(
+        repo, "status", "--porcelain", "--untracked-files=all", "--", "src/"
+    ):
+        raise RuntimeError(f"Uncommitted changes under {repo / 'src'}")
+    build = {
+        "generated_by": "scripts/build_taxsim_overlays.py",
+        "taxsim_repo": "PolicyEngine/taxsim",
+        "taxsim_commit": _git(repo, "rev-parse", "HEAD"),
+        "povcalc_commit": _git(
+            Path(__file__).resolve().parents[1], "rev-parse", "HEAD"
+        ),
+        "inputs": {},
+        "overlays": {},
+    }
+    for year in args.years:
+        _check_taxsim(year, binary)
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    record = args.out / "taxsim_build.json"
+    record.unlink(missing_ok=True)
+    for year in args.years:
+        overlay = build_taxsim_year(year, binary)
+        # ensure_asec_zip verifies the archive against this digest.
+        build["inputs"][str(year)] = {
+            key: ASEC_RELEASES[year][key] for key in ("zip_name", "sha256")
+        }
+        path = args.out / f"taxsim_{year}.csv.gz"
+        overlay.to_csv(
+            path, index=False, compression={"method": "gzip", "mtime": 0}
         )
-        w = df["weight"].to_numpy()
-        cen_fed = np.dot(df["FEDTAX_AC"], w) / 1e9
-        ts_fed = (
-            np.dot(
-                ov["fedtax_bc"]
-                - ov["eitc"]
-                - ov["actc"]
-                - ov["other_credits"],
-                w,
-            )
-            / 1e9
-        )
-        cen_st = np.dot(df["STATETAX_A"], w) / 1e9
-        ts_st = np.dot(ov["sttax"], w) / 1e9
-        cen_fica = np.dot(df["FICA"], w) / 1e9
-        ts_fica = np.dot(ov["fica"], w) / 1e9
-        print(
-            f"  Audit RY{ry}: SPM Census={r_cen['all_pct']:.2f}% vs TAXSIM={r_ts['all_pct']:.2f}% "
-            f"(child {r_cen['child_pct']:.2f}% vs {r_ts['child_pct']:.2f}%) | "
-            f"FedTax ${cen_fed:.0f}B vs ${ts_fed:.0f}B, StTax ${cen_st:.0f}B vs ${ts_st:.0f}B, "
-            f"FICA ${cen_fica:.0f}B vs ${ts_fica:.0f}B"
-        )
+        build["overlays"][path.name] = _sha256_file(path)
+    build["built_at"] = datetime.now(UTC).isoformat()
+    record.write_text(json.dumps(build, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
