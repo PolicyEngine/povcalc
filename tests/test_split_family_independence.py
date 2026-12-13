@@ -620,6 +620,9 @@ def test_minor_in_a_subfamily_is_a_child_of_the_family_that_pools_it(
     )
     assert frame.rec_opm_relu18_raw.tolist() == [kids] * 3
     assert _unit_context(frame, SPLIT_OPM)["kids"].tolist() == split_kids
+    # The page reads the bundle's units: the householder, then the subfamily.
+    split = build_web_unit_bundle(frame, overlays={})["split_related"]
+    assert split["kids"] == split_kids[:2]
     _assert_matches_spm_unit(frame, spec)
 
 
