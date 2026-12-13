@@ -1,6 +1,6 @@
-"""Build all verified 5-year receipts and compact browser unit bundles.
+"""Build verified receipts and compact browser unit bundles.
 
-Runs across CPS ASEC reference years 2021-2025 (survey years 2022-2026):
+Runs across CPS ASEC reference years 2018-2025 (survey years 2019-2026):
 - Verifies diff == 0 on every core OPM and SPM microdata identity
 - Computes 10-step OPM -> SPM bridges, 64-coalition Shapley decompositions,
   2021->2025 and 2022->2025 trend divergences, and Table 5 marginal effects
@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 from pathlib import Path
 
@@ -36,9 +37,12 @@ from povcalc import (
     write_web_unit_bundle,
 )
 from povcalc.engine import (
+    PE_TAX_OVERLAY_YEARS,
+    PE_TRANSFER_OVERLAY_YEARS,
     _unit_context,
     compute_resources,
     compute_thresholds,
+    default_overlay_cache_dir,
     load_cached_overlays,
 )
 from povcalc.export import build_web_reference
@@ -127,7 +131,35 @@ def policyengine_us_label(build: dict) -> str:
 WEB_DATA_DIR = REPO / "web" / "public" / "data"
 
 
+def check_overlays(folder: Path, build: dict) -> None:
+    """Require every published comparison and the recorded PolicyEngine files."""
+    hashes = build.get("overlays", {})
+    problems = []
+    for model, years in (
+        ("taxsim", REFERENCE_YEARS),
+        ("policyengine_tax", PE_TAX_OVERLAY_YEARS),
+        ("policyengine_transfer", PE_TRANSFER_OVERLAY_YEARS),
+    ):
+        for year in years:
+            path = folder / f"{model}_{year}.csv.gz"
+            if not path.is_file():
+                problems.append(f"Missing {path.name}")
+            elif model != "taxsim":
+                if path.name not in hashes:
+                    problems.append(f"No recorded SHA-256 for {path.name}")
+                    continue
+                with path.open("rb") as source:
+                    digest = hashlib.file_digest(source, "sha256").hexdigest()
+                if digest != hashes[path.name]:
+                    problems.append(f"SHA-256 mismatch for {path.name}")
+    if problems:
+        raise ValueError("\n".join(problems))
+
+
 def main() -> None:
+    pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
+    cache = default_overlay_cache_dir()
+    check_overlays(cache, pe_build)
     audits = {}
     bridges = {}
     shapleys = {}
@@ -160,21 +192,20 @@ def main() -> None:
         presets_by_year[str(ry)] = {
             name: evaluate_measure(df, spec) for name, spec in PRESETS.items()
         }
-        ov = load_cached_overlays(ry)
+        ov = load_cached_overlays(ry, cache)
         mc: dict[str, object] = {}
-        if "taxsim" in ov:
-            mc["spm_taxsim"] = evaluate_measure(
-                df,
-                PovertyMeasure.from_preset("spm", tax_model="taxsim"),
-                overlays={"tax": ov["taxsim"]},
-            )
-        if "policyengine_tax" in ov:
+        mc["spm_taxsim"] = evaluate_measure(
+            df,
+            PovertyMeasure.from_preset("spm", tax_model="taxsim"),
+            overlays={"tax": ov["taxsim"]},
+        )
+        if ry in PE_TAX_OVERLAY_YEARS:
             mc["spm_policyengine_tax"] = evaluate_measure(
                 df,
                 PovertyMeasure.from_preset("spm", tax_model="policyengine"),
                 overlays={"tax": ov["policyengine_tax"]},
             )
-        if "policyengine_transfer" in ov:
+        if ry in PE_TRANSFER_OVERLAY_YEARS:
             mc["spm_policyengine_transfers"] = evaluate_measure(
                 df,
                 PovertyMeasure.from_preset(
@@ -182,7 +213,6 @@ def main() -> None:
                 ),
                 overlays={"transfer": ov["policyengine_transfer"]},
             )
-        if "policyengine_tax" in ov and "policyengine_transfer" in ov:
             mc["spm_policyengine_all"] = evaluate_measure(
                 df,
                 PovertyMeasure.from_preset(
@@ -235,7 +265,7 @@ def main() -> None:
                         state_acc[m_key][f_code][1] += float(w_arr[fm].sum())
 
         # Aggregate weighted transfer dollars ($B) for 2024-2025 calibration audit
-        if ry in (2024, 2025):
+        if ry in PE_TRANSFER_OVERLAY_YEARS:
             import numpy as np
 
             u_first = ~df["SPM_ID"].duplicated(keep="first")
@@ -270,28 +300,22 @@ def main() -> None:
                     float(np.dot(df["SS_VAL"], pw)) / 1e9, 2
                 ),
             }
-            pe_b: dict[str, float] = {}
-            if "policyengine_transfer" in ov and "policyengine_tax" in ov:
-                tr_ov = ov["policyengine_transfer"]
-                tx_ov = ov["policyengine_tax"]
-                pe_b = {
-                    "snap": round(float(np.dot(tr_ov["snap"], pw)) / 1e9, 2),
-                    "housing": round(
-                        float(np.dot(tr_ov["housing"], pw)) / 1e9, 2
-                    ),
-                    "school_lunch": round(
-                        float(np.dot(tr_ov["school_lunch"], pw)) / 1e9, 2
-                    ),
-                    "liheap": round(
-                        float(np.dot(tr_ov["liheap"], pw)) / 1e9, 2
-                    ),
-                    "wic": round(float(np.dot(tr_ov["wic"], pw)) / 1e9, 2),
-                    "ssi": round(float(np.dot(tr_ov["ssi"], pw)) / 1e9, 2),
-                    "tanf": round(float(np.dot(tr_ov["tanf"], pw)) / 1e9, 2),
-                    "eitc": round(float(np.dot(tx_ov["eitc"], pw)) / 1e9, 2),
-                    "actc": round(float(np.dot(tx_ov["actc"], pw)) / 1e9, 2),
-                    "social_security": rep_b["social_security"],
-                }
+            tr_ov = ov["policyengine_transfer"]
+            tx_ov = ov["policyengine_tax"]
+            pe_b = {
+                "snap": round(float(np.dot(tr_ov["snap"], pw)) / 1e9, 2),
+                "housing": round(float(np.dot(tr_ov["housing"], pw)) / 1e9, 2),
+                "school_lunch": round(
+                    float(np.dot(tr_ov["school_lunch"], pw)) / 1e9, 2
+                ),
+                "liheap": round(float(np.dot(tr_ov["liheap"], pw)) / 1e9, 2),
+                "wic": round(float(np.dot(tr_ov["wic"], pw)) / 1e9, 2),
+                "ssi": round(float(np.dot(tr_ov["ssi"], pw)) / 1e9, 2),
+                "tanf": round(float(np.dot(tr_ov["tanf"], pw)) / 1e9, 2),
+                "eitc": round(float(np.dot(tx_ov["eitc"], pw)) / 1e9, 2),
+                "actc": round(float(np.dot(tx_ov["actc"], pw)) / 1e9, 2),
+                "social_security": rep_b["social_security"],
+            }
             cps_transfer_billions[str(ry)] = {
                 "cps_reported": rep_b,
                 "pe_statutory": pe_b,
@@ -299,7 +323,7 @@ def main() -> None:
 
         # Write compact gzipped browser unit bundle
         b_path = WEB_DATA_DIR / f"units_{ry}.json.gz"
-        b_bytes = write_web_unit_bundle(df, b_path)
+        b_bytes = write_web_unit_bundle(df, b_path, overlays=ov)
         bundle_sizes[str(ry)] = b_bytes
 
         p = presets_by_year[str(ry)]
@@ -318,7 +342,6 @@ def main() -> None:
     trend_22_25 = compute_trend_divergence(shapleys["2022"], shapleys["2025"])
 
     total_persons = sum(audits[str(ry)]["n_persons"] for ry in REFERENCE_YEARS)
-    pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
     payload = {
         "generated_by": "scripts/build_all_artifacts.py",
         "generated_on": datetime.date.today().isoformat(),

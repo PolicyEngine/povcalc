@@ -1161,7 +1161,7 @@ def test_hhs_guideline_scale_outside_hhs_structure_is_linear():
 
 def test_exports_and_web_bundle():
     df = _synthetic_asec(2025)
-    bundle = build_web_unit_bundle(df)
+    bundle = build_web_unit_bundle(df, overlays={})
     assert bundle["n_cohabiting_units"] == 3
     assert bundle["n_related_units"] == 3
     for preset_name in (

@@ -425,16 +425,18 @@ def _align_and_sum_overlay(
     columns: Sequence[str],
 ) -> Dict[str, np.ndarray]:
     """Align a person overlay and round unit totals to whole dollars."""
-    if {"PH_SEQ", "P_SEQ"}.issubset(overlay.columns):
-        merged = df[["PH_SEQ", "P_SEQ"]].merge(
-            overlay, on=["PH_SEQ", "P_SEQ"], how="left", validate="one_to_one"
+    keys = ["PH_SEQ", "P_SEQ"]
+    used = [col for col in columns if col in overlay]
+    if set(keys).issubset(overlay.columns):
+        overlay = df[keys].merge(
+            overlay, on=keys, how="inner", validate="one_to_one"
         )
-    elif len(overlay) == len(df):
-        merged = overlay.reset_index(drop=True)
-    else:
+    missing = len(df) - len(overlay)
+    if missing:
+        problem = "missing" if missing > 0 else "extra"
         raise ValueError(
-            "Overlay DataFrame must either match len(df) row-for-row or include "
-            "('PH_SEQ', 'P_SEQ') person join keys."
+            f"Overlay for {', '.join(used or keys)} has {len(overlay)} rows "
+            f"for {len(df)} people ({abs(missing)} {problem})."
         )
     # The browser pools the whole-dollar source SPM amounts in households.
     source_id = unit_id
@@ -444,18 +446,23 @@ def _align_and_sum_overlay(
         first_in_spm = ~source_id.duplicated()
 
     out: Dict[str, np.ndarray] = {}
-    for col in columns:
-        if col in merged.columns:
-            vals = merged[col].fillna(0.0).to_numpy(dtype=np.float64)
-            rounded = np.round(
-                pd.Series(vals, index=df.index)
-                .groupby(source_id)
-                .transform("sum")
+    for col in used:
+        vals = pd.to_numeric(overlay[col], errors="coerce").to_numpy(
+            dtype=np.float64, na_value=np.nan
+        )
+        invalid = (~np.isfinite(vals)).sum()
+        if invalid:
+            raise ValueError(
+                f"Overlay column {col} has missing or non-finite values "
+                f"for {invalid} of {len(df)} people."
             )
-            if is_household:
-                rounded = rounded.where(first_in_spm, 0.0)
-                rounded = rounded.groupby(unit_id).transform("sum")
-            out[col] = rounded.to_numpy(dtype=np.float64)
+        rounded = np.round(
+            pd.Series(vals, index=df.index).groupby(source_id).transform("sum")
+        )
+        if is_household:
+            rounded = rounded.where(first_in_spm, 0.0)
+            rounded = rounded.groupby(unit_id).transform("sum")
+        out[col] = rounded.to_numpy(dtype=np.float64)
     return out
 
 
@@ -572,20 +579,13 @@ def _resolve_tax_vectors(
         return {}
     if spec.tax_model == "census_tax_model":
         return {k: ctx[k] for k in TAX_OVERLAY_COLUMNS}
-    ov_df = None
-    if overlays is not None:
-        ov_df = overlays.get("tax")
-        if ov_df is None:
-            ov_df = overlays.get(f"{spec.tax_model}_tax")
-        if ov_df is None:
-            ov_df = overlays.get(spec.tax_model)
-    else:
-        cached = load_cached_overlays(int(df["reference_year"].iloc[0]))
-        cand = cached.get(f"{spec.tax_model}_tax")
-        if cand is None:
-            cand = cached.get(spec.tax_model)
-        if cand is not None and len(cand) == len(df):
-            ov_df = cand
+    if overlays is None:
+        overlays = load_cached_overlays(int(df["reference_year"].iloc[0]))
+    ov_df = overlays.get("tax")
+    if ov_df is None:
+        ov_df = overlays.get(f"{spec.tax_model}_tax")
+    if ov_df is None:
+        ov_df = overlays.get(spec.tax_model)
     if ov_df is None:
         raise ValueError(
             f"tax_model={spec.tax_model!r} is not bundled in CPS ASEC public-use files. "
@@ -648,18 +648,13 @@ def _resolve_transfer_vectors(
         }
         return reported_cash, inkind
 
-    ov_df = None
-    if overlays is not None:
-        ov_df = overlays.get("transfer")
-        if ov_df is None:
-            ov_df = overlays.get("policyengine_transfer")
-        if ov_df is None:
-            ov_df = overlays.get("policyengine")
-    else:
-        cached = load_cached_overlays(int(df["reference_year"].iloc[0]))
-        cand = cached.get("policyengine_transfer")
-        if cand is not None and len(cand) == len(df):
-            ov_df = cand
+    if overlays is None:
+        overlays = load_cached_overlays(int(df["reference_year"].iloc[0]))
+    ov_df = overlays.get("transfer")
+    if ov_df is None:
+        ov_df = overlays.get("policyengine_transfer")
+    if ov_df is None:
+        ov_df = overlays.get("policyengine")
     if ov_df is None:
         raise ValueError(
             "transfer_source='policyengine' is not bundled in CPS ASEC public-use files. "

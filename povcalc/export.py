@@ -683,14 +683,7 @@ def build_web_unit_bundle(
             "Web export requires the original CPS ASEC SPM units."
         )
     ref_year = int(df["reference_year"].iloc[0])
-    if overlays is None:
-        ov = {
-            k: v
-            for k, v in load_cached_overlays(ref_year).items()
-            if len(v) == len(df)
-        }
-    else:
-        ov = dict(overlays)
+    ov = load_cached_overlays(ref_year) if overlays is None else overlays
     if "policyengine_transfer" in ov:
         _validate_transfer_overlay(ov["policyengine_transfer"])
 
