@@ -262,6 +262,11 @@ HOUSEHOLD_COLUMNS: Tuple[str, ...] = (
 ACA_CHILD_AGE_LIMIT = 21
 ACA_RATED_CHILDREN_CAP = 3
 
+# Reserve two keys per two-digit family number. Every packed ID must also
+# be an exact integer in the native Stata export's double precision.
+FAMILY_NUMBER_LIMIT = 100
+HOUSEHOLD_NUMBER_LIMIT = 2**53 // (2 * FAMILY_NUMBER_LIMIT)
+
 
 def default_cache_dir() -> Path:
     """Return CPS ASEC zip cache directory (reuses spm-calculator cache)."""
@@ -325,6 +330,64 @@ def ensure_asec_zip(
     return path
 
 
+def _id_values(values: pd.Series, limit: int = 2**63) -> np.ndarray:
+    """Reject IDs that would truncate, wrap or spill into another group."""
+    integral = pd.api.types.is_integer_dtype(values)
+    if pd.api.types.is_float_dtype(values):
+        integral = (values % 1 == 0).all()
+    if (
+        not integral
+        or values.isna().any()
+        or (values < 0).any()
+        or (len(values) and int(values.max()) >= limit)
+    ):
+        raise ValueError(
+            f"{values.name} must contain integers in [0, {limit})"
+        )
+    return values.to_numpy(dtype=np.int64)
+
+
+def _split_unit_ids(frame: pd.DataFrame) -> np.ndarray:
+    """Keep the old sort order, breaking ties by the number's source."""
+    household = _id_values(frame["PH_SEQ"], HOUSEHOLD_NUMBER_LIMIT)
+    number = _id_values(frame["PF_SEQ"], FAMILY_NUMBER_LIMIT).copy()
+    sub = np.zeros(len(frame), dtype=bool)
+    if "A_FAMTYP" in frame:
+        sub = frame["A_FAMTYP"].eq(3).fillna(False).to_numpy(dtype=bool)
+        if sub.any() and "A_FAMNUM" in frame:
+            number[sub] = _id_values(
+                frame.loc[sub, "A_FAMNUM"], FAMILY_NUMBER_LIMIT
+            )
+    # Even IDs use PF_SEQ, odd IDs identify related subfamilies.
+    return 2 * (household * FAMILY_NUMBER_LIMIT + number) + sub
+
+
+def _apply_aca_3child_cap(
+    frame: pd.DataFrame, unit_ids: pd.Series
+) -> pd.DataFrame:
+    """Per person: health-insurance need and benefit within ``unit_ids``.
+
+    ACA premiums rate at most ACA_RATED_CHILDREN_CAP children under
+    ACA_CHILD_AGE_LIMIT in a family (45 CFR 147.102). Each sharing unit keeps
+    its own highest-premium children. Medicare enrollees don't count.
+    """
+    hin = frame["hipm_person_hin_raw"].to_numpy(copy=True)
+    child_idx = np.flatnonzero(frame["hipm_aca_child"])
+    if child_idx.size:
+        ids = unit_ids.to_numpy()
+        order = np.lexsort((-hin[child_idx], ids[child_idx]))
+        sorted_idx = child_idx[order]
+        sorted_u = ids[sorted_idx]
+        _, first_pos = np.unique(sorted_u, return_index=True)
+        group_starts = np.repeat(
+            first_pos, np.diff(np.append(first_pos, len(sorted_u)))
+        )
+        ranks = np.arange(len(sorted_u)) - group_starts
+        hin[sorted_idx[ranks >= ACA_RATED_CHILDREN_CAP]] = 0.0
+    hib = np.where(frame["is_insured"].to_numpy() == 1, hin, 0.0)
+    return pd.DataFrame({"hin": hin, "hib": hib}, index=frame.index)
+
+
 def assemble_asec_microdata(
     persons: pd.DataFrame,
     families: pd.DataFrame,
@@ -370,6 +433,10 @@ def assemble_asec_microdata(
     out = out.copy()
     for opt_col in OPTIONAL_PERSON_COLUMNS:
         if opt_col not in out.columns:
+            # Synthetic tables can identify subfamilies by PF_SEQ alone.
+            if opt_col == "A_FAMNUM" and "A_FAMTYP" in out:
+                out[opt_col] = out["PF_SEQ"].where(out["A_FAMTYP"] == 3, 0)
+                continue
             # -1 marks family type and relationship as not recorded, so the
             # custom-unit head rule falls back to age (#24); 0 is a real
             # A_FAMREL code ("not in a family").
@@ -395,6 +462,7 @@ def assemble_asec_microdata(
         if default_zero not in out.columns:
             out[default_zero] = 1 if default_zero == "COV" else 0
 
+    out["split_unit_id"] = _split_unit_ids(out)
     is_relsub = out["FTYPE"] == 3
     if is_relsub.any() and out.loc[is_relsub, "PF1_FFPOS"].isna().any():
         raise ValueError(
@@ -409,18 +477,9 @@ def assemble_asec_microdata(
     out = out.copy()
     out["reference_year"] = int(reference_year)
     out["weight"] = out["MARSUPWT"].astype(np.float64) / 100.0
-    out["opm_unit_id"] = out["PH_SEQ"].astype(np.int64) * 100 + opm_ffpos
-    # Unpooled family unit ID: separates related subfamilies (A_FAMTYP == 3 via A_FAMNUM,
-    # or FTYPE == 3 via PF_SEQ in synthetic frames) from primary families
-    if "A_FAMTYP" in out.columns and (out["A_FAMTYP"] == 3).any():
-        split_fnum = np.where(
-            out["A_FAMTYP"] == 3,
-            out["A_FAMNUM"].astype(np.int64),
-            out["PF_SEQ"].astype(np.int64),
-        )
-    else:
-        split_fnum = out["PF_SEQ"].to_numpy(dtype=np.int64)
-    out["split_unit_id"] = out["PH_SEQ"].astype(np.int64) * 100 + split_fnum
+    out["opm_unit_id"] = (
+        out["PH_SEQ"].astype(np.int64) * FAMILY_NUMBER_LIMIT + opm_ffpos
+    )
     out["opm_ftotval"] = np.where(
         is_relsub, out["PF1_FTOTVAL"], out["FTOTVAL"]
     ).astype(np.int64)
@@ -597,42 +656,17 @@ def assemble_asec_microdata(
     aca_person_annual = lookup_state_aca_silver_annual(
         fips_arr, age_arr, reference_year
     )
-    person_hin_raw = np.where(
+    # Keep the uncapped benchmark so any sharing unit can rate its own
+    # children, including children left out by the SPM unit's cap.
+    out["hipm_person_hin_raw"] = np.where(
         is_medicare,
         mcare_annual,
         aca_person_annual,
     )
-
-    # Enforce statutory ACA 3-child rating cap (45 CFR 147.102): at most
-    # ACA_RATED_CHILDREN_CAP non-Medicare children under ACA_CHILD_AGE_LIMIT per
-    # sharing unit are rated in ACA premium benchmarks.
-    def _apply_aca_3child_cap(
-        hin_raw: np.ndarray, unit_ids: pd.Series
-    ) -> np.ndarray:
-        is_aca_child = (~is_medicare) & (age_arr < ACA_CHILD_AGE_LIMIT)
-        if not is_aca_child.any():
-            return hin_raw
-        capped = hin_raw.copy()
-        child_idx = np.flatnonzero(is_aca_child)
-        # Sort by unit_id asc, hin_raw desc so the highest-rated children are kept
-        order = np.lexsort(
-            (-hin_raw[child_idx], unit_ids.to_numpy()[child_idx])
-        )
-        sorted_idx = child_idx[order]
-        sorted_u = unit_ids.to_numpy()[sorted_idx]
-        _, first_pos = np.unique(sorted_u, return_index=True)
-        group_starts = np.repeat(
-            first_pos, np.diff(np.append(first_pos, len(sorted_u)))
-        )
-        ranks = np.arange(len(sorted_u)) - group_starts
-        drop_idx = sorted_idx[ranks >= ACA_RATED_CHILDREN_CAP]
-        capped[drop_idx] = 0.0
-        return capped
-
-    person_hin_spm = _apply_aca_3child_cap(person_hin_raw, out["SPM_ID"])
-    person_hin_opm = _apply_aca_3child_cap(person_hin_raw, out["opm_unit_id"])
-    person_hib_spm = np.where(is_insured, person_hin_spm, 0.0)
-    person_hib_opm = np.where(is_insured, person_hin_opm, 0.0)
+    out["hipm_aca_child"] = (~is_medicare) & (age_arr < ACA_CHILD_AGE_LIMIT)
+    out["is_insured"] = is_insured.astype(np.int64)
+    spm_health = _apply_aca_3child_cap(out, out["SPM_ID"])
+    opm_health = _apply_aca_3child_cap(out, out["opm_unit_id"])
 
     # Non-premium MOOP (PMED_VAL + POTC_VAL), capped per insured person at statutory
     # annual ACA OOP max ($7,350-$9,450), statutory CMS Medicare Advantage in-network
@@ -659,8 +693,8 @@ def assemble_asec_microdata(
         "PEMCPREM"
     ].to_numpy(dtype=np.float64)
 
-    out["hipm_person_hin"] = person_hin_spm
-    out["hipm_person_hib"] = person_hib_spm
+    out["hipm_person_hin"] = spm_health["hin"]
+    out["hipm_person_hib"] = spm_health["hib"]
     out["hipm_person_prem"] = person_prem
     out["hipm_person_nonprem_moop"] = person_hipm_nonprem
     out["hipm_unit_hin"] = out.groupby("SPM_ID")["hipm_person_hin"].transform(
@@ -718,23 +752,15 @@ def assemble_asec_microdata(
     out["opm_moop"] = out.groupby("opm_unit_id")[
         "person_moop_total"
     ].transform("sum")
-    out["opm_unit_hin"] = (
-        pd.Series(person_hin_opm, index=out.index)
-        .groupby(out["opm_unit_id"])
-        .transform("sum")
-    )
-    out["opm_unit_hib"] = (
-        pd.Series(person_hib_opm, index=out.index)
-        .groupby(out["opm_unit_id"])
-        .transform("sum")
-    )
+    opm_totals = opm_health.groupby(out["opm_unit_id"]).transform("sum")
+    out["opm_unit_hin"] = opm_totals["hin"]
+    out["opm_unit_hib"] = opm_totals["hib"]
     out["opm_unit_prem"] = out.groupby("opm_unit_id")[
         "hipm_person_prem"
     ].transform("sum")
     out["opm_unit_nonprem_moop"] = out.groupby("opm_unit_id")[
         "hipm_person_nonprem_moop"
     ].transform("sum")
-    out["is_insured"] = is_insured.astype(np.int64)
 
     allocate_reported_dollars(out)
     return out.reset_index(drop=True)
