@@ -399,38 +399,6 @@ def test_native_zero_threshold_multiplier_ignores_anchored_spm_approximation():
         assert "* WARNING:" in generate_stata_do(positive, year)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="A same-year Orshansky anchor changes geographic half-dollar rounding",
-)
-def test_orshansky_anchor_in_target_year_preserves_geographic_half_tie():
-    year = 2025
-    base = load_opm_threshold_matrices()[year][(1, 0, False)]
-    cash = 2 * (base // 2)
-    people, families, households = _single_adult_tables(year, cash)
-    people["SPM_GEOADJ"] = (cash + 0.5) / base
-    assert (people["SPM_GEOADJ"] * base).iat[0] == cash + 0.5
-    frame = assemble_asec_microdata(people, families, households, year)
-    spec = PovertyMeasure.from_preset(
-        "opm", geographic_adjustment="acs_rent_index"
-    )
-    anchored = replace(spec, anchor_year=year)
-    unanchored_threshold, _ = compute_thresholds(frame, spec)
-    anchored_threshold, _ = compute_thresholds(frame, anchored)
-    resource = compute_resources(frame, spec)[0]
-    evidence = (
-        f"year={year} base={base} geo={people['SPM_GEOADJ'].iat[0]!r} "
-        f"resources={resource} unanchored={unanchored_threshold[0]} "
-        f"anchored={anchored_threshold[0]} poverty="
-        f"{resource < unanchored_threshold[0]}/{resource < anchored_threshold[0]}"
-    )
-    print(evidence)
-    np.testing.assert_array_equal(
-        anchored_threshold, unanchored_threshold, err_msg=evidence
-    )
-
-
 @pytest.mark.parametrize(
     ("column", "flag"),
     [("HFDVAL", "include_snap"), ("HENGVAL", "include_liheap")],

@@ -341,6 +341,16 @@ export const MICROCOSM_LINK_NOTICE =
 
 const CE_LINK_FIELDS = new Set(CE_CHOICE_FIELDS.map(([field]) => field));
 
+// Settings the page offered before 0770980 removed them. Links carried them
+// only when they changed the measure, so any value gets the notice.
+const REMOVED_FIELDS = [
+  "food_standard",
+  "housing_standard",
+  "include_homeowner_net_flow",
+  "homeowner_mortgage_flow_share",
+  "homeowner_free_and_clear_flow_share",
+];
+
 // The values the page knows for each link field that takes one from a list.
 // Base years, the threshold multiplier and CE threshold choices have their
 // own checks and notices. An unknown tab, breakdown or decomp changes no
@@ -352,6 +362,7 @@ function linkFieldValues(refData, variantPresets) {
   const tabControls = Object.values(TAB_CONTROLS).map(
     ([, field, options]) => [field, options.map(String)],
   );
+  const removed = REMOVED_FIELDS.map((field) => [field, []]);
   return {
     dataset: ["cps", "microcosm"],
     year: YEARS.map(String),
@@ -363,7 +374,7 @@ function linkFieldValues(refData, variantPresets) {
     inflation_index: Object.keys(refData.inflation_indices),
     tax_model: Object.keys(TAX_MODEL_LABELS),
     transfer_source: Object.keys(TRANSFER_SOURCE_LABELS),
-    ...Object.fromEntries([...flags, ...tabControls]),
+    ...Object.fromEntries([...flags, ...tabControls, ...removed]),
   };
 }
 

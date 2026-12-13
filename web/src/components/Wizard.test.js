@@ -1174,11 +1174,16 @@ test("a link value the page does not know is ignored, and the page says so", () 
     }
   }
 
-  // The page wrote these three on 12/06 and 12/07, then dropped the measures.
+  // The page wrote these on 12/06 and 12/07, then dropped them.
   for (const old of [
     "preset=ppm",
     "variant=spm_usda_tfp_food",
     "variant=spm_hud_fmr_housing",
+    "food_standard=usda_tfp",
+    "housing_standard=hud_fmr",
+    "include_homeowner_net_flow=true",
+    "homeowner_mortgage_flow_share=0.2",
+    "homeowner_free_and_clear_flow_share=0.6",
   ]) {
     assert.deepEqual(
       parseLink(`${old}&year=2024`),
