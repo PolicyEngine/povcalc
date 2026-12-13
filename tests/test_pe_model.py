@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from povcalc import pe_inputs as pe
+from scripts.build_taxsim_overlays import _taxable_income
 
 PINS = Path(__file__).parents[1] / "scripts/requirements-policyengine.txt"
 INSTALLED = {f"{d.name}=={d.version}" for d in distributions()}
@@ -33,6 +34,39 @@ FILER = dict(
     PEN_VAL2=1_500,
     CAP_VAL=1_000,
 )
+
+
+def _single_source_filers(policy, year):
+    # Give each single filer enough income to make Social Security taxable
+    # even when it's their only income.
+    ss = system.parameters.get_child("gov.irs.social_security.taxability")(
+        f"{year}-01-01"
+    )
+    amount = int(
+        ss.threshold.adjusted_base.main.SINGLE / ss.combined_income_ss_fraction
+    )
+    sources = {
+        "own-ss": dict(SS_VAL=amount, RESNSS1=1),
+        "child-ss": dict(SS_VAL=amount, RESNSS1=7),
+    }
+    totals = dict(
+        PEN="PNSN_VAL", DST="DBTN_VAL", SUR="SRVS_VAL", DIS="DSAB_VAL"
+    )
+    for kind, total in totals.items():
+        for code in range(11):
+            sources[f"{kind}-{code}"] = {
+                f"{kind}_SC1": code,
+                f"{kind}_VAL1": amount,
+                total: amount,
+            }
+    for code in range(21):
+        sources[f"OI-{code}"] = dict(OI_VAL=amount, OI_OFF=code)
+    age = policy["retirement_age"]
+    return {
+        f"{name}-{years}": dict(fields, A_AGE=years)
+        for years in (age - 1, age + 1)
+        for name, fields in sources.items()
+    }
 
 
 def _population(policy, year):
@@ -124,6 +158,16 @@ def _population(policy, year):
     for age in range(ages.non_student, ages.student):
         home(f"college-{age}", earner, child(age, **student))
         home(f"nonstudent-{age}", earner, child(age))
+
+    # The one-child phaseout starts above the childless credit's income limit.
+    start = system.parameters.get_child(
+        "gov.irs.credits.eitc.phase_out.start"
+    )(f"{year}-01-01")
+    worker = dict(A_AGE=50, WSAL_VAL=start.amounts[1])
+    home("adult-dependent", worker, child(30))
+    home("part-time", worker, child(21, A_HSCOL=2, A_FTPT=2))
+    for name, filer in _single_source_filers(policy, year).items():
+        home(name, filer)
 
     # Exercise income and expense inputs that otherwise only carry zeros.
     income = {c: i * 100 for i, c in enumerate(pe.PERSON_INCOME_COLUMNS, 1)}
@@ -331,7 +375,31 @@ def test_adjusted_gross_income(model):
 def test_college_dependents_count_for_eitc(model):
     counts = model.amounts("eitc_child_count")
     assert (counts[counts.index.str.startswith("college-")] == 1).all()
-    assert (counts[counts.index.str.startswith("nonstudent-")] == 0).all()
+    assert (counts[counts.index.str.startswith("nonstudent-")] == 1).all()
+
+
+def test_disabled_dependent_eitc(model):
+    homes = ["adult-dependent", "part-time"]
+    assert model.amounts("eitc_child_count").loc[homes].tolist() == [1, 0]
+    adult, student = model.amounts("eitc").loc[homes]
+    assert adult > 0
+    assert student == 0
+
+
+def test_taxsim_income_by_source(model):
+    people = pd.DataFrame.from_dict(
+        _single_source_filers(model.policy, model.year),
+        orient="index",
+        columns=pe.CPS_PERSON_COLUMNS,
+    ).fillna(0)
+    taxsim = _taxable_income(people, model.year)
+    for name, expected in (
+        ("irs_gross_income", taxsim.gt(0).any(axis=1)),
+        ("adjusted_earnings", taxsim.nonprop > 0),
+    ):
+        actual = model.amounts(name).loc[people.index] > 0
+        wrong = people.index[actual != expected]
+        assert wrong.empty, (name, wrong.tolist())
 
 
 @pytest.mark.parametrize(
