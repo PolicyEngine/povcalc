@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from povcalc import pe_inputs as pe
+from scripts import build_policyengine_overlays as build
 
 PINS = Path(__file__).parents[1] / "scripts/requirements-policyengine.txt"
 INSTALLED = {f"{d.name}=={d.version}" for d in distributions()}
@@ -196,32 +197,8 @@ def model(request):
 
 
 def test_every_input_reaches_the_model(model):
-    for entity, table in model.tables.items():
-        for name, column in table.items():
-            if name.endswith("_id") and not name.startswith("parent_"):
-                continue
-            assert name in system.variables
-            variable = system.variables[name]
-            assert variable.entity.key == entity, name
-            monthly = variable.definition_period == "month"
-            expected = column.to_numpy()
-            if monthly and column.dtype.kind == "f":
-                expected = expected / 12
-            for period in model.months if monthly else [model.year]:
-                actual = model.calculate(name, period)
-                label = f"{name} in {period}"
-                if column.dtype.kind == "f":
-                    np.testing.assert_allclose(
-                        actual, expected, rtol=1e-6, err_msg=label
-                    )
-                elif column.dtype.kind in "biu":
-                    np.testing.assert_array_equal(
-                        actual, expected, err_msg=label
-                    )
-                else:
-                    np.testing.assert_array_equal(
-                        actual.astype(str), expected.astype(str), err_msg=label
-                    )
+    build.validate_names(model.tables, system)
+    assert not build.check_inputs(model.sim, model.tables, model.year)
 
 
 def _assert_zero(amounts):
@@ -355,3 +332,73 @@ def test_removing_rule_breaks_zero_check(omit, name, group):
     assert (amounts > 0).any()
     with pytest.raises(AssertionError):
         _assert_zero(amounts)
+
+
+def test_chunked_overlays():
+    year = 2025
+    policy = pe.read_policy(system, year)
+    child = dict(A_AGE=9, DEP_STAT=1, PEPAR1=1)
+    ssi = dict(SSI_VAL=5_000, RESNSSI1=1)
+    homes = [
+        [FILER | dict(FILESTAT=4)],
+        [dict(PAW_VAL=2_000, PAW_TYP=1), child],
+        [ssi],
+        [dict(A_SEX=2, WICYN=1, SPM_WICVAL=400)],
+        [dict(SPM_SCHLUNCH=500), child],
+        [dict(SPM_SNAPSUB=1_000)],
+        [
+            dict(FILESTAT=1, A_SPOUSE=2, WSAL_VAL=50_000),
+            dict(FILESTAT=1, A_SPOUSE=1, A_SEX=2),
+        ],
+        [ssi | dict(A_AGE=policy["aged"] + 5)],
+        [dict(PAW_VAL=400, PAW_TYP=2)],
+        [dict(A_AGE=policy["aged"])],
+        [dict(PEDISPHY=1), child],
+        [{}],
+    ]
+    rows = [
+        dict(
+            PH_SEQ=h,
+            TAX_ID=h,
+            SPM_ID=h,
+            PF_SEQ=1,
+            P_SEQ=i,
+            A_LINENO=i,
+            A_AGE=35,
+            A_SEX=1,
+            FILESTAT=6,
+            SPM_HEAD=int(i == 1),
+            SPM_NUMKIDS=sum("DEP_STAT" in m for m in members),
+            MARSUPWT=250,
+        )
+        | person
+        for h, members in enumerate(homes, 1)
+        for i, person in enumerate(members, 1)
+    ]
+    columns = [*pe.CPS_PERSON_COLUMNS, "FILESTAT", "MARSUPWT"]
+    columns += build.TRANSFER_COLUMNS
+    persons = pd.DataFrame(rows, columns=columns).fillna(0).astype(int)
+    households = pd.DataFrame(
+        dict(H_SEQ=range(1, len(homes) + 1), GESTFIPS=39, GTCO=0, HSUP_WGT=250)
+    )
+    tables = pe.build_tables(persons, households, policy)
+    variables = build.model_variables(system, year)
+    earlier = build.model_variables(system, 2021)
+    assert "cdcc" in earlier["credits"]
+    assert not {"ssi", "benefits"}.intersection(earlier)
+    results = build.run_year(tables, year, variables, 2)
+    frames = build.overlay_frames(persons, results, year)
+    problems = build.check_year(
+        persons, tables, results, frames, policy, [], {}
+    )
+    assert not problems
+    for home, name in enumerate(
+        ("tanf", "ssi", "wic", "school_lunch", "snap"), 2
+    ):
+        assert frames[1].loc[persons.PH_SEQ == home, name].sum() > 0, name
+    assert frames[0].fica.max() > 0
+
+    other = build.run_year(tables, year, variables, 3)
+    assert not other.input_problems
+    for a, b in zip(frames, build.overlay_frames(persons, other, year)):
+        pd.testing.assert_frame_equal(a, b, check_exact=True)

@@ -42,6 +42,27 @@ print(compute_shapley_opm_to_spm(df))
 open("replicate_2025.do", "w").write(generate_stata_do(spm_anchored_pce, 2025))
 ```
 
+## Build the PolicyEngine overlays
+
+With the CPS ASEC ZIP files in the local cache and all changes under
+`povcalc/` and `scripts/` committed, run this command from the repository
+root. Replace `DIR` with a separate output directory.
+
+```bash
+uv run --no-project --python 3.13 --with-requirements scripts/requirements-policyengine.txt --with-editable . python scripts/build_policyengine_overlays.py --out DIR
+```
+
+Allow about 45 minutes for all five years, based on a timed sample.
+The build writes one row per CPS person to `policyengine_tax_<year>.csv.gz`
+for 2021–2025 and `policyengine_transfer_<year>.csv.gz` for 2024–2025.
+CPS reports determine who receives each program. PolicyEngine US calculates
+the amounts for eligible reporters.
+
+Each `year_<year>.json` records that year's inputs, output hashes and checks.
+`policyengine_us_build.json` combines the records in `DIR`. If a year fails,
+append `--years 2024` (using the failed year) to rerun just that year in
+the same directory. Installing the overlays is a separate step.
+
 ## Web app
 
 ```bash

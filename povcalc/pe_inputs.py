@@ -284,6 +284,13 @@ miscellaneous_income child_support_received
 """.split()
 
 
+class IncomeMismatch(ValueError):
+    def __init__(self, keys):
+        self.count = len(keys)
+        ids = keys.head().to_records(index=False)
+        super().__init__(f"Income mismatch (PH_SEQ, P_SEQ): {ids.tolist()}")
+
+
 def check_income_conserved(persons, tables):
     """Reconcile individual income and the child SSI pooled for SNAP."""
     p = persons.reset_index(drop=True)
@@ -305,5 +312,4 @@ def check_income_conserved(persons, tables):
     reporters = (child > 0) | (p.SPM_ID.map(totals) == 0)
     bad = bad | (reporters & p.SPM_ID.isin(totals.index[wrong]))
     if bad.any():
-        ids = p.loc[bad, ["PH_SEQ", "P_SEQ"]].head().to_records(index=False)
-        raise ValueError(f"Income mismatch (PH_SEQ, P_SEQ): {ids.tolist()}")
+        raise IncomeMismatch(p.loc[bad, ["PH_SEQ", "P_SEQ"]])
