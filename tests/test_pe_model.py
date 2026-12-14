@@ -2,12 +2,14 @@
 
 from importlib.metadata import distributions
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from povcalc import pe_inputs as pe
+from scripts import build_policyengine_overlays as build
 
 PINS = Path(__file__).parents[1] / "scripts/requirements-policyengine.txt"
 INSTALLED = {f"{d.name}=={d.version}" for d in distributions()}
@@ -17,6 +19,7 @@ if not INSTALLED.issuperset(PINS.read_text().split()):
 from policyengine_us import Microsimulation
 from policyengine_us.data.dataset_schema import USSingleYearDataset
 from policyengine_us.system import system
+from policyengine_us.tools.calculate_chunked import calculate_chunked
 
 STATES = [f for f in range(1, 57) if f not in (3, 7, 14, 43, 52)]
 CA_COUNTIES = (1, 13, 37, 41, 59, 65, 71, 75, 81, 85)
@@ -196,32 +199,8 @@ def model(request):
 
 
 def test_every_input_reaches_the_model(model):
-    for entity, table in model.tables.items():
-        for name, column in table.items():
-            if name.endswith("_id") and not name.startswith("parent_"):
-                continue
-            assert name in system.variables
-            variable = system.variables[name]
-            assert variable.entity.key == entity, name
-            monthly = variable.definition_period == "month"
-            expected = column.to_numpy()
-            if monthly and column.dtype.kind == "f":
-                expected = expected / 12
-            for period in model.months if monthly else [model.year]:
-                actual = model.calculate(name, period)
-                label = f"{name} in {period}"
-                if column.dtype.kind == "f":
-                    np.testing.assert_allclose(
-                        actual, expected, rtol=1e-6, err_msg=label
-                    )
-                elif column.dtype.kind in "biu":
-                    np.testing.assert_array_equal(
-                        actual, expected, err_msg=label
-                    )
-                else:
-                    np.testing.assert_array_equal(
-                        actual.astype(str), expected.astype(str), err_msg=label
-                    )
+    build.validate_names(model.tables, system)
+    assert not build.check_inputs(model.sim, model.tables, model.year)
 
 
 def _assert_zero(amounts):
@@ -355,3 +334,171 @@ def test_removing_rule_breaks_zero_check(omit, name, group):
     assert (amounts > 0).any()
     with pytest.raises(AssertionError):
         _assert_zero(amounts)
+
+
+def _cps(homes, interleave=False):
+    """CPS person and household rows: one household, SPM and tax unit a home."""
+    rows = [
+        dict(
+            PH_SEQ=h,
+            TAX_ID=h,
+            SPM_ID=h,
+            PF_SEQ=1,
+            P_SEQ=i,
+            A_LINENO=i,
+            A_AGE=35,
+            A_SEX=1,
+            FILESTAT=6,
+            SPM_HEAD=int(i == 1),
+            SPM_NUMKIDS=sum("DEP_STAT" in m for m in members),
+            MARSUPWT=100 * h + 50,
+        )
+        | person
+        for h, members in enumerate(homes, 1)
+        for i, person in enumerate(members, 1)
+    ]
+    if interleave:
+        # Interleave the last two tax units so neighbors need not file together.
+        rows[-3], rows[-2] = rows[-2], rows[-3]
+    columns = [*pe.CPS_PERSON_COLUMNS, "FILESTAT", "MARSUPWT"]
+    columns += build.TRANSFER_COLUMNS
+    persons = pd.DataFrame(rows, columns=columns).fillna(0).astype(int)
+    ids = np.arange(1, len(homes) + 1)
+    households = pd.DataFrame(
+        dict(H_SEQ=ids, GESTFIPS=39, GTCO=0, HSUP_WGT=100 * ids + 50)
+    )
+    return persons, households
+
+
+def _assert_net_federal_tax(tax, persons, results):
+    """The overlay's SPM net federal tax is the model's."""
+    net = tax.fedtax_bc - tax.eitc - tax.actc - tax.other_credits
+    spm = results.entities["spm_unit"].set_index("spm_unit_id")
+    np.testing.assert_allclose(
+        net.groupby(persons.SPM_ID).sum().loc[spm.index],
+        spm.spm_unit_federal_tax,
+        rtol=0,
+        atol=0.05,
+    )
+
+
+def test_tax_unit_roles_2021():
+    """CPS decides who files: in 2021 the rebate shows a return the model adds."""
+    year = 2021
+    wages = FILER["WSAL_VAL"]
+    persons, households = _cps(
+        [
+            [dict(A_AGE=18, DEP_STAT=1, WSAL_VAL=wages)],
+            [dict(A_AGE=17, FILESTAT=5, WSAL_VAL=wages)],
+        ]
+    )
+    tables = pe.build_tables(persons, households, pe.read_policy(system, year))
+    variables = build.model_variables(system, year)
+    variables["test"] = ["spm_unit_federal_tax"]
+    results = build.run_year(tables, year, variables, 1)
+    tax, transfer = build.overlay_frames(persons, results, year)
+    assert transfer is None
+    _assert_net_federal_tax(tax, persons, results)
+
+
+@pytest.mark.parametrize("year", [2021, 2025])
+@pytest.mark.parametrize(
+    "wages, spouse_wages",
+    [(95_007, 20_533), (125_481, 124_560), (51_402, 51_402)],
+)
+def test_joint_payroll_tax(year, wages, spouse_wages):
+    couple = [
+        dict(FILESTAT=1, A_SPOUSE=2, WSAL_VAL=wages),
+        dict(FILESTAT=1, A_SPOUSE=1, A_SEX=2, WSAL_VAL=spouse_wages),
+    ]
+    persons, households = _cps([couple])
+    tables = pe.build_tables(persons, households, pe.read_policy(system, year))
+    variables = build.model_variables(system, year)
+    results = build.run_year(tables, year, variables, 1)
+    tax, _ = build.overlay_frames(persons, results, year)
+    q, t = results.entities["person"], results.entities["tax_unit"]
+    assert t.tax_unit_is_joint.item()
+    expected = t.employee_payroll_tax.item() + sum(q.self_employment_tax)
+    assert round(tax.fica.sum(), 2) == round(expected, 2)
+
+
+def test_chunked_overlays():
+    year = 2025
+    policy = pe.read_policy(system, year)
+    irs = system.parameters.get_child("gov.irs")(f"{year}-01-01")
+    deduction = irs.deductions.standard.amount.SINGLE
+    child = dict(A_AGE=9, DEP_STAT=1, PEPAR1=1)
+    earner = child | dict(
+        A_AGE=irs.dependent.ineligible_age.non_student - 1,
+        WSAL_VAL=2 * deduction,
+    )
+    ssi = dict(SSI_VAL=5_000, RESNSSI1=1)
+    homes = [
+        [FILER | dict(FILESTAT=4)],
+        [dict(PAW_VAL=2_000, PAW_TYP=1), child],
+        [ssi],
+        [dict(A_SEX=2, WICYN=1, SPM_WICVAL=400)],
+        [dict(SPM_SCHLUNCH=500), child],
+        [dict(SPM_SNAPSUB=1_000)],
+        [
+            dict(FILESTAT=1, A_SPOUSE=2, WSAL_VAL=50_000),
+            dict(FILESTAT=1, A_SPOUSE=1, A_SEX=2),
+        ],
+        [ssi | dict(A_AGE=policy["aged"] + 5)],
+        [dict(PAW_VAL=400, PAW_TYP=2)],
+        [dict(A_AGE=policy["aged"])],
+        [dict(PEDISPHY=1), child],
+        [{}],
+        # A unit of only dependents files no return of its own, so gets no
+        # EITC, and a filer under 18 heads one.
+        [dict(A_AGE=30, DEP_STAT=1, WSAL_VAL=deduction // 2)],
+        [dict(A_AGE=17, FILESTAT=5, WSAL_VAL=2 * deduction)],
+        [dict(FILESTAT=4, WSAL_VAL=4 * deduction), earner],
+        [FILER | dict(FILESTAT=4), child],
+    ]
+    persons, households = _cps(homes, interleave=True)
+    tables = pe.build_tables(persons, households, policy)
+    variables = build.model_variables(system, year)
+    variables["test"] = ["spm_unit_federal_tax"]
+    earlier = build.model_variables(system, 2021)
+    assert "cdcc" in earlier["credits"]
+    assert "general_assistance" in earlier["income"]
+    assert not {"ssi", "benefits"}.intersection(earlier)
+    weights = households.set_index("H_SEQ").HSUP_WGT / 100
+    people = tables["person"]
+    overlays = []
+    for chunks in (2, 3):
+        with patch(
+            "policyengine_us.tools.calculate_chunked.calculate_chunked",
+            wraps=calculate_chunked,
+        ) as calculate:
+            results = build.run_year(tables, year, variables, chunks)
+        np.testing.assert_array_equal(
+            calculate.call_args.kwargs["household_chunks"],
+            np.arange(len(homes)) % chunks,
+        )
+        for entity, frame in results.entities.items():
+            key = f"{entity}_id"
+            link = key if entity == "person" else f"person_{key}"
+            owner = people.groupby(link).person_household_id.first()
+            expected = frame[key].map(owner).map(weights)
+            np.testing.assert_array_equal(
+                frame.weight, expected, err_msg=entity
+            )
+
+        frames = build.overlay_frames(persons, results, year)
+        overlays.append(frames)
+        problems = build.check_year(
+            persons, tables, results, frames, policy, [], {}
+        )
+        assert not problems
+        tax, transfer = frames
+        for home, name in enumerate(
+            ("tanf", "ssi", "wic", "school_lunch", "snap"), 2
+        ):
+            assert transfer.loc[persons.PH_SEQ == home, name].sum() > 0, name
+        assert tax.fica.max() > 0
+        assert results.entities["person"].dependent_income_tax.max() > 0
+        _assert_net_federal_tax(tax, persons, results)
+    for a, b in zip(*overlays):
+        pd.testing.assert_frame_equal(a, b, check_exact=True)

@@ -1,601 +1,557 @@
-"""Precompute PolicyEngine US tax & transfer overlays on CPS ASEC (2021-2025).
+"""Build and check person-level PolicyEngine US overlays for CPS ASEC."""
 
-Runs in a single process using PolicyEngine US's vectorized ``Microsimulation``
-directly on CPS ASEC microdata (keeping the exact ``TAX_ID`` tax units,
-``SPM_ID`` SPM units, and ``PH_SEQ`` households from CPS ASEC).
-
-Records the policyengine-us build it ran on in
-``povcalc/data/policyengine_us_build.json``.
-
-Outputs per year in ``~/.cache/povcalc/overlays/``:
-- ``policyengine_tax_<year>.csv.gz``: person-level ``(PH_SEQ, P_SEQ)`` with
-  ``fedtax_bc``, ``eitc``, ``actc``, ``other_credits``, ``sttax``, ``fica``
-- ``policyengine_transfer_<year>.csv.gz``: person-level ``(PH_SEQ, P_SEQ)`` with
-  ``ssi``, ``tanf``, ``snap``, ``housing``, ``school_lunch``, ``liheap``,
-  ``wic``, ``broadband`` (keeping reported SS/UI/WC/child support unchanged).
-
-Usage:
-    PYTHONPATH=/Users/maxghenis/PolicyEngine/povcalc \
-        ~/PolicyEngine/policyengine-us/.venv/bin/python -B \
-        scripts/build_policyengine_overlays.py
-"""
-
-from __future__ import annotations
-
-import datetime
-import importlib.metadata
+import argparse
 import json
-import os
+import platform
+import resource
 import subprocess
-import tempfile
+import sys
 import time
-import zipfile
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
+from itertools import chain
+from multiprocessing import get_context
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import NamedTuple
+from zipfile import ZipFile
 
-import h5py
 import numpy as np
 import pandas as pd
-from policyengine_core.data import Dataset
-from policyengine_us import Microsimulation
 
-from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata
-from povcalc.asec import ASEC_RELEASES, ensure_asec_zip, find_zip_member
-from povcalc.engine import PE_TAX_OVERLAY_YEARS, PE_TRANSFER_OVERLAY_YEARS
+from povcalc import asec, engine
+from povcalc import pe_inputs as pe
 
-OVERLAY_CACHE_DIR = Path(
-    os.environ.get(
-        "POVCALC_OVERLAY_CACHE",
-        str(Path.home() / ".cache" / "povcalc" / "overlays"),
-    )
-)
-
-PE_BUILD_OUT = (
-    Path(__file__).resolve().parent.parent
-    / "povcalc"
-    / "data"
-    / "policyengine_us_build.json"
-)
-
-
-def policyengine_us_provenance() -> dict:
-    """Describe the installed policyengine-us build (version, install, commit).
-
-    An editable install reports its checkout's pyproject version string, which
-    does not reflect commits made after that version bump, so record the source
-    checkout's commit as well, abbreviated to 7 characters (longer only if git
-    needs more to stay unique) to match the hand-recorded build file.
-    """
-    dist = importlib.metadata.distribution("policyengine-us")
-    info = {
-        "version": dist.version,
-        "editable": False,
-        "local_checkout": False,
-        "commit": None,
-        "recorded_on": datetime.date.today().isoformat(),
-    }
-    direct_url = dist.read_text("direct_url.json")
-    if direct_url:
-        meta = json.loads(direct_url)
-        info["editable"] = bool(meta.get("dir_info", {}).get("editable"))
-        url = meta.get("url") or ""
-        if url.startswith("file://"):
-            info["local_checkout"] = True
-            src = url[len("file://") :]
-            try:
-                info["commit"] = subprocess.run(
-                    ["git", "-C", src, "rev-parse", "--short=7", "HEAD"],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                ).stdout.strip()
-            except (OSError, subprocess.CalledProcessError):
-                pass
-    return info
+ROOT = Path(__file__).resolve().parents[1]
+KNOWN_LIMITS = [
+    "Without rent data, SNAP's shelter deduction covers at most utilities.",
+    "Without asset data, everyone passes asset tests.",
+    "Only reporters get benefits. The model pays ineligible reporters $0.",
+    "Reporters receive twelve months of benefits.",
+    "School lunch counts the value above the paid rate. Census counts the full reimbursement.",
+    "TANF reported with other assistance counts as TANF.",
+    "Pensions and Roth 401(k) withdrawals count as taxable income.",
+    "Retirement contributions do not reduce taxable income.",
+    "Survivor benefits are untaxed.",
+    "Every year uses the interest and dividend shares from 2020.",
+    "Everyone eligible gets the EITC.",
+    "The model has no variable for dependents' own state income tax.",
+    "Homes without a county code use the state's first county.",
+    "The model excludes Minnesota's SSI supplement.",
+    "Payroll tax includes state contributions, such as California's disability insurance. Census counts federal payroll tax only.",
+]
+KEYS = ["PH_SEQ", "P_SEQ"]
+MEALS = ["free_school_meals", "reduced_price_school_meals"]
+TRANSFER_COLUMNS = "SPM_HEAD SPM_NUMKIDS SPM_ENGVAL SPM_BBSUBVAL".split()
 
 
-def same_commit(a: str | None, b: str | None) -> bool:
-    """Whether two commit ids name the same commit, allowing abbreviations.
-
-    Git abbreviates to different lengths in different repositories, so treat
-    the ids as equal when the longer starts with the shorter and the shorter
-    has at least 7 characters.
-    """
-    if not a or not b:
-        return False
-    short, full = sorted((a.lower(), b.lower()), key=len)
-    return len(short) >= 7 and full.startswith(short)
-
-
-def merge_recorded_build(prov: dict, path: Path = PE_BUILD_OUT) -> dict:
-    """Keep hand-recorded build fields while the run uses the same checkout.
-
-    ``policyengine_us_build.json`` also holds fields this script cannot detect
-    (base release, upstream commits, PyPI publish record and listing check,
-    note). They describe one version and commit, so drop them when either
-    changes. Commits match by abbreviation prefix (``same_commit``).
-    """
-    try:
-        old = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return prov
-    if old.get("version") != prov.get("version") or not same_commit(
-        old.get("commit"), prov.get("commit")
-    ):
-        return prov
-    merged = dict(old)
-    merged.update(prov)
-    return merged
-
-
-PE_PERSON_COLS = (
-    "PH_SEQ",
-    "PF_SEQ",
-    "P_SEQ",
-    "A_LINENO",
-    "A_SPOUSE",
-    "A_AGE",
-    "A_SEX",
-    "TAX_ID",
-    "FILESTAT",
-    "DEP_STAT",
-    "SPM_ID",
-    "SPM_HEAD",
-    "SPM_NUMPER",
-    "SPM_NUMADULTS",
-    "SPM_NUMKIDS",
-    "SPM_TENMORTSTATUS",
-    "SPM_GEOADJ",
-    "SPM_CAPHOUSESUB",
-    "SPM_SCHLUNCH",
-    "SPM_ENGVAL",
-    "SPM_WICVAL",
-    "SPM_BBSUBVAL",
-    "SPM_CHILDCAREXPNS",
-    "SPM_CAPWKCCXPNS",
-    "SPM_MEDXPNS",
-    "SPM_CHILDSUPPD",
-    "MARSUPWT",
-    "WSAL_VAL",
-    "SEMP_VAL",
-    "FRSE_VAL",
-    "INT_VAL",
-    "DIV_VAL",
-    "RNT_VAL",
-    "PNSN_VAL",
-    "ANN_VAL",
-    "DBTN_VAL",
-    "SS_VAL",
-    "SSI_VAL",
-    "PAW_VAL",
-    "UC_VAL",
-    "WC_VAL",
-    "VET_VAL",
-    "SRVS_VAL",
-    "DSAB_VAL",
-    "CSP_VAL",
-    "FIN_VAL",
-    "ED_VAL",
-    "OI_VAL",
-    "PHIP_VAL",
-    "PMED_VAL",
-    "POTC_VAL",
-    "PEDISDRS",
-    "PEDISEAR",
-    "PEDISEYE",
-    "PEDISOUT",
-    "PEDISPHY",
-    "PEDISREM",
-    "CAP_VAL",
-)
-
-
-class _TempH5Dataset(Dataset):
-    data_format = Dataset.TIME_PERIOD_ARRAYS
-
-    def __init__(self, file_path: Path, year: int) -> None:
-        self.file_path = file_path
-        self.time_period = year
-        self.name = f"povcalc_cps_{year}"
-        self.label = f"CPS ASEC {year}"
-
-    def generate(self) -> None:
-        pass
-
-
-def _load_asec_tables(
-    reference_year: int,
-) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    path = ensure_asec_zip(reference_year)
-    sy = int(ASEC_RELEASES[reference_year]["survey_year"])
-    yy = f"{sy % 100:02d}"
-    want_p = set(PE_PERSON_COLS)
-    with zipfile.ZipFile(path) as archive:
-        with archive.open(
-            find_zip_member(archive, f"pppub{yy}.csv")
-        ) as handle:
-            pp = pd.read_csv(handle, usecols=lambda c: c in want_p)
-        with archive.open(
-            find_zip_member(archive, f"ffpub{yy}.csv")
-        ) as handle:
-            ff = pd.read_csv(handle, usecols=["FH_SEQ", "FFPOS"])
-        with archive.open(
-            find_zip_member(archive, f"hhpub{yy}.csv")
-        ) as handle:
-            hh = pd.read_csv(
-                handle,
-                usecols=lambda c: (
-                    c in {"H_SEQ", "GESTFIPS", "HSUP_WGT", "GTCO"}
-                ),
-            )
-    for opt in ("SPM_BBSUBVAL", "CAP_VAL"):
-        if opt not in pp.columns:
-            pp[opt] = 0
-    if "GTCO" not in hh.columns:
-        hh["GTCO"] = 0
-    return pp, ff, hh
-
-
-def _write_pe_h5(
-    pp: pd.DataFrame,
-    ff: pd.DataFrame,
-    hh: pd.DataFrame,
-    reference_year: int,
-    h5_path: Path,
-) -> Dict[str, np.ndarray]:
-    """Write a minimal PolicyEngine US HDF5 dataset from CPS ASEC tables."""
-    yr = str(reference_year)
-    # Keep only households & families referenced by persons
-    hh_used = hh[hh["H_SEQ"].isin(pp["PH_SEQ"].unique())].drop_duplicates(
-        "H_SEQ"
-    )
-    fam_keys = pp["PH_SEQ"].to_numpy(dtype=np.int64) * 100 + pp[
-        "PF_SEQ"
-    ].to_numpy(dtype=np.int64)
-    ff_ids = ff["FH_SEQ"].to_numpy(dtype=np.int64) * 100 + ff[
-        "FFPOS"
-    ].to_numpy(dtype=np.int64)
-    ff_used_ids = np.unique(fam_keys)
-    _ = ff_ids  # keep unique referenced families
-
-    tax_ids = pp["TAX_ID"].drop_duplicates().to_numpy(dtype=np.int64)
-    spm_u = pp.drop_duplicates("SPM_ID")
-    spm_ids = spm_u["SPM_ID"].to_numpy(dtype=np.int64)
-
-    # Marital unit IDs (same convention as policyengine-us-data)
-    raw_mu = pp["PH_SEQ"].to_numpy(dtype=np.int64) * 1_000_000 + np.maximum(
-        pp["A_LINENO"].to_numpy(dtype=np.int64),
-        pp["A_SPOUSE"].to_numpy(dtype=np.int64),
-    )
-    mu_codes = pd.Series(raw_mu).rank(method="dense").to_numpy(dtype=np.int64)
-    mu_unique = np.unique(mu_codes)
-
-    dis_cols = [
-        "PEDISDRS",
-        "PEDISEAR",
-        "PEDISEYE",
-        "PEDISOUT",
-        "PEDISPHY",
-        "PEDISREM",
+def model_variables(system, year):
+    """Group the requested outputs by the sums we need to reconcile."""
+    date = f"{year}-01-01"
+    parameter = system.parameters.get_child
+    sources = parameter("gov.household.census_money_income_sources")
+    ssi = "supplemental_security_income"
+    income = [
+        name
+        for key, group in sources.children.items()
+        if key not in (ssi, "public_assistance")
+        for name in group(date)
     ]
-    is_disabled = (pp[dis_cols] == 1).any(axis=1).to_numpy(dtype=bool)
-
-    tenure_map = {
-        1: "OWNER_WITH_MORTGAGE",
-        2: "OWNER_WITHOUT_MORTGAGE",
-        3: "RENTER",
-    }
-    tenure_str = (
-        spm_u["SPM_TENMORTSTATUS"]
-        .map(tenure_map)
-        .fillna("RENTER")
-        .to_numpy(dtype="S24")
+    variables = dict(
+        income=[*income, "miscellaneous_income", "general_assistance"],
+        credits=list(parameter("gov.irs.credits.refundable")(date)),
+        tax="""income_tax_before_refundable_credits income_tax state_income_tax
+        employee_payroll_tax employee_social_security_tax employee_medicare_tax
+        additional_medicare_tax employee_state_payroll_tax self_employment_tax
+        dependent_income_tax tax_unit_is_joint""".split(),
     )
+    if year in engine.PE_TRANSFER_OVERLAY_YEARS:
+        variables["benefits"] = ["snap", "tanf", "wic", *MEALS]
+        variables["ssi"] = []
+        for name in sources.children[ssi](date):
+            var = system.variables[name]
+            if var.entity.key == "spm_unit" and len(var.adds or []) == 1:
+                name = var.adds[0]
+            if system.variables[name].entity.key != "person":
+                raise ValueError(f"No person amount for SSI source {name}")
+            variables["ssi"].append(name)
+    return variables
 
-    arrays: Dict[str, np.ndarray] = {
-        "person_id": pp["PH_SEQ"].to_numpy(dtype=np.int64) * 100
-        + pp["P_SEQ"].to_numpy(dtype=np.int64),
-        "person_household_id": pp["PH_SEQ"].to_numpy(dtype=np.int64),
-        "person_family_id": fam_keys,
-        "person_tax_unit_id": pp["TAX_ID"].to_numpy(dtype=np.int64),
-        "person_spm_unit_id": pp["SPM_ID"].to_numpy(dtype=np.int64),
-        "person_marital_unit_id": mu_codes,
-        "household_id": hh_used["H_SEQ"].to_numpy(dtype=np.int64),
-        "family_id": ff_used_ids,
-        "tax_unit_id": tax_ids,
-        "spm_unit_id": spm_ids,
-        "marital_unit_id": mu_unique,
-        "household_weight": hh_used["HSUP_WGT"].to_numpy(dtype=np.float32)
-        / 100.0,
-        "state_fips": hh_used["GESTFIPS"].to_numpy(dtype=np.int32),
-        "county_fips": hh_used["GTCO"].to_numpy(dtype=np.int32),
-        "is_household_head": (pp["P_SEQ"].to_numpy() == 1),
-        "age": pp["A_AGE"].to_numpy(dtype=np.float32),
-        "is_female": (pp["A_SEX"].to_numpy() == 2),
-        "is_blind": (pp["PEDISEYE"].to_numpy() == 1),
-        "is_disabled": is_disabled,
-        "is_tax_unit_dependent": (pp["DEP_STAT"].to_numpy() > 0),
-        "employment_income": pp["WSAL_VAL"].to_numpy(dtype=np.float32),
-        "self_employment_income": pp["SEMP_VAL"].to_numpy(dtype=np.float32),
-        "farm_income": pp["FRSE_VAL"].to_numpy(dtype=np.float32),
-        "taxable_interest_income": (
-            pp["INT_VAL"].to_numpy(dtype=np.float32) * 0.9
-        ),
-        "tax_exempt_interest_income": (
-            pp["INT_VAL"].to_numpy(dtype=np.float32) * 0.1
-        ),
-        "qualified_dividend_income": (
-            pp["DIV_VAL"].to_numpy(dtype=np.float32) * 0.75
-        ),
-        "non_qualified_dividend_income": (
-            pp["DIV_VAL"].to_numpy(dtype=np.float32) * 0.25
-        ),
-        "rental_income": pp["RNT_VAL"].to_numpy(dtype=np.float32),
-        "long_term_capital_gains": pp["CAP_VAL"].to_numpy(dtype=np.float32),
-        "taxable_private_pension_income": (
-            (pp["PNSN_VAL"] + pp["ANN_VAL"] + pp["DBTN_VAL"]).to_numpy(
-                dtype=np.float32
+
+def validate_names(tables, system):
+    invalid = [
+        f"{entity}.{name}"
+        for entity, table in tables.items()
+        for name in table
+        if name not in system.variables
+        or system.variables[name].entity.key != entity
+    ]
+    if invalid:
+        raise ValueError(f"Invalid model inputs ({len(invalid)}): {invalid}")
+
+
+def check_inputs(sim, tables, year):
+    """Compare the inputs with what the simulation actually read."""
+    problems = []
+    months = [f"{year}-{m:02d}" for m in range(1, 13)]
+    for table in tables.values():
+        for name, column in table.items():
+            if name.endswith("_id") and not name.startswith("parent_"):
+                continue
+            var = sim.tax_benefit_system.variables[name]
+            monthly = var.definition_period == "month"
+            expected = column.to_numpy()
+            numeric = column.dtype.kind == "f"
+            if numeric and monthly:
+                expected = expected / 12
+            for period in months if monthly else [year]:
+                actual = np.asarray(
+                    sim.calculate(name, period, use_weights=False)
+                )
+                if numeric:
+                    same = np.isclose(actual, expected, rtol=1e-6, atol=0)
+                elif column.dtype.kind in "biu":
+                    same = actual == expected
+                else:
+                    same = actual.astype(str) == expected.astype(str)
+                n = np.count_nonzero(~same)
+                if n:
+                    problems.append(f"Input changed {name} in {period}: {n}")
+    return problems
+
+
+class Results(NamedTuple):
+    entities: dict
+    variables: dict
+    input_problems: list
+
+
+def run_year(tables, year, variables, chunks):
+    sys.setrecursionlimit(max(3000, sys.getrecursionlimit()))
+    from policyengine_us import Microsimulation
+    from policyengine_us.data.dataset_schema import USSingleYearDataset
+    from policyengine_us.system import system
+    from policyengine_us.tools.calculate_chunked import calculate_chunked
+
+    validate_names(tables, system)
+    dataset = USSingleYearDataset(**tables, time_period=year)
+    assert int(dataset.time_period) == year
+    problems = None
+
+    def factory(chunk):
+        nonlocal problems
+        sim = Microsimulation(dataset=chunk, dataset_end_year=year)
+        if problems is None:
+            problems = check_inputs(
+                sim, dict(zip(chunk.table_names, chunk.tables)), year
             )
-            * 0.85
-        ),
-        "tax_exempt_private_pension_income": (
-            (pp["PNSN_VAL"] + pp["ANN_VAL"] + pp["DBTN_VAL"]).to_numpy(
-                dtype=np.float32
-            )
-            * 0.15
-        ),
-        "social_security_retirement": np.where(
-            pp["A_AGE"].to_numpy() >= 62,
-            pp["SS_VAL"].to_numpy(dtype=np.float32),
-            0.0,
-        ),
-        "social_security_disability": np.where(
-            pp["A_AGE"].to_numpy() < 62,
-            pp["SS_VAL"].to_numpy(dtype=np.float32),
-            0.0,
-        ),
-        "unemployment_compensation": pp["UC_VAL"].to_numpy(dtype=np.float32),
-        "workers_compensation": pp["WC_VAL"].to_numpy(dtype=np.float32),
-        "child_support_received": pp["CSP_VAL"].to_numpy(dtype=np.float32),
-        "disability_benefits": pp["DSAB_VAL"].to_numpy(dtype=np.float32),
-        "health_insurance_premiums_without_medicare_part_b": pp[
-            "PHIP_VAL"
-        ].to_numpy(dtype=np.float32),
-        "over_the_counter_health_expenses": pp["POTC_VAL"].to_numpy(
-            dtype=np.float32
-        ),
-        "other_medical_expenses": pp["PMED_VAL"].to_numpy(dtype=np.float32),
-        "spm_unit_pre_subsidy_childcare_expenses": spm_u[
-            "SPM_CHILDCAREXPNS"
-        ].to_numpy(dtype=np.float32),
-        "spm_unit_capped_housing_subsidy_reported": spm_u[
-            "SPM_CAPHOUSESUB"
-        ].to_numpy(dtype=np.float32),
-        "free_school_meals_reported": spm_u["SPM_SCHLUNCH"].to_numpy(
-            dtype=np.float32
-        ),
-        "spm_unit_energy_subsidy_reported": spm_u["SPM_ENGVAL"].to_numpy(
-            dtype=np.float32
-        ),
-        "spm_unit_wic_reported": spm_u["SPM_WICVAL"].to_numpy(
-            dtype=np.float32
-        ),
-        "spm_unit_broadband_subsidy_reported": spm_u["SPM_BBSUBVAL"].to_numpy(
-            dtype=np.float32
-        ),
-        "spm_unit_tenure_type": tenure_str,
-    }
+        return sim
 
-    with h5py.File(h5_path, "w") as f:
-        for var_name, arr in arrays.items():
-            grp = f.create_group(var_name)
-            grp.create_dataset(yr, data=arr)
-    return {"tax_ids": tax_ids, "spm_ids": spm_ids}
-
-
-def build_policyengine_year(
-    reference_year: int,
-) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Run PolicyEngine US taxes and transfers on CPS ASEC ``reference_year``."""
-    t0 = time.time()
-    pp, ff, hh = _load_asec_tables(reference_year)
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        h5_path = Path(tmpdir) / f"cps_{reference_year}.h5"
-        ids = _write_pe_h5(pp, ff, hh, reference_year, h5_path)
-        ds = _TempH5Dataset(h5_path, reference_year)
-        sim = Microsimulation(dataset=ds)
-
-        # --- Tax unit outputs ---
-        fed_net = np.asarray(
-            sim.calculate("income_tax", reference_year), dtype=np.float64
-        )
-        fed_bc = np.asarray(
-            sim.calculate(
-                "income_tax_before_refundable_credits", reference_year
-            ),
-            dtype=np.float64,
-        )
-        eitc_tu = np.asarray(
-            sim.calculate("eitc", reference_year), dtype=np.float64
-        )
-        actc_tu = np.asarray(
-            sim.calculate("refundable_ctc", reference_year), dtype=np.float64
-        )
-        st_tu = np.asarray(
-            sim.calculate("state_income_tax", reference_year), dtype=np.float64
-        )
-        emp_fica_tu = np.asarray(
-            sim.calculate("employee_payroll_tax", reference_year),
-            dtype=np.float64,
-        )
-        se_fica_p = np.asarray(
-            sim.calculate("self_employment_tax", reference_year),
-            dtype=np.float64,
-        )
-
-        # Ensure exact identity: fedtax_bc - eitc - actc - other_credits == fed_net
-        other_cred_tu = (fed_bc - fed_net) - eitc_tu - actc_tu
-        # Guard negative other_credits if any rounding/nonrefundable interaction occurs
-        neg_mask = other_cred_tu < 0
-        if neg_mask.any():
-            fed_bc = np.where(neg_mask, fed_net + eitc_tu + actc_tu, fed_bc)
-            other_cred_tu = np.where(neg_mask, 0.0, other_cred_tu)
-
-        # --- Transfer outputs ---
-        snap_spm = np.asarray(
-            sim.calculate("snap", reference_year), dtype=np.float64
-        )
-        tanf_spm = np.asarray(
-            sim.calculate("tanf", reference_year), dtype=np.float64
-        )
-        fsm_spm = np.asarray(
-            sim.calculate("free_school_meals", reference_year),
-            dtype=np.float64,
-        )
-        rpsm_spm = np.asarray(
-            sim.calculate("reduced_price_school_meals", reference_year),
-            dtype=np.float64,
-        )
-        lunch_spm = fsm_spm + rpsm_spm
-        ssi_p = np.asarray(
-            sim.calculate("ssi", reference_year), dtype=np.float64
-        )
-        wic_p = np.asarray(
-            sim.calculate("wic", reference_year), dtype=np.float64
-        )
-
-    n_persons = len(pp)
-    # Assign tax_unit values to the first person of each TAX_ID (0 on other members)
-    tax_first_pos = (
-        pd.Series(np.arange(n_persons, dtype=np.int64))
-        .groupby(pp["TAX_ID"].to_numpy(), sort=False)
-        .first()
-        .reindex(ids["tax_ids"])
-        .to_numpy(dtype=np.int64)
+    names = list(dict.fromkeys(chain.from_iterable(variables.values())))
+    result = calculate_chunked(
+        factory,
+        names,
+        year,
+        chunks,
+        dataset=dataset,
+        household_chunks=np.arange(len(dataset.household)) % chunks,
     )
-    tax_df = pd.DataFrame(
-        {
-            "PH_SEQ": pp["PH_SEQ"].to_numpy(dtype=np.int64),
-            "P_SEQ": pp["P_SEQ"].to_numpy(dtype=np.int64),
-            "fedtax_bc": np.zeros(n_persons, dtype=np.float64),
-            "eitc": np.zeros(n_persons, dtype=np.float64),
-            "actc": np.zeros(n_persons, dtype=np.float64),
-            "other_credits": np.zeros(n_persons, dtype=np.float64),
-            "sttax": np.zeros(n_persons, dtype=np.float64),
-            "fica": np.round(se_fica_p, 2),
-        }
-    )
-    tax_df.loc[tax_first_pos, "fedtax_bc"] = np.round(fed_bc, 2)
-    tax_df.loc[tax_first_pos, "eitc"] = np.round(eitc_tu, 2)
-    tax_df.loc[tax_first_pos, "actc"] = np.round(actc_tu, 2)
-    tax_df.loc[tax_first_pos, "other_credits"] = np.round(other_cred_tu, 2)
-    tax_df.loc[tax_first_pos, "sttax"] = np.round(st_tu, 2)
-    tax_df.loc[tax_first_pos, "fica"] += np.round(emp_fica_tu, 2)
-
-    # Assign spm_unit transfer values to the first person of each SPM_ID (0 on others)
-    spm_first_pos = (
-        pd.Series(np.arange(n_persons, dtype=np.int64))
-        .groupby(pp["SPM_ID"].to_numpy(), sort=False)
-        .first()
-        .reindex(ids["spm_ids"])
-        .to_numpy(dtype=np.int64)
-    )
-    spm_u = pp.iloc[spm_first_pos]
-    tr_df = pd.DataFrame(
-        {
-            "PH_SEQ": pp["PH_SEQ"].to_numpy(dtype=np.int64),
-            "P_SEQ": pp["P_SEQ"].to_numpy(dtype=np.int64),
-            "ssi": np.round(ssi_p, 2),
-            "tanf": np.zeros(n_persons, dtype=np.float64),
-            "snap": np.zeros(n_persons, dtype=np.float64),
-            "housing": np.zeros(n_persons, dtype=np.float64),
-            "school_lunch": np.zeros(n_persons, dtype=np.float64),
-            "liheap": np.zeros(n_persons, dtype=np.float64),
-            "wic": np.round(wic_p, 2),
-            "broadband": np.zeros(n_persons, dtype=np.float64),
-        }
-    )
-    tr_df.loc[spm_first_pos, "tanf"] = np.round(tanf_spm, 2)
-    tr_df.loc[spm_first_pos, "snap"] = np.round(snap_spm, 2)
-    tr_df.loc[spm_first_pos, "school_lunch"] = np.round(lunch_spm, 2)
-    # Keep CPS ASEC values for housing subsidy, LIHEAP, and ACP broadband
-    tr_df.loc[spm_first_pos, "housing"] = spm_u["SPM_CAPHOUSESUB"].to_numpy(
-        dtype=np.float64
-    )
-    tr_df.loc[spm_first_pos, "liheap"] = spm_u["SPM_ENGVAL"].to_numpy(
-        dtype=np.float64
-    )
-    tr_df.loc[spm_first_pos, "broadband"] = spm_u["SPM_BBSUBVAL"].to_numpy(
-        dtype=np.float64
-    )
-
-    elapsed = time.time() - t0
-    print(
-        f"PolicyEngine US RY{reference_year}: {n_persons:,} persons in {elapsed:.1f}s"
-    )
-    return tax_df, tr_df
+    for entity, frame in result.entities.items():
+        key = f"{entity}_id"
+        assert np.array_equal(frame[key], tables[entity][key]), key
+    return Results(result.entities, variables, problems)
 
 
-def main() -> None:
-    import sys
+def _first(ids, amounts):
+    """Place unit amounts in order of first appearance in CPS."""
+    values = pd.Series(0.0, index=ids.index)
+    values.loc[~ids.duplicated()] = amounts.to_numpy(float)
+    return values
 
-    OVERLAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    PE_BUILD_OUT.write_text(
-        json.dumps(
-            merge_recorded_build(policyengine_us_provenance()), indent=1
+
+def _has_filer(p):
+    return (p.DEP_STAT == 0).groupby(p.TAX_ID, sort=False).any().to_numpy()
+
+
+def _filers(dep_stat):
+    return int((dep_stat == 0).sum())
+
+
+def _on_filer(p, amounts):
+    """Place tax-unit amounts on the unit's first nondependent, who files.
+
+    A unit of only dependents uses its first member. A unit can span SPM
+    units, so the filer's row decides whose resources the amounts change.
+    """
+    filer = p.DEP_STAT == 0
+    candidate = filer | ~p.TAX_ID.map(filer.groupby(p.TAX_ID).any())
+    first = candidate & ~p.TAX_ID.where(candidate).duplicated()
+    units = pd.Series(np.asarray(amounts, float), index=p.TAX_ID.unique())
+    return p.TAX_ID.map(units).where(first, 0.0)
+
+
+def _round_tax(p, tax, fica):
+    """Put each tax unit's rounding difference on its filer's row."""
+    amounts = tax.drop(columns=KEYS)
+    totals = amounts.groupby(p.TAX_ID, sort=False).sum()
+    # The model's single-precision components can sum to a different cent
+    # than its payroll total.
+    totals["fica"] = fica
+    rows = amounts.round(2)
+    residual = totals.round(2) - rows.groupby(p.TAX_ID, sort=False).sum()
+    for name in amounts:
+        tax[name] = (rows[name] + _on_filer(p, residual[name])).round(2)
+
+
+def overlay_frames(persons, results, year):
+    p = persons.reset_index(drop=True)
+    q, t = results.entities["person"], results.entities["tax_unit"]
+    before = t.income_tax_before_refundable_credits.astype(float)
+    other = before - t.income_tax - t.eitc - t.refundable_ctc
+    has_filer = _has_filer(p)
+
+    def on_return(amount):
+        return _on_filer(p, amount.where(has_filer, 0))
+
+    # Each person's own Social Security and Medicare tax stay on their row;
+    # the rest of the unit's payroll tax goes with its return.
+    social_security = q.employee_social_security_tax.to_numpy(float)
+    own = social_security + q.employee_medicare_tax.to_numpy(float)
+    additional = t.additional_medicare_tax.to_numpy(float)
+    rest = additional + t.employee_state_payroll_tax.to_numpy(float)
+    self_employment = q.self_employment_tax.astype(float)
+    fica = self_employment.groupby(p.TAX_ID, sort=False).sum()
+    fica += t.employee_payroll_tax.to_numpy(float)
+
+    tax = p[KEYS].assign(
+        fedtax_bc=on_return(before) + q.dependent_income_tax,
+        eitc=on_return(t.eitc),
+        actc=on_return(t.refundable_ctc),
+        other_credits=on_return(other),
+        sttax=on_return(t.state_income_tax),
+        fica=own + _on_filer(p, rest) + self_employment,
+    )
+    _round_tax(p, tax, fica)
+    if year not in engine.PE_TRANSFER_OVERLAY_YEARS:
+        return tax, None
+
+    s = results.entities["spm_unit"]
+    first = ~p.SPM_ID.duplicated()
+    ssi = q[results.variables["ssi"]].astype(float).sum(axis=1, skipna=False)
+    meals = s[MEALS].astype(float).sum(axis=1, skipna=False)
+    transfer = p[KEYS].assign(
+        ssi=ssi.where(p.SSI_VAL > 0, 0).mask(pe._child_ssi(p), p.SSI_VAL),
+        tanf=_first(p.SPM_ID, s.tanf) + q.general_assistance,
+        snap=_first(p.SPM_ID, s.snap),
+        housing=p.SPM_CAPHOUSESUB.where(first, 0),
+        school_lunch=_first(p.SPM_ID, meals),
+        liheap=p.SPM_ENGVAL.where(first, 0),
+        wic=q.wic.astype(float),
+        broadband=np.where(first, p.get("SPM_BBSUBVAL", 0), 0),
+    )
+    return tax, transfer.round(2)
+
+
+def _check_programs(p, results, policy, checks, report):
+    q, s = results.entities["person"], results.entities["spm_unit"]
+    units = p.groupby("SPM_ID", sort=False)
+    weight = p.MARSUPWT / 100
+    heads = weight.where(p.SPM_HEAD == 1).groupby(p.SPM_ID, sort=False).first()
+    unit_weight = heads.fillna(units.MARSUPWT.first() / 100).to_numpy()
+    kids = units.SPM_NUMKIDS.first().to_numpy() > 0
+    young = p.A_AGE < policy["wic_child_age"]
+    own = (p.SSI_VAL > 0) & ~pe._child_ssi(p)
+    wic = (p.WICYN == 1) | (young & (units.SPM_WICVAL.transform("max") > 0))
+    cash = p.PAW_VAL.where(p.PAW_TYP.isin([1, 3]), 0)
+    programs = checks["programs"] = {}
+
+    def billions(amount, weights):
+        total = float(np.dot(amount, weights)) / 1e9
+        return total if np.isfinite(total) else None
+
+    def program(name, raw, cps, reporters, **groups):
+        for column in raw:
+            report(f"Unreported {column}", ~reporters & (raw[column] != 0))
+        amount = raw.sum(axis=1, skipna=False)
+        paid = amount > 0
+        shares = {}
+        for label, group in groups.items():
+            selected = reporters & group
+            n, k = int(selected.sum()), int((selected & paid).sum())
+            share = k / n if n else None
+            shares[label] = dict(reporters=n, paid=k, share=share)
+            # A student can be too old for the model's school meals.
+            if name == "school_lunch" and label == "without_children":
+                continue
+            if n >= 30 and not k:
+                report(f"No payments {name} {label}", selected)
+        # CPS reports WIC dollars by SPM unit. The model pays each person.
+        cps_weight = weight if name == "ssi" else unit_weight
+        model_weight = weight if name in ("ssi", "wic") else unit_weight
+        programs[name] = dict(
+            reporting_units=int(reporters.sum()),
+            paid_units=int(paid.sum()),
+            cps_billions=billions(cps, cps_weight),
+            model_billions=billions(amount, model_weight),
+            groups=shares,
         )
-        + "\n",
-        encoding="utf-8",
-    )
-    years = (
-        [int(a) for a in sys.argv[1:]]
-        if len(sys.argv) > 1
-        else list(PE_TAX_OVERLAY_YEARS)
-    )
-    for ry in years:
-        tax_ov, tr_ov = build_policyengine_year(ry)
-        if ry in PE_TAX_OVERLAY_YEARS:
-            tax_ov.to_csv(
-                OVERLAY_CACHE_DIR / f"policyengine_tax_{ry}.csv.gz",
-                index=False,
-                compression="gzip",
-            )
-        if ry in PE_TRANSFER_OVERLAY_YEARS:
-            tr_ov.to_csv(
-                OVERLAY_CACHE_DIR / f"policyengine_transfer_{ry}.csv.gz",
-                index=False,
-                compression="gzip",
-            )
+        return paid
 
-        # Audit against Census on same ASEC year
-        df = load_asec_microdata(ry)
-        r_cen = evaluate_measure(df, PovertyMeasure.from_preset("spm"))
-        r_pe_tax = evaluate_measure(
-            df,
-            PovertyMeasure.from_preset("spm", tax_model="policyengine"),
-            overlays={"tax": tax_ov},
-        )
-        r_pe_tr = evaluate_measure(
-            df,
-            PovertyMeasure.from_preset("spm", transfer_source="policyengine"),
-            overlays={"transfer": tr_ov},
-        )
-        r_pe_both = evaluate_measure(
-            df,
-            PovertyMeasure.from_preset(
-                "spm", tax_model="policyengine", transfer_source="policyengine"
-            ),
-            overlays={"tax": tax_ov, "transfer": tr_ov},
-        )
-        print(
-            f"  Audit RY{ry}: Census={r_cen['all_pct']:.2f}% | "
-            f"PE Tax={r_pe_tax['all_pct']:.2f}% | "
-            f"PE Transfers={r_pe_tr['all_pct']:.2f}% | "
-            f"PE Both={r_pe_both['all_pct']:.2f}% "
-            f"(child: Census {r_cen['child_pct']:.2f}%, PE Tax {r_pe_tax['child_pct']:.2f}%, PE Both {r_pe_both['child_pct']:.2f}%)"
-        )
+    groups = dict(with_children=kids, without_children=~kids)
+    for name, columns, cps in (
+        ("snap", ["snap"], units.SPM_SNAPSUB.max()),
+        ("tanf", ["tanf"], cash.groupby(p.SPM_ID, sort=False).sum()),
+        ("school_lunch", MEALS, units.SPM_SCHLUNCH.max()),
+    ):
+        program(name, s[columns], cps, cps.to_numpy() > 0, **groups)
+    wic_cps = units.SPM_WICVAL.max()
+    program("wic", q[["wic"]], wic_cps, wic, child=young, older=~young)
+    aged = p.A_AGE >= policy["aged"]
+    raw = q[results.variables["ssi"]]
+    cps = p.SSI_VAL.where(own, 0)
+    paid = program("ssi", raw, cps, own, below_aged=~aged, aged=aged)
+    # SSI counts some of a spouse's or parent's income, so look at the unit's.
+    other = p[list(asec.PERSON_INCOME_COLUMNS)].drop(columns="SSI_VAL")
+    none = other.eq(0).all(axis=1).groupby(p.SPM_ID).transform("all")
+    report("Unpaid SSI without other income", own & ~paid & none)
+
+
+def check_year(persons, tables, results, frames, policy, counties, checks):
+    """Record aggregate diagnostics and return all failures without person data."""
+    p = persons.reset_index(drop=True)
+    problems = list(results.input_problems)
+
+    def report(label, bad, allowance=0):
+        count = int(np.count_nonzero(bad))
+        if count > allowance:
+            problems.append(f"{label}: {count}")
+
+    county = tables["household"].county_fips
+    coded = county[county != ""]
+    missing = ~coded.isin(counties)
+    checks["county_fips"] = dict(
+        coded=len(coded),
+        missing=int(missing.sum()),
+        codes=sorted(coded[missing].unique()),
+    )
+    report("Unknown county_fips", missing, len(coded) * 0.05)
+    try:
+        pe.check_income_conserved(p, tables)
+    except pe.IncomeMismatch as error:
+        problems.append(f"Input income mismatch: {error.count}")
+
+    cps = p[list(asec.PERSON_INCOME_COLUMNS)].sum(axis=1)
+    cps -= p.SSI_VAL + p.PAW_VAL.where(p.PAW_TYP != 2, 0)
+    cps -= p.INT_VAL - p.TRDINT_VAL
+    actual = pd.Series(0.0, index=p.index)
+    ids = dict(tax_unit=p.TAX_ID, household=p.PH_SEQ, spm_unit=p.SPM_ID)
+    for entity, table in results.entities.items():
+        names = table.columns.intersection(results.variables["income"])
+        if len(names):
+            amounts = table[names].sum(axis=1, skipna=False)
+            if entity != "person":
+                amounts = _first(ids[entity], amounts)
+            actual += amounts
+    report("Model money income", ~np.isclose(actual, cps, atol=1, rtol=0))
+
+    if "ssi" in results.variables:
+        _check_programs(p, results, policy, checks, report)
+    for kind, frame in zip(("tax", "transfer"), frames):
+        if frame is None:
+            continue
+        keys = frame[KEYS].reset_index(drop=True)
+        if len(keys) != len(p):
+            problems.append(f"{kind} CPS keys: {abs(len(keys) - len(p))}")
+        else:
+            report(f"{kind} CPS keys", (keys != p[KEYS]).any(axis=1))
+        for name, amount in frame.drop(columns=KEYS).items():
+            report(f"Nonfinite {name}", ~np.isfinite(amount))
+            if kind == "transfer" or name in ("eitc", "actc", "other_credits"):
+                report(f"Negative {name}", amount < 0)
+
+    t = results.entities["tax_unit"]
+    tax = frames[0].reindex(p.index)
+    rest = set(results.variables["credits"]) - {"eitc", "refundable_ctc"}
+    total = t[sorted(rest)].sum(axis=1, skipna=False)
+    delta = tax.other_credits - _on_filer(p, total.where(_has_filer(p), 0))
+    # The model's amounts are single precision: 3 cents apart at $500,000.
+    matches = delta.abs() <= 0.05
+    report("Refundable other_credits", ~matches & tax.other_credits.notna())
+    earned = p[list(asec.EARNINGS_COLUMNS)].ne(0).any(axis=1)
+    units = p.groupby("TAX_ID", sort=False)
+    # pe_inputs makes the first two filers head and spouse.
+    report("Tax units with three filers", units.DEP_STAT.agg(_filers) > 2)
+    checks["tax_units_across_spm_units"] = int(
+        (units.SPM_ID.nunique() > 1).sum()
+    )
+    totals = tax.fica.groupby(p.TAX_ID, sort=False).sum().to_numpy()
+    wages = units.WSAL_VAL.max().to_numpy() > 0
+    earned = earned.groupby(p.TAX_ID, sort=False).any().to_numpy()
+    report("Wrong fica", (~earned & (totals != 0)) | (wages & (totals <= 0)))
+    # A dependent coded as a nonfiler can precede the filer.
+    status = units.FILESTAT.min().reset_index(drop=True)
+    filing = status != 6
+    wrong = filing & (status.isin([1, 2, 3]) != t.tax_unit_is_joint)
+    filers = int(filing.sum())
+    checks["joint"] = dict(filing=filers, mismatches=int(wrong.sum()))
+    report("Wrong tax_unit_is_joint", wrong, filers * 0.01)
+    state = _on_filer(p, t.employee_state_payroll_tax)
+    checks["state_payroll_tax_billions"] = (
+        float(np.dot(state, p.MARSUPWT)) / 1e11
+    )
+    return problems
+
+
+def build_year(year, out, chunks):
+    start = time.monotonic()
+    part = dict(checks={}, environment=_environment())
+    from policyengine_us.system import system
+    from policyengine_us.tools.geography import county_helpers
+
+    source = asec.ensure_asec_zip(year)
+    columns = {*pe.CPS_PERSON_COLUMNS, "FILESTAT", "MARSUPWT"}
+    if year in engine.PE_TRANSFER_OVERLAY_YEARS:
+        columns.update(TRANSFER_COLUMNS)
+    with ZipFile(source) as archive:
+
+        def read(prefix, wanted):
+            survey = asec.ASEC_RELEASES[year]["survey_year"]
+            name = f"{prefix}pub{survey % 100:02d}.csv"
+            with archive.open(asec.find_zip_member(archive, name)) as f:
+                return pd.read_csv(f, usecols=lambda c: c in wanted)
+
+        persons = read("pp", columns)
+        households = read("hh", pe.CPS_HOUSEHOLD_COLUMNS)
+
+    policy = pe.read_policy(system, year)
+    tables = pe.build_tables(persons, households, policy)
+    results = run_year(tables, year, model_variables(system, year), chunks)
+    frames = overlay_frames(persons, results, year)
+    counties = county_helpers.load_county_fips_dataset().county_fips
+    part["failed_checks"] = check_year(
+        persons, tables, results, frames, policy, counties, part["checks"]
+    )
+    part["income_shares"] = policy["shares"]
+    part["grants_set_to_zero"] = policy["grants_off"]
+    if _environment() != part["environment"]:
+        raise SystemExit(f"povcalc or its packages changed during {year}")
+    write_year(year, out, source, frames, part, start)
+
+
+def _environment():
+    git = ["git", "-C", ROOT]
+    if subprocess.check_output(
+        [*git, "status", "--porcelain", "-u", "--", "povcalc", "scripts"]
+    ):
+        raise SystemExit("Uncommitted changes in povcalc/ or scripts/")
+    pins = Path(__file__).with_name("requirements-policyengine.txt")
+    required = dict(pin.split("==") for pin in pins.read_text().split())
+    try:
+        installed = {name: version(name) for name in required}
+    except PackageNotFoundError as error:
+        raise SystemExit(str(error)) from error
+    if required != installed:
+        raise SystemExit(f"Install the versions in {pins.name}")
+    commit = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True)
+    return dict(
+        version=installed["policyengine-us"],
+        policyengine_core=installed["policyengine-core"],
+        python=platform.python_version(),
+        povcalc_commit=commit.strip(),
+    )
+
+
+def write_year(year, out, source, frames, part, start):
+    overlays = {}
+    for kind, frame in zip(("tax", "transfer"), frames):
+        if frame is not None:
+            path = out / f"policyengine_{kind}_{year}.csv.gz"
+            compression = dict(method="gzip", mtime=0)
+            frame.to_csv(path, index=False, compression=compression)
+            overlays[path.name] = asec._sha256_file(path)
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    scale = 1 if sys.platform == "darwin" else 1024
+    part.update(
+        inputs={source.name: asec._sha256_file(source)},
+        overlays=overlays,
+        peak_memory_gb=round(peak * scale / 1e9, 3),
+        minutes=round((time.monotonic() - start) / 60, 2),
+    )
+    (out / f"year_{year}.json").write_text(json.dumps(part, indent=2) + "\n")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    years = engine.PE_TAX_OVERLAY_YEARS
+    parser.add_argument(
+        "--years", type=int, nargs="+", choices=years, default=years
+    )
+    parser.add_argument("--chunks", type=int, default=16)
+    args = parser.parse_args(argv)
+    out = args.out.resolve()
+    if args.chunks < 1:
+        parser.error("--chunks must be positive")
+    for folder in (
+        engine.default_overlay_cache_dir(),
+        ROOT / "povcalc",
+        ROOT / "scripts",
+    ):
+        if out.is_relative_to(folder.resolve()):
+            parser.error(f"Choose an output directory outside {folder}")
+    if out.exists() and not out.is_dir():
+        parser.error("--out must be a new or empty directory")
+    out.mkdir(parents=True, exist_ok=True)
+    # Claim the folder before looking in it, so two builds can't share it.
+    pending = out / "build.pending"
+    try:
+        pending.touch(exist_ok=False)
+    except FileExistsError:
+        parser.error("Another build has claimed --out")
+    if any(path != pending for path in out.iterdir()):
+        pending.unlink()
+        parser.error("--out must be a new or empty directory")
+    try:
+        environment = _environment()
+    except BaseException:
+        pending.unlink()
+        raise
+    record = dict(
+        **environment,
+        chunks=args.chunks,
+        generated_by="scripts/build_policyengine_overlays.py",
+        take_up="reported",
+        known_limits=KNOWN_LIMITS,
+        inputs={},
+        overlays={},
+        failed_checks=[],
+    )
+    spawn = get_context("spawn").Process
+    for year in dict.fromkeys(args.years):
+        path = out / f"year_{year}.json"
+        worker = spawn(target=build_year, args=(year, out, args.chunks))
+        worker.start()
+        worker.join()
+        if worker.exitcode or not path.is_file():
+            record["failed_checks"].append(f"{year} build failed")
+            continue
+        part = json.loads(path.read_text())
+        if part.pop("environment", None) != environment:
+            record["failed_checks"].append(f"{year} built from other code")
+            continue
+        for key in ("inputs", "overlays"):
+            record[key].update(part.pop(key))
+        for problem in part.pop("failed_checks"):
+            record["failed_checks"].append(f"{year} {problem}")
+        for key, value in part.items():
+            record.setdefault(key, {})[year] = value
+    record["built_at"] = datetime.now(UTC).isoformat()
+    manifest = out / "policyengine_us_build.json"
+    manifest.write_text(json.dumps(record, indent=2) + "\n")
+    pending.unlink()
+    for problem in record["failed_checks"]:
+        print(problem, file=sys.stderr)
+    return int(bool(record["failed_checks"]))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
