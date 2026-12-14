@@ -168,18 +168,24 @@ def _income_and_expenses(p, shares, retirement_age):
     income["social_security_survivors"] += railroad
     income["social_security_disability"] += rail_disability
 
-    income["rental_income"] = (
-        p.RNT_VAL + estates + p.OI_VAL.where(p.OI_OFF.isin([7, 8]), 0)
-    )
+    # The benefit lists omit estate_income (policyengine-us#10063).
+    # SNAP floors rent before counting estates and trusts. The EITC nets them.
+    rents = p.RNT_VAL + p.OI_VAL.where(p.OI_OFF.isin([7, 8]), 0)
+    income["rental_income"] = rents + estates
+    income["snap_rental_income"] = rents.clip(lower=0) + estates
     income["alimony_income"] = p.OI_VAL.where(p.OI_OFF == 20, 0)
     income["strike_benefits"] = p.OI_VAL.where(p.OI_OFF == 12, 0)
     # Keep children's payments on the reporter without taxing the parent.
     income["financial_assistance"] = (
         p.FIN_VAL
-        + p.OI_VAL.where(~p.OI_OFF.isin([7, 8, 12, 20]), 0)
+        + p.OI_VAL.where(~p.OI_OFF.isin([5, 6, 7, 8, 12, 20]), 0)
         + p.SS_VAL.where(childrens, 0)
     )
-    income["general_assistance"] = p.PAW_VAL.where(p.PAW_TYP == 2, 0)
+    # SNAP and WIC count interest and dividends filed as other income.
+    # SSI excludes them and some states tax the model's interest_income.
+    income["general_assistance"] = p.PAW_VAL.where(
+        p.PAW_TYP == 2, 0
+    ) + p.OI_VAL.where(p.OI_OFF.isin([5, 6]), 0)
     return pd.DataFrame(income, dtype=float)
 
 
@@ -252,14 +258,19 @@ def build_tables(persons, households, policy):
     person["is_tax_unit_spouse"] = rank == 2
     person["is_tax_unit_dependent"] = p.DEP_STAT > 0
     person["is_full_time_college_student"] = (p.A_HSCOL == 2) & (p.A_FTPT == 1)
+    older = person.is_tax_unit_dependent & (p.A_AGE >= policy["dependent_age"])
+    student_age = older & (p.A_AGE < policy["student_age"])
+    # Preserve the model's K–12 imputation and extend it to older dependents
+    # still in high school. The childless EITC uses college status for filers.
+    person["is_full_time_student"] = (
+        p.A_AGE.between(5, 17)
+        | person.is_full_time_college_student
+        | (student_age & (p.A_HSCOL == 1) & (p.A_FTPT == 1))
+    )
     # Census counts older dependents only if they study or have a disability.
-    # The model needs the disability flag for full-time high school students
-    # to qualify their parents for the EITC.
-    student = person.is_full_time_college_student | (p.A_FTPT == 2)
-    person["is_permanently_and_totally_disabled"] = (
-        person.is_tax_unit_dependent
-        & (p.A_AGE >= policy["dependent_age"])
-        & ~((p.A_AGE < policy["student_age"]) & student)
+    enrolled = person.is_full_time_student | (p.A_FTPT == 2)
+    person["is_permanently_and_totally_disabled"] = older & ~(
+        student_age & enrolled
     )
     person["weekly_hours_worked_before_lsr"] = p.HRSWK.clip(0).astype(float)
     person["weeks_worked"] = p.WKSWORK.clip(0, 52).astype(int)
@@ -338,7 +349,7 @@ class IncomeMismatch(ValueError):
         super().__init__(f"Income mismatch (PH_SEQ, P_SEQ): {ids.tolist()}")
 
 
-def check_income_conserved(persons, tables):
+def check_income_conserved(persons, tables, policy):
     """Reconcile individual income and the child SSI pooled for SNAP."""
     p = persons.reset_index(drop=True)
     # CPS totals include the source amounts for pensions, withdrawals,
@@ -347,9 +358,30 @@ def check_income_conserved(persons, tables):
     expected -= p.INT_VAL - p.TRDINT_VAL
     expected -= p.PAW_VAL.where(p.PAW_TYP.isin([1, 3]), 0)
     expected -= p.SSI_VAL
-    mapped = tables["person"].reindex(columns=_PERSON_INCOMES, fill_value=0)
+    person = tables["person"]
+    mapped = person.reindex(columns=_PERSON_INCOMES, fill_value=0)
     actual = mapped.sum(axis=1, skipna=False)
     bad = ~np.isclose(actual, expected, atol=1, rtol=0)
+
+    # The disability components and SNAP rent overlap income already counted.
+    earned = estates = 0
+    exempt = p.DSAB_VAL.copy()
+    for i in (1, 2):
+        code, amount = p[f"DIS_SC{i}"], p[f"DIS_VAL{i}"]
+        earned += amount.where(code.isin([2, 3, 5]), 0)
+        exempt -= amount.where(code.isin([1, 2, 3, 4, 5, 6, 9, 10]), 0)
+        estates += p[f"SUR_VAL{i}"].where(p[f"SUR_SC{i}"] == 8, 0)
+    earned = earned.where(p.A_AGE < policy["retirement_age"], 0)
+    for name, amount in (
+        ("disability_benefits_before_minimum_retirement_age", earned),
+        ("tax_exempt_disability_benefits", exempt),
+        ("snap_rental_income", np.maximum(mapped.rental_income, estates)),
+    ):
+        bad |= person.get(name, np.nan) != amount
+
+    # Dropping strike pay and an equal rental loss preserves the net total.
+    bad |= mapped.strike_benefits != p.OI_VAL.where(p.OI_OFF == 12, 0)
+    bad |= person.get("miscellaneous_income", 0) != 0
 
     child = p.SSI_VAL.where(_child_ssi(p), 0)
     totals = child.groupby(p.SPM_ID).sum()

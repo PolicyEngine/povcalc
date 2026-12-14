@@ -37,6 +37,7 @@ def sample():
     p.loc[:2, ["SPM_WICVAL", "SPM_SCHLUNCH"]] = [40, 20]
     p.loc[:2, ["SPM_CAPHOUSESUB", "SPM_BBSUBVAL", "SPM_ENGVAL"]] = [21, 22, 23]
     p.loc[1:2, ["PAW_VAL", "PAW_TYP"]] = [[200, 3], [35, 2]]
+    p.loc[1:2, ["OI_OFF", "OI_VAL"]] = [[5, 100], [6, 200]]
     p.loc[0, "SSI_VAL"] = 105
     p.loc[3, ["SSI_VAL", "RESNSSI2"]] = [45, 4]
     p.loc[5, "A_AGE"] = POLICY["aged"]
@@ -107,6 +108,8 @@ def test_amounts_and_record(sample):
         [100.24, 10, 20, 30, -6, 100.26],
         [0, 0, 0, 0, 0, 14],
     ]
+    # Only reported general assistance carries over to the TANF column.
+    assert r.entities["person"].general_assistance[1:3].tolist() == [100, 235]
     assert transfer.iloc[:4, 2:].values.tolist() == [
         [110, 32, 85, 21, 24, 23, 0, 22],
         [0] * 8,
@@ -260,7 +263,7 @@ def test_younger_ssi(sample):
     p, tables, r, _ = sample
     q = r.entities["person"]
     p.loc[7, "RNT_VAL"] = q.loc[7, "rental_income"] = 0
-    tables["person"].loc[7, "rental_income"] = 0
+    tables["person"].loc[7, ["rental_income", "snap_rental_income"]] = 0
     q.loc[p.A_AGE < POLICY["aged"], r.variables["ssi"]] = 0
     assert problems(sample) == [
         "No payments ssi below_aged: 31",
@@ -422,6 +425,10 @@ def test_failed_years(tmp_path, fake_build, capsys):
     assert any(
         "dependents' own state income tax" in s for s in record["known_limits"]
     )
+    limits = " ".join(record["known_limits"])
+    assert "OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed" in limits
+    assert "policyengine-us#10063" in limits
+    assert "policyengine-us#10890" in limits
     assert set(record["overlays"]) == {
         "policyengine_tax_2023.csv.gz",
         "policyengine_tax_2025.csv.gz",

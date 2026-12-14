@@ -32,6 +32,10 @@ KNOWN_LIMITS = [
     "Roth 401(k) withdrawals count as taxable income: CPS has no code for them.",
     "Retirement contributions do not reduce taxable income.",
     "Interest, dividend and capital gain shares follow IRS totals through 2023; later years use 2023's.",
+    "Both TAXSIM and PolicyEngine leave other income under OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed.",
+    "PolicyEngine uses general assistance for OI_OFF 5 and 6 so SNAP and WIC count them and SSI excludes them. This can affect state credits and TANF eligibility.",
+    "SSI and WIC net estates and trusts against rental losses (policyengine-us#10063). SNAP counts them separately.",
+    "WIC omits military survivor annuities from countable income (policyengine-us#10890).",
     "Everyone eligible gets the EITC.",
     "The model has no variable for dependents' own state income tax.",
     "Homes without a county code use the state's first county.",
@@ -239,7 +243,8 @@ def overlay_frames(persons, results, year):
     meals = s[MEALS].astype(float).sum(axis=1, skipna=False)
     transfer = p[KEYS].assign(
         ssi=ssi.where(p.SSI_VAL > 0, 0).mask(pe._child_ssi(p), p.SSI_VAL),
-        tanf=_first(p.SPM_ID, s.tanf) + q.general_assistance,
+        # The model's general_assistance also includes some other income.
+        tanf=_first(p.SPM_ID, s.tanf) + p.PAW_VAL.where(p.PAW_TYP == 2, 0),
         snap=_first(p.SPM_ID, s.snap),
         housing=p.SPM_CAPHOUSESUB.where(first, 0),
         school_lunch=_first(p.SPM_ID, meals),
@@ -334,7 +339,7 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
     )
     report("Unknown county_fips", missing, len(coded) * 0.05)
     try:
-        pe.check_income_conserved(p, tables)
+        pe.check_income_conserved(p, tables, policy)
     except pe.IncomeMismatch as error:
         problems.append(f"Input income mismatch: {error.count}")
 

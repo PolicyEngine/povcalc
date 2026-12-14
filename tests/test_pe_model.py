@@ -138,6 +138,13 @@ def _population(policy, year):
 
     home("younger", ssi | dict(PEDISEYE=2))
     home("single", older | ssi)
+    for code in (5, 6):
+        home(f"ssi-oi-{code}", older | ssi | dict(OI_OFF=code, OI_VAL=1_200))
+    estate = older | dict(
+        SS_VAL=12_000, RESNSS1=1, SUR_SC1=8, SUR_VAL1=1_200, SRVS_VAL=1_200
+    )
+    home("estate", estate, SPM_SNAPSUB=500)
+    home("estate-loss", estate | dict(RNT_VAL=-1_200), SPM_SNAPSUB=500)
     home(
         "couple",
         older | ssi | dict(A_SPOUSE=2),
@@ -161,6 +168,13 @@ def _population(policy, year):
     for age in range(ages.non_student, ages.student):
         home(f"college-{age}", earner, child(age, **student))
         home(f"nonstudent-{age}", earner, child(age))
+    for school in (1, 2):
+        home(
+            f"mi-student-{school}",
+            dict(A_AGE=45, WSAL_VAL=50_000),
+            child(ages.non_student, A_HSCOL=school, A_FTPT=1),
+            state=26,
+        )
 
     # The one-child phaseout starts above the childless credit's income limit.
     start = system.parameters.get_child(
@@ -197,7 +211,7 @@ def _population(policy, year):
         homes, orient="index", columns=pe.CPS_HOUSEHOLD_COLUMNS
     )
     tables = pe.build_tables(persons, households, policy)
-    pe.check_income_conserved(persons, tables)
+    pe.check_income_conserved(persons, tables, policy)
     return tables, households.index
 
 
@@ -296,6 +310,41 @@ def test_ssi_status(model):
     assert ssi["couple"].tolist() == [ssi["single"], 0]
 
 
+def test_other_interest_and_dividends(model):
+    homes = ["ssi-oi-5", "ssi-oi-6"]
+    ssi = model.amounts("ssi")
+    assert (ssi.loc[homes] == ssi["single"]).all() and ssi["single"] > 0
+    for name in (
+        "irs_gross_income",
+        "eitc_relevant_investment_income",
+        "taxable_ss_magi",
+        "medicaid_magi",
+        "medicare_irmaa_tax_year_magi",
+        "ssi_unearned_income",
+    ):
+        _assert_zero(model.amounts(name).loc[homes])
+    for name in ("snap_unearned_income", "wic_countable_income"):
+        income = model.amounts(name)
+        assert (income.loc[homes] - income["single"] == 1_200).all()
+
+
+def test_snap_estate_with_rental_loss(model):
+    homes = ["estate", "estate-loss"]
+    for month in model.months:
+        income = model.amounts("snap_unearned_income", month)
+        assert (income.loc[homes] == (12_000 + 1_200) / 12).all()
+    regular, loss = model.amounts("snap").loc[homes]
+    assert regular == loss > 0
+    for name in (
+        "irs_gross_income",
+        "eitc_relevant_investment_income",
+        "taxable_ss_magi",
+    ):
+        assert model.amounts(name).loc[homes].tolist() == [1_200, 0]
+    for name in ("ssi_unearned_income", "wic_countable_income"):
+        assert model.amounts(name).loc[homes].tolist() == [13_200, 12_000]
+
+
 def test_child_ssi_counts_for_snap_only(model):
     without, with_ssi = "child-ssi-0", f"child-ssi-{CHILD_SSI}"
     income = sum(
@@ -365,6 +414,16 @@ def test_disabled_dependent_eitc(model):
     assert student == 0
 
 
+def test_michigan_student_eitc(model):
+    homes = ["mi-student-1", "mi-student-2"]
+    assert model.amounts("eitc_child_count").loc[homes].tolist() == [1, 1]
+    _assert_zero(
+        model.amounts("mi_disabled_exemption_eligible_person").loc[homes]
+    )
+    school, college = model.amounts("mi_income_tax").loc[homes]
+    assert school == college > 0
+
+
 def test_taxsim_income_by_source(model):
     people = pd.DataFrame.from_dict(
         _single_source_filers(model.policy, model.year),
@@ -372,12 +431,12 @@ def test_taxsim_income_by_source(model):
         columns=pe.CPS_PERSON_COLUMNS,
     ).fillna(0)
     taxsim = _taxable_income(people, model.year)
-    for name, expected in (
-        ("irs_gross_income", taxsim.gt(0).any(axis=1)),
-        ("adjusted_earnings", taxsim.nonprop > 0),
-    ):
-        actual = model.amounts(name).loc[people.index] > 0
-        wrong = people.index[actual != expected]
+    gross = model.amounts("irs_gross_income").loc[people.index]
+    wrong = people.index[(gross > 0) != taxsim.gt(0).any(axis=1)]
+    assert wrong.empty, wrong.tolist()
+    for name in ("adjusted_earnings", "eitc_earned_income"):
+        actual = model.amounts(name).loc[people.index]
+        wrong = people.index[actual != taxsim.nonprop]
         assert wrong.empty, (name, wrong.tolist())
 
 
