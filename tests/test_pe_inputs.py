@@ -11,6 +11,7 @@ from test_povcalc import _make_person
 
 from povcalc import pe_inputs as pe
 from povcalc.asec import PERSON_INCOME_COLUMNS
+from scripts.build_taxsim_overlays import build_taxsim_inputs
 
 POLICY = {
     "aged": 57,
@@ -44,7 +45,9 @@ tax_exempt_private_pension_income military_retirement_pay_survivors
 military_retirement_pay general_assistance workers_compensation disability_benefits""".split()
 INCOMES = DIRECT + SPLITS + WITHDRAWALS + SS + OTHER + BENEFITS
 COMPONENTS = [
+    "interest_income",
     "snap_rental_income",
+    "school_meal_net_rental_income",
     "tax_exempt_disability_benefits",
     "disability_benefits_before_minimum_retirement_age",
 ]
@@ -58,6 +61,8 @@ FLAGS = {
     "is_tax_unit_head": [0, 4, 6, 7, 9],
     "is_tax_unit_spouse": [1, 5, 8, 10],
     "is_tax_unit_dependent": [2, 3],
+    "is_parent_of_filer_or_spouse": [],
+    "is_grandparent_of_filer_or_spouse": [],
     "is_full_time_college_student": [3],
     "is_full_time_student": [3],
     "is_permanently_and_totally_disabled": [],
@@ -219,6 +224,49 @@ def test_school_age_imputation(cps):
     assert out.is_full_time_student.tolist() == [False, True, True, False] * 3
 
 
+def test_dependent_ancestors(cps):
+    p, h = cps
+    p = p[p.PH_SEQ.isin([8, 2])].copy()
+    # The spouse's parent files separately. Only the grandparent is on
+    # the couple's return, along with the first filer's parent.
+    p[["PEPAR1", "PEPAR2"]] = 0
+    p.loc[10, "PEPAR1"] = 6
+    p.loc[11, "PEPAR2"] = 9
+    p.loc[14, "PEPAR1"] = 8
+    p.loc[12:13, "A_AGE"] = [55, 80]
+    # The same line in another household must not supply a grandparent.
+    p.loc[16, ["A_LINENO", "PEPAR2"]] = [9, 6]
+    p.loc[17, "A_LINENO"] = 6
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    person = tables["person"]
+    for relation, row in (("parent", 2), ("grandparent", 3)):
+        name = f"is_{relation}_of_filer_or_spouse"
+        assert np.flatnonzero(person[name]).tolist() == [row]
+        altered = person.assign(**{name: False})
+        with pytest.raises(pe.IncomeMismatch):
+            pe.check_income_conserved(p, dict(tables, person=altered), POLICY)
+    sent = build_taxsim_inputs(p.assign(GESTFIPS=39), 2025)
+    assert sent.loc[0, ["depx", "age1", "age2"]].tolist() == [2, 55, 80]
+
+
+def test_disabled_parent_eitc_inputs(cps):
+    p, h = cps
+    p = p.iloc[:2].copy()
+    p["A_LINENO"] = [1, 2]
+    p[["A_SPOUSE", "PAW_TYP", "PAW_VAL", "SSI_VAL"]] = 0
+    h["GESTFIPS"] = 39
+    p["A_AGE"], p["DEP_STAT"] = [30, 55], [0, 1]
+    p["PEPAR1"], p["WSAL_VAL"] = [2, 0], [20_000, 0]
+    p["PEDISPHY"] = [0, 1]
+    person = pe.build_tables(p, h, POLICY)["person"]
+    assert person.is_parent_of_filer_or_spouse.tolist() == [False, True]
+    assert not person.is_grandparent_of_filer_or_spouse.any()
+    assert person.is_permanently_and_totally_disabled[1]
+    sent = build_taxsim_inputs(p.assign(GESTFIPS=39), 2025)
+    assert sent.loc[0, ["depx", "age1"]].tolist() == [1, 55]
+
+
 def test_income_and_expenses(cps):
     p, h = cps
     cols = "WSAL SEMP FRSE RNT UC VET SRVS FIN ED CSP".split()
@@ -296,6 +344,7 @@ def test_survivor_benefits(cps, slot, other, rent, pooled, snap):
         ("social_security_survivors", 40, [5]),
         ("rental_income", pooled, [8]),
         ("snap_rental_income", snap, [8]),
+        ("school_meal_net_rental_income", snap, [8]),
         ("survivor_benefits", 5, [0, 6, 7, 11]),
     ):
         expected = base + 100 * np.isin(range(12), codes)
@@ -356,17 +405,23 @@ def test_other_income(cps, start):
     codes = np.arange(len(p)) + start
     p["OI_OFF"] = codes
     p[["OI_VAL", "FIN_VAL", "PAW_TYP", "PAW_VAL"]] = [100, 30, 2, 40]
-    p["RNT_VAL"] = np.where(codes == 12, -100, 20)
+    p[["TRDINT_VAL", "INT_VAL"]] = [50, 60]
+    p["RNT_VAL"] = np.where(np.isin(codes, [7, 8, 12]), -100, 20)
     tables = pe.build_tables(p, h, POLICY)
     pe.check_income_conserved(p, tables, POLICY)
     out = tables["person"]
     assert "miscellaneous_income" not in out
     assert (out.alimony_income == 100 * (codes == 20)).all()
     assert (out.strike_benefits == 100 * (codes == 12)).all()
-    rents = p.RNT_VAL.to_numpy() + 100 * np.isin(codes, [7, 8])
-    assert (out.rental_income == rents).all()
-    assert (out.snap_rental_income == rents.clip(min=0)).all()
-    assert (out.general_assistance == 40 + 100 * np.isin(codes, [5, 6])).all()
+    rent = p.RNT_VAL.to_numpy()
+    other = 100 * np.isin(codes, [7, 8])
+    assert (out.rental_income == rent + other).all()
+    for name in ("snap_rental_income", "school_meal_net_rental_income"):
+        assert (out[name] == rent.clip(min=0) + other).all()
+    assert (out.interest_income == 50 + 100 * np.isin(codes, [5, 6])).all()
+    assert out.taxable_interest_income.eq(40).all()
+    assert out.tax_exempt_interest_income.eq(10).all()
+    assert out.general_assistance.eq(40).all()
     remaining = ~np.isin(codes, [5, 6, 7, 8, 12, 20])
     assert (out.financial_assistance == 30 + 100 * remaining).all()
 
@@ -434,6 +489,31 @@ def test_strike_pay_mismatches(cps):
         person.assign(miscellaneous_income=100),
         person.assign(strike_benefits=0, rental_income=0),
     ):
+        with pytest.raises(pe.IncomeMismatch):
+            pe.check_income_conserved(p, dict(tables, person=altered), POLICY)
+
+
+def test_investment_income_mismatches(cps):
+    p, h = cps
+    p.loc[10:12, ["OI_OFF", "OI_VAL"]] = [[5, 100], [6, 100], [7, 100]]
+    p.loc[12:13, "RNT_VAL"] = -100
+    p.loc[13:14, ["SUR_SC2", "SUR_VAL2", "SRVS_VAL"]] = [8, 100, 100]
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    person = tables["person"]
+    for row, changes in (
+        (0, dict(interest_income=0, financial_assistance=100)),
+        (0, dict(interest_income=0, general_assistance=100)),
+        (1, dict(interest_income=0, financial_assistance=100)),
+        (1, dict(interest_income=0, general_assistance=100)),
+        (2, dict(snap_rental_income=0)),
+        (2, dict(school_meal_net_rental_income=0)),
+        (3, dict(rental_income=-100, survivor_benefits=100)),
+        (4, dict(rental_income=0, survivor_benefits=100)),
+        (4, dict(general_assistance=0, financial_assistance=200)),
+    ):
+        altered = person.copy()
+        altered.loc[row, list(changes)] = list(changes.values())
         with pytest.raises(pe.IncomeMismatch):
             pe.check_income_conserved(p, dict(tables, person=altered), POLICY)
 

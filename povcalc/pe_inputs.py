@@ -8,7 +8,7 @@ reported receipt supplies it.
 import numpy as np
 import pandas as pd
 
-from .asec import PERSON_INCOME_COLUMNS
+from .asec import PERSON_INCOME_COLUMNS, dependent_ancestors
 
 _DISABILITY = "PEDISDRS PEDISEAR PEDISEYE PEDISOUT PEDISPHY PEDISREM".split()
 CPS_HOUSEHOLD_COLUMNS = ("H_SEQ", "GESTFIPS", "GTCO", "HSUP_WGT")
@@ -114,6 +114,10 @@ def _income_and_expenses(p, shares, retirement_age):
     gains = p.CAP_VAL * shares["capital_gains"]
     income["taxable_interest_income"] = interest
     income["tax_exempt_interest_income"] = p.TRDINT_VAL - interest
+    # Benefits read the aggregate. Federal tax reads the two components.
+    income["interest_income"] = p.TRDINT_VAL + p.OI_VAL.where(
+        p.OI_OFF.isin([5, 6]), 0
+    )
     income["qualified_dividend_income"] = dividends
     income["non_qualified_dividend_income"] = p.DIV_VAL - dividends
     income["long_term_capital_gains"] = gains
@@ -168,11 +172,12 @@ def _income_and_expenses(p, shares, retirement_age):
     income["social_security_survivors"] += railroad
     income["social_security_disability"] += rail_disability
 
-    # The benefit lists omit estate_income (policyengine-us#10063).
-    # SNAP floors rent before counting estates and trusts. The EITC nets them.
-    rents = p.RNT_VAL + p.OI_VAL.where(p.OI_OFF.isin([7, 8]), 0)
-    income["rental_income"] = rents + estates
-    income["snap_rental_income"] = rents.clip(lower=0) + estates
+    # SNAP and school meals floor rent before counting royalties and estates.
+    other_rent = p.OI_VAL.where(p.OI_OFF.isin([7, 8]), 0) + estates
+    income["rental_income"] = p.RNT_VAL + other_rent
+    program_rent = p.RNT_VAL.clip(lower=0) + other_rent
+    income["snap_rental_income"] = program_rent
+    income["school_meal_net_rental_income"] = program_rent
     income["alimony_income"] = p.OI_VAL.where(p.OI_OFF == 20, 0)
     income["strike_benefits"] = p.OI_VAL.where(p.OI_OFF == 12, 0)
     # Keep children's payments on the reporter without taxing the parent.
@@ -181,11 +186,7 @@ def _income_and_expenses(p, shares, retirement_age):
         + p.OI_VAL.where(~p.OI_OFF.isin([5, 6, 7, 8, 12, 20]), 0)
         + p.SS_VAL.where(childrens, 0)
     )
-    # SNAP and WIC count interest and dividends filed as other income.
-    # SSI excludes them and some states tax the model's interest_income.
-    income["general_assistance"] = p.PAW_VAL.where(
-        p.PAW_TYP == 2, 0
-    ) + p.OI_VAL.where(p.OI_OFF.isin([5, 6]), 0)
+    income["general_assistance"] = p.PAW_VAL.where(p.PAW_TYP == 2, 0)
     return pd.DataFrame(income, dtype=float)
 
 
@@ -257,11 +258,14 @@ def build_tables(persons, households, policy):
     person["is_tax_unit_head"] = rank == 1
     person["is_tax_unit_spouse"] = rank == 2
     person["is_tax_unit_dependent"] = p.DEP_STAT > 0
+    parent, grandparent = dependent_ancestors(p)
+    person["is_parent_of_filer_or_spouse"] = parent
+    person["is_grandparent_of_filer_or_spouse"] = grandparent
     person["is_full_time_college_student"] = (p.A_HSCOL == 2) & (p.A_FTPT == 1)
     older = person.is_tax_unit_dependent & (p.A_AGE >= policy["dependent_age"])
     student_age = older & (p.A_AGE < policy["student_age"])
     # Preserve the model's K–12 imputation and extend it to older dependents
-    # still in high school. The childless EITC uses college status for filers.
+    # still in high school. Keep filers' student status unchanged.
     person["is_full_time_student"] = (
         p.A_AGE.between(5, 17)
         | person.is_full_time_college_student
@@ -328,7 +332,7 @@ def build_tables(persons, households, policy):
 # variable fails the same check as a missing payment.
 _PERSON_INCOMES = """
 employment_income self_employment_income farm_operations_income rental_income
-taxable_interest_income tax_exempt_interest_income qualified_dividend_income
+interest_income qualified_dividend_income
 non_qualified_dividend_income long_term_capital_gains short_term_capital_gains
 taxable_public_pension_income taxable_private_pension_income military_retirement_pay
 military_retirement_pay_survivors tax_exempt_private_pension_income
@@ -350,7 +354,7 @@ class IncomeMismatch(ValueError):
 
 
 def check_income_conserved(persons, tables, policy):
-    """Reconcile individual income and the child SSI pooled for SNAP."""
+    """Reconcile individual income, family links and child SSI pooled for SNAP."""
     p = persons.reset_index(drop=True)
     # CPS totals include the source amounts for pensions, withdrawals,
     # survivor and disability benefits, and interest. Count each amount once.
@@ -363,7 +367,7 @@ def check_income_conserved(persons, tables, policy):
     actual = mapped.sum(axis=1, skipna=False)
     bad = ~np.isclose(actual, expected, atol=1, rtol=0)
 
-    # The disability components and SNAP rent overlap income already counted.
+    # Totals alone miss equal-dollar swaps and overlapping program inputs.
     earned = estates = 0
     exempt = p.DSAB_VAL.copy()
     for i in (1, 2):
@@ -372,10 +376,23 @@ def check_income_conserved(persons, tables, policy):
         exempt -= amount.where(code.isin([1, 2, 3, 4, 5, 6, 9, 10]), 0)
         estates += p[f"SUR_VAL{i}"].where(p[f"SUR_SC{i}"] == 8, 0)
     earned = earned.where(p.A_AGE < policy["retirement_age"], 0)
+    taxable = p.TRDINT_VAL * policy["shares"]["interest"]
+    investment = p.OI_VAL.where(p.OI_OFF.isin([5, 6]), 0)
+    other_rent = estates + p.OI_VAL.where(p.OI_OFF.isin([7, 8]), 0)
+    program_rent = p.RNT_VAL.clip(lower=0) + other_rent
+    parent, grandparent = dependent_ancestors(p)
     for name, amount in (
         ("disability_benefits_before_minimum_retirement_age", earned),
         ("tax_exempt_disability_benefits", exempt),
-        ("snap_rental_income", np.maximum(mapped.rental_income, estates)),
+        ("taxable_interest_income", taxable),
+        ("tax_exempt_interest_income", p.TRDINT_VAL - taxable),
+        ("interest_income", p.TRDINT_VAL + investment),
+        ("general_assistance", p.PAW_VAL.where(p.PAW_TYP == 2, 0)),
+        ("rental_income", p.RNT_VAL + other_rent),
+        ("snap_rental_income", program_rent),
+        ("school_meal_net_rental_income", program_rent),
+        ("is_parent_of_filer_or_spouse", parent),
+        ("is_grandparent_of_filer_or_spouse", grandparent),
     ):
         bad |= person.get(name, np.nan) != amount
 
