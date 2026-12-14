@@ -42,6 +42,34 @@ print(compute_shapley_opm_to_spm(df))
 open("replicate_2025.do", "w").write(generate_stata_do(spm_anchored_pce, 2025))
 ```
 
+## Build the PolicyEngine overlays
+
+With the CPS ASEC ZIP files in the local cache and all changes under
+`povcalc/` and `scripts/` committed, run this command from the repository
+root. Choose a new or empty directory for `DIR` outside the overlay cache,
+`povcalc/` and `scripts/`.
+
+```bash
+uv run --no-project --python 3.13 --with-requirements scripts/requirements-policyengine.txt --with-editable . python scripts/build_policyengine_overlays.py --out DIR
+```
+
+Allow about 45 minutes for all five years, based on a timed sample.
+The build writes one row per CPS person to `policyengine_tax_<year>.csv.gz`
+for 2021–2025 and `policyengine_transfer_<year>.csv.gz` for 2024–2025.
+CPS reports determine who receives each program. PolicyEngine US calculates
+the amounts for eligible reporters.
+
+Each `year_<year>.json` records that year's inputs, output hashes and checks.
+`policyengine_us_build.json` combines the records in `DIR`. If a year fails,
+the build records the failure and continues with the remaining years.
+A year built from other code or package versions than the run started with
+fails too. Repeat the whole run in a new directory after fixing the problem.
+A run claims `DIR` with `build.pending` and removes it when done, so a second
+run can't write there. If a run leaves `build.pending` but no
+`policyengine_us_build.json`, it stopped early, so start again in a new
+directory.
+Installing the overlays is a separate step.
+
 ## Web app
 
 ```bash

@@ -135,6 +135,8 @@ def check_overlays(folder: Path, build: dict) -> None:
     """Require every published comparison and the recorded PolicyEngine files."""
     hashes = build.get("overlays", {})
     problems = []
+    if build.get("failed_checks"):
+        problems.append("PolicyEngine overlay checks failed")
     for model, years in (
         ("taxsim", REFERENCE_YEARS),
         ("policyengine_tax", PE_TAX_OVERLAY_YEARS),
