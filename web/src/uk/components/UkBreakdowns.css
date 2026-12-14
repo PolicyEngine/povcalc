@@ -31,3 +31,13 @@
   flex-direction: column;
   gap: var(--uk-space-3);
 }
+
+/* One-line takeaways in these cards: body size, so they fit a line. */
+.uk-app .uk-bd .uk-takeaway-sentence,
+.uk-app .uk-trend .uk-takeaway-sentence {
+  font-size: var(--uk-fs-body);
+}
+
+.uk-bd .uk-table th .uk-src-tag {
+  margin-left: 4px;
+}

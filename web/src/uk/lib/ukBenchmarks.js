@@ -152,7 +152,7 @@ export function normaliseBenchmarkRow(r, presets, limits = {}) {
     comparable,
     contextLabel: comparable ? null : r.context_label || "Not comparable",
     comparatorLabel: comparator
-      ? `Published series: ${presetLabel(presets, comparator)}`
+      ? `Official series: ${presetLabel(presets, comparator)}`
       : null,
     differentlyDefined: Boolean(r.differently_defined),
     group: rowGroupLabel(r),

@@ -2,6 +2,7 @@ import React from "react";
 import { Disclosure } from "./Disclosure.jsx";
 import { Icon, IconBadge, cx, hasContent } from "./Icon.jsx";
 import { PeMark } from "./PeMark.jsx";
+import { SourceKey } from "./SourceTag.jsx";
 import { SourceChip } from "./Status.jsx";
 import { Takeaway } from "./Story.jsx";
 
@@ -47,6 +48,8 @@ export function Legend({ items, ariaLabel = "Legend", className = "" }) {
  * sentence, legend, body, an optional "Show the table" disclosure, notes,
  * and a foot with "About this chart", the source and the watermark.
  * ``source`` is a {title, url} source (or pass ``sourceRecord``).
+ * ``sources`` tags where the numbers come from: an array of SourceTag
+ * kinds (["pe", "official"]) or { kinds, publisher }.
  */
 export function ChartCard({
   id,
@@ -64,6 +67,7 @@ export function ChartCard({
   takeaway,
   source,
   sourceRecord,
+  sources,
   table,
   tableTitle = "Show the table",
   className = "",
@@ -82,6 +86,13 @@ export function ChartCard({
             {hasContent(badge) && <> {badge}</>}
           </H>
           {hasContent(subtitle) && <p className="chart-sub uk-chart-sub">{subtitle}</p>}
+          {sources && (
+            <SourceKey
+              kinds={Array.isArray(sources) ? sources : sources.kinds}
+              publisher={Array.isArray(sources) ? undefined : sources.publisher}
+              className="uk-chart-sources"
+            />
+          )}
         </div>
         {hasContent(actions) && <div className="uk-chart-actions">{actions}</div>}
       </header>

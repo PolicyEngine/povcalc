@@ -29,7 +29,7 @@ import {
   UNIVERSE_OPTIONS,
   geographyOptions,
 } from "./UkControls.jsx";
-import { ApproxBadge } from "./UkHeadline.jsx";
+import { ApproxBadge, SourceTag } from "./UkHeadline.jsx";
 import {
   PRESET_FAMILIES,
   housingBasisLabel,
@@ -61,25 +61,58 @@ const FAMILY_CARDS = {
   other: ["Other measures", "Other presets"],
 };
 
+// Family notes as icon bullets: one idea each, shown in "About these
+// measures" and joined into the family card's tooltip.
 const FAMILY_NOTES = {
-  relative:
-    "DWP Households Below Average Income: people in households below a share of this year's median equivalised income.",
-  absolute:
-    "The same line held fixed in real terms from an anchor year, so it moves with prices rather than with the median.",
-  statutory:
-    "The child poverty measures of the Child Poverty Act 2010 and the Child Poverty (Scotland) Act 2017, for children.",
-  alternative:
-    "Social Metrics Commission-style, Minimum Income Standard, destitution income and energy cost measures. Each is computed as a labelled approximation of the published measure.",
-  counterfactual:
-    "Poverty before taxes and state support, at the headline line: the start of the tax-benefit waterfall.",
-  other: "Other presets.",
+  relative: [
+    ["published", "DWP Households Below Average Income (HBAI)"],
+    ["relative", "Below a share of this year's median"],
+    ["equivalence", "Median of equivalised household income"],
+  ],
+  absolute: [
+    ["anchor", "Same line held fixed in real terms from an anchor year"],
+    ["inflation", "Moves with prices, not with the median"],
+  ],
+  statutory: [
+    ["statutory", "Child Poverty Act 2010"],
+    ["scotland", "Child Poverty (Scotland) Act 2017"],
+    ["children", "Measures for children"],
+  ],
+  alternative: [
+    ["smc", "Social Metrics Commission-style"],
+    ["mis", "Minimum Income Standard"],
+    ["destitution", "Destitution income"],
+    ["fuelPoverty", "Energy costs"],
+    ["approximation", "Each a labelled PolicyEngine approximation of the official measure"],
+  ],
+  counterfactual: [
+    ["counterfactual", "Poverty before taxes and state support"],
+    ["threshold", "At the headline line"],
+    ["decompWaterfall", "Start of the tax-benefit waterfall"],
+  ],
+  other: [["measure", "Other presets"]],
 };
 
+const familyNoteText = (id) =>
+  (FAMILY_NOTES[id] || FAMILY_NOTES.other).map(([, t]) => t).join(" · ");
+
+// Housing-cost option notes, one idea per line.
 const HOUSING_NOTES = {
-  none: "Income after taxes and including state support, before rent or mortgage costs.",
-  hbai: "Also deducts rent, water and sewerage, mortgage interest, structural insurance and service charges. DWP's child poverty headline is AHC.",
-  hbai_plus_mortgage_capital:
-    "AHC and mortgage capital repayments, as the Social Metrics Commission does. Labelled an approximation.",
+  none: [
+    ["income", "After taxes, including state support"],
+    ["bhc", "Before rent or mortgage costs"],
+  ],
+  hbai: [
+    ["ahc", "Also deducts rent, water and sewerage"],
+    ["mortgageCapital", "And mortgage interest"],
+    ["owner", "And structural insurance, service charges"],
+    ["published", "DWP child poverty headline: AHC"],
+  ],
+  hbai_plus_mortgage_capital: [
+    ["ahc", "AHC plus mortgage capital repayments"],
+    ["smc", "As the Social Metrics Commission does"],
+    ["approximation", "PolicyEngine approximation"],
+  ],
 };
 
 const STATUTORY_SUFFIX = {
@@ -88,7 +121,22 @@ const STATUTORY_SUFFIX = {
   combined_low_income: "Combined",
 };
 
-function OptionCard({ title, desc, active, onClick, badge, icon }) {
+/** Icon lines inside an option card (spans: a button holds no lists). */
+function OptionPoints({ points }) {
+  if (!points?.length) return null;
+  return (
+    <span className="uk-wz-points">
+      {points.map(([icon, text]) => (
+        <span className="uk-wz-point" key={text}>
+          <Icon icon={icon} size="xs" className="uk-wz-point-icon" />
+          <span>{text}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function OptionCard({ title, desc, points, active, onClick, badge, icon }) {
   return (
     <button
       type="button"
@@ -111,6 +159,7 @@ function OptionCard({ title, desc, active, onClick, badge, icon }) {
           {badge && <span className="wiz-option-badge">{badge}</span>}
         </span>
         {desc && <span className="wiz-option-desc">{desc}</span>}
+        <OptionPoints points={points} />
       </span>
       {active && <Icon icon="copied" size="sm" className="uk-wz-option-check" />}
     </button>
@@ -387,7 +436,7 @@ export function UkWizard({
         {step === 0 && (
           <>
             <StepHead icon={wizardStepIcon(0)} title="Which measure?">
-              Start from a published measure; later steps can change it.
+              Official measures as a starting point, adjustable in later steps
             </StepHead>
             <div className="uk-wz-families">
               {families.map((f) => {
@@ -399,7 +448,7 @@ export function UkWizard({
                       type="button"
                       className={`uk-wz-family${on ? " active" : ""}`}
                       aria-pressed={on}
-                      title={FAMILY_NOTES[f.id]}
+                      title={familyNoteText(f.id)}
                       onClick={() => onFamily?.(f.id)}
                     >
                       <IconBadge
@@ -437,21 +486,40 @@ export function UkWizard({
             </div>
 
             <Disclosure compact icon="about" title="About these measures">
-              <IconBullets
-                items={families.map((f) => ({
-                  key: f.id,
-                  icon: familyIcon(f.id),
-                  text: FAMILY_NOTES[f.id],
-                }))}
-              />
+              <div className="uk-wz-about">
+                {families.map((f) => (
+                  <div className="uk-wz-about-family" key={f.id}>
+                    <SubHead icon={familyIcon(f.id)}>
+                      {(FAMILY_CARDS[f.id] || FAMILY_CARDS.other)[0]}
+                    </SubHead>
+                    <IconBullets
+                      items={(FAMILY_NOTES[f.id] || FAMILY_NOTES.other).map(([icon, text]) => ({
+                        key: text,
+                        icon,
+                        text,
+                      }))}
+                    />
+                  </div>
+                ))}
+              </div>
             </Disclosure>
           </>
         )}
         {step === 1 && (
           <>
             <StepHead icon={wizardStepIcon(1)} title="Before or after housing costs?">
-              HBAI publishes both.{" "}
-              <InfoChip icon="about" tip="Housing costs vary widely between tenures and regions, so the two bases can rank tenures and regions differently.">
+              Both official in HBAI{" "}
+              <InfoChip
+                icon="about"
+                tip={
+                  <IconBullets
+                    items={[
+                      { key: "vary", icon: "tenure", text: "Housing costs vary widely by tenure and region" },
+                      { key: "rank", icon: "differentlyDefined", text: "The two bases can rank tenures and regions differently" },
+                    ]}
+                  />
+                }
+              >
                 Why it matters
               </InfoChip>
             </StepHead>
@@ -461,7 +529,7 @@ export function UkWizard({
                   key={o.value}
                   icon={basisIcon(o.value)}
                   title={o.label}
-                  desc={HOUSING_NOTES[o.value]}
+                  points={HOUSING_NOTES[o.value]}
                   active={spec.housing_costs === o.value}
                   onClick={() => onField("housing_costs", o.value)}
                 />
@@ -472,8 +540,18 @@ export function UkWizard({
         {step === 2 && (
           <>
             <StepHead icon={wizardStepIcon(2)} title="What counts as income?">
-              HBAI counts all of these.{" "}
-              <InfoChip icon="about" tip="Unticking one shows poverty without it, holding everything else fixed.">
+              HBAI net income: all of these{" "}
+              <InfoChip
+                icon="about"
+                tip={
+                  <IconBullets
+                    items={[
+                      { key: "without", icon: "counterfactual", text: "Unticking one: poverty without it" },
+                      { key: "fixed", icon: "lineFixed", text: "Everything else held fixed" },
+                    ]}
+                  />
+                }
+              >
                 Unticking one
               </InfoChip>
             </StepHead>
@@ -496,7 +574,7 @@ export function UkWizard({
         {step === 3 && (
           <>
             <StepHead icon={wizardStepIcon(3)} title="Where is the line?">
-              {thresholdText(spec)}.
+              {thresholdText(spec)}
             </StepHead>
             {(spec.threshold_structure || "median_share") === "median_share" ? (
               <>
@@ -515,21 +593,27 @@ export function UkWizard({
                     <OptionCard
                       icon="relative"
                       title="Relative: this year's median"
-                      desc="The line rises and falls with median income."
+                      points={[["chartLine", "Line rises and falls with median income"]]}
                       active={spec.anchor === "contemporary"}
                       onClick={() => onField("anchor", "contemporary")}
                     />
                     <OptionCard
                       icon="absolute"
                       title="Absolute: FYE 2025 anchor"
-                      desc="The current HBAI absolute line, uprated by the HBAI deflator."
+                      points={[
+                        ["published", "Current official HBAI absolute line"],
+                        ["indexHbai", "Uprated by the HBAI deflator"],
+                      ]}
                       active={spec.anchor === "fye2025"}
                       onClick={() => onField("anchor", "fye2025")}
                     />
                     <OptionCard
                       icon="absolute"
                       title="Absolute: FYE 2011 anchor"
-                      desc="The legacy HBAI and statutory line in the Child Poverty Acts."
+                      points={[
+                        ["persistence", "Legacy HBAI line"],
+                        ["statutory", "Statutory line in the Child Poverty Acts"],
+                      ]}
                       active={spec.anchor === "fye2011"}
                       onClick={() => onField("anchor", "fye2011")}
                     />
@@ -537,24 +621,38 @@ export function UkWizard({
                 </div>
               </>
             ) : (
-              <p className="wiz-note uk-wz-note">
-                <Icon icon="threshold" size="sm" />
-                <span>
-                  This measure uses a{" "}
-                  {spec.threshold_structure === "budget_standard"
-                    ? "budget standard"
-                    : "cost-burden"}{" "}
-                  line. Use All controls to change its share.
-                </span>
-              </p>
+              <IconBullets
+                className="uk-wz-note"
+                items={[
+                  {
+                    key: "kind",
+                    icon: spec.threshold_structure === "budget_standard" ? "mis" : "fuelPoverty",
+                    text:
+                      spec.threshold_structure === "budget_standard"
+                        ? "Budget standard line"
+                        : "Cost-burden line",
+                  },
+                  { key: "share", icon: "allControls", text: "Share: change in All controls" },
+                ]}
+              />
             )}
           </>
         )}
         {step === 4 && (
           <>
             <StepHead icon={wizardStepIcon(4)} title="Who and where?">
-              Pick the headline group and area.{" "}
-              <InfoChip icon="about" tip="Every group, nation and region is always reported; this picks the headline.">
+              Headline group and area{" "}
+              <InfoChip
+                icon="about"
+                tip={
+                  <IconBullets
+                    items={[
+                      { key: "all", icon: "allPeople", text: "Every group, nation and region: always reported" },
+                      { key: "pick", icon: "headline", text: "This step: the headline only" },
+                    ]}
+                  />
+                }
+              >
                 All groups stay reported
               </InfoChip>
             </StepHead>
@@ -611,10 +709,7 @@ export function UkWizard({
       </div>
       {activeFamily === "alternative" && (
         <div className="uk-wz-foot-chip">
-          <StatusChip
-            status="approximation"
-            tip="See the Methods tab for how this departs from the published measure."
-          />
+          <SourceTag kind="pe-approx" publisher="Departures from the official measure: Methods tab" />
         </div>
       )}
     </div>

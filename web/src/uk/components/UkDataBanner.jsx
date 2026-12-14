@@ -23,43 +23,59 @@ export const DATA_MODE_LABELS = {
   synthetic: "synthetic demonstration data",
 };
 
+// Banner copy per mode: an icon title and icon bullets, written for a
+// reader who has never heard of Microcosm UK.
+const BANNERS = {
+  local: {
+    icon: "lineFixed",
+    title: "Private data preview",
+    className: "uk-data-badge uk-banner-local",
+    items: [
+      { key: "data", icon: "dataSource", text: "Real UK survey data (Microcosm UK), loaded from this computer only" },
+      { key: "withheld", icon: "withheld", text: "Not published: needs PolicyEngine sign-off before release" },
+      { key: "public", icon: "gate", text: "The public version uses synthetic data instead" },
+      { key: "build", icon: "buildTime", text: "Builds strip this data automatically" },
+      { key: "deploy", icon: "warning", text: "Do not deploy this preview build" },
+    ],
+  },
+  aggregates: {
+    icon: "dataSynthetic",
+    title: "Mixed data: real named measures, synthetic live measures",
+    className: "uk-banner uk-banner-aggregates",
+    items: [
+      { key: "named", icon: "dataSource", text: "Named measures: computed on Microcosm UK" },
+      { key: "live", icon: "live", text: "Live custom measures: run on synthetic demonstration data" },
+    ],
+  },
+  synthetic: {
+    icon: "dataSynthetic",
+    title: "Synthetic demonstration data",
+    className: "uk-banner uk-banner-synthetic",
+    items: [
+      { key: "all", icon: "dataSynthetic", text: "Every figure, named measures included: computed on synthetic households" },
+      { key: "purpose", icon: "allControls", text: "Generated to exercise the workbench" },
+      { key: "not", icon: "notComparable", text: "Not estimates of UK poverty" },
+      { key: "live", icon: "live", text: "Live custom measures: run on synthetic demonstration data" },
+    ],
+  },
+};
+
 /**
- * The persistent banner naming the data behind the figures. A privacy
- * safeguard: calm (no yellow), never dismissible, never collapsed.
+ * The persistent banner naming the data behind the figures, on every
+ * tab. A privacy safeguard: calm (no yellow), never dismissible, never
+ * collapsed. Real published bundles need no banner.
  */
 export function UkDataBanner({ mode }) {
-  if (mode === "published") return null;
-  if (mode === "local") {
-    return (
-      <Callout
-        tone="safeguard"
-        icon="dataLocal"
-        role="status"
-        className="uk-data-badge uk-banner-local"
-      >
-        <p className="uk-banner-text">
-          <strong>Local data.</strong> Local Microcosm UK data (not published).{" "}
-          <strong>Do not deploy this build.</strong>
-        </p>
-      </Callout>
-    );
-  }
-  if (mode === "aggregates") {
-    return (
-      <Callout tone="safeguard" icon="dataSynthetic" role="status" className="uk-banner uk-banner-aggregates">
-        <p className="uk-banner-text">
-          <strong>Synthetic live data.</strong>{" "}
-          {"Live custom measures are running on synthetic demonstration data. Figures for the named measures above are computed on Microcosm UK."}
-        </p>
-      </Callout>
-    );
-  }
+  const banner = BANNERS[mode];
+  if (!banner) return null;
   return (
-    <Callout tone="safeguard" icon="dataSynthetic" role="status" className="uk-banner uk-banner-synthetic">
-      <p className="uk-banner-text">
-        <strong>Synthetic demonstration data.</strong>{" "}
-        {"Every figure on this page, named measures included, is computed on synthetic households generated to exercise the workbench. They are not estimates of UK poverty. Live custom measures are running on synthetic demonstration data."}
-      </p>
-    </Callout>
+    <Callout
+      tone="safeguard"
+      icon={banner.icon}
+      role="status"
+      title={banner.title}
+      items={banner.items}
+      className={banner.className}
+    />
   );
 }

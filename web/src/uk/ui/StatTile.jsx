@@ -1,5 +1,6 @@
 import React from "react";
 import { IconBadge, cx, hasContent } from "./Icon.jsx";
+import { SourceTag } from "./SourceTag.jsx";
 import { DeltaChip } from "./Status.jsx";
 
 /**
@@ -7,7 +8,9 @@ import { DeltaChip } from "./Status.jsx";
  * a footer (for a mini bar or a chip). ``value``, ``sub`` and
  * ``deltaText`` arrive formatted; ``delta`` (a number) picks the arrow
  * and direction colour. ``title`` is a tooltip on the label (a longer
- * name, never a caveat). ``size``: sm | md | lg | xl.
+ * name, never a caveat). ``size``: sm | md | lg | xl. ``source`` tags
+ * the value's origin: "pe", "pe-approx", "official", or
+ * { kind, publisher } (see SourceTag).
  */
 export function StatTile({
   icon = "measure",
@@ -16,7 +19,8 @@ export function StatTile({
   sub,
   delta,
   deltaText,
-  deltaLabel = "vs published",
+  deltaLabel = "vs official",
+  source,
   badge,
   footer,
   title,
@@ -33,6 +37,14 @@ export function StatTile({
         </span>
         {hasContent(badge) && badge}
       </div>
+      {source && (
+        <div className="uk-stat-source">
+          <SourceTag
+            kind={typeof source === "string" ? source : source.kind}
+            publisher={typeof source === "string" ? undefined : source.publisher}
+          />
+        </div>
+      )}
       <div className="uk-stat-value">{value}</div>
       {hasContent(sub) && <div className="uk-stat-sub">{sub}</div>}
       {hasContent(deltaText) && (

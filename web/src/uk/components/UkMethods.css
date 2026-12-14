@@ -55,10 +55,11 @@
 }
 
 /* Five-step flow: a row on wide screens, a column below 900px. */
+/* One full-width row per step, so every bullet stays on one line. */
 .uk-app .uk-m-flow {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--uk-space-5);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--uk-space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -67,20 +68,31 @@
 
 .uk-app .uk-m-flow-step {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--uk-space-2);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--uk-space-1) var(--uk-space-4);
+  align-items: start;
   min-width: 0;
+}
+
+.uk-app .uk-m-flow-step > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.uk-app .uk-m-flow-step > .uk-m-flow-head {
+  grid-column: 1;
+  grid-row: 1 / span 3;
 }
 
 /* Progress line joining the steps. */
 .uk-app .uk-m-flow-step:not(:last-child)::after {
   content: "";
   position: absolute;
-  top: 18px;
-  left: calc(100% - var(--uk-space-3));
-  width: calc(var(--uk-space-5) + var(--uk-space-3));
-  border-top: 2px solid var(--uk-tint-border);
+  top: 34px;
+  bottom: calc(-1 * var(--uk-space-4));
+  left: 13px;
+  border-left: 2px solid var(--uk-tint-border);
 }
 
 .uk-app .uk-m-flow-head {
@@ -104,7 +116,7 @@
 }
 
 .uk-app .uk-m-flow-name {
-  margin: var(--uk-space-1) 0 0;
+  margin: 0;
   font-size: var(--uk-fs-body);
   font-weight: 600;
 }
@@ -122,20 +134,10 @@
   line-height: 1.55;
 }
 
-@media (max-width: 900px) {
-  .uk-app .uk-m-flow {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .uk-app .uk-m-flow-step:not(:last-child)::after {
-    display: none;
-  }
-}
-
 /* Approximation cards */
 .uk-app .uk-m-approx-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--uk-gap-card);
   margin: 0;
   padding: 0;
@@ -201,6 +203,10 @@
 }
 
 .uk-app .uk-m-source-once {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
   margin-top: var(--uk-space-4);
 }
 
@@ -257,4 +263,23 @@
 .uk-app .uk-m-doc-ext {
   flex: none;
   color: var(--muted-foreground);
+}
+
+/* Source tags: intro key, approximation cards, scale sources */
+.uk-app .uk-m-intro-tags,
+.uk-app .uk-m-approx-tags,
+.uk-app .uk-m-source-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-app .uk-m-approx-card > .uk-source-tag {
+  align-self: flex-start;
+}
+
+.uk-app .uk-m-flow-more .uk-bullets-compact {
+  margin-bottom: var(--uk-space-2);
+  font-size: var(--uk-fs-small);
 }

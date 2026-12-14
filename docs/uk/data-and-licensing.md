@@ -6,17 +6,20 @@ are built, what the repository and the public site contain, and why.
 ## Model and dataset
 
 - **Model.** The UK build runs through `policyengine` (policyengine.py)
-  6.27.2, installed as `policyengine[uk]==6.27.2`
+  6.28.0, installed as `policyengine[uk]==6.28.0`
   (`scripts/uk/requirements-policyengine-uk.txt`). That release pins
   `policyengine-uk` 3.0.1 and `policyengine-core` 3.43.0 and certifies
   them for the dataset build below. Newer `policyengine-uk` releases are
   not used until a `policyengine` release certifies them.
 - **Dataset.** The Microcosm UK national release for 2024-25
   (`microcosm-uk-2024-25-national`), the UK default that policyengine.py
-  6.27.2 certifies. The builder does not resolve "latest" itself: it uses
+  6.28.0 certifies. The builder does not resolve "latest" itself: it uses
   the dataset the installed `policyengine` bundle certifies and records the
   build id, revision and sha256 it was given. The dataset's base period is
-  `policyengine-uk` period 2024 (FYE 2025).
+  `policyengine-uk` period 2024 (FYE 2025). As of 2026-12-14 this is also
+  the newest released national build on the Microcosm UK data repository;
+  a later build exists only under `staged/` and is not released or
+  certified, so it is not used.
 - **Provenance record.** `povcalc/uk/data/policyengine_uk_build.json`
   records the `policyengine` version and bundle id, the resolved
   `policyengine-uk` and `policyengine-core` versions, the dataset release,

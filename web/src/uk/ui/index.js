@@ -39,7 +39,14 @@ export {
   DetailLayout,
   DetailPanel,
 } from "./Layout.jsx";
-export { Takeaway, StoryStep, IconBullets } from "./Story.jsx";
+export { Takeaway, StoryStep, IconBullets, proseItems } from "./Story.jsx";
+export {
+  SourceTag,
+  SourceKey,
+  SOURCE_KINDS,
+  SOURCE_HEADERS,
+  sourceLegendItems,
+} from "./SourceTag.jsx";
 export { ChartCard, Legend, PeWatermark } from "./ChartCard.jsx";
 export { StatTile } from "./StatTile.jsx";
 export { Badge, Chip, StatusPill, Callout, Note, EmptyState } from "./Feedback.jsx";

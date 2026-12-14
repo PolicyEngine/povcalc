@@ -16,10 +16,12 @@ import {
   FilterPills,
   GapBar,
   Icon,
+  IconBullets,
   InfoChip,
   MetaList,
   Note,
   SourceChip,
+  SourceTag,
   StatusChip,
   TableWrap,
   codeIcon,
@@ -42,33 +44,66 @@ function gapText(r) {
 
 const valueText = (r, v) => (r.median ? fmtPounds(v) : fmtPct(v));
 
-/** The review thresholds in force, as one sentence. */
+// The shared source tag, re-exported for the tabs that import it here.
+export { SourceTag };
+
+/** The two source tags, each with what it means: one line each. */
+export function SourceLegend({ publisher, approx = false }) {
+  return (
+    <ul className="uk-source-legend" aria-label="Sources">
+      <li>
+        <SourceTag kind={approx ? "pe-approx" : "pe"} />
+        <span>Estimated by PolicyEngine on Microcosm UK</span>
+      </li>
+      <li>
+        <SourceTag kind="official" publisher={publisher} />
+        <span>Published official statistic{publisher ? `, ${publisher}` : ""}</span>
+      </li>
+    </ul>
+  );
+}
+
+/** The review thresholds in force and the flag counts, one bullet each. */
 export function ThresholdNote({ limits, counts }) {
   const parts = Object.entries(THRESHOLD_ROLE_LABELS)
     .filter(([role]) => limits?.[role] !== undefined)
-    .map(([role, label]) => `${thresholdText(role, limits[role])} for ${label}`);
-  return (
-    <p className="chart-sub uk-threshold-note">
-      {parts.length ? (
-        <>
-          A cell is flagged for review when its gap exceeds{" "}
-          {parts.join("; ")}. These thresholds are povcalc method choices
-          recorded in methods.json, not published statistics.
-        </>
-      ) : (
-        <>No review thresholds are recorded, so no cell is flagged.</>
-      )}{" "}
-      {counts && (
-        <strong>
-          {counts.flagged} of {counts.compared} compared cells flagged
-          {counts.flagged
-            ? `, ${counts.unexplained} without a written explanation`
-            : ""}
-          {counts.context ? `; ${counts.context} shown as context only` : ""}.
-        </strong>
-      )}
-    </p>
-  );
+    .map(([role, label]) => ({
+      key: `lim-${role}`,
+      icon: "threshold",
+      text: `Flagged when the gap exceeds ${thresholdText(role, limits[role])} for ${label}`,
+    }));
+  const items = parts.length
+    ? [
+        ...parts,
+        {
+          key: "choice",
+          icon: "methods",
+          text: "Thresholds: povcalc method choices in methods.json, not official statistics",
+        },
+      ]
+    : [{ key: "none", icon: "threshold", text: "No review thresholds recorded, so no cell is flagged" }];
+  if (counts) {
+    items.push({
+      key: "flagged",
+      icon: "flag",
+      text: `${counts.flagged} of ${counts.compared} compared cells flagged`,
+    });
+    if (counts.flagged) {
+      items.push({
+        key: "unexpl",
+        icon: "unexplained",
+        text: `${counts.unexplained} without a written explanation`,
+      });
+    }
+    if (counts.context) {
+      items.push({
+        key: "ctx",
+        icon: "contextOnly",
+        text: `${counts.context} shown as context only`,
+      });
+    }
+  }
+  return <IconBullets items={items} className="uk-threshold-note" />;
 }
 
 // Dimensions of the tier-2 table, in display order. A row's dimension is
@@ -212,6 +247,7 @@ function BenchGroup({
   // Medians are judged on a share gap; every other dimension in pp. Each
   // group is its own table, so each scales its own bars.
   const top = maxGap(rows);
+  const publisherText = sources.map((s) => shortSource(s)).join(", ") || undefined;
   const headId = `uk-bench-${dim.id}`;
   return (
     <section className="uk-bench-group" aria-labelledby={headId}>
@@ -234,16 +270,20 @@ function BenchGroup({
       <TableWrap>
         <table className="clean-table uk-table uk-bench">
           <caption className="uk-visually-hidden">
-            Model versus published: {dim.label.toLowerCase()}
+            PolicyEngine versus official: {dim.label.toLowerCase()}
           </caption>
           <thead>
             <tr>
               <th scope="col">Status</th>
               <th scope="col">Measure</th>
               <th scope="col">Group</th>
-              <th scope="col" className="uk-num">Model</th>
-              <th scope="col" className="uk-num">Published</th>
-              <th scope="col" className="uk-num">Gap</th>
+              <th scope="col" className="uk-num">
+                <SourceTag kind="pe" />
+              </th>
+              <th scope="col" className="uk-num">
+                <SourceTag kind="official" publisher={publisherText} />
+              </th>
+              <th scope="col" className="uk-num">PolicyEngine minus official</th>
             </tr>
           </thead>
           <tbody>
@@ -293,7 +333,7 @@ function BenchGroup({
                     <span className="uk-bench-chips">
                       {r.differentlyDefined && <StatusChip status="differentlyDefined" />}
                       {notes.length > 0 && (
-                        <InfoChip icon="about" tip={notes.join(" ")}>
+                        <InfoChip icon="about" tip={notes}>
                           Note
                         </InfoChip>
                       )}
@@ -352,21 +392,22 @@ function BenchDetail({ r, presetMeta }) {
       <div className="uk-bench-detail-values">
         <div className="uk-bench-detail-value">
           <span className="uk-bench-detail-label">
-            <Icon icon="measure" size="sm" />
-            Model
+            <SourceTag kind="pe" />
           </span>
           <span className="uk-num">{r.comparable ? valueText(r, r.model) : "–"}</span>
         </div>
         <div className="uk-bench-detail-value">
           <span className="uk-bench-detail-label">
-            <Icon icon="published" size="sm" />
-            Published
+            <SourceTag
+              kind="official"
+              publisher={r.source ? shortSource(r.source) : undefined}
+            />
           </span>
           <span className="uk-num">{valueText(r, r.published)}</span>
         </div>
       </div>
       {r.comparable && isFiniteNumber(r.gap) && (
-        <DeltaChip value={r.gap} text={gt} label="model minus published" />
+        <DeltaChip value={r.gap} text={gt} label="PolicyEngine minus official" />
       )}
       <MetaList
         items={[
@@ -381,7 +422,7 @@ function BenchDetail({ r, presetMeta }) {
                   : "Not set",
               }
             : null,
-          r.comparatorLabel ? { icon: "published", label: "Comparator", value: r.comparatorLabel } : null,
+          r.comparatorLabel ? { icon: "published", label: "Official comparator", value: r.comparatorLabel } : null,
           labelFor(r, presetMeta) !== r.measure
             ? { icon: "measure", label: "Full name", value: r.measure }
             : null,
@@ -390,7 +431,7 @@ function BenchDetail({ r, presetMeta }) {
       {r.note && <Note icon="about">{r.note}</Note>}
       {r.flagged && (
         <Note icon={r.explanation ? "explained" : "unexplained"}>
-          {r.explanation || "No written explanation recorded yet."}
+          {r.explanation || "No written explanation recorded yet"}
         </Note>
       )}
       {r.source && <SourceChip source={r.source} prefix="Source: " />}
@@ -420,7 +461,7 @@ export function UkBenchmarkTable({
     return (
       <EmptyState
         icon="benchmark"
-        title="No published comparators are in the reference data yet."
+        title="No official comparators in the reference data yet"
       />
     );
   }
@@ -471,7 +512,7 @@ export function UkBenchmarkTable({
       ))}
     </div>
   ) : (
-    <EmptyState icon="filter" title="No cells match these filters." />
+    <EmptyState icon="filter" title="No cells match these filters" />
   );
 
   return (
@@ -483,9 +524,13 @@ export function UkBenchmarkTable({
           role="note"
           className="uk-synthetic-note"
         >
-          The model column is computed on synthetic demonstration data, so
-          these gaps say nothing about Microcosm UK or PolicyEngine UK. The
-          published column is the real published statistic.
+          <IconBullets
+            items={[
+              { key: "pe", icon: "dataSynthetic", text: "PolicyEngine column: synthetic demonstration data" },
+              { key: "gap", icon: "info", text: "Gaps say nothing about Microcosm UK or PolicyEngine UK" },
+              { key: "off", icon: "published", text: "Official column: the real published statistic" },
+            ]}
+          />
         </Callout>
       )}
 
@@ -504,6 +549,8 @@ export function UkBenchmarkTable({
           <StatusChip status="pending">No review thresholds recorded</StatusChip>
         )}
       </div>
+
+      <SourceLegend />
 
       <div className="uk-bench-filters">
         {onDimension && activeDims.length > 1 && (
@@ -544,7 +591,7 @@ export function UkBenchmarkTable({
               eyebrow={selected ? selected.group : "Cell detail"}
               title={selected ? labelFor(selected, presetMeta) : "Select a cell"}
               badges={selected ? <RowStatus r={selected} full /> : null}
-              empty="Select a measure in the table to see its values, threshold and source."
+              empty="Select a measure for its values, threshold and source"
             >
               {selected ? <BenchDetail r={selected} presetMeta={presetMeta} /> : null}
             </DetailPanel>
@@ -570,7 +617,7 @@ export function UkBenchmarkTable({
                   <Icon icon={r.explanation ? "explained" : "unexplained"} size="sm" />
                   <strong title={r.measure}>{labelFor(r, presetMeta)}</strong>
                   <span className="uk-muted">{r.group}</span>
-                  <span className="uk-num">{gapText(r)}</span>
+                  <span className="uk-num" title="PolicyEngine minus official">{gapText(r)}</span>
                   {!r.explanation && (
                     <StatusChip status="unexplained">No written explanation recorded yet</StatusChip>
                   )}

@@ -75,9 +75,11 @@ import {
   EmptyState,
   Icon,
   IconBadge,
+  IconBullets,
   InfoChip,
   PeMark,
   PillSelect,
+  SourceTag,
   StatusChip,
   SubTabs,
   TAB_ICONS,
@@ -88,6 +90,7 @@ import {
   groupIcon,
   presetIcon,
   presetMeta,
+  proseItems,
 } from "./ui/index.js";
 
 export const UK_TABS = [
@@ -267,7 +270,7 @@ export default function UkApp({
           !yearsAvailable.includes(linkYear)
         ) {
           notices.push(
-            `The link asks for ${parsed.year}, which has no UK data; showing ${fiscalYearLabel(fallbackYear, sum)}.`,
+            `Link year ${parsed.year}: no UK data, showing ${fiscalYearLabel(fallbackYear, sum)}`,
           );
         }
         setLinkNotices(notices);
@@ -376,8 +379,8 @@ export default function UkApp({
   const named = activePreset ? summaryResult(summary, year, activePreset) : null;
   const headline = named || live?.result || null;
   const headlineOrigin = named
-    ? `Named measure, computed at build time on ${dataLabel}.`
-    : `Computed live in your browser on ${dataLabel}.`;
+    ? `Named measure, computed at build time on ${dataLabel}`
+    : `Computed live in your browser on ${dataLabel}`;
 
   const fyLabel = fiscalYearLabel(year, summary, bundles[year]);
   const group = universeGroup(spec?.universe);
@@ -476,14 +479,14 @@ export default function UkApp({
     for (const [k, block] of Object.entries(fromSummary)) {
       if (block) {
         data[k] = block;
-        origins[k] = `Computed at build time on ${dataLabel}.`;
+        origins[k] = `Computed at build time on ${dataLabel}`;
         continue;
       }
       const fn = engine.decompose?.[k];
       if (typeof fn === "function" && bundles[year]) {
         try {
           data[k] = fn(bundles[year], refData, { bundlesByYear: bundles, year });
-          origins[k] = `Computed live in your browser on ${dataLabel}.`;
+          origins[k] = `Computed live in your browser on ${dataLabel}`;
         } catch (err) {
           origins[k] = `Could not compute: ${errorText(err)}`;
         }
@@ -515,7 +518,7 @@ export default function UkApp({
     let origin;
     if (Array.isArray(sweep) && sweep.length) {
       rows = sweep.map((r) => ({ ...r, ...rowMeta(r.inflation_index) }));
-      origin = `Computed at build time on ${dataLabel}.`;
+      origin = `Computed at build time on ${dataLabel}`;
     } else if (bundles[year]) {
       const suffix = infAnchor === "fye2011" ? `fye2011_${infBasis}` : infBasis;
       const key = `hbai_absolute_${suffix}`;
@@ -537,7 +540,7 @@ export default function UkApp({
         const r = base ? evaluate(bundles[year], n).result : null;
         return { ...(r || {}), ...rowMeta(idx) };
       });
-      origin = `Computed live in your browser on ${dataLabel}.`;
+      origin = `Computed live in your browser on ${dataLabel}`;
     } else {
       rows = Object.keys(indices).map(rowMeta);
       origin = null;
@@ -651,9 +654,16 @@ export default function UkApp({
       <PolicyEngineShell country="uk" showFooter={false}>
         <div className="uk-app">
           <div className="pov-shell uk-shell uk-state-screen">
-            <EmptyState icon="error" tone="danger" role="alert">
-              Failed to load the UK data: {error}
-            </EmptyState>
+            <EmptyState
+              icon="error"
+              tone="danger"
+              role="alert"
+              title="UK data failed to load"
+              items={[
+                { key: "err", icon: "error", text: `Error: ${error}` },
+                { key: "retry", icon: "retry", text: "Reload the page to try again" },
+              ]}
+            />
           </div>
           <UkFooter />
         </div>
@@ -667,7 +677,10 @@ export default function UkApp({
           <div className="pov-shell uk-shell uk-state-screen">
             <div className="pov-loading-screen" role="status" aria-live="polite">
               <div className="pov-spinner lg" />
-              <div>Loading the UK poverty workbench…</div>
+              <div className="uk-loading-line">
+                <Icon icon="dataSource" size="sm" />
+                <span>Loading the UK poverty workbench…</span>
+              </div>
             </div>
           </div>
           <UkFooter />
@@ -762,14 +775,14 @@ export default function UkApp({
               icon="link"
               role="status"
               className="uk-link-notice"
+              title="Link adjusted"
+              items={linkNotices.flatMap((n) => proseItems(n, "info"))}
               actions={
                 <Button variant="ghost" size="sm" icon="close" onClick={() => setLinkNotices([])}>
                   Dismiss
                 </Button>
               }
-            >
-              <span>{linkNotices.join(" ")}</span>
-            </Callout>
+            />
           )}
 
           {tab === "overview" &&
@@ -796,7 +809,7 @@ export default function UkApp({
               />
             ) : (
               <div className="hero-row" role="status">
-                <EmptyState icon="loading" role={null} title="Loading the published summary…" />
+                <EmptyState icon="loading" role={null} title="Loading the summary…" />
               </div>
             ))}
 
@@ -938,13 +951,9 @@ export default function UkApp({
                       tone="info"
                       role="status"
                       className="pov-progress-banner uk-notice"
-                    >
-                      <ul>
-                        {notices.map((n) => (
-                          <li key={n}>{n}</li>
-                        ))}
-                      </ul>
-                    </Callout>
+                      title="Settings adjusted"
+                      items={notices.flatMap((n) => proseItems(n, "info"))}
+                    />
                   )}
                   {bundleStatus === "failed" && headline && (
                     <Callout
@@ -955,21 +964,23 @@ export default function UkApp({
                           Retry
                         </Button>
                       }
-                    >
-                      <span>
-                        The microdata bundle for {fyLabel} did not download, so
-                        custom settings are unavailable for this year.
-                      </span>
-                    </Callout>
+                      title={`Microdata for ${fyLabel} did not download`}
+                      items={[
+                        { key: "custom", icon: "notComputed", text: "Custom settings: unavailable for this year" },
+                        { key: "named", icon: "buildTime", text: "Named measure: still shown from the build" },
+                      ]}
+                    />
                   )}
                   {loadProgress && !bundles[year] && (
-                    <Callout tone="info" icon="loading" role="status" aria-live="polite">
-                      <span>
-                        Loading microdata for{" "}
-                        {fiscalYearLabel(loadProgress.activeYear, summary)}
-                        {isFiniteNumber(loadProgress.pct) ? ` (${loadProgress.pct}%)` : "…"}
-                      </span>
-                    </Callout>
+                    <Callout
+                      tone="info"
+                      icon="loading"
+                      role="status"
+                      aria-live="polite"
+                      title={`Loading microdata: ${fiscalYearLabel(loadProgress.activeYear, summary)}${
+                        isFiniteNumber(loadProgress.pct) ? ` (${loadProgress.pct}%)` : "…"
+                      }`}
+                    />
                   )}
 
                   <div className="uk-measure-head">
@@ -987,9 +998,21 @@ export default function UkApp({
                         <Chip icon={groupIcon(group)}>{groupLabel}</Chip>
                         <Chip icon="year">{fyLabel}</Chip>
                         {isProjection && <StatusChip status="projection" />}
-                        {approximation && <ApproxBadge reason={measureDescription} />}
+                        {approximation ? (
+                          <ApproxBadge reason={measureDescription} />
+                        ) : (
+                          <SourceTag kind="pe" />
+                        )}
                         {measureDescription && (
-                          <InfoChip icon="about" tip={measureDescription}>
+                          <InfoChip
+                            icon="about"
+                            tip={
+                              <IconBullets
+                                compact
+                                items={proseItems(measureDescription, "about")}
+                              />
+                            }
+                          >
                             About this measure
                           </InfoChip>
                         )}
@@ -1017,9 +1040,13 @@ export default function UkApp({
                     </div>
                   ) : live?.error ? (
                     <div className="hero-row" role="alert">
-                      <EmptyState icon="error" tone="danger" role={null}>
-                        The measure could not be computed: {live.error}
-                      </EmptyState>
+                      <EmptyState
+                        icon="error"
+                        tone="danger"
+                        role={null}
+                        title="The measure could not be computed"
+                        items={proseItems(String(live.error), "error")}
+                      />
                     </div>
                   ) : bundleStatus === "failed" ? (
                     <div className="hero-row" role="alert">
@@ -1027,7 +1054,7 @@ export default function UkApp({
                         icon="error"
                         tone="danger"
                         role={null}
-                        title={`The microdata bundle for ${fyLabel} did not download.`}
+                        title={`Microdata for ${fyLabel} did not download`}
                         action={
                           <Button icon="retry" onClick={retryBundles}>
                             Retry
@@ -1042,9 +1069,10 @@ export default function UkApp({
                         tone="accent"
                         role={null}
                         title={`Calculating the ${fyLabel} measure…`}
-                      >
-                        Waiting for the microdata bundle to finish downloading.
-                      </EmptyState>
+                        items={[
+                          { key: "wait", icon: "download", text: "Waiting for the microdata bundle to download" },
+                        ]}
+                      />
                     </div>
                   )}
 
@@ -1052,7 +1080,7 @@ export default function UkApp({
                     years={years}
                     modelValues={trendValues}
                     published={pubSeries}
-                    publishedLabel="Published"
+                    publishedLabel="Official"
                     selectedYear={year}
                     onSelectYear={(y) => setYear(Number(y))}
                     groupLabel={groupLabel.toLowerCase()}

@@ -39,7 +39,9 @@ import {
   Takeaway,
   codeIcon,
   hasContent,
+  shortSource,
 } from "../ui/index.js";
+import { SourceLegend, SourceTag } from "./UkBenchmarkTable.jsx";
 
 const sourceKey = (s) => (s ? `${s.title || ""}|${s.url || ""}` : "");
 
@@ -58,7 +60,7 @@ function distinctSources(list) {
  * single shared source is stated once under the table. With ``latest``
  * only the most recent year of each series is listed.
  */
-export function RecordTable({ data, caption, empty, latest = false, exclude }) {
+export function RecordTable({ data, caption, empty, latest = false, exclude, official = false }) {
   let records = collectRecords(data);
   if (exclude) records = records.filter(({ path }) => !exclude(path));
   if (latest) records = latestRecords(records);
@@ -66,7 +68,7 @@ export function RecordTable({ data, caption, empty, latest = false, exclude }) {
     if (typeof empty === "string" && !empty.trim()) return null;
     return (
       <p className="uk-ref-empty">
-        <StatusChip status="pending">{empty || "Not in the reference data yet."}</StatusChip>
+        <StatusChip status="pending">{empty || "Not in the reference data yet"}</StatusChip>
       </p>
     );
   }
@@ -89,7 +91,16 @@ export function RecordTable({ data, caption, empty, latest = false, exclude }) {
           <thead>
             <tr>
               <th scope="col">Item</th>
-              <th scope="col" className="uk-num">Value</th>
+              <th scope="col" className="uk-num">
+                {official ? (
+                  <SourceTag
+                    kind="official"
+                    publisher={sources.map((x) => shortSource(x)).join(", ") || undefined}
+                  />
+                ) : (
+                  "Value"
+                )}
+              </th>
               <th scope="col">Period</th>
               {perRow && <th scope="col">Source</th>}
             </tr>
@@ -190,6 +201,7 @@ export function BudgetTable({ table, year, caption }) {
         </span>
         {y !== String(year) && <Chip icon="year">Nearest published year</Chip>}
         <Chip icon="poundWeek">£ per week</Chip>
+        <SourceTag kind="official" publisher={source ? shortSource(source) : undefined} />
       </div>
       <BarList
         ariaLabel={`${caption}, ${fiscalYearLabel(y)}`}
@@ -216,7 +228,10 @@ export function BudgetTable({ table, year, caption }) {
             <thead>
               <tr>
                 <th scope="col">Family type</th>
-                <th scope="col" className="uk-num">£ per week</th>
+                <th scope="col" className="uk-num">
+                  <SourceTag kind="official" publisher={source ? shortSource(source) : undefined} />{" "}
+                  £ per week
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -254,16 +269,20 @@ function TargetsFullTable({ items, presets, fyLabel }) {
     <TableWrap>
       <table className="clean-table uk-table uk-targets">
         <caption className="uk-visually-hidden">
-          Statutory child poverty targets, the model's current rate and the
-          latest published rate
+          Statutory child poverty targets, the PolicyEngine rate and the
+          latest official rate
         </caption>
         <thead>
           <tr>
             <th scope="col">Act and measure</th>
             <th scope="col">Target</th>
-            <th scope="col" className="uk-num">Model, {fyLabel || "this year"}</th>
-            <th scope="col">Latest published</th>
-            <th scope="col" className="uk-num">Model gap to target</th>
+            <th scope="col" className="uk-num">
+              <SourceTag kind="pe">{fyLabel || "this year"}</SourceTag>
+            </th>
+            <th scope="col">
+              <SourceTag kind="official">latest</SourceTag>
+            </th>
+            <th scope="col" className="uk-num">PolicyEngine minus target</th>
             <th scope="col">Source</th>
           </tr>
         </thead>
@@ -274,7 +293,7 @@ function TargetsFullTable({ items, presets, fyLabel }) {
                 <span title={r.preset ? presetLabel(presets, r.preset) : undefined}>
                   {targetRowLabel(r)}
                 </span>
-                {r.note && <span className="uk-hint">{r.note}</span>}
+                {r.note && <span className="uk-hint">{String(r.note).replace(/\.\s*$/, "")}</span>}
               </th>
               <td>
                 {v.target !== null ? `Below ${fmtPct(v.target)}` : "Not set"}
@@ -302,7 +321,7 @@ function TargetsFullTable({ items, presets, fyLabel }) {
                 )}
                 {v.legPublished && (
                   <span className="uk-hint">
-                    Low-income leg published: {fmtPct(v.legPublished.value)} (
+                    Low-income leg, official: {fmtPct(v.legPublished.value)} (
                     {periodOf(v.legPublished)})
                   </span>
                 )}
@@ -318,7 +337,7 @@ function TargetsFullTable({ items, presets, fyLabel }) {
                 <SourceChip source={r.source} />
                 {v.published && recordSource(v.published) && (
                   <span className="uk-hint">
-                    <SourceChip record={v.published} prefix="Published: " />
+                    <SourceChip record={v.published} prefix="Official: " />
                   </span>
                 )}
               </td>
@@ -332,8 +351,12 @@ function TargetsFullTable({ items, presets, fyLabel }) {
 
 function TargetRow({ r, v, presets, max, projection }) {
   const label = TARGET_MEASURE_LABELS[r.measure] || codeLabel(r.measure);
+  const pubName = (rec) => (recordSource(rec) ? shortSource(recordSource(rec)) : undefined);
   const chips = (
     <>
+      {isFiniteNumber(v.model) && (
+        <SourceTag kind="pe" />
+      )}
       <StatusChip status={r.stage === "target" ? "finalTarget" : "interimTarget"}>
         {r.stage === "target" ? undefined : `${codeLabel(r.stage)} target`}
       </StatusChip>
@@ -345,21 +368,26 @@ function TargetRow({ r, v, presets, max, projection }) {
       {!v.comparable && <StatusChip status="legOnly" tip={v.gapText} />}
       {v.published ? (
         v.comparable ? (
-          <Chip icon="published">
-            Published {fmtPct(v.published.value)} ({periodOf(v.published)})
-          </Chip>
+          <SourceTag kind="official" publisher={pubName(v.published)}>
+            {fmtPct(v.published.value)} ({periodOf(v.published)})
+          </SourceTag>
         ) : (
-          <InfoChip icon="published" tip={v.publishedNote}>
-            Combined measure {fmtPct(v.published.value)}, context only
-          </InfoChip>
+          <>
+            <SourceTag kind="official" publisher={pubName(v.published)}>
+              {fmtPct(v.published.value)}
+            </SourceTag>
+            <InfoChip icon="contextOnly" tip={v.publishedNote}>
+              Combined measure, context only
+            </InfoChip>
+          </>
         )
       ) : r.preset ? (
         <StatusChip status={projection ? "noPublished" : "pending"} />
       ) : null}
       {v.legPublished && (
-        <Chip icon="published">
-          Low-income leg published {fmtPct(v.legPublished.value)} ({periodOf(v.legPublished)})
-        </Chip>
+        <SourceTag kind="official" publisher={pubName(v.legPublished)}>
+          Low-income leg {fmtPct(v.legPublished.value)} ({periodOf(v.legPublished)})
+        </SourceTag>
       )}
       {r.note && (
         <InfoChip icon="about" tip={r.note}>
@@ -382,7 +410,7 @@ function TargetRow({ r, v, presets, max, projection }) {
         delta={v.comparable && isFiniteNumber(v.gap) ? v.gap : null}
         deltaText={
           v.comparable && isFiniteNumber(v.gap)
-            ? `${fmtPp(v.gap)} ${v.gap > 0 ? "above" : v.gap < 0 ? "below" : "at"} the target level`
+            ? `PolicyEngine ${fmtPp(v.gap)} ${v.gap > 0 ? "above" : v.gap < 0 ? "below" : "at"} the target level`
             : null
         }
         chips={chips}
@@ -430,6 +458,7 @@ export function StatutoryTargets({
   );
   return (
     <div className="uk-ref-targets">
+      <SourceLegend />
       {acts.map((act) => {
         const actItems = items.filter(({ r }) => r.act === act);
         const repealed = actItems.some(({ r }) => r.repealed);
@@ -467,7 +496,7 @@ export function StatutoryTargets({
       {published.length > 0 && (
         <p className="uk-ref-source-once">
           {published.map((s) => (
-            <SourceChip key={sourceKey(s)} source={s} prefix="Published rates: " />
+            <SourceChip key={sourceKey(s)} source={s} prefix="Official rates: " />
           ))}
         </p>
       )}
@@ -514,11 +543,12 @@ export function UkReference({
   const compared = items.filter(({ v }) => v.comparable && isFiniteNumber(v.gap));
   const above = compared.filter(({ v }) => v.gap > 0).length;
   const takeaway = compared.length
-    ? `${above} of ${compared.length} targets that the model can compare are above the target level in ${fyLabel}.`
+    ? `${above} of ${compared.length} comparable targets above the target level, ${fyLabel}`
     : null;
   const definitions = RecordTable({
     data: statutory,
     caption: "Statutory definitions",
+    official: true,
     exclude: notTargets,
     empty: " ",
   });
@@ -526,7 +556,18 @@ export function UkReference({
   return (
     <div className="uk-reference uk-story">
       <Card accent className="uk-ref-intro">
-        <Takeaway chips={fyLabel ? <Chip icon="year">{fyLabel}</Chip> : null}>
+        <Takeaway
+          chips={
+            takeaway ? (
+              <>
+                <SourceTag kind="pe" />
+                {fyLabel ? <Chip icon="year">{fyLabel}</Chip> : null}
+              </>
+            ) : fyLabel ? (
+              <Chip icon="year">{fyLabel}</Chip>
+            ) : null
+          }
+        >
           {takeaway}
         </Takeaway>
         {!takeaway && (
@@ -535,8 +576,9 @@ export function UkReference({
         <IconBullets
           items={[
             { key: "t", icon: "target", text: "Targets as written in the two Child Poverty Acts" },
-            { key: "r", icon: "repealed", text: "The UK-wide targets are repealed; the Scottish targets are in force" },
-            { key: "o", icon: "referenceOnly", text: "Series a household survey cannot measure are shown as published" },
+            { key: "r", icon: "repealed", text: "UK-wide targets: repealed" },
+            { key: "s", icon: "scotland", text: "Scottish targets: in force" },
+            { key: "o", icon: "referenceOnly", text: "Series a household survey cannot measure: official figure only" },
           ]}
         />
         <nav aria-label="On this page" className="uk-ref-toc">
@@ -548,27 +590,23 @@ export function UkReference({
           ))}
         </nav>
         <Disclosure compact icon="about" title="About this page">
-          <div className="uk-ref-about">
-            <p>
-              Statutory lines and published series. Where the model computes
-              a measure, its {fyLabel} value sits beside the published one;
-              where a household survey cannot measure it, the published
-              series is shown alone.
-            </p>
-            <p>
-              The measures and targets of the Child Poverty Act 2010 and the
-              Child Poverty (Scotland) Act 2017 as transcribed from the
-              legislation, each with its source. The model column is the
-              share of children below the preset's line in {fyLabel}
-              {synthetic ? ", computed on synthetic demonstration data" : ""}.
-              The UK-wide targets have been repealed and are shown for
-              reference; the Scottish targets are in force. For the combined
-              low income and material deprivation measures the model computes
-              only the low-income leg, because the data hold no material
-              deprivation items: the published combined rate is shown as
-              context and no gap to the target is reported.
-            </p>
-          </div>
+          <IconBullets
+            className="uk-ref-about"
+            items={[
+              { key: "lines", icon: "published", text: "Statutory lines and official series" },
+              { key: "pe", icon: "engineUk", text: `Computable measures: PolicyEngine${fyLabel ? ` ${fyLabel}` : ""} value beside the official one` },
+              { key: "alone", icon: "referenceOnly", text: "Not measurable in a household survey: official series alone" },
+              { key: "acts", icon: "statutory", text: `Measures and targets: ${Object.values(ACT_LABELS).join(" and ")}` },
+              { key: "src", icon: "source", text: "Transcribed from the legislation, each with its source" },
+              { key: "col", icon: "children", text: `PolicyEngine column: share of children below the preset's line${fyLabel ? `, ${fyLabel}` : ""}` },
+              synthetic ? { key: "syn", icon: "dataSynthetic", text: "PolicyEngine column: synthetic demonstration data" } : null,
+              { key: "rep", icon: "repealed", text: "UK-wide targets: repealed, shown for reference" },
+              { key: "scot", icon: "scotland", text: "Scottish targets: in force" },
+              { key: "leg", icon: "legOnly", text: "Combined low income and material deprivation: PolicyEngine computes the low-income leg only" },
+              { key: "items", icon: "withheld", text: "No material deprivation items in the data" },
+              { key: "ctx", icon: "contextOnly", text: "Official combined rate: context only, no gap to target" },
+            ]}
+          />
         </Disclosure>
       </Card>
 
@@ -576,18 +614,18 @@ export function UkReference({
         n={1}
         kicker="Against targets"
         icon="stepTargets"
-        title="Where the model stands against the targets"
+        title="PolicyEngine against the targets"
         id="uk-ref-step-targets"
       >
         <ChartCard
           id="uk-ref-targets"
           icon="target"
           title="Statutory child poverty targets"
-          subtitle={`Share of children below each line, model ${fyLabel || "this year"}`}
+          subtitle={`Share of children below each line, PolicyEngine ${fyLabel || "this year"}`}
           badge={
             synthetic ? (
               <Chip icon="dataSynthetic" tone="safeguard">
-                Model on synthetic data
+                PolicyEngine on synthetic data
               </Chip>
             ) : null
           }
@@ -616,23 +654,30 @@ export function UkReference({
         kicker="Other lenses"
         icon="stepLenses"
         title="Reference series"
-        subtitle="Published figures the model cannot compute, or only approximates"
+        subtitle="Official figures PolicyEngine cannot compute or only approximates"
         id="uk-ref-step-series"
       >
         <ChartCard
           id="uk-ref-depr"
           icon="deprivation"
           title="Material deprivation and persistent low income"
-          subtitle="Published only: the data hold no deprivation items or panel"
+          subtitle="Official only: no deprivation items or panel in the data"
           badge={<StatusChip status="referenceOnly" />}
           watermark={false}
-          about="Microcosm UK holds no deprivation items and no panel dimension, so these published series are shown, not computed."
+          about={
+            <IconBullets
+              items={[
+                { key: "items", icon: "withheld", text: "Microcosm UK: no deprivation items, no panel dimension" },
+                { key: "shown", icon: "published", text: "Official series shown, not computed by PolicyEngine" },
+              ]}
+            />
+          }
           aboutTitle="About this series"
         >
           <RecordTable
             latest
             data={refData?.deprivation_and_persistence ?? bench.deprivation_and_persistence}
-            caption="Material deprivation and persistent low income"
+            caption="Material deprivation and persistent low income" official
           />
         </ChartCard>
 
@@ -643,13 +688,23 @@ export function UkReference({
           subtitle="Each nation publishes its own definition"
           badge={<StatusChip status="referenceOnly" />}
           watermark={false}
-          about="The official measures use required fuel costs from a housing survey (and, for LILEE, the EPC band). The app computes only the LILEE low-income leg and an energy-spending burden, each labelled an approximation; each nation's published figure uses its own definition."
+          about={
+            <IconBullets
+              items={[
+                { key: "costs", icon: "published", text: "Official measures: required fuel costs from a housing survey" },
+                { key: "epc", icon: "households", text: "LILEE also uses the EPC band" },
+                { key: "leg", icon: "approximation", text: "PolicyEngine (approximation): LILEE low-income leg only" },
+                { key: "burden", icon: "approximation", text: "PolicyEngine (approximation): energy-spending burden" },
+                { key: "nation", icon: "nation", text: "Each nation's official figure: its own definition" },
+              ]}
+            />
+          }
           aboutTitle="About this series"
         >
           <RecordTable
             latest
             data={refData?.fuel_poverty ?? bench.fuel_poverty}
-            caption="Fuel poverty"
+            caption="Fuel poverty" official
           />
         </ChartCard>
 
@@ -667,7 +722,7 @@ export function UkReference({
           watermark={false}
         >
           {BudgetTable({ table: misTable, year, caption: "MIS weekly budgets" }) || (
-            <RecordTable latest data={refData?.mis} caption="Minimum Income Standard" />
+            <RecordTable latest data={refData?.mis} caption="Minimum Income Standard" official />
           )}
         </ChartCard>
 
@@ -678,25 +733,32 @@ export function UkReference({
           subtitle="Income criterion only"
           badge={<StatusChip status="approximation" tip="Income criterion only" />}
           watermark={false}
-          about="The destitution preset applies the income criterion only; lacking essentials is not observed in a household survey."
+          about={
+            <IconBullets
+              items={[
+                { key: "inc", icon: "approximation", text: "PolicyEngine destitution preset: income criterion only" },
+                { key: "ess", icon: "withheld", text: "Lacking essentials: not observed in a household survey" },
+              ]}
+            />
+          }
           aboutTitle="About this series"
         >
           {BudgetTable({
             table: destTable,
             year,
             caption: "Destitution income thresholds",
-          }) || <RecordTable latest data={refData?.destitution} caption="Destitution" />}
+          }) || <RecordTable latest data={refData?.destitution} caption="Destitution" official />}
         </ChartCard>
 
         <ChartCard
           id="uk-ref-smc"
           icon="smc"
           title="Social Metrics Commission"
-          subtitle="Published SMC figures beside the SMC-style preset"
+          subtitle="Official SMC figures beside the PolicyEngine SMC-style preset"
           badge={
             <StatusChip
               status="approximation"
-              tip="The SMC-style preset approximates the SMC measure"
+              tip="PolicyEngine's SMC-style preset approximates the SMC measure"
             />
           }
           watermark={false}
@@ -704,7 +766,7 @@ export function UkReference({
           <RecordTable
             latest
             data={refData?.smc ?? bench.smc}
-            caption="Social Metrics Commission"
+            caption="Social Metrics Commission" official
           />
         </ChartCard>
       </StoryStep>

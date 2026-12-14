@@ -58,3 +58,8 @@
   font-size: var(--uk-fs-caption);
   line-height: 1.6;
 }
+
+.uk-app .uk-code-notes {
+  color: var(--muted-foreground);
+  font-size: var(--uk-fs-caption);
+}

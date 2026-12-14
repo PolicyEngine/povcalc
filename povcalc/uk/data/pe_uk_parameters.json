@@ -1,7 +1,7 @@
 {
  "generated_by": "scripts/uk/build_pe_uk_parameters.py",
  "period_convention": "Keys are policyengine-uk periods: 2024 is FYE 2025 (2024-25). Each value is the parameter at the period's start instant (YYYY-01-01).",
- "policyengine": "6.27.2",
+ "policyengine": "6.28.0",
  "policyengine_uk": "3.0.1",
  "policyengine_core": "3.43.0",
  "constants": {

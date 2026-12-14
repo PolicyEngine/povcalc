@@ -5,7 +5,7 @@
     "source_url": "https://pypi.org/project/policyengine-uk/3.0.1/",
     "design": "UK design section 3.4 column-group notes and Amendment A2.4",
     "model_version": "3.0.1",
-    "certified_by": "policyengine[uk]==6.27.2"
+    "certified_by": "policyengine[uk]==6.28.0"
   },
   "notes": {
     "it": "isa_cash_interest_flat_rate_charge is a charge on cash ISA interest collected with income tax, so it travels with deduct_income_tax.",

@@ -59,7 +59,7 @@ housing costs (FYE 2025 and FYE 2011 anchors), the Child Poverty Act 2010
 and Child Poverty (Scotland) Act 2017 measures, and labelled approximations
 of the Social Metrics Commission measure, the Minimum Income Standard,
 destitution income and energy cost burden. Every tax and benefit comes from
-PolicyEngine UK (`policyengine[uk]==6.27.2`, which pins `policyengine-uk`
+PolicyEngine UK (`policyengine[uk]==6.28.0`, which pins `policyengine-uk`
 3.0.1) run on the Microcosm UK national release for 2024-25.
 
 - Toggle the unit, each income component, each deduction, housing costs,

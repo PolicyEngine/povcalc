@@ -8,7 +8,6 @@ import {
   IconBullets,
   InfoChip,
   Legend,
-  Note,
   StatusChip,
   SubTabs,
   TableWrap,
@@ -25,6 +24,7 @@ import {
   fmtPp,
   isFiniteNumber,
 } from "./ukData.jsx";
+import { SourceTag, TakeawayLine, pointItems, publisherOf } from "./UkHeadline.jsx";
 
 // Series colours: design tokens, shared by the chart and its legend.
 const PUBLISHED_COLOR = "var(--color-gray-400)";
@@ -54,7 +54,7 @@ export function rowsFor(result, breakdownId, codes, headGroup = "all") {
   return breakdownRows(result[dim.key], codes?.[dim.codes] || null);
 }
 
-/** "Highest rate: X (a). Lowest: Y (b)." or null. */
+/** "Highest: X a · lowest: Y b" or null. */
 function breakdownTakeaway(rows) {
   const list = rows.filter((r) => r.key !== "all" && isFiniteNumber(r.pct));
   if (list.length < 2) return null;
@@ -65,7 +65,7 @@ function breakdownTakeaway(rows) {
     if (r.pct < lo.pct) lo = r;
   }
   if (hi === lo) return null;
-  return `Highest rate: ${hi.label} (${fmtPct(hi.pct)}). Lowest: ${lo.label} (${fmtPct(lo.pct)}).`;
+  return `Highest: ${hi.label} ${fmtPct(hi.pct)} · lowest: ${lo.label} ${fmtPct(lo.pct)}`;
 }
 
 function rowIcon(breakdown, key) {
@@ -86,6 +86,7 @@ export function UkBreakdowns({
   codes,
   geographyNote,
   headGroup = "all",
+  projection = false,
 }) {
   const rows = rowsFor(result, breakdown, codes, headGroup);
   const shown = rows.filter((r) => !r.suppressed && r.pct !== null);
@@ -113,7 +114,7 @@ export function UkBreakdowns({
     chips: r.suppressed ? (
       <StatusChip status="withheld" />
     ) : r.approximate ? (
-      <InfoChip icon="approximation" tip="Thin survey support: treat as approximate.">
+      <InfoChip icon="approximation" tip="Thin survey support: approximate">
         Approximate
       </InfoChip>
     ) : null,
@@ -128,9 +129,19 @@ export function UkBreakdowns({
         <thead>
           <tr>
             <th scope="col">{dim?.label || "Group"}</th>
-            <th scope="col" className="uk-num">Rate</th>
-            {showPoor && <th scope="col" className="uk-num">People below the line</th>}
-            {showUniverse && <th scope="col" className="uk-num">People in group</th>}
+            <th scope="col" className="uk-num">
+              Rate <SourceTag kind="pe" compact />
+            </th>
+            {showPoor && (
+              <th scope="col" className="uk-num">
+                People below the line <SourceTag kind="pe" compact />
+              </th>
+            )}
+            {showUniverse && (
+              <th scope="col" className="uk-num">
+                People in group <SourceTag kind="pe" compact />
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -139,7 +150,7 @@ export function UkBreakdowns({
               <th scope="row">{r.label}</th>
               <td className="uk-num">
                 {r.suppressed ? (
-                  "Withheld (disclosure control)"
+                  "Withheld: disclosure control"
                 ) : (
                   <>
                     {fmtPct(r.pct)}
@@ -177,35 +188,69 @@ export function UkBreakdowns({
           }))}
         />
       }
-      takeaway={shown.length ? breakdownTakeaway(shown) : null}
+      badge={<SourceTag kind="pe" />}
+      takeaway={
+        shown.length ? (
+          <TakeawayLine icon="chartBar" tag={<SourceTag kind="pe" compact />}>
+            {breakdownTakeaway(shown)}
+          </TakeawayLine>
+        ) : null
+      }
       table={table}
       notes={
-        suppressed.length > 0 && (
-          <Note icon="withheld">
-            {suppressed.length} cell{suppressed.length === 1 ? " is" : "s are"}{" "}
-            withheld under disclosure control because too few survey
-            households sit behind them.
-          </Note>
-        )
-      }
-      about={
-        geo ? (
+        suppressed.length > 0 || projection ? (
           <IconBullets
             items={[
-              {
-                key: "single",
-                icon: "year",
-                text: "Single-year model values.",
+              suppressed.length > 0 && {
+                key: "withheld",
+                icon: "withheld",
+                text: `${suppressed.length} cell${suppressed.length === 1 ? "" : "s"} withheld: disclosure control`,
               },
-              {
-                key: "avg",
-                icon: "notComparable",
-                text: "HBAI and the Scottish Government publish regional and national rates as three-year averages, so published comparators for these cells are not like-for-like.",
+              suppressed.length > 0 && {
+                key: "thin",
+                icon: "households",
+                text: "Too few survey households behind them",
               },
-              geographyNote && { key: "geo", icon: "geography", text: geographyNote },
+              projection && {
+                key: "proj",
+                icon: "projection",
+                text: "Projection year: PolicyEngine estimates, no official figures",
+              },
             ]}
           />
         ) : null
+      }
+      about={
+        <IconBullets
+          items={[
+            {
+              key: "pe",
+              icon: "engineUk",
+              text: "Bars and table: PolicyEngine estimates on Microcosm UK data",
+            },
+            geo && {
+              key: "single",
+              icon: "year",
+              text: "PolicyEngine: single-year values",
+            },
+            geo && {
+              key: "avg",
+              icon: "published",
+              text: "Official regional and national rates: three-year averages",
+            },
+            geo && {
+              key: "pubs",
+              icon: "source",
+              text: "Published by DWP (HBAI) and the Scottish Government",
+            },
+            geo && {
+              key: "cmp",
+              icon: "notComparable",
+              text: "Official comparators for these cells: not like-for-like",
+            },
+            ...(geo && geographyNote ? pointItems(geographyNote, "geography", "geo") : []),
+          ]}
+        />
       }
     >
       {shown.length ? (
@@ -218,14 +263,14 @@ export function UkBreakdowns({
         <EmptyState
           icon="empty"
           role={null}
-          title="This breakdown is not in the result for the selected measure."
+          title="Breakdown not in the result for this measure"
         />
       )}
     </ChartCard>
   );
 }
 
-/** "The model rate is x in FYE b, +y pp against FYE a." or null. */
+/** "x in FYE b, +y pp vs FYE a" or null. */
 function trendTakeaway(years, modelValues) {
   const pts = years
     .map((y, i) => [y, modelValues[i]])
@@ -233,7 +278,7 @@ function trendTakeaway(years, modelValues) {
   if (pts.length < 2) return null;
   const [fy, first] = pts[0];
   const [ly, last] = pts[pts.length - 1];
-  return `The model rate is ${fmtPct(last)} in FYE ${ly + 1}, ${fmtPp(last - first)} against FYE ${fy + 1}.`;
+  return `${fmtPct(last)} in FYE ${ly + 1}, ${fmtPp(last - first)} vs FYE ${fy + 1}`;
 }
 
 /**
@@ -249,6 +294,7 @@ export function UkTrend({
   onSelectYear,
   groupLabel,
   failedYears = [],
+  projection = false,
 }) {
   const modelYears = years.filter((y, i) => isFiniteNumber(modelValues[i]));
   const pubYears = published
@@ -256,8 +302,14 @@ export function UkTrend({
     : [];
   const allYears = [...new Set([...years, ...pubYears])].sort((a, b) => a - b);
   const series = [];
-  const pubName = publishedLabel || "Published HBAI";
-  const modelName = `Selected measure (${groupLabel})`;
+  // UkApp passes publishedLabel="Published"; the series is always named
+  // by its source kind, with the publisher in the legend tooltip.
+  const pubPublisher = publisherOf(
+    published ? { source: published.source } : null,
+    publishedLabel && !/^published/i.test(publishedLabel) ? publishedLabel : "DWP HBAI",
+  );
+  const pubName = "Official";
+  const modelName = `PolicyEngine (${groupLabel})`;
   if (published) {
     series.push({
       name: pubName,
@@ -284,14 +336,22 @@ export function UkTrend({
       className="uk-trend"
       subtitle={
         modelYears.length
-          ? `Model years ${modelYears.map((y) => `FYE ${y + 1}`).join(", ")}`
-          : "Model years loading"
+          ? `PolicyEngine years: ${modelYears.map((y) => `FYE ${y + 1}`).join(", ")}`
+          : "PolicyEngine years loading"
       }
-      takeaway={trendTakeaway(years, modelValues)}
+      takeaway={
+        <TakeawayLine icon="chartLine" tag={<SourceTag kind="pe" compact />}>
+          {trendTakeaway(years, modelValues)}
+        </TakeawayLine>
+      }
       legend={
         <Legend
           items={[
-            published && { label: pubName, color: PUBLISHED_COLOR, shape: "dash" },
+            published && {
+              label: `${pubName} (${pubPublisher})`,
+              color: PUBLISHED_COLOR,
+              shape: "dash",
+            },
             { label: modelName, color: MODEL_COLOR, shape: "line" },
           ]}
         />
@@ -301,35 +361,58 @@ export function UkTrend({
         <IconBullets
           items={[
             {
-              key: "proj",
-              icon: "projection",
-              text: "Years after the latest published HBAI year are projections under current policy.",
-            },
-            {
-              key: "axis",
-              icon: "year",
-              text: "The axis shows the policyengine-uk year: the calendar year in which the financial year starts.",
+              key: "pe",
+              icon: "engineUk",
+              text: "Solid line: PolicyEngine estimates on Microcosm UK data",
             },
             published && {
               key: "dash",
               icon: "published",
-              text: "The dashed line is the published series, shown for context; years before the model's base year are not recomputed.",
+              text: `Dashed line: official series (${pubPublisher}), for context`,
+            },
+            published && {
+              key: "base",
+              icon: "persistence",
+              text: "Years before the PolicyEngine base year: not recomputed",
+            },
+            {
+              key: "proj",
+              icon: "projection",
+              text: "After the latest official HBAI year: projections under current policy",
+            },
+            {
+              key: "axis",
+              icon: "year",
+              text: "Axis: policyengine-uk year, the calendar year the financial year starts",
             },
           ]}
         />
       }
       notes={
-        !published || failedYears.length > 0 ? (
+        !published || failedYears.length > 0 || projection ? (
           <>
-            {!published && (
-              <Note icon="projection">
-                No published series for this measure is in the reference
-                data, so only model years are drawn.
-              </Note>
-            )}
+            <IconBullets
+              items={[
+                !published && {
+                  key: "nopub",
+                  icon: "notComputed",
+                  text: "No official series for this measure in the reference data",
+                },
+                !published && {
+                  key: "only",
+                  icon: "engineUk",
+                  text: "PolicyEngine years only",
+                },
+                projection && {
+                  key: "proj",
+                  icon: "projection",
+                  text: "Selected year: projection, no official figure",
+                },
+              ]}
+            />
             {failedYears.length > 0 && (
               <Callout tone="danger" icon="warning">
-                Years whose bundle did not download: {failedYears.join(", ")}.
+                Bundles not downloaded: {failedYears.join(", ")}
               </Callout>
             )}
           </>

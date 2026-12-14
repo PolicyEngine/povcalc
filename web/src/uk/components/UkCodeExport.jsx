@@ -5,9 +5,10 @@ import {
   Card,
   EmptyState,
   IconBadge,
+  IconBullets,
   IconButton,
-  Note,
   SubTabs,
+  proseItems,
 } from "../ui/index.js";
 
 const LANGUAGES = [
@@ -73,9 +74,13 @@ export function UkCodeExport({
       </div>
 
       {current?.refusal ? (
-        <Callout tone="info" icon="info" role="status">
-          {current.refusal}
-        </Callout>
+        <Callout
+          tone="info"
+          icon="info"
+          role="status"
+          title="No code for this measure in this language"
+          items={proseItems(current.refusal, "info")}
+        />
       ) : current?.text ? (
         <div className="uk-code-box-wrap">
           <div className="uk-code-actions">
@@ -97,14 +102,19 @@ export function UkCodeExport({
           </pre>
         </div>
       ) : (
-        <EmptyState icon="codeExport" title="Code export is not available in this build." />
+        <EmptyState icon="codeExport" title="Code export: not available in this build" />
       )}
 
       {codeTab === "stata" && !current?.refusal && current?.text && (
-        <Note icon="licence">
-          Runs on the HBAI dataset from the UK Data Service for researchers
-          with their own licence; povcalc does not distribute it.
-        </Note>
+        <IconBullets
+          compact
+          className="uk-code-notes"
+          items={[
+            { key: "data", icon: "dataSource", text: "Runs on the HBAI dataset from the UK Data Service" },
+            { key: "licence", icon: "licence", text: "For researchers with their own licence" },
+            { key: "withheld", icon: "withheld", text: "Not distributed by povcalc" },
+          ]}
+        />
       )}
     </Card>
   );

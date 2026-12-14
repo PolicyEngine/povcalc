@@ -83,19 +83,7 @@
 }
 
 .uk-app .uk-dc-mode-desc {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--uk-space-2);
   margin: 0;
-  font-size: var(--uk-fs-body);
-  line-height: 1.5;
-  color: var(--color-gray-700);
-}
-
-.uk-app .uk-dc-mode-desc .uk-icon {
-  flex: none;
-  margin-top: 3px;
-  color: var(--uk-accent-text);
 }
 
 /* One mode's result: takeaway, card and origin chip, card-spaced. */
@@ -124,4 +112,12 @@
   .uk-app .uk-dc-modes > button {
     white-space: normal;
   }
+}
+
+/* Numeric column header with its source tag underneath. */
+.uk-app .uk-dc-src-th {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
 }

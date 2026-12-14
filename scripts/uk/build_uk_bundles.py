@@ -76,7 +76,7 @@ WEB_PUBLIC = REPO_ROOT / "web" / "public"
 COMPONENT_GROUPS = REPO_ROOT / "povcalc/uk/data/hbai_component_groups.json"
 BUILD_RECORD = REPO_ROOT / "povcalc/uk/data/policyengine_uk_build.json"
 LOCAL_RECORD_NAME = "policyengine_uk_build.local.json"
-POLICYENGINE_PIN = "policyengine[uk]==6.27.2"
+POLICYENGINE_PIN = "policyengine[uk]==6.28.0"
 WEIGHT_SCALE = 100
 FLOAT_TOLERANCE = 0.01
 # policyengine-uk returns float32. The model sums the HBAI components in

@@ -10,10 +10,13 @@ import {
   SourceChip,
   StatGrid,
   StatTile,
+  SourceTag,
   StatusChip,
   Takeaway,
   basisIcon,
   groupIcon,
+  hasContent,
+  shortSource,
 } from "../ui/index.js";
 import {
   UK_GROUPS,
@@ -22,7 +25,82 @@ import {
   fmtPounds,
   fmtPp,
   isFiniteNumber,
+  recordSource,
 } from "./ukData.jsx";
+
+// Every number on the Explore tab says where it comes from with the
+// shared SourceTag (re-exported for the other Explore components).
+export { SourceTag };
+
+/** "DWP HBAI, March 2026" for a reference record, or a fallback. */
+export function publisherOf(record, fallback = "") {
+  const src = recordSource(record);
+  return (src && shortSource(src)) || fallback;
+}
+
+/**
+ * Splits data-supplied prose into one-idea fragments: one per sentence,
+ * without trailing full stops. Strings only; anything else is returned
+ * as a single item.
+ */
+export function toPoints(text) {
+  if (typeof text !== "string") return hasContent(text) ? [text] : [];
+  return text
+    .split(/(?<=[.;])\s+(?=[A-Z(])/)
+    .map((t) => t.trim().replace(/[.;]$/, ""))
+    .filter(Boolean);
+}
+
+/** IconBullets items from data-supplied prose, one per sentence. */
+export function pointItems(text, icon = "info", keyPrefix = "p") {
+  return toPoints(text).map((t, i) => ({ key: `${keyPrefix}${i}`, icon, text: t }));
+}
+
+/**
+ * A one-line takeaway headline: an icon, a compact fragment and a source
+ * tag. Null without text.
+ */
+export function TakeawayLine({ icon = "takeaway", children, tag }) {
+  if (!hasContent(children)) return null;
+  return (
+    <span className="uk-tk-line">
+      <Icon icon={icon} size="sm" className="uk-tk-line-icon" />
+      <span className="uk-tk-line-text">{children}</span>
+      {tag}
+    </span>
+  );
+}
+
+// result.line_source -> where the poverty line (and the median) come from.
+const LINE_SOURCES = {
+  model: ["pe"],
+  bundle_year_model_median: ["pe"],
+  fixed: ["pe"],
+  expenditure_share: ["pe"],
+  published_median: ["official", "DWP HBAI median"],
+  published_absolute_line: ["official", "DWP HBAI absolute line"],
+  published_anchor_median: ["official", "DWP HBAI anchor-year median, uprated"],
+  mis: ["official", "Minimum Income Standard (CRSP/JRF)"],
+  destitution: ["official", "Destitution income threshold (JRF)"],
+};
+
+/**
+ * [kind, publisher] for the poverty line and for the median, from the
+ * result's line_source, falling back to the spec when it is missing.
+ */
+export function lineSources(result, spec) {
+  let src = result?.line_source;
+  if (!src && spec) {
+    if (spec.threshold_structure === "budget_standard") src = spec.budget_standard;
+    else if (spec.anchor && spec.anchor !== "contemporary") {
+      src = spec.anchor === "bundle_year" ? "bundle_year_model_median" : "published_anchor_median";
+    } else if (spec.median_source === "published") src = "published_median";
+    else src = "model";
+  }
+  const line = LINE_SOURCES[src] || ["pe"];
+  const median = src === "published_median" ? line : ["pe"];
+  return { line, median };
+}
 
 /**
  * A short source chip ("DWP HBAI, March 2026") with an external-link
@@ -33,20 +111,11 @@ export function SourceLink({ record, source, prefix = "Source: " }) {
 }
 
 /**
- * "Approximation" chip with the reason in its accessible label. A plain
- * span (never a popover), so it may sit inside buttons and headings.
+ * "PolicyEngine (approximation)" tag with the reason in its tooltip. A
+ * plain span (never a popover), so it may sit inside buttons and headings.
  */
 export function ApproxBadge({ reason }) {
-  return (
-    <span
-      className="uk-chip uk-tone-neutral uk-status-chip uk-status-approximation"
-      title={reason || "Computed as an approximation of the published measure"}
-      aria-label={`Approximation${reason ? `: ${reason}` : ""}`}
-    >
-      <Icon icon="approximation" size="xs" />
-      <span className="uk-chip-text">Approximation</span>
-    </span>
-  );
+  return <SourceTag kind="pe-approx" publisher={reason || undefined} />;
 }
 
 const BASIS = [
@@ -82,7 +151,10 @@ export function UkTwinBasis({ twin, onSelect }) {
                 <span className="uk-twin-long">{long}</span>
               </span>
             </span>
-            <span className="uk-twin-value uk-num">{r ? fmtPct(r.all_pct) : "–"}</span>
+            <span className="uk-hl-twin-value-row">
+              <span className="uk-twin-value uk-num">{r ? fmtPct(r.all_pct) : "–"}</span>
+              {r && <SourceTag kind="pe" compact />}
+            </span>
             <span className="uk-twin-sub">
               {r && isFiniteNumber(r.child_pct) ? (
                 <>
@@ -102,13 +174,13 @@ export function UkTwinBasis({ twin, onSelect }) {
   );
 }
 
-/** One-sentence takeaway for the hero, or null without a rate. */
+/** One-line takeaway fragment for the hero, or null without a rate. */
 function heroTakeaway(rate, groupWords, fyLabel, poor, universe) {
   if (!isFiniteNumber(rate)) return null;
-  const count = isFiniteNumber(poor)
-    ? `, about ${fmtPeople(poor)}${isFiniteNumber(universe) ? ` of ${fmtPeople(universe)}` : ""}`
-    : "";
-  return `${fmtPct(rate)} of ${groupWords} are below this line${fyLabel ? ` in ${fyLabel}` : ""}${count}.`;
+  const when = fyLabel ? ` in ${fyLabel}` : "";
+  if (!isFiniteNumber(poor)) return `${fmtPct(rate)} of ${groupWords} below this line${when}`;
+  const of = isFiniteNumber(universe) ? ` of ${fmtPeople(universe)}` : "";
+  return `About ${fmtPeople(poor)}${of} ${groupWords} below this line${when}`;
 }
 
 /**
@@ -144,7 +216,26 @@ export function UkHeadline({
   const groupWords =
     !group || group.id === "all" ? "people" : group.label.toLowerCase();
   const takeaway = heroTakeaway(rate, groupWords, fyLabel, poor, result.universe_thousands);
-  const pubWords = context ? "published low-income leg" : "published";
+  const pubWords = context ? "official low-income leg" : "official";
+  const peKind = approximation ? "pe-approx" : "pe";
+  const peTag = (
+    <SourceTag kind={peKind} publisher={approximation ? approximationReason : undefined} compact />
+  );
+  const comparatorPublisher = publisherOf(comparator, "Official statistics");
+  const sources = lineSources(result, spec);
+  // An official line in a projection year is uprated with forecast indices.
+  const UPRATED = ["published_absolute_line", "published_anchor_median"];
+  const forecastLine = projection && UPRATED.includes(result.line_source);
+  const srcTag = ([kind, publisher]) =>
+    kind === "official" && forecastLine ? (
+      <SourceTag
+        kind={peKind}
+        publisher={`${publisher}, uprated by PolicyEngine with the OBR forecast deflator; no official line yet`}
+        compact
+      />
+    ) : (
+      <SourceTag kind={kind === "pe" ? peKind : kind} publisher={publisher} compact />
+    );
 
   const lineTiles = [
     isFiniteNumber(result.line_week) && (
@@ -153,6 +244,7 @@ export function UkHeadline({
         size="sm"
         icon="threshold"
         label="Poverty line"
+        badge={srcTag(sources.line)}
         value={fmtPounds(result.line_week)}
         sub="per week, couple with no children"
       />
@@ -163,6 +255,7 @@ export function UkHeadline({
         size="sm"
         icon="median"
         label="Median income"
+        badge={srcTag(sources.median)}
         value={fmtPounds(result.median_week)}
         sub="per week"
       />
@@ -173,6 +266,7 @@ export function UkHeadline({
         size="sm"
         icon="coverage"
         label="Covered share"
+        badge={peTag}
         value={fmtPct(result.covered_share * 100)}
         sub="of people, household types the budget standard prices"
       />
@@ -256,7 +350,7 @@ export function UkHeadline({
         <div className="uk-headline-kicker uk-hl-kicker">
           <Icon icon={groupIcon(group?.id || "all")} size="sm" />
           <span>{label}</span>
-          {approximation && <ApproxBadge reason={approximationReason} />}
+          <SourceTag kind={peKind} publisher={approximation ? approximationReason : undefined} />
           {projection && <StatusChip status="projection" />}
         </div>
         <div className="uk-hl-number-row">
@@ -265,7 +359,13 @@ export function UkHeadline({
           </div>
           <span className="uk-hl-number-unit">of {groupWords}</span>
         </div>
-        <Takeaway size="sm">{takeaway}</Takeaway>
+        <Takeaway size="sm">
+          {takeaway && (
+            <TakeawayLine icon="peopleCount" tag={peTag}>
+              {takeaway}
+            </TakeawayLine>
+          )}
+        </Takeaway>
         <div className="uk-hl-compare">
           {comparator ? (
             <>
@@ -274,36 +374,57 @@ export function UkHeadline({
                   value={gap}
                   text={fmtPp(gap)}
                   label={`vs ${pubWords} ${fmtPct(comparator.value)}`}
-                  title="Model minus published"
+                  title="PolicyEngine minus official"
                 />
               ) : (
                 <InfoChip icon="published">
-                  {`Published ${fmtPct(comparator.value)}`}
+                  {`Official ${fmtPct(comparator.value)}`}
                 </InfoChip>
               )}
+              <SourceTag kind="official" publisher={comparatorPublisher} />
               <SourceChip record={comparator} />
             </>
           ) : (
             <StatusChip status="noPublished">
-              {projection ? undefined : "No published figure"}
+              {projection ? "No official figure yet (projection)" : "No official figure"}
             </StatusChip>
           )}
           {context && (
             <InfoChip
               icon="statutory"
               tip={
-                <>
-                  Published statutory measure (low income and material
-                  deprivation): {fmtPct(context.record?.value)}. {context.label}{" "}
-                  <SourceChip record={context.record} />
-                </>
+                <IconBullets
+                  items={[
+                    {
+                      key: "value",
+                      icon: "published",
+                      text: `Official statutory measure: ${fmtPct(context.record?.value)}`,
+                    },
+                    {
+                      key: "def",
+                      icon: "deprivation",
+                      text: "Low income and material deprivation",
+                    },
+                    ...pointItems(context.label, "info", "label"),
+                    recordSource(context.record) && {
+                      key: "src",
+                      icon: "source",
+                      text: <SourceChip record={context.record} />,
+                    },
+                  ]}
+                />
               }
             >
-              {`Published statutory measure ${fmtPct(context.record?.value)}`}
+              {`Official statutory measure ${fmtPct(context.record?.value)}`}
             </InfoChip>
           )}
         </div>
-        {comparator?.note && <Note icon="info">{comparator.note}</Note>}
+        {comparator?.note && (
+          <IconBullets
+            className="uk-hl-notes"
+            items={pointItems(comparator.note, "info", "note")}
+          />
+        )}
       </div>
 
       {lineTiles.length > 0 && (
@@ -317,6 +438,7 @@ export function UkHeadline({
           <h3 id="uk-hl-depth-title" className="uk-hl-subhead">
             <Icon icon="deepPoverty" size="sm" />
             How far below the line
+            <SourceTag kind={peKind} publisher={approximation ? approximationReason : undefined} />
           </h3>
           <StatGrid columns={depthTiles.length >= 4 ? "4" : "auto"} className="uk-hl-depth">
             {depthTiles}
@@ -328,6 +450,7 @@ export function UkHeadline({
         <h3 id="uk-hl-groups-title" className="uk-hl-subhead">
           <Icon icon="stepWho" size="sm" />
           Rates by group
+          <SourceTag kind={peKind} publisher={approximation ? approximationReason : undefined} />
         </h3>
         <BarList
           ariaLabel="Rate by group"
@@ -343,11 +466,11 @@ export function UkHeadline({
         {restricted && (
           <InfoChip
             icon="geography"
-            tip={`The median is ${
+            tip={`Median: ${
               spec.median_geography === "same_as_geography"
                 ? "computed within that area"
                 : "UK-wide"
-            }.`}
+            }`}
           >
             {`Restricted to ${spec.geography.replace(/_/g, " ").toLowerCase()}`}
           </InfoChip>
@@ -356,7 +479,7 @@ export function UkHeadline({
       {notices.length > 0 && (
         <IconBullets
           className="uk-result-notices"
-          items={notices.map((n) => ({ key: n, icon: "info", text: n }))}
+          items={notices.flatMap((n, i) => pointItems(n, "info", `n${i}-`))}
         />
       )}
     </div>

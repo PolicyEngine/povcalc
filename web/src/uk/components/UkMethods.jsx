@@ -16,38 +16,56 @@ import {
   IconBullets,
   Note,
   SourceChip,
+  SourceTag,
   StatusChip,
   StoryStep,
   TableWrap,
   presetIcon,
+  proseItems,
   shortMeasureLabel,
 } from "../ui/index.js";
 
 const REPO = "https://github.com/PolicyEngine/povcalc/blob/main/";
-// [path, title, one-line description, icon key]
+// [path, title, one-line description fragment, icon key]
 export const UK_DOCS = [
-  ["docs/uk/methodology.md", "UK methodology", "Every measure, its official definition and source, what povcalc computes and where it departs.", "methods"],
-  ["docs/uk/data-and-licensing.md", "Data and licensing", "Microcosm UK, the FRS and SPI licence position, and why unit-level UK data is not published.", "licence"],
-  ["docs/uk/verification.md", "Verification", "The tier-1 reconstruction audit and the tier-2 benchmark comparison.", "tabVerification"],
-  ["paper/uk-poverty-measurement.qmd", "Methods paper (source)", "The UK methods paper; its numbers are generated from the build receipt.", "document"],
+  ["docs/uk/methodology.md", "UK methodology", "Each measure: official definition, source, what povcalc computes, departures", "methods"],
+  ["docs/uk/data-and-licensing.md", "Data and licensing", "Microcosm UK, FRS and SPI licence position, why unit-level data is withheld", "licence"],
+  ["docs/uk/verification.md", "Verification", "Tier-1 reconstruction audit and tier-2 benchmark comparison", "tabVerification"],
+  ["paper/uk-poverty-measurement.qmd", "Methods paper (source)", "UK methods paper, numbers generated from the build receipt", "document"],
 ];
 
+// Fallback notes for approximations with no preset description: one
+// [icon, fragment] per bullet.
 const APPROX_NOTES = {
-  smc_style:
-    "Sharing unit approximated by the household; inescapable disability costs proxied by extra-costs disability benefit receipt; liquid assets from imputed savings.",
-  mis_below:
-    "Universe restricted to household types the Minimum Income Standard prices; the result reports the share of people covered.",
-  destitution_income:
-    "Income criterion only: the destitution definition's lack of essentials is not observed in a household survey.",
-  energy_burden:
-    "Uses actual energy spending (imputed) rather than the required fuel costs the official definitions use.",
-  lilee_low_income_leg:
-    "Only the low-income leg of LILEE; the energy-efficiency leg needs the EPC band.",
+  smc_style: [
+    ["unit", "Sharing unit: approximated by the household"],
+    ["disability", "Inescapable disability costs: proxied by extra-costs disability benefit receipt"],
+    ["costs", "Liquid assets: from imputed savings"],
+  ],
+  mis_below: [
+    ["coverage", "Universe: household types the Minimum Income Standard prices"],
+    ["peopleCount", "Reports the share of people covered"],
+  ],
+  destitution_income: [
+    ["income", "Income criterion only"],
+    ["notComputed", "Lack of essentials: not observed in a household survey"],
+  ],
+  energy_burden: [
+    ["fuelPoverty", "Actual energy spending (imputed)"],
+    ["differentlyDefined", "Official definitions use required fuel costs instead"],
+  ],
+  lilee_low_income_leg: [
+    ["legOnly", "Only the low-income leg of LILEE"],
+    ["notComputed", "Energy-efficiency leg: needs the EPC band"],
+  ],
 };
 
-function approxNote(key) {
+function approxItems(key, description) {
+  if (description) return proseItems(description, "approximation");
   const k = Object.keys(APPROX_NOTES).find((p) => key.startsWith(p));
-  return k ? APPROX_NOTES[k] : null;
+  return k
+    ? APPROX_NOTES[k].map(([icon, text]) => ({ key: text, icon, text }))
+    : [];
 }
 
 const SECTIONS = [
@@ -74,7 +92,7 @@ function ScaleTable({ scales }) {
     }
   }
   if (!rows.length) {
-    return <Note icon="empty">Not in the reference data yet.</Note>;
+    return <Note icon="empty">Not in the reference data yet</Note>;
   }
   // One shared source is stated once under the table, not on every row.
   const keys = new Set(rows.map((r) => sourceKey(r.src)));
@@ -124,7 +142,10 @@ function ScaleTable({ scales }) {
                 <td className="uk-num">{cell(w.child_under_14)}</td>
                 {perRow && (
                   <td>
-                    <SourceChip source={src} />
+                    <span className="uk-m-source-cell">
+                      <SourceTag kind="official" publisher={src?.title} compact />
+                      <SourceChip source={src} />
+                    </span>
                   </td>
                 )}
               </tr>
@@ -132,17 +153,24 @@ function ScaleTable({ scales }) {
           </tbody>
         </table>
       </TableWrap>
-      {shared && (
+      {shared ? (
         <div className="uk-m-source-once">
+          <SourceTag kind="official" publisher={shared.title} />
           <SourceChip source={shared} prefix="Source: " />
         </div>
+      ) : (
+        !perRow && (
+          <div className="uk-m-source-once">
+            <SourceTag kind="official" />
+          </div>
+        )
       )}
     </div>
   );
 }
 
-/** One step of the five-step rate flow: number, icon, name, one line, "More". */
-function FlowStep({ n, icon, name, line, children }) {
+/** One step of the five-step rate flow: number, icon, name, one line, "More" bullets. */
+function FlowStep({ n, icon, name, line, items, children }) {
   return (
     <li className="uk-m-flow-step">
       <div className="uk-m-flow-head">
@@ -154,6 +182,7 @@ function FlowStep({ n, icon, name, line, children }) {
       <h3 className="uk-m-flow-name">{name}</h3>
       <p className="uk-m-flow-line">{line}</p>
       <Disclosure compact icon="about" title="More" className="uk-m-flow-more">
+        <IconBullets compact items={items} />
         {children}
       </Disclosure>
     </li>
@@ -175,24 +204,26 @@ export function UkMethods({ refData, presets }) {
       <Card accent className="uk-m-intro" aria-labelledby="uk-m-title">
         <div className="uk-m-intro-head">
           <IconBadge icon="methods" size="lg" shape="circle" />
-          <div>
-            <h2 id="uk-m-title" className="uk-h2 uk-m-title">
-              Methods
-            </h2>
-            <p className="uk-m-lead">
-              Every measure is one set of choices: unit, income, housing costs,
-              threshold and data.
-            </p>
-          </div>
+          <h2 id="uk-m-title" className="uk-h2 uk-m-title">
+            Methods
+          </h2>
         </div>
         <IconBullets
           columns="1"
           items={[
-            { key: "one", icon: "allControls", text: "Each control changes one choice and holds the rest fixed" },
-            { key: "approx", icon: "approximation", text: "Approximations are labelled wherever they appear" },
-            { key: "docs", icon: "document", text: "Full definitions and sources are in the documents below" },
+            { key: "measure", icon: "measure", text: "Every measure: one set of choices on unit, income, housing costs, threshold and data" },
+            { key: "one", icon: "allControls", text: "Each control: changes one choice, holds the rest fixed" },
+            { key: "pe", icon: "engineUk", text: "PolicyEngine tag: estimates computed by PolicyEngine on Microcosm UK" },
+            { key: "official", icon: "published", text: "Official tag: published statistics, publisher named on hover" },
+            { key: "approx", icon: "approximation", text: "Approximations: labelled wherever they appear" },
+            { key: "docs", icon: "document", text: "Full definitions and sources: in the documents below" },
           ]}
         />
+        <div className="uk-m-intro-tags">
+          <SourceTag kind="pe" />
+          <SourceTag kind="pe-approx" />
+          <SourceTag kind="official" />
+        </div>
         <nav className="uk-m-toc" aria-label="On this page">
           <span className="uk-m-toc-label">On this page</span>
           {SECTIONS.map(([id, label, icon]) => (
@@ -214,47 +245,70 @@ export function UkMethods({ refData, presets }) {
       >
         <Card className="uk-m-flow-card">
           <ol className="uk-m-flow">
-            <FlowStep n={1} icon="income" name="Resources" line="Household net income rebuilt from its components">
-              <p>
-                HBAI household net income is rebuilt from PolicyEngine UK's own
-                components (each income, benefit, tax and deduction column), with
-                an integer residual so the rebuild is exact. Negative BHC income
-                is reset to zero, as HBAI does. AHC deducts rent, water and
-                sewerage, mortgage interest, structural insurance and service
-                charges.
-              </p>
-            </FlowStep>
-            <FlowStep n={2} icon="equivalence" name="Equivalisation" line="Divided by the household's equivalence factor">
-              <p>
-                Income is divided by the household's equivalence factor; the
-                modified OECD weights come from PolicyEngine UK's parameters, with
-                the AHC companion weights under AHC.
-              </p>
-            </FlowStep>
-            <FlowStep n={3} icon="median" name="Median" line="Person-weighted median, recomputed for every change">
-              <p>
-                A person-weighted median of equivalised income, recomputed for
-                every toggle
-                {convention?.value
-                  ? ` (convention: ${String(convention.value).replace(/_/g, " ")})`
-                  : ""}
-                .
-              </p>
+            <FlowStep
+              n={1}
+              icon="income"
+              name="Resources"
+              line="Household net income rebuilt from its components"
+              items={[
+                { key: "rebuild", icon: "engineUk", text: "HBAI household net income: rebuilt from PolicyEngine UK's own components" },
+                { key: "cols", icon: "income", text: "Each income, benefit, tax and deduction column" },
+                { key: "resid", icon: "povertyGap", text: "Integer residual: makes the rebuild exact" },
+                { key: "neg", icon: "bhc", text: "Negative BHC income: reset to zero, as in HBAI" },
+                { key: "ahc1", icon: "ahc", text: "AHC deducts: rent, water and sewerage, mortgage interest" },
+                { key: "ahc2", icon: "ahc", text: "AHC also deducts: structural insurance and service charges" },
+              ]}
+            />
+            <FlowStep
+              n={2}
+              icon="equivalence"
+              name="Equivalisation"
+              line="Divided by the household's equivalence factor"
+              items={[
+                { key: "div", icon: "equivalence", text: "Income divided by the household's equivalence factor" },
+                { key: "oecd", icon: "parameters", text: "Modified OECD weights: from PolicyEngine UK's parameters" },
+                { key: "ahc", icon: "ahc", text: "AHC: the AHC companion weights" },
+              ]}
+            />
+            <FlowStep
+              n={3}
+              icon="median"
+              name="Median"
+              line="Person-weighted median, recomputed for every change"
+              items={[
+                { key: "median", icon: "median", text: "Person-weighted median of equivalised income" },
+                { key: "toggle", icon: "retry", text: "Recomputed for every toggle" },
+                convention?.value && {
+                  key: "conv",
+                  icon: "parameters",
+                  text: `Convention: ${String(convention.value).replace(/_/g, " ")}`,
+                },
+              ]}
+            >
               <SourceChip record={convention} prefix="Source: " />
             </FlowStep>
-            <FlowStep n={4} icon="threshold" name="Line" line="A share of the median, an uprated anchor, or a budget standard">
-              <p>
-                A share of the contemporary median (relative), or of an anchor
-                year's published median uprated by a price index (absolute), or a
-                budget standard for the family type.
-              </p>
-            </FlowStep>
-            <FlowStep n={5} icon="peopleCount" name="Count" line="People whose household income is strictly below the line">
-              <p>
-                A person is poor when their household's equivalised income is
-                strictly below the line, as in PolicyEngine UK and HBAI.
-              </p>
-            </FlowStep>
+            <FlowStep
+              n={4}
+              icon="threshold"
+              name="Line"
+              line="A share of the median, an uprated anchor, or a budget standard"
+              items={[
+                { key: "rel", icon: "relative", text: "Relative: a share of the contemporary median" },
+                { key: "abs", icon: "absolute", text: "Absolute: a share of an anchor year's official median" },
+                { key: "uprate", icon: "inflation", text: "Absolute line: uprated by a price index" },
+                { key: "budget", icon: "mis", text: "Budget standard: priced for the family type" },
+              ]}
+            />
+            <FlowStep
+              n={5}
+              icon="peopleCount"
+              name="Count"
+              line="People whose household income is strictly below the line"
+              items={[
+                { key: "poor", icon: "peopleCount", text: "Poor: household equivalised income strictly below the line" },
+                { key: "same", icon: "engineUk", text: "Same rule as PolicyEngine UK and HBAI" },
+              ]}
+            />
           </ol>
         </Card>
       </StoryStep>
@@ -269,7 +323,7 @@ export function UkMethods({ refData, presets }) {
       >
         <ul className="uk-m-approx-grid">
           {approximations.map((k) => {
-            const note = presets?.[k]?.description || approxNote(k) || "";
+            const items = approxItems(k, presets?.[k]?.description);
             const full = presetLabel(presets, k);
             return (
               <li key={k} className="uk-m-approx-card">
@@ -279,8 +333,8 @@ export function UkMethods({ refData, presets }) {
                     {shortMeasureLabel(refData, k) || full}
                   </strong>
                 </div>
-                <StatusChip status="approximation" />
-                {note && <p className="uk-m-approx-note">{note}</p>}
+                <SourceTag kind="pe-approx" />
+                <IconBullets compact items={items} className="uk-m-approx-note" />
               </li>
             );
           })}
@@ -291,12 +345,27 @@ export function UkMethods({ refData, presets }) {
                 Material deprivation, persistent low income, full LILEE
               </strong>
             </div>
-            <StatusChip status="referenceOnly" />
-            <p className="uk-m-approx-note">
-              Published series are shown on the{" "}
-              <a href="?country=uk&tab=reference">Targets and reference tab</a>;
-              the data cannot compute them.
-            </p>
+            <span className="uk-m-approx-tags">
+              <StatusChip status="referenceOnly" />
+              <SourceTag kind="official" />
+            </span>
+            <IconBullets
+              compact
+              className="uk-m-approx-note"
+              items={[
+                {
+                  key: "where",
+                  icon: "tabReference",
+                  text: (
+                    <>
+                      Official series: on the{" "}
+                      <a href="?country=uk&tab=reference">Targets and reference tab</a>
+                    </>
+                  ),
+                },
+                { key: "cannot", icon: "notComputed", text: "Not computable from the survey data" },
+              ]}
+            />
           </li>
         </ul>
       </StoryStep>
@@ -320,7 +389,7 @@ export function UkMethods({ refData, presets }) {
         icon="parameters"
         id="uk-m-params"
         title="Parameters"
-        subtitle="The method settings read from the reference data"
+        subtitle="Method settings from the reference data"
       >
         <Disclosure
           icon="table"
@@ -342,12 +411,13 @@ export function UkMethods({ refData, presets }) {
       >
         <Card>
           <IconBullets
-            columns="2"
+            columns="1"
             items={[
-              { key: "pe", icon: "engineUk", text: "PolicyEngine UK run on Microcosm UK through policyengine.py" },
-              { key: "frs", icon: "licence", text: "Microcosm UK derives from the Family Resources Survey and the Survey of Personal Incomes" },
-              { key: "withheld", icon: "withheld", text: "Unit-level records are not published here" },
-              { key: "synthetic", icon: "dataSynthetic", text: "Live custom measures run on published bundles when they exist, and on a synthetic demonstration bundle otherwise" },
+              { key: "pe", icon: "engineUk", text: "PolicyEngine UK, run on Microcosm UK through policyengine.py" },
+              { key: "frs", icon: "licence", text: "Microcosm UK: derived from the Family Resources Survey and the Survey of Personal Incomes" },
+              { key: "withheld", icon: "withheld", text: "Unit-level records: not published here" },
+              { key: "live", icon: "live", text: "Live custom measures: run on published bundles when they exist" },
+              { key: "synthetic", icon: "dataSynthetic", text: "Otherwise: a synthetic demonstration bundle" },
             ]}
           />
         </Card>

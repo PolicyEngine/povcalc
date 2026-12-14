@@ -291,7 +291,7 @@ export function ProgressToTarget({
         )}
       </div>
       {hasTarget && hasContent(targetText) && (
-        <span className="uk-visually-hidden">Target below {targetText}.</span>
+        <span className="uk-visually-hidden">Target below {targetText}</span>
       )}
       {hasContent(chips) && <div className="uk-progress-chips">{chips}</div>}
     </div>
@@ -299,7 +299,7 @@ export function ProgressToTarget({
 }
 
 /**
- * A small diverging bar for model minus published: zero in the centre,
+ * A small diverging bar for PolicyEngine minus official: zero in the centre,
  * the gap in its direction colour, and ticks at +/- the review
  * threshold. Decorative: the numbers sit in the adjacent cells; ``title``
  * carries the full text.

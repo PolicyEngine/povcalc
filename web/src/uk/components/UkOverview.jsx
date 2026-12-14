@@ -37,6 +37,7 @@ import {
   LinkCard,
   ProgressToTarget,
   SourceChip,
+  SourceTag,
   StatTile,
   StatusChip,
   StoryStep,
@@ -46,19 +47,42 @@ import {
   basisIcon,
   groupIcon,
   presetIcon,
+  proseItems,
   shortMeasureLabel,
 } from "../ui/index.js";
 
 const DEFAULT_MEASURE = "hbai_relative_ahc";
+const HBAI_PUBLISHER = "DWP, Households Below Average Income (HBAI)";
 
-const ABSOLUTE_NOTE =
-  "The absolute line is the published HBAI line (the anchor year's " +
-  "published median, uprated by the HBAI deflator); the relative line is " +
-  "the share of the model's own median.";
-const ANCHOR_YEAR_NOTE =
-  "This is the anchor year, so the published absolute and relative rates " +
-  "are equal by construction; a gap between the model's two rates shows " +
-  "how far the model median is from the published one.";
+/** A one-line takeaway with its icon and the source tag of its numbers. */
+function Line({ text, kind = "pe", publisher }) {
+  if (!text) return null;
+  return (
+    <span className="uk-ov-tk">
+      <Icon icon="takeaway" size="sm" />
+      <span className="uk-ov-tk-text">{text}</span>
+      <SourceTag kind={kind} publisher={publisher} compact />
+    </span>
+  );
+}
+
+/** Legend: which marks are PolicyEngine and which are official. */
+function SourceLegend({ pe = "Bars", official, publisher = HBAI_PUBLISHER, peKind = "pe" }) {
+  return (
+    <ul className="uk-ov-legend">
+      <li>
+        <SourceTag kind={peKind} />
+        <span>{pe}</span>
+      </li>
+      {official && (
+        <li>
+          <SourceTag kind="official" publisher={publisher} />
+          <span>{official}</span>
+        </li>
+      )}
+    </ul>
+  );
+}
 
 const ACT_ICONS = { cpa2010: "statutory", scotland2017: "scotland" };
 const TARGET_ICONS = {
@@ -72,7 +96,7 @@ const DEEPER_LINKS = [
   ["explore", "tabExplore", "Build a measure", "Choose income, housing costs and the line"],
   ["decompose", "tabDecompose", "Decompose", "See which definitions move the rate"],
   ["inflation", "tabInflation", "Inflation and anchors", "Compare the absolute line under each price index"],
-  ["verification", "tabVerification", "Verification", "Model results beside published statistics"],
+  ["verification", "tabVerification", "Verification", "PolicyEngine beside official statistics"],
   ["reference", "tabReference", "Targets and reference", "Statutory targets and reference series"],
   ["methods", "tabMethods", "Methods", "Definitions, scales, parameters and sources"],
 ];
@@ -96,7 +120,7 @@ function CellText({ cell }) {
     <>
       {fmtPct(cell.value)}
       {cell.tier === "approximate" && (
-        <span className="uk-hint-inline" title="Thin survey support: treat as approximate">
+        <span className="uk-hint-inline" title="Thin survey support, treat as approximate">
           {" "}≈
         </span>
       )}
@@ -108,6 +132,8 @@ function CellText({ cell }) {
 function HeadlineCard({ card, onOpen, projection }) {
   const all = card.groups.find((g) => g.id === "all");
   const ahc = isAhc(card.preset);
+  const absolute = /absolute/.test(String(card.preset));
+  const publisher = all?.publishedSource?.title || HBAI_PUBLISHER;
   return (
     <article className="uk-ov-card">
       <header className="uk-ov-card-head">
@@ -119,6 +145,7 @@ function HeadlineCard({ card, onOpen, projection }) {
       </header>
       <div className="uk-ov-number">
         {all?.tier === "withheld" ? <StatusChip status="withheld" /> : <CellText cell={all} />}
+        <SourceTag kind="pe" compact />
       </div>
       <div className="uk-ov-sub">
         <Icon icon="peopleCount" size="sm" />
@@ -129,24 +156,47 @@ function HeadlineCard({ card, onOpen, projection }) {
       </div>
       <div className="uk-ov-pub">
         {isFiniteNumber(all?.published) ? (
-          <DeltaChip
-            value={all.gap}
-            text={fmtPp(all.gap)}
-            label={`vs published ${fmtPct(all.published)}`}
-            title="Model minus published"
-            size="sm"
-          />
+          <>
+            <DeltaChip
+              value={all.gap}
+              text={fmtPp(all.gap)}
+              label={`vs official ${fmtPct(all.published)}`}
+              title="PolicyEngine minus official"
+              size="sm"
+            />
+            <SourceTag kind="official" publisher={publisher} compact />
+          </>
         ) : (
           <StatusChip status="noPublished">
-            {projection ? undefined : "No published figure"}
+            {projection ? "No official figure yet (projection)" : "No official figure"}
           </StatusChip>
         )}
       </div>
       {isFiniteNumber(card.lineWeek) && (
         <div className="uk-ov-line">
-          <InfoChip icon="threshold" tip="For a couple with no children">
+          <InfoChip
+            icon="threshold"
+            tip={
+              absolute
+                ? projection
+                  ? "Couple with no children; official HBAI anchor-year median, uprated by the HBAI deflator; projection year: deflator from the OBR forecast, no official line yet"
+                  : "Couple with no children; official HBAI line, uprated by the HBAI deflator"
+                : "Couple with no children; share of PolicyEngine's own median"
+            }
+          >
             Line {fmtPounds(card.lineWeek)} a week
           </InfoChip>
+          <SourceTag
+            kind={absolute && !projection ? "official" : "pe"}
+            publisher={
+              absolute
+                ? projection
+                  ? "official HBAI anchor-year median, uprated by PolicyEngine with the OBR forecast deflator"
+                  : publisher
+                : undefined
+            }
+            compact
+          />
         </div>
       )}
       <div className="uk-ov-card-foot">
@@ -172,11 +222,11 @@ function headlineTakeaway(cards, fyLabel) {
   const bhc = pick("hbai_relative_bhc");
   const people = (c) => (isFiniteNumber(c.people) ? ` (${fmtPeople(c.people)})` : "");
   if (ahc && bhc) {
-    return `In ${fyLabel}, the model puts ${fmtPct(ahc.value)} of people${people(ahc)} below the relative low-income line after housing costs, and ${fmtPct(bhc.value)} before housing costs.`;
+    return `${fyLabel}: ${fmtPct(ahc.value)} of people${people(ahc)} in relative low income after housing costs, ${fmtPct(bhc.value)} before`;
   }
   const one = ahc || bhc;
   if (!one) return null;
-  return `In ${fyLabel}, the model puts ${fmtPct(one.value)} of people${people(one)} below the relative low-income line ${ahc ? "after" : "before"} housing costs.`;
+  return `${fyLabel}: ${fmtPct(one.value)} of people${people(one)} in relative low income ${ahc ? "after" : "before"} housing costs`;
 }
 
 function extremes(rows) {
@@ -191,14 +241,19 @@ function TargetsSummary({ items, presets, fyLabel }) {
   const compared = items.filter(({ v }) => v.comparable && isFiniteNumber(v.gap));
   const above = compared.filter(({ v }) => v.gap > 0).length;
   const takeaway = compared.length
-    ? `${above} of ${compared.length} targets that the model can compare are above the target level in ${fyLabel}.`
+    ? `${fyLabel}: ${above} of ${compared.length} comparable targets above the target level`
     : null;
   const values = items.flatMap(({ v }) => [v.model, v.target]).filter(isFiniteNumber);
   const max = values.length ? Math.max(...values) : null;
   const acts = [...new Set(items.map(({ r }) => r.act))];
   return (
     <Card className="uk-ov-targets">
-      <Takeaway size="sm">{takeaway}</Takeaway>
+      <Takeaway size="sm">{takeaway && <Line text={takeaway} />}</Takeaway>
+      <SourceLegend
+        pe="Bars: share of children below each line"
+        official="Marker: target level set in each Act"
+        publisher={acts.map((act) => ACT_LABELS[act] || codeLabel(act)).join("; ")}
+      />
       <div className="uk-ov-acts">
         {acts.map((act) => {
           const actItems = items.filter(({ r }) => r.act === act);
@@ -240,6 +295,7 @@ function TargetsSummary({ items, presets, fyLabel }) {
                             {r.preset && !v.comparable && (
                               <StatusChip status="legOnly" tip={v.gapText} />
                             )}
+                            {isFiniteNumber(v.model) && <SourceTag kind="pe" compact />}
                           </>
                         }
                       />
@@ -261,6 +317,7 @@ function publishedTip(p) {
     p.geography && codeLabel(p.geography),
     /household/.test(p.unit) ? "share of households" : null,
     "differently defined, context only",
+    p.source?.title,
   ]
     .filter(Boolean)
     .join("; ");
@@ -273,11 +330,19 @@ function AlternativesTable({ alts, presets }) {
         <caption className="uk-visually-hidden">Alternative measures</caption>
         <thead>
           <tr>
-            <th scope="col">Measure</th>
+            <th scope="col" rowSpan={2}>Measure</th>
+            <th scope="colgroup" colSpan={2}>
+              <SourceTag kind="pe-approx" />
+            </th>
+            <th scope="col" rowSpan={2}>
+              <SourceTag kind="official" />
+              <span className="uk-hint">Differently defined</span>
+            </th>
+            <th scope="col" rowSpan={2}>Definition source</th>
+          </tr>
+          <tr>
             <th scope="col" className="uk-num">All people</th>
             <th scope="col" className="uk-num">Children</th>
-            <th scope="col">Published (differently defined)</th>
-            <th scope="col">Definition source</th>
           </tr>
         </thead>
         <tbody>
@@ -285,17 +350,24 @@ function AlternativesTable({ alts, presets }) {
             <tr key={a.preset}>
               <th scope="row">
                 {presetLabel(presets, a.preset)}
-                {a.notices.map((n) => (
-                  <span className="uk-hint" key={n}>
-                    {n}
-                  </span>
-                ))}
-                {isFiniteNumber(a.coveredShare) && (
-                  <span className="uk-hint">
-                    Covers {fmtPct(a.coveredShare * 100)} of people (the
-                    household types the budget prices).
-                  </span>
-                )}
+                <IconBullets
+                  className="uk-ov-mini"
+                  items={[
+                    ...a.notices.flatMap((n) =>
+                      proseItems(String(n), "approximation").map((it) => ({
+                        ...it,
+                        key: `${n}-${it.key}`,
+                        tone: "neutral",
+                      })),
+                    ),
+                    isFiniteNumber(a.coveredShare) && {
+                      key: "cov",
+                      icon: "coverage",
+                      tone: "neutral",
+                      text: `Covers ${fmtPct(a.coveredShare * 100)} of people: the household types the budget prices`,
+                    },
+                  ]}
+                />
               </th>
               <td className="uk-num">
                 <CellText cell={a.all} />
@@ -319,7 +391,7 @@ function AlternativesTable({ alts, presets }) {
                     <SourceChip source={a.published.source} />
                   </>
                 ) : (
-                  <StatusChip status="pending" />
+                  <StatusChip status="pending">No official figure pinned</StatusChip>
                 )}
               </td>
               <td>
@@ -369,6 +441,8 @@ export function UkOverview({
   const isAnchorYear = anchorYear != null && String(anchorYear) === String(year);
   const share = refData?.methods?.headline_median_share?.value;
   const shareText = isFiniteNumber(share) ? fmtPct(share * 100, 0) : "a share";
+  const anchorLabel = "FYE 2025";
+  const headline = headlineTakeaway(cards, fyLabel);
 
   const wanted = measure ?? DEFAULT_MEASURE;
   const card = cards.find((c) => c.preset === wanted) || cards[0] || null;
@@ -387,18 +461,24 @@ export function UkOverview({
         value: hasValue(g) ? g.value : null,
         valueText: cellText(g),
         marker: isFiniteNumber(g.published) ? g.published : null,
-        markerText: isFiniteNumber(g.published) ? `Published ${fmtPct(g.published)}` : null,
+        markerText: isFiniteNumber(g.published) ? `Official ${fmtPct(g.published)}` : null,
         chips:
           g.tier === "withheld" ? (
             <StatusChip status="withheld" />
           ) : isFiniteNumber(g.gap) ? (
-            <DeltaChip value={g.gap} text={fmtPp(g.gap)} size="sm" title="Model minus published" />
+            <DeltaChip
+              value={g.gap}
+              text={fmtPp(g.gap)}
+              label="vs official"
+              size="sm"
+              title="PolicyEngine minus official"
+            />
           ) : null,
       }))
     : [];
   const groupEx = extremes(groupRows.filter((r) => r.key !== "all"));
   const groupTakeaway = groupEx
-    ? `${groupEx.hi.label} have the highest rate, ${fmtPct(groupEx.hi.value)}; ${groupEx.lo.label.toLowerCase()} the lowest, ${fmtPct(groupEx.lo.value)}.`
+    ? `Highest: ${groupEx.hi.label.toLowerCase()}, ${fmtPct(groupEx.hi.value)}; lowest: ${groupEx.lo.label.toLowerCase()}, ${fmtPct(groupEx.lo.value)}`
     : null;
 
   const geoNoun = geo === "region" ? "region" : "nation";
@@ -414,14 +494,14 @@ export function UkOverview({
           valueText: cellText(cell),
           marker: pub && isFiniteNumber(pub.value) ? pub.value : null,
           markerText:
-            pub && isFiniteNumber(pub.value) ? `Published ${fmtPct(pub.value)}` : null,
+            pub && isFiniteNumber(pub.value) ? `Official ${fmtPct(pub.value)}` : null,
           chips: cell?.tier === "withheld" ? <StatusChip status="withheld" /> : null,
         };
       })
     : [];
   const geoEx = extremes(geoBars);
   const geoTakeaway = geoEx
-    ? `${geoEx.hi.label} has the highest rate (${fmtPct(geoEx.hi.value)}) and ${geoEx.lo.label} the lowest (${fmtPct(geoEx.lo.value)}).`
+    ? `Highest: ${geoEx.hi.label}, ${fmtPct(geoEx.hi.value)}; lowest: ${geoEx.lo.label}, ${fmtPct(geoEx.lo.value)}`
     : null;
   const maxOf = (rows) => {
     const v = rows.flatMap((r) => [r.value, r.marker]).filter(isFiniteNumber);
@@ -451,46 +531,80 @@ export function UkOverview({
             {projection && <StatusChip status="projection" />}
           </span>
         </div>
-        <Takeaway>{headlineTakeaway(cards, fyLabel)}</Takeaway>
+        <Takeaway chips={headline ? <SourceTag kind="pe" /> : null}>{headline}</Takeaway>
         <IconBullets
           items={[
             {
               key: "rel",
               icon: "relative",
-              text: `Relative: below ${shareText} of this year's median income`,
+              text: `Relative: below ${shareText} of this year's median equivalised household income`,
             },
             {
               key: "abs",
               icon: "absolute",
-              text: "Absolute: the same line held fixed in real terms from an anchor year",
+              text: `Absolute: below ${shareText} of the ${anchorLabel} median, held fixed in real terms`,
             },
-            {
-              key: "pub",
-              icon: "published",
-              text: "Published figures are DWP HBAI statistics where a year has one",
-            },
+            { key: "basis", icon: "ahc", text: "Each before and after housing costs" },
           ]}
+        />
+        <SourceLegend
+          pe={`PolicyEngine estimates: ${dataModeLabel}`}
+          official="Official figures: DWP HBAI statistics"
+          publisher={source?.title || HBAI_PUBLISHER}
         />
         <Disclosure compact icon="about" title="About this page">
           <div className="uk-ov-about">
-            <p>
-              The four headline Households Below Average Income measures:
-              relative (below {shareText} of the year's median equivalised
-              household income) and absolute (below {shareText} of the{" "}
-              {"FYE 2025"} median, held fixed in real terms), each before and
-              after housing costs. Model: {dataModeLabel}.
-              {synthetic
-                ? " The model figures are synthetic demonstration data and say nothing about the UK; the published figures are real."
-                : ""}{" "}
-              Published figures are DWP HBAI statistics for the same year
-              where one exists; later years are projections with no published
-              figure.
-            </p>
-            <p>
-              {ABSOLUTE_NOTE}
-              {isAnchorYear ? ` ${ANCHOR_YEAR_NOTE}` : ""}
-            </p>
-            {source && <SourceChip source={source} prefix="Published: " />}
+            <IconBullets
+              items={[
+                {
+                  key: "data",
+                  icon: synthetic ? "dataSynthetic" : "dataSource",
+                  text: `PolicyEngine data: ${dataModeLabel}`,
+                },
+                synthetic && {
+                  key: "syn",
+                  icon: "warning",
+                  tone: "neutral",
+                  text: "PolicyEngine figures: synthetic demonstration data, say nothing about the UK",
+                },
+                synthetic && {
+                  key: "synpub",
+                  icon: "published",
+                  text: "Official figures: real",
+                },
+                {
+                  key: "pub",
+                  icon: "published",
+                  text: "Official: DWP HBAI for the same year, where one exists",
+                },
+                {
+                  key: "proj",
+                  icon: "projection",
+                  text: "Later years: projections, no official figure",
+                },
+                {
+                  key: "absline",
+                  icon: "lineFixed",
+                  text: "Absolute line: official HBAI line, the anchor year's official median uprated by the HBAI deflator",
+                },
+                {
+                  key: "relline",
+                  icon: "lineFloating",
+                  text: "Relative line: share of PolicyEngine's own median",
+                },
+                isAnchorYear && {
+                  key: "anchor",
+                  icon: "anchor",
+                  text: "Anchor year: official absolute and relative rates equal by construction",
+                },
+                isAnchorYear && {
+                  key: "anchorgap",
+                  icon: "gap",
+                  text: "Gap between PolicyEngine's two rates: how far its median is from the official one",
+                },
+              ]}
+            />
+            {source && <SourceChip source={source} prefix="Official: " />}
           </div>
         </Disclosure>
       </Card>
@@ -509,7 +623,7 @@ export function UkOverview({
             ))}
           </div>
         ) : (
-          <EmptyState icon="empty" title="The summary has no headline results for this year." />
+          <EmptyState icon="empty" title="No headline results for this year" />
         )}
       </StoryStep>
 
@@ -539,7 +653,14 @@ export function UkOverview({
           <ChartCard
             icon="allPeople"
             title={`${mShort}, by age group`}
-            takeaway={groupTakeaway}
+            takeaway={groupTakeaway && <Line text={groupTakeaway} />}
+            legend={
+              <SourceLegend
+                pe="Bars: PolicyEngine rate"
+                official={groupRows.some((r) => r.marker != null) ? "Marker: official rate" : null}
+                publisher={source?.title || HBAI_PUBLISHER}
+              />
+            }
             source={source || undefined}
             watermark={false}
           >
@@ -548,7 +669,7 @@ export function UkOverview({
               rows={groupRows}
               max={maxOf(groupRows)}
               highlightKey="all"
-              markerLabel="Published"
+              markerLabel="Official (DWP HBAI)"
             />
           </ChartCard>
         </StoryStep>
@@ -578,7 +699,13 @@ export function UkOverview({
             id="uk-ov-geo"
             icon="geography"
             title={`${mShort} by ${geoNoun}`}
-            takeaway={geoTakeaway}
+            takeaway={geoTakeaway && <Line text={geoTakeaway} />}
+            legend={
+              <SourceLegend
+                pe="Bars: PolicyEngine, single year"
+                official={geoBars.some((r) => r.marker != null) ? "Marker: official, three-year average" : null}
+              />
+            }
             watermark={false}
             table={
               <TableWrap>
@@ -586,7 +713,18 @@ export function UkOverview({
                   <caption className="uk-visually-hidden">Poverty rates by {geoNoun}</caption>
                   <thead>
                     <tr>
-                      <th scope="col">{geo === "region" ? "Region" : "Nation"}</th>
+                      <th scope="col" rowSpan={2}>{geo === "region" ? "Region" : "Nation"}</th>
+                      <th scope="colgroup" colSpan={OVERVIEW_HEADLINES.length}>
+                        <SourceTag kind="pe" />
+                      </th>
+                      {anyPublishedGeo && (
+                        <th scope="colgroup" colSpan={2}>
+                          <SourceTag kind="official" publisher={HBAI_PUBLISHER} />
+                          <span className="uk-hint">Three-year average</span>
+                        </th>
+                      )}
+                    </tr>
+                    <tr>
                       {OVERVIEW_HEADLINES.map((h) => (
                         <th scope="col" className="uk-num" key={h.preset}>
                           {h.short}
@@ -594,8 +732,8 @@ export function UkOverview({
                       ))}
                       {anyPublishedGeo && (
                         <>
-                          <th scope="col" className="uk-num">Published relative BHC</th>
-                          <th scope="col" className="uk-num">Published relative AHC</th>
+                          <th scope="col" className="uk-num">Official relative BHC</th>
+                          <th scope="col" className="uk-num">Official relative AHC</th>
                         </>
                       )}
                     </tr>
@@ -624,20 +762,23 @@ export function UkOverview({
             about={
               <IconBullets
                 items={[
+                  { key: "pe", icon: "engineUk", text: "PolicyEngine: single-year estimates" },
                   {
                     key: "avg",
-                    icon: "contextOnly",
-                    text: "Model figures are single-year; HBAI publishes nations and regions as three-year averages, so the published values are context rather than a like-for-like comparison",
+                    icon: "published",
+                    text: "Official: HBAI nations and regions as three-year averages",
                   },
                   {
-                    key: "wh",
-                    icon: "withheld",
-                    text: "Withheld cells fall below the disclosure threshold; ≈ marks cells with thin survey support",
+                    key: "ctx",
+                    icon: "contextOnly",
+                    text: "Official values: context, not a like-for-like comparison",
                   },
+                  { key: "wh", icon: "withheld", text: "Withheld: below the disclosure threshold" },
+                  { key: "approx", icon: "approximation", text: "≈: thin survey support" },
                   {
                     key: "sc",
                     icon: "scotland",
-                    text: "The Scottish Government's own child poverty statistics use Scotland's statutory definitions (Targets and reference tab)",
+                    text: "Scottish Government child poverty statistics: statutory definitions, Targets and reference tab",
                   },
                 ]}
               />
@@ -647,11 +788,11 @@ export function UkOverview({
               ariaLabel={`${mShort} rate by ${geoNoun}`}
               rows={geoBars}
               max={maxOf(geoBars)}
-              markerLabel="Published, three-year average"
+              markerLabel="Official (DWP HBAI), three-year average"
             />
           </ChartCard>
         ) : (
-          <EmptyState icon="geography" title="No geographic breakdown in the summary." />
+          <EmptyState icon="geography" title="No geographic breakdown in the summary" />
         )}
       </StoryStep>
 
@@ -661,7 +802,7 @@ export function UkOverview({
           kicker="Against targets"
           icon="stepTargets"
           title="Statutory child poverty targets"
-          subtitle="Share of children below each line, against the level each Act sets"
+          subtitle="Children below each line vs each Act's target level"
           id="uk-ov-targets"
           actions={
             onOpenTab ? (
@@ -692,10 +833,26 @@ export function UkOverview({
           title="Alternative measures"
           id="uk-ov-alt"
         >
-          <p className="uk-ov-alt-lead">
-            <StatusChip status="approximation" />
-            <span>Each is an approximation of a published measure.</span>
-          </p>
+          <IconBullets
+            items={[
+              {
+                key: "approx",
+                icon: "approximation",
+                text: "Each: a PolicyEngine approximation of an official measure",
+              },
+              {
+                key: "def",
+                icon: "differentlyDefined",
+                text: "Official figures: differently defined, context only",
+              },
+            ]}
+          />
+          <SourceLegend
+            peKind="pe-approx"
+            pe="Tile values"
+            official="Official chips: publisher in each tooltip"
+            publisher={null}
+          />
           <div className="uk-ov-alt-grid">
             {alts.map((a) => {
               const label = shortMeasureLabel(refData, a.preset) || presetLabel(presets, a.preset);
@@ -707,16 +864,17 @@ export function UkOverview({
                   label={label}
                   title={presetLabel(presets, a.preset)}
                   value={<CellText cell={a.all} />}
+                  badge={<SourceTag kind="pe-approx" compact />}
                   sub={hasValue(a.child) ? `Children ${cellText(a.child)}` : "of people"}
                   footer={
                     <>
                       <span className="uk-ov-alt-chips">
                         {a.published ? (
                           <InfoChip icon="published" tip={publishedTip(a.published)}>
-                            Published {fmtPct(a.published.value)}
+                            Official {fmtPct(a.published.value)}
                           </InfoChip>
                         ) : (
-                          <StatusChip status="pending" />
+                          <StatusChip status="pending">No official figure pinned</StatusChip>
                         )}
                         {isFiniteNumber(a.coveredShare) && (
                           <InfoChip

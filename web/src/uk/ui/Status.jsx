@@ -1,6 +1,7 @@
 import React from "react";
 import { recordSource } from "../lib/ukData.js";
 import { Icon, cx, hasContent } from "./Icon.jsx";
+import { IconBullets, proseItems } from "./Story.jsx";
 import { statusIcon } from "./icons.js";
 import { directionOf, shortSource } from "./story.js";
 
@@ -22,7 +23,7 @@ const STATUSES = Object.freeze({
   approximation: ["Approximation", "neutral"],
   legOnly: ["Low-income leg only", "neutral"],
   projection: ["Projection", "info"],
-  noPublished: ["No published figure yet (projection)", "info"],
+  noPublished: ["No official figure yet (projection)", "info"],
   finalTarget: ["Final target", "accent"],
   interimTarget: ["Interim target", "accent"],
   repealed: ["Repealed", "neutral"],
@@ -63,6 +64,16 @@ export function StatusChip({ status, children, title, tip, className = "" }) {
   );
 }
 
+/** A text tip (or a list of them) as one-idea icon bullets. */
+function tipBullets(tip, icon) {
+  const parts = (Array.isArray(tip) ? tip : [tip]).filter(Boolean);
+  if (!parts.every((p) => typeof p === "string")) return tip;
+  const items = parts.flatMap((p, i) =>
+    proseItems(p, icon).map((it) => ({ ...it, key: `${i}-${it.key}` })),
+  );
+  return <IconBullets items={items} compact />;
+}
+
 /**
  * A chip that opens a short note on click, tap, keyboard or hover: a
  * native <details>, so it needs no state. Without ``tip`` it is a plain
@@ -84,9 +95,9 @@ export function InfoChip({ icon = "info", children, tip, tone = "neutral", class
         <span className="uk-chip-text">{children}</span>
         <Icon icon="info" size="xs" className="uk-info-chip-mark" />
       </summary>
-      <span className="uk-info-pop" role="note">
-        {tip}
-      </span>
+      <div className="uk-info-pop" role="note">
+        {tipBullets(tip, icon)}
+      </div>
     </details>
   );
 }

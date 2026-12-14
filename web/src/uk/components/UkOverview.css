@@ -27,15 +27,55 @@
 .uk-ov-about {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--uk-space-3, 12px);
-  max-width: 72ch;
+}
+
+.uk-ov-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2, 8px) var(--uk-space-5, 24px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: var(--uk-fs-caption, 0.8125rem);
-  line-height: 1.6;
   color: var(--muted-foreground);
 }
 
-.uk-ov-about p {
-  margin: 0;
+.uk-ov-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
+}
+
+/* One-line takeaways: icon, text, source tag */
+.uk-ov-tk {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--uk-space-2, 8px);
+}
+
+.uk-ov-tk > .uk-icon {
+  flex: none;
+  color: var(--uk-accent-text, var(--primary));
+}
+
+/* Compact bullets inside table cells */
+.uk-ov-mini {
+  margin-top: 6px;
+  gap: 4px;
+}
+
+.uk-ov-mini .uk-bullet {
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.uk-table th .uk-source-tag + .uk-hint {
+  display: block;
+  margin-top: 2px;
 }
 
 /* Step 1: the four headline cards */
@@ -73,6 +113,10 @@
 }
 
 .uk-ov-number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
   font-size: 2.5rem;
   font-weight: 700;
   line-height: 1.05;
@@ -93,6 +137,7 @@
 .uk-ov-line {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
@@ -168,15 +213,6 @@
 }
 
 /* Step 5: alternative measures */
-.uk-ov-alt-lead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--uk-space-2, 8px);
-  margin: 0;
-  font-size: var(--uk-fs-caption, 0.8125rem);
-  color: var(--muted-foreground);
-}
 
 .uk-ov-alt-grid {
   display: grid;

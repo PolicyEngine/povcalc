@@ -1,7 +1,7 @@
 """Generate povcalc/uk/data/pe_uk_parameters.json from policyengine-uk.
 
 Run in the environment pinned by scripts/uk/requirements-policyengine-uk.txt
-(``policyengine[uk]==6.27.2``, which certifies policyengine-uk 3.0.1 and
+(``policyengine[uk]==6.28.0``, which certifies policyengine-uk 3.0.1 and
 policyengine-core 3.43.0). ``--check`` rebuilds in memory and exits 1 if
 the committed file differs, as ``scripts/build_pe_parameters.py`` does for
 the US.

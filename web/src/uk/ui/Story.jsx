@@ -12,7 +12,12 @@ export function Takeaway({ children, icon = "takeaway", chips, size = "md", id, 
     <div className={cx("uk-takeaway", `uk-takeaway-${size}`, className)} id={id}>
       {size !== "sm" && <IconBadge icon={icon} shape="circle" size="lg" />}
       <div className="uk-takeaway-text">
-        <p className="uk-takeaway-sentence">{children}</p>
+        <p className="uk-takeaway-sentence">
+          {size === "sm" && typeof children === "string" && (
+            <Icon icon={icon} size="sm" className="uk-takeaway-icon" />
+          )}
+          {children}
+        </p>
         {hasContent(chips) && <div className="uk-takeaway-chips">{chips}</div>}
       </div>
     </div>
@@ -69,21 +74,52 @@ export function StoryStep({
 }
 
 /**
- * Short bullets, each with an icon, in place of a paragraph.
+ * Icon bullets in place of a paragraph: one idea per bullet, each a short
+ * fragment on one line with no closing full stop.
  * items: [{ key, icon, text, tone }]; falsy items are skipped.
- * ``columns``: "1" or "2" (two columns above 900px).
+ * ``columns``: "1" or "2" (two columns above 900px). ``compact``: a plain
+ * icon and small text, for callouts, notes, popovers and table captions.
  */
-export function IconBullets({ items, columns = "1", className = "" }) {
+export function IconBullets({ items, columns = "1", compact = false, className = "" }) {
   const list = (items || []).filter((it) => it && hasContent(it.text));
   if (!list.length) return null;
   return (
-    <ul className={cx("uk-bullets", `uk-bullets-${columns}`, className)}>
+    <ul
+      className={cx(
+        "uk-bullets",
+        `uk-bullets-${columns}`,
+        compact && "uk-bullets-compact",
+        className,
+      )}
+    >
       {list.map((it, i) => (
         <li key={it.key ?? (typeof it.text === "string" ? it.text : i)} className="uk-bullet">
-          <IconBadge icon={it.icon || "info"} tone={it.tone || "accent"} size="sm" shape="circle" />
+          {compact ? (
+            <Icon icon={it.icon || "info"} size="sm" className="uk-bullet-icon" />
+          ) : (
+            <IconBadge icon={it.icon || "info"} tone={it.tone || "accent"} size="sm" shape="circle" />
+          )}
           <span className="uk-bullet-text">{it.text}</span>
         </li>
       ))}
     </ul>
   );
+}
+
+/**
+ * Split prose from data (a preset description, an engine notice) into
+ * bullet items: one per sentence or semicolon clause, closing full stops
+ * dropped. Returns [] for empty text.
+ */
+export function proseItems(text, icon = "info") {
+  if (typeof text !== "string" || !text.trim()) return [];
+  return text
+    .split(/(?<=[.;])\s+(?=[A-Z(])|;\s+/)
+    .map((part) => part.trim().replace(/[.;]$/, ""))
+    .filter(Boolean)
+    .map((part, i) => ({
+      key: `${i}-${part.slice(0, 24)}`,
+      icon,
+      text: part.charAt(0).toUpperCase() + part.slice(1),
+    }));
 }

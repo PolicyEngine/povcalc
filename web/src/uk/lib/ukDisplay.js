@@ -114,9 +114,9 @@ const AUDIT_FAILURE_KEYS = new Set([
 ]);
 const ALLOWED_NOTES = {
   absolute_flag_mismatches:
-    "Allowed when within £1 of the line (integer rounding); see the next row.",
+    "Allowed within £1 of the line (integer rounding), see the next row",
   relative_flag_mismatches:
-    "Allowed when within £1 of the line (integer rounding); see the next row.",
+    "Allowed within £1 of the line (integer rounding), see the next row",
 };
 
 const GATE_LABELS = {

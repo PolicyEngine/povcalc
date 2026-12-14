@@ -14,6 +14,8 @@ Rules that apply to everything here:
 - **Takeaways are built from data.** A builder returns `null` when any value it needs is missing, and `Takeaway` then renders nothing.
 - **Never put a caveat only in `title`.** Use an `InfoChip`, a `Disclosure` or a `Note`. Never put an `InfoChip` (or anything focusable) inside a `<button>` or `<a>`.
 - **No yellow.** Direction colours mean above or below, not good or bad.
+- **No paragraphs.** Every explanation (About this, notes, captions, empty states, errors, callouts) is `IconBullets`: one idea per bullet, a one-line fragment with an icon, no closing full stop. Titles and subtitles are short label fragments.
+- **Every number says where it comes from.** `SourceTag` (below): "PolicyEngine" for model estimates, "PolicyEngine (approximation)" for approximations, "Official" for published statistics. Column headers are "PolicyEngine", "Official" and "PolicyEngine minus official" (`SOURCE_HEADERS`), never "Model" or "Published".
 
 ## Story and copy
 
@@ -29,6 +31,9 @@ Rules that apply to everything here:
 </StoryStep>
 {/* Leave out n for an un-numbered section (icon badge instead of a number). */}
 
+<IconBullets compact items={…} />          {/* plain icon, inherits font size: callouts, popovers, notes */}
+proseItems(presetDescription, "about")      // data prose (descriptions, engine notices) -> bullet items, one per clause
+
 <IconBullets columns="2" items={[
   { key: "rel", icon: "relative", text: "Relative: below 60% of this year's median" },
   { key: "abs", icon: "absolute", text: "Absolute: the line held fixed in real terms" },
@@ -37,11 +42,26 @@ Rules that apply to everything here:
 
 The tab root keeps its class (`uk-overview`, …). `uk.css` gives those roots, and any `.uk-story`, a column with `--uk-gap-story` (56px) between steps. Inside a step, cards are spaced by `--uk-gap-card` (24px).
 
+## Number sources
+
+```jsx
+<SourceTag kind="pe" />                                       {/* teal pill, cpu icon: "PolicyEngine" */}
+<SourceTag kind="official">latest</SourceTag>                 {/* children (a value or period) follow the label */}
+<SourceTag kind="pe-approx" />                                {/* "PolicyEngine (approximation)" */}
+<SourceTag kind="official" publisher="DWP HBAI, March 2026" /> {/* grey pill, landmark icon; publisher in the tooltip */}
+<SourceTag kind="official" publisher={pub} compact />         {/* "PE" / "Official" for table cells */}
+<SourceKey kinds={["pe", "official"]} publisher="DWP HBAI" /> {/* the pair, under a title */}
+<Legend items={sourceLegendItems({ publisher: "DWP HBAI" })} />
+<StatTile … source="pe" />  <StatTile … source={{ kind: "official", publisher }} />
+<ChartCard … sources={{ kinds: ["pe", "official"], publisher }} />
+SOURCE_HEADERS // { pe: "PolicyEngine", official: "Official", gap: "PolicyEngine minus official" }
+```
+
 ## Statuses, chips and sources
 
 ```jsx
 <StatusChip status="approximation" />
-<StatusChip status="noPublished">{projection ? undefined : "No published figure"}</StatusChip>
+<StatusChip status="noPublished">{projection ? undefined : "No official figure"}</StatusChip>
 <StatusChip status="legOnly" tip={v.gapText} />       {/* tip makes it an InfoChip */}
 <StatusChip status="buildTime">{origin}</StatusChip>  {/* children replace the label */}
 ```
@@ -50,7 +70,7 @@ Statuses: `pass passed failed flag explained unexplained context notComparable n
 
 ```jsx
 <InfoChip icon="about" tip="Couple with no children">Line £x a week</InfoChip>
-<DeltaChip value={gap} text={fmtPp(gap)} label={`vs published ${fmtPct(pub)}`} title="Model minus published" />
+<DeltaChip value={gap} text={fmtPp(gap)} label={`vs official ${fmtPct(pub)}`} title="PolicyEngine minus official" />
 <SourceChip record={comparator} />                         {/* "DWP HBAI, March 2026" ↗, full title on hover */}
 <SourceChip source={{ title, url }} prefix="Source: " label="optional override" />
 <Chip icon="year">{fyLabel}</Chip>                         {/* static chip; tones: neutral accent info success danger warning safeguard */}
@@ -65,15 +85,15 @@ Statuses: `pass passed failed flag explained unexplained context notComparable n
 <StatGrid columns="4">                 {/* "auto" | "2" | "3" | "4" */}
   <StatTile icon="deepPoverty" label="Below half the line" title="one-line definition"
     value={fmtPct(x)} sub="of people" size="sm"
-    delta={gap} deltaText={fmtPp(gap)} deltaLabel="vs published"
+    delta={gap} deltaText={fmtPp(gap)} deltaLabel="vs official" source="pe"
     footer={<StatusChip status="projection" />} badge={<ApproxBadge />} />
 </StatGrid>
 {/* size: sm | md | lg | xl (the Explore hero) */}
 
-<BarList ariaLabel="Rate by age group" max={maxRate} highlightKey="all" markerLabel="Published"
+<BarList ariaLabel="Rate by age group" max={maxRate} highlightKey="all" markerLabel="Official"
   onSelect={setKey} selectedKey={key}   /* optional: labels become toggle buttons */
   rows={[{ key: "child", label: "Children", icon: groupIcon("child"), value: 29.3,
-           valueText: "29.3%", marker: 31, markerText: "Published 31.0%",
+           valueText: "29.3%", marker: 31, markerText: "Official 31.0%",
            chips: <DeltaChip … />, sub: "hint", muted: false, title: "full name" }]} />
 
 <DivergingList ariaLabel="Effect of removing each element" max={maxAbs}
@@ -133,10 +153,10 @@ Statuses: `pass passed failed flag explained unexplained context notComparable n
 ## Feedback
 
 ```jsx
-<Callout tone="safeguard" icon="dataLocal" role="status">…</Callout>   {/* the data banner: calm, never yellow */}
-<Callout tone="danger" role="alert" actions={<Button icon="retry">Retry</Button>}>…</Callout>
-<Note icon="licence">One line of muted caption text.</Note>
-<EmptyState icon="benchmark" title="No published comparators are in the reference data yet." />
+<Callout tone="safeguard" icon="lineFixed" role="status" title="Private data preview" items={[…]} />  {/* the data banner: calm, never yellow */}
+<Callout tone="danger" role="alert" title="Microdata did not download" items={[…]} actions={<Button icon="retry">Retry</Button>} />
+<Note icon="licence">One line of muted caption, no full stop</Note>
+<EmptyState icon="benchmark" title="No official comparators in the reference data yet" items={[…]} />
 <Disclosure compact title="About this page">…</Disclosure>             {/* compact default title: "About this chart" */}
 <Disclosure icon="audit" title="Show all checks" preview="12 checks" defaultOpen={failed}>…</Disclosure>
 ```

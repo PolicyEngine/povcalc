@@ -154,3 +154,30 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* One-line takeaway: icon, fragment, source tag. */
+.uk-tk-line {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+  min-width: 0;
+}
+
+.uk-tk-line-text {
+  min-width: 0;
+}
+
+.uk-tk-line-icon {
+  flex: none;
+  color: var(--uk-accent-text);
+}
+
+.uk-hl-twin-value-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-hl .uk-hl-notes {
+  margin: 0;
+}

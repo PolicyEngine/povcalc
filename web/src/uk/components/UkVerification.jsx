@@ -23,7 +23,6 @@ import {
   StatusChip,
   TableWrap,
   Takeaway,
-  listPhrase,
 } from "../ui/index.js";
 
 const HASHLIKE = /sha|build|hash|release/i;
@@ -213,21 +212,17 @@ export function UkVerification({
   const tier1Problems = sections.reduce((n, s) => n + countBad(s.rows), 0);
 
   // ---- Takeaway, built from the records ----
+  // One headline line: gate, tier 1, tier 2.
   const parts = [
-    gate ? `the compatibility gate ${gatePassed ? "passed" : "did not pass"}` : null,
+    gate ? `Gate ${gatePassed ? "passed" : "failed"}` : null,
     sections.length
       ? passes === false
-        ? `tier 1 reports ${tier1Problems} ${tier1Problems === 1 ? "problem" : "problems"} for ${fyLabel}`
-        : `tier 1 reports all checks passing for ${fyLabel}`
+        ? `tier 1: ${tier1Problems} ${tier1Problems === 1 ? "problem" : "problems"}`
+        : "tier 1: all checks pass"
       : null,
-    counts
-      ? `${counts.flagged} of ${counts.compared} tier 2 cells are flagged for review`
-      : null,
+    counts ? `tier 2: ${counts.flagged} of ${counts.compared} cells flagged` : null,
   ].filter(Boolean);
-  const sentence = parts.length ? listPhrase(parts) : null;
-  const takeaway = sentence
-    ? `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`
-    : null;
+  const takeaway = parts.length ? parts.join(" · ") : null;
 
   // ---- Facts, once ----
   const sha = gate?.dataset_sha256_verified;
@@ -308,19 +303,20 @@ export function UkVerification({
         </div>
         <Takeaway>{takeaway}</Takeaway>
         <IconBullets
-          columns="2"
+          columns="1"
           items={[
             { key: "t1", icon: "audit", text: "Tier 1: the bundle reproduces PolicyEngine UK's own incomes and poverty flags" },
-            { key: "t2", icon: "benchmark", text: "Tier 2: model rates beside published statistics, with the gaps reported" },
+            { key: "t2", icon: "benchmark", text: "Tier 2: PolicyEngine rates beside official statistics, gaps reported" },
           ]}
         />
         <Disclosure compact icon="about" title="About this page">
-          <p className="uk-ver-about">
-            Two tiers, as on the US side: tier 1 checks that the bundle
-            reproduces PolicyEngine UK's own HBAI incomes and poverty flags
-            exactly; tier 2 compares the model with published statistics and
-            reports the gaps. Data: {dataModeLabel}.
-          </p>
+          <IconBullets
+            items={[
+              { key: "us", icon: "country", text: "Same two tiers as the US calculator" },
+              { key: "t1", icon: "audit", text: "Tier 1: PolicyEngine UK's own HBAI incomes and poverty flags, reproduced exactly" },
+              dataModeLabel ? { key: "data", icon: "dataSource", text: `Data: ${dataModeLabel}` } : null,
+            ]}
+          />
         </Disclosure>
       </Card>
 
@@ -405,7 +401,7 @@ export function UkVerification({
             )}
           </div>
         ) : (
-          <EmptyState icon="versionPin" title="No version record in the summary." />
+          <EmptyState icon="versionPin" title="No version record in the summary" />
         )}
         {otherPins.length > 0 && (
           <Disclosure icon="table" title="Show all version fields" preview={`${otherPins.length} more`}>
@@ -420,22 +416,24 @@ export function UkVerification({
         title="Step 0: compatibility gate"
         level={2}
         watermark={false}
+        sources={["pe"]}
         badge={gate ? <StatusChip status={gatePassed ? "passed" : "failed"} /> : null}
       >
         {gate ? (
           <div className="uk-ver-section">
             {gatePassed ? (
-              <p className="uk-ver-summary">
-                <Icon icon="pass" size="md" className="uk-ver-ok" />
-                <span>
-                  The gate passed: every model variable the bundle reads
-                  exists, the enumerations match and the release aggregates
-                  are within tolerance.
-                </span>
-              </p>
+              <IconBullets
+                className="uk-ver-summary-list"
+                items={[
+                  { key: "pass", icon: "pass", tone: "success", text: "Gate passed" },
+                  { key: "vars", icon: "engineUk", text: "Every model variable the bundle reads exists" },
+                  { key: "enum", icon: "audit", text: "Enumerations match" },
+                  { key: "agg", icon: "measure", text: "Release aggregates within tolerance" },
+                ]}
+              />
             ) : (
               <Callout tone="danger" role="alert">
-                The gate did not pass; see the failures below.
+                Gate did not pass: failures below
               </Callout>
             )}
             {gate.note && <Note icon="about">{gate.note}</Note>}
@@ -451,7 +449,7 @@ export function UkVerification({
         ) : (
           <EmptyState
             icon="gate"
-            title="The gate record (step 0 of the build) is not in this summary."
+            title="No gate record (build step 0) in this summary"
           />
         )}
       </ChartCard>
@@ -462,6 +460,7 @@ export function UkVerification({
         title={`Tier 1: reconstruction audit, ${fyLabel}`}
         level={2}
         watermark={false}
+        sources={["pe"]}
         badge={
           sections.length ? (
             <StatusChip status={passes === false ? "failed" : "passed"} />
@@ -472,17 +471,17 @@ export function UkVerification({
           <div className="uk-ver-section">
             {passes === false ? (
               <Callout tone="danger" role="alert">
-                At least one check reports a mismatch beyond what rounding allows.
+                At least one mismatch beyond what rounding allows
               </Callout>
             ) : (
-              <p className="uk-ver-summary">
-                <Icon icon="pass" size="md" className="uk-ver-ok" />
-                <span>
-                  Every check passes: incomes, equivalence factors and poverty
-                  flags reproduce the model's own, with flag differences only
-                  within £1 of the line from integer rounding.
-                </span>
-              </p>
+              <IconBullets
+                className="uk-ver-summary-list"
+                items={[
+                  { key: "pass", icon: "pass", tone: "success", text: "Every check passes" },
+                  { key: "inc", icon: "income", text: "Incomes, equivalence factors and poverty flags match PolicyEngine UK's own" },
+                  { key: "round", icon: "threshold", text: "Flag differences only within £1 of the line, from integer rounding" },
+                ]}
+              />
             )}
             <div className="uk-ver-disclosures">
               {sections.map((s, i) => (
@@ -518,35 +517,36 @@ export function UkVerification({
             </div>
           </div>
         ) : (
-          <EmptyState icon="audit" title="No audit for this year yet." />
+          <EmptyState icon="audit" title="No audit for this year yet" />
         )}
       </ChartCard>
 
       <ChartCard
         id="uk-tier2"
         icon="benchmark"
-        title="Tier 2: model versus published statistics"
+        title="Tier 2: PolicyEngine versus official statistics"
         level={2}
         watermark={false}
         takeaway={
           counts
-            ? `${counts.flagged} of ${counts.compared} compared cells are beyond the review threshold${
-                counts.flagged ? `; ${counts.unexplained} have no written explanation` : ""
-              }.`
+            ? `${counts.flagged} of ${counts.compared} cells beyond the review threshold${
+                counts.flagged ? `, ${counts.unexplained} without a written explanation` : ""
+              }`
             : null
         }
         aboutTitle="About this table"
         about={
           <>
-            <p className="uk-ver-about">
-              Reported gaps, not pass/fail tests: Microcosm UK is not
-              calibrated to poverty, and PolicyEngine models entitlement and
-              take-up rather than reported receipt. A flagged cell needs a
-              written explanation in the build receipt; where none is
-              recorded yet the row says so. Published statistics defined
-              differently from the model measure are shown as context,
-              without a gap.
-            </p>
+            <IconBullets
+              items={[
+                { key: "gaps", icon: "benchmark", text: "Reported gaps, not pass or fail tests" },
+                { key: "calib", icon: "dataSource", text: "Microcosm UK is not calibrated to poverty" },
+                { key: "take", icon: "engineUk", text: "PolicyEngine models entitlement and take-up, not reported receipt" },
+                { key: "expl", icon: "explained", text: "A flagged cell needs a written explanation in the build receipt" },
+                { key: "none", icon: "unexplained", text: "Rows with no explanation recorded yet say so" },
+                { key: "ctx", icon: "contextOnly", text: "Official statistics defined differently: context only, no gap" },
+              ]}
+            />
             {counts && <ThresholdNote limits={limits} counts={counts} />}
           </>
         }

@@ -500,9 +500,9 @@ def test_mapping_matches_installed_model_when_present():
 
 
 def test_builder_imports_without_the_model(builder):
-    assert builder.POLICYENGINE_PIN == "policyengine[uk]==6.27.2"
+    assert builder.POLICYENGINE_PIN == "policyengine[uk]==6.28.0"
     text = (ROOT / "scripts/uk/requirements-policyengine-uk.txt").read_text()
-    assert text.split() == ["policyengine[uk]==6.27.2"]
+    assert text.split() == ["policyengine[uk]==6.28.0"]
 
 
 def test_builder_refuses_web_public_without_approval(builder):
@@ -588,7 +588,7 @@ def test_build_record_holds_pins_and_pass_fail_only():
     if not BUILD_RECORD.exists():
         pytest.skip("policyengine_uk_build.json not written yet")
     record = json.loads(BUILD_RECORD.read_text())
-    assert record["policyengine_requirement"] == "policyengine[uk]==6.27.2"
+    assert record["policyengine_requirement"] == "policyengine[uk]==6.28.0"
     assert record["aggregates_withheld"] is True
     assert record["data_derived_values_withheld"] is True
     assert record["dataset"]["sha256"]
@@ -607,9 +607,9 @@ def test_build_record_holds_pins_and_pass_fail_only():
 
 def test_committed_record_is_derived_from_the_local_one(builder):
     local = {
-        "policyengine": "6.27.2",
-        "policyengine_requirement": "policyengine[uk]==6.27.2",
-        "bundle_id": "uk-6.27.2",
+        "policyengine": "6.28.0",
+        "policyengine_requirement": "policyengine[uk]==6.28.0",
+        "bundle_id": "uk-6.28.0",
         "built_on": "2026-12-13",
         "dataset": {"release": "r", "sha256": "abc", "n_rows": 12345},
         "weight_scale": 100,

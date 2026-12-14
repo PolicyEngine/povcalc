@@ -679,6 +679,11 @@ a.uk-chip:hover {
   color: var(--muted-foreground);
 }
 
+.uk-app .uk-note-list {
+  font-size: var(--uk-fs-caption);
+  color: var(--muted-foreground);
+}
+
 .uk-note > .uk-icon {
   margin-top: 2px;
 }
@@ -1373,7 +1378,7 @@ a.uk-chip:focus-visible,
 
 .uk-app .uk-takeaway-sentence {
   margin: 0;
-  font-size: clamp(1.125rem, 1rem + 0.6vw, 1.375rem);
+  font-size: clamp(1.0625rem, 0.95rem + 0.4vw, 1.25rem);
   font-weight: 600;
   line-height: 1.4;
   color: var(--color-gray-900);
@@ -1387,6 +1392,12 @@ a.uk-chip:focus-visible,
 
 .uk-app .uk-takeaway-sm .uk-takeaway-sentence {
   font-size: var(--uk-fs-lead);
+}
+
+.uk-takeaway-icon {
+  margin-right: 6px;
+  vertical-align: -0.15em;
+  color: var(--uk-accent-text);
 }
 
 .uk-takeaway-chips {
@@ -1557,7 +1568,7 @@ a.uk-chip:focus-visible,
   z-index: 40;
   display: none;
   width: max-content;
-  max-width: min(320px, 80vw);
+  max-width: min(440px, 86vw);
   padding: 10px 12px;
   border: 1px solid var(--uk-card-border);
   border-radius: var(--uk-radius-md);
@@ -1574,6 +1585,21 @@ a.uk-chip:focus-visible,
 .uk-info-chip[open] > .uk-info-pop,
 .uk-info-chip > summary:hover + .uk-info-pop {
   display: block;
+}
+
+/* Narrow screens: the note opens in the flow, so it never runs off the edge. */
+@media (max-width: 640px) {
+  .uk-info-chip[open] {
+    display: block;
+  }
+
+  .uk-info-pop {
+    position: static;
+    width: auto;
+    max-width: 100%;
+    margin-top: 6px;
+    box-shadow: none;
+  }
 }
 
 /* ---------- DeltaChip ---------- */
@@ -2213,4 +2239,91 @@ a.uk-chip:focus-visible,
   table .uk-chip {
     white-space: nowrap;
   }
+}
+
+/* ---------- SourceTag: where a number comes from ---------- */
+.uk-source-tag {
+  /* Contains its visually hidden publisher text inside scrolling tables. */
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--tone-border);
+  border-radius: var(--uk-radius-pill);
+  background: var(--tone-bg);
+  color: var(--tone-ink);
+  font-size: var(--uk-fs-micro);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  vertical-align: middle;
+  cursor: default;
+}
+
+.uk-source-tag-pe {
+  --tone-bg: var(--color-teal-50);
+  --tone-border: var(--color-teal-200);
+  --tone-ink: var(--color-teal-700);
+}
+
+.uk-source-tag-official {
+  --tone-bg: var(--muted);
+  --tone-border: var(--border);
+  --tone-ink: var(--color-gray-700);
+}
+
+.uk-source-tag-compact {
+  min-height: 18px;
+  padding: 0 6px;
+}
+
+.uk-source-tag-value {
+  font-weight: 500;
+}
+
+.uk-source-key {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-chart-sources {
+  margin-top: 6px;
+}
+
+.uk-stat-source {
+  display: flex;
+  margin-top: -2px;
+}
+
+/* ---------- Compact icon bullets (callouts, notes, popovers) ---------- */
+.uk-app .uk-bullets-compact {
+  gap: 4px;
+}
+
+.uk-app .uk-bullets-compact .uk-bullet {
+  gap: var(--uk-space-2);
+  font-size: inherit;
+  line-height: 1.45;
+  color: inherit;
+}
+
+.uk-bullets-compact .uk-bullet-icon {
+  margin-top: 0.2em;
+  color: var(--tone-ink, var(--color-gray-700));
+}
+
+.uk-app .uk-callout-body ul.uk-callout-bullets,
+.uk-app .uk-callout-body ul.uk-bullets {
+  padding-left: 0;
+}
+
+.uk-app .uk-empty-bullets {
+  justify-items: start;
+  margin-top: var(--uk-space-2);
+  text-align: left;
 }

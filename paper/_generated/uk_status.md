@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | generated_by | scripts/uk/build_uk_artifacts.py |
-| generated_on | 2026-12-13 |
+| generated_on | 2026-12-14 |
 | synthetic | yes |
 | versions.policyengine_uk | n/a |
 | versions.dataset | synthetic |

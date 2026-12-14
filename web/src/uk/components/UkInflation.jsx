@@ -1,5 +1,6 @@
 import React from "react";
 import { fmtPct, fmtPounds, isFiniteNumber } from "./ukData.jsx";
+import { SourcedTh, sourceLegendItem } from "./UkDecompose.jsx";
 import {
   BarList,
   Card,
@@ -11,8 +12,10 @@ import {
   EmptyState,
   Icon,
   IconBullets,
+  Legend,
   Note,
   SourceChip,
+  SourceTag,
   StatGrid,
   StatTile,
   StatusChip,
@@ -23,6 +26,7 @@ import {
   basisIcon,
   groupIcon,
   indexIcon,
+  shortSource,
 } from "../ui/index.js";
 
 export const INFLATION_ANCHORS = [
@@ -48,17 +52,30 @@ function rangeTakeaway(usable, fyLabel) {
   const lines = usable.map((r) => r.line_week).filter(isFiniteNumber);
   const rates = usable.map((r) => r.all_pct).filter(isFiniteNumber);
   if (usable.length < 2 || lines.length < 2 || rates.length < 2 || !fyLabel) return null;
-  return `Across the indices, the ${fyLabel} absolute line ranges from ${fmtPounds(Math.min(...lines))} to ${fmtPounds(Math.max(...lines))} a week, and the rate from ${fmtPct(Math.min(...rates))} to ${fmtPct(Math.max(...rates))}.`;
+  return `${fyLabel} absolute line across indices: ${fmtPounds(Math.min(...lines))} to ${fmtPounds(Math.max(...lines))} a week; rate ${fmtPct(Math.min(...rates))} to ${fmtPct(Math.max(...rates))}`;
+}
+
+/** "Computed at build time on X." -> "Computed at build time on X". */
+function fragment(text) {
+  return String(text ?? "").trim().replace(/\.$/, "");
 }
 
 function originNote(origin) {
   if (!origin) return null;
   return (
     <div className="uk-inf-origin">
-      <StatusChip status={/live/i.test(origin) ? "live" : "buildTime"}>{origin}</StatusChip>
+      <StatusChip status={/live/i.test(origin) ? "live" : "buildTime"}>{fragment(origin)}</StatusChip>
     </div>
   );
 }
+
+/** Tooltip publisher for an index's uprating factor. */
+function factorPublisher(source, projection) {
+  const name = source ? shortSource(source) : "published price and earnings indices";
+  return projection ? `${name}, OBR forecast for later years` : name;
+}
+
+const LINE_PUBLISHER = "published anchor-year median uprated by each index";
 
 /** Status chips for one index row. */
 function rowChips(r, defaultIndex) {
@@ -66,7 +83,7 @@ function rowChips(r, defaultIndex) {
   if (!official && !r.projection) return null;
   return (
     <>
-      {official && <StatusChip status="official" />}
+      {official && <StatusChip status="official">HBAI's own index</StatusChip>}
       {r.projection && <StatusChip status="projection" />}
     </>
   );
@@ -82,6 +99,13 @@ function DetailTiles({ row, isRelative, source }) {
           label="Line a week"
           value={fmtPounds(row.line_week)}
           sub="couple, no children"
+          badge={
+            <SourceTag
+              kind="pe"
+              publisher={isRelative ? "share of PolicyEngine's own median" : LINE_PUBLISHER}
+              compact
+            />
+          }
         />
         {!isRelative && (
           <StatTile
@@ -90,15 +114,35 @@ function DetailTiles({ row, isRelative, source }) {
             label="Uprating factor"
             value={isFiniteNumber(row.factor) ? row.factor.toFixed(4) : "–"}
             sub="anchor year to this year"
+            badge={
+              <SourceTag
+                kind="official"
+                publisher={factorPublisher(source, row.projection)}
+                compact
+              />
+            }
           />
         )}
-        <StatTile size="sm" icon={groupIcon("all")} label="All people" value={fmtPct(row.all_pct)} />
-        <StatTile size="sm" icon={groupIcon("child")} label="Children" value={fmtPct(row.child_pct)} />
+        <StatTile
+          size="sm"
+          icon={groupIcon("all")}
+          label="All people"
+          value={fmtPct(row.all_pct)}
+          badge={<SourceTag kind="pe" compact />}
+        />
+        <StatTile
+          size="sm"
+          icon={groupIcon("child")}
+          label="Children"
+          value={fmtPct(row.child_pct)}
+          badge={<SourceTag kind="pe" compact />}
+        />
         <StatTile
           size="sm"
           icon={groupIcon("pensioner")}
           label="Pensioners"
           value={fmtPct(row.pensioner_pct)}
+          badge={<SourceTag kind="pe" compact />}
         />
       </StatGrid>
       {source && (
@@ -196,6 +240,7 @@ export function UkInflation({
           {fyLabel && <Chip icon="year">{fyLabel}</Chip>}
           <Chip icon={basisIcon(basis)}>{basisText}</Chip>
           {anyProjection && <StatusChip status="projection" />}
+          <SourceTag kind="pe" />
         </div>
         <h2 id="uk-inf-title" className="uk-h2 uk-inf-title">
           How the choice of index moves the absolute line
@@ -231,30 +276,57 @@ export function UkInflation({
             />
           </div>
         </div>
-        <Takeaway>{rangeTakeaway(usable, fyLabel)}</Takeaway>
+        <Takeaway chips={<SourceTag kind="pe" />}>{rangeTakeaway(usable, fyLabel)}</Takeaway>
         <IconBullets
           items={[
             {
               key: "anchor",
               icon: "anchor",
-              text: `The anchor year's line is carried to ${fyLabel || "this year"} by each index`,
+              text: `Anchor year's line carried to ${fyLabel || "this year"} by each index`,
             },
-            { key: "official", icon: "official", text: "HBAI uses its own deflator (BHC or AHC variant)" },
+            { key: "official", icon: "official", text: "HBAI: its own deflator, BHC or AHC variant" },
+            {
+              key: "others",
+              icon: "inflation",
+              text: "Other indices: how far the index choice moves the line and the rate",
+            },
             anyProjection && {
               key: "projection",
               icon: "projection",
-              text: "Years after the last outturn use the OBR forecast",
+              text: "Years after the last outturn: OBR forecast, marked as projections",
             },
           ]}
         />
         <Disclosure compact icon="about" title="About this page">
-          <p className="uk-inf-about">
-            The anchor year's line is carried to {fyLabel} by each index. HBAI
-            uses its own deflator (BHC or AHC variant); the others show how much
-            the choice of index moves the absolute line and the rate. Years
-            after the last outturn use the OBR forecast and are marked as
-            projections.
-          </p>
+          <IconBullets
+            items={[
+              {
+                key: "line",
+                icon: "engineUk",
+                text: "Line: published anchor-year median uprated by the index, calculated by PolicyEngine",
+              },
+              {
+                key: "factor",
+                icon: "published",
+                text: "Uprating factor: ratio of published index values, official",
+              },
+              {
+                key: "rates",
+                icon: "engineUk",
+                text: "Rates: PolicyEngine estimates on Microcosm UK data",
+              },
+              {
+                key: "relative",
+                icon: "relative",
+                text: "Relative line: share of PolicyEngine's own median, for comparison",
+              },
+              {
+                key: "proj",
+                icon: "projection",
+                text: "Years after the last outturn: OBR forecast, marked as projections",
+              },
+            ]}
+          />
         </Disclosure>
       </Card>
 
@@ -270,7 +342,9 @@ export function UkInflation({
             <ChartCard
               id="uk-inf-line"
               icon="poundWeek"
-              title="Line in £ a week for a couple with no children"
+              title="Line, £ a week, couple with no children"
+              badge={<SourceTag kind="pe" publisher={LINE_PUBLISHER} />}
+              legend={<Legend items={[sourceLegendItem("pe")]} />}
             >
               <BarList
                 ariaLabel="Absolute line by uprating index"
@@ -298,7 +372,7 @@ export function UkInflation({
                     isRelative ? "Relative line, contemporary median" : selected?.label
                   }
                   badges={!isRelative && selected ? rowChips(selected, defaultIndex) : null}
-                  empty="Select an index to see its line and rates."
+                  empty="Select an index: its line and rates"
                 >
                   {selected ? (
                     <DetailTiles
@@ -314,6 +388,8 @@ export function UkInflation({
                 id="uk-inf-rate"
                 icon={groupIcon("all")}
                 title="All people below the absolute line"
+                badge={<SourceTag kind="pe" />}
+                legend={<Legend items={[sourceLegendItem("pe")]} />}
                 notes={originNote(origin)}
                 table={
                   <TableWrap>
@@ -324,11 +400,13 @@ export function UkInflation({
                       <thead>
                         <tr>
                           <th scope="col">Index</th>
-                          <th scope="col" className="uk-num">Line (£ per week)</th>
-                          <th scope="col" className="uk-num">Uprating factor</th>
-                          <th scope="col" className="uk-num">All people</th>
-                          <th scope="col" className="uk-num">Children</th>
-                          <th scope="col" className="uk-num">Pensioners</th>
+                          <SourcedTh publisher={LINE_PUBLISHER}>Line (£ per week)</SourcedTh>
+                          <SourcedTh kind="official" publisher="published index values (see Index sources)">
+                            Uprating factor
+                          </SourcedTh>
+                          <SourcedTh>All people</SourcedTh>
+                          <SourcedTh>Children</SourcedTh>
+                          <SourcedTh>Pensioners</SourcedTh>
                         </tr>
                       </thead>
                       <tbody>
@@ -385,8 +463,13 @@ export function UkInflation({
         </>
       ) : (
         <EmptyState icon="inflation" title="No index sweep for this year yet" role="status">
-          The index sweep needs this year's microdata bundle or a published
-          sweep in the summary; neither is available yet.
+          <IconBullets
+            items={[
+              { key: "bundle", icon: "dataLocal", text: "Needs this year's microdata bundle" },
+              { key: "summary", icon: "buildTime", text: "Or a published sweep in the summary" },
+              { key: "none", icon: "empty", text: "Neither available yet" },
+            ]}
+          />
         </EmptyState>
       )}
 
@@ -404,14 +487,17 @@ export function UkInflation({
                   <Icon icon={indexIcon(r.index)} size="md" />
                   <strong>{r.label}</strong>
                 </span>
-                <SourceChip source={sources[r.index]} />
+                <span className="uk-inf-source-tags">
+                  <SourceTag kind="official" publisher={shortSource(sources[r.index])} compact />
+                  <SourceChip source={sources[r.index]} />
+                </span>
               </li>
             ))}
           </ul>
         </Disclosure>
       )}
 
-      {!usable.length && origin && <Note icon="buildTime">{origin}</Note>}
+      {!usable.length && origin && <Note icon="buildTime">{fragment(origin)}</Note>}
     </div>
   );
 }

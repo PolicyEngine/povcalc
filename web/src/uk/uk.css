@@ -1180,3 +1180,10 @@
     animation-duration: 1.4s !important;
   }
 }
+
+/* Loading screen line: icon and text on one line */
+.uk-app .uk-loading-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+}

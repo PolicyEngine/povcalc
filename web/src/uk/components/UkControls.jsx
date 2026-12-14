@@ -1,7 +1,6 @@
 import React from "react";
-import { InfoTip } from "../../components/InfoTip.jsx";
 import { PeSelect } from "../../components/PeSelect.jsx";
-import { ChoiceChip, Icon, IconBadge, InfoChip } from "../ui/index.js";
+import { ChoiceChip, Icon, IconBadge, IconBullets, InfoChip } from "../ui/index.js";
 import { codeLabel, isFiniteNumber } from "./ukData.jsx";
 
 // Field labels follow section 2.1 of the UK design. The values offered are
@@ -101,7 +100,7 @@ export const ANCHOR_OPTIONS = [
   { value: "contemporary", label: "Contemporary median (relative)" },
   { value: "fye2025", label: "FYE 2025 median, fixed in real terms" },
   { value: "fye2011", label: "FYE 2011 median, fixed in real terms (statutory)" },
-  { value: "bundle_year", label: "Model median in another year" },
+  { value: "bundle_year", label: "PolicyEngine median in another year" },
 ];
 
 export const SCALE_OPTIONS = [
@@ -146,14 +145,35 @@ function Section({ icon, title, children }) {
   );
 }
 
-/** A field label with a leading icon and an optional InfoTip. */
+/**
+ * An info button beside a field label that opens icon bullets: a native
+ * <details>, so it needs no state and works on tap, click and keyboard.
+ * points: IconBullets items.
+ */
+export function RailTip({ title, points }) {
+  return (
+    <details className="uk-info-chip uk-tone-neutral uk-ctl-tip">
+      <summary className="uk-chip uk-ctl-tip-btn" aria-label={`About ${title}`} title={title}>
+        <Icon icon="info" size="xs" />
+      </summary>
+      <span className="uk-info-pop uk-ctl-tip-pop" role="note">
+        <span className="uk-ctl-tip-title">{title}</span>
+        <IconBullets items={points} />
+      </span>
+    </details>
+  );
+}
+
+/** A field label with a leading icon and an optional RailTip beside it. */
 function FieldLabel({ htmlFor, icon, children, tip }) {
   return (
-    <label htmlFor={htmlFor} className="pov-label-tip uk-ctl-label">
-      {icon && <Icon icon={icon} size="sm" className="uk-ctl-label-icon" />}
-      <span>{children}</span>
+    <div className="uk-ctl-label-row">
+      <label htmlFor={htmlFor} className="pov-label-tip uk-ctl-label">
+        {icon && <Icon icon={icon} size="sm" className="uk-ctl-label-icon" />}
+        <span>{children}</span>
+      </label>
       {tip}
-    </label>
+    </div>
   );
 }
 
@@ -296,10 +316,13 @@ export function UkControls({
           icon="region"
           label="Geography"
           tip={
-            <InfoTip
+            <RailTip
               title="Geography"
-              concept="Restricts the people counted to one nation or ITL1 region."
-              method="The median stays UK-wide unless you choose a local median, as HBAI's regional tables do."
+              points={[
+                { key: "who", icon: "region", text: "Counts people in one nation or ITL1 region" },
+                { key: "uk", icon: "median", text: "Median: UK-wide by default" },
+                { key: "local", icon: "geography", text: "Local median: optional, as in HBAI regional tables" },
+              ]}
             />
           }
           value={spec.geography}
@@ -327,10 +350,14 @@ export function UkControls({
           icon="unit"
           label="Income-sharing unit"
           tip={
-            <InfoTip
+            <RailTip
               title="Income-sharing unit"
-              concept="HBAI assumes everyone in a household shares income."
-              method="The benefit unit (a single adult or couple and their dependent children) is offered as an experimental alternative; household-level costs go to the head's benefit unit."
+              points={[
+                { key: "hbai", icon: "households", text: "HBAI: everyone in a household shares income" },
+                { key: "bu", icon: "unit", text: "Benefit unit: single adult or couple, with dependent children" },
+                { key: "exp", icon: "dataSynthetic", text: "Benefit unit: experimental alternative" },
+                { key: "costs", icon: "costs", text: "Household-level costs: to the head's benefit unit" },
+              ]}
             />
           }
           value={spec.unit}
@@ -361,7 +388,14 @@ export function UkControls({
           <CheckList fields={STATE_FIELDS} spec={spec} onField={onField} />
           <InfoChip
             icon="about"
-            tip={'Removing a benefit is a static "without this income" counterfactual: nobody\'s behaviour or other entitlements change.'}
+            tip={
+              <IconBullets
+                items={[
+                  { key: "static", icon: "counterfactual", text: "Removing a benefit: static \u201cwithout this income\u201d counterfactual" },
+                  { key: "fixed", icon: "lineFixed", text: "No change in behaviour or other entitlements" },
+                ]}
+              />
+            }
           >
             Static counterfactual
           </InfoChip>
@@ -384,10 +418,15 @@ export function UkControls({
           icon="ahc"
           label="Housing costs"
           tip={
-            <InfoTip
+            <RailTip
               title="Before or after housing costs"
-              concept="AHC deducts rent, water and sewerage, mortgage interest, structural insurance and service charges."
-              method="Exactly the five subtracts of policyengine-uk's hbai_household_net_income_ahc, after the BHC zero reset, so AHC income can be negative."
+              points={[
+                { key: "rent", icon: "ahc", text: "AHC deducts rent, water and sewerage" },
+                { key: "mort", icon: "mortgageCapital", text: "And mortgage interest" },
+                { key: "more", icon: "owner", text: "And structural insurance, service charges" },
+                { key: "pe", icon: "engineUk", text: "The five subtracts of hbai_household_net_income_ahc" },
+                { key: "neg", icon: "deepPoverty", text: "After the BHC zero reset: AHC income can be negative" },
+              ]}
             />
           }
           value={spec.housing_costs}
@@ -418,10 +457,10 @@ export function UkControls({
               min={0.01}
               max={2}
               onChange={(v) => onField("median_share", v)}
-              hint="As a fraction of the median; the chips are the published lines."
+              hint="Fraction of the median; chips: official lines"
             />
             <ShareChips
-              label="Published shares"
+              label="Official shares"
               values={shareOptions}
               current={spec.median_share}
               onPick={(v) => onField("median_share", v)}
@@ -431,10 +470,15 @@ export function UkControls({
               icon="anchor"
               label="Median anchor"
               tip={
-                <InfoTip
+                <RailTip
                   title="Relative or absolute"
-                  concept="Relative low income uses this year's median; absolute low income holds an earlier year's line fixed in real terms."
-                  method="FYE 2025 is the current HBAI absolute anchor; FYE 2011 is the legacy HBAI and statutory anchor (Child Poverty Act 2010, Child Poverty (Scotland) Act 2017)."
+                  points={[
+                    { key: "rel", icon: "relative", text: "Relative: this year's median" },
+                    { key: "abs", icon: "absolute", text: "Absolute: an earlier year's line, fixed in real terms" },
+                    { key: "2025", icon: "anchor", text: "FYE 2025: current HBAI absolute anchor" },
+                    { key: "2011", icon: "statutory", text: "FYE 2011: legacy HBAI and statutory anchor" },
+                    { key: "acts", icon: "document", text: "Child Poverty Act 2010, Child Poverty (Scotland) Act 2017" },
+                  ]}
                 />
               }
               value={spec.anchor}
@@ -479,8 +523,8 @@ export function UkControls({
                   value={spec.median_source}
                   onValueChange={(v) => onField("median_source", v)}
                   options={[
-                    { value: "model", label: "Recomputed on the data" },
-                    { value: "published", label: "Published HBAI median" },
+                    { value: "model", label: "PolicyEngine median, recomputed on the data" },
+                    { value: "published", label: "Official HBAI median (DWP)" },
                   ]}
                 />
                 {isFiniteNumber(smoothingYears) && smoothingYears > 1 && (
@@ -497,8 +541,7 @@ export function UkControls({
                       }
                     />
                     <span>
-                      Average the median over {smoothingYears} bundle years
-                      (as the SMC does)
+                      Median averaged over {smoothingYears} bundle years, as the SMC does
                     </span>
                   </label>
                 )}
@@ -509,10 +552,14 @@ export function UkControls({
               icon="equivalence"
               label="Equivalence scale"
               tip={
-                <InfoTip
+                <RailTip
                   title="Equivalence scale"
-                  concept="Adjusts income for household size and composition; the reference household is a couple with no children."
-                  method="Modified OECD weights come from policyengine-uk's parameters, with the AHC companion weights under AHC."
+                  points={[
+                    { key: "adj", icon: "equivalence", text: "Adjusts income for household size and composition" },
+                    { key: "ref", icon: "couple", text: "Reference household: couple with no children" },
+                    { key: "oecd", icon: "parameters", text: "Modified OECD weights: policyengine-uk parameters" },
+                    { key: "ahc", icon: "ahc", text: "AHC companion weights under AHC" },
+                  ]}
                 />
               }
               value={spec.equivalence_scale}
@@ -548,7 +595,7 @@ export function UkControls({
               onChange={(v) => onField("budget_share", v)}
             />
             <ShareChips
-              label="Published shares"
+              label="Official shares"
               values={budgetShareOptions}
               current={spec.budget_share}
               onPick={(v) => onField("budget_share", v)}
@@ -585,10 +632,13 @@ export function UkControls({
           icon="stateSupport"
           label="Benefit amounts"
           tip={
-            <InfoTip
+            <RailTip
               title="Modelled or reported benefits"
-              concept="PolicyEngine models entitlement and take-up; the FRS records what people say they received."
-              method="Reported amounts exist only for the base year of the data."
+              points={[
+                { key: "pe", icon: "engineUk", text: "PolicyEngine: modelled entitlement and take-up" },
+                { key: "frs", icon: "source", text: "FRS: amounts people report receiving" },
+                { key: "base", icon: "year", text: "Reported amounts: base year of the data only" },
+              ]}
             />
           }
           value={spec.benefit_source}

@@ -68,7 +68,14 @@ READ_SUFFIXES = {
 }
 # Files in those trees that no scan reads, each reviewed to hold no policy
 # values, with the reason.
-REVIEWED_DATA_FILES: dict[str, str] = {}
+REVIEWED_DATA_FILES: dict[str, str] = {
+    "web/src/uk/assets/policyengine-white.svg": (
+        "PolicyEngine wordmark image for the UK footer; artwork, no values."
+    ),
+    "web/src/uk/ui/README.md": (
+        "Usage guide for the UK UI primitives; prose and examples, no values."
+    ),
+}
 # Operating-system and editor files, never data: macOS metadata, Vim swap
 # files, backups ending in "~", and Emacs auto-save and lock files. They
 # come and go as a developer works, so listing one would soon go stale.

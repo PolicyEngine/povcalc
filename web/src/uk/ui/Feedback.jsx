@@ -1,5 +1,6 @@
 import React from "react";
 import { Icon, IconBadge, cx, hasContent } from "./Icon.jsx";
+import { IconBullets, proseItems } from "./Story.jsx";
 
 /** Small inline pill after a title or in a table cell. */
 export function Badge({ icon, tone = "neutral", children, title, ariaLabel, className = "" }) {
@@ -54,13 +55,16 @@ const CALLOUT_ICONS = {
 };
 
 /**
- * Bordered box in a tone, with an icon, optional title and actions.
+ * Bordered box in a tone, with an icon, an optional one-line title, icon
+ * bullets (``items``, as IconBullets) and actions. Prefer a title plus
+ * ``items`` to a sentence in ``children``.
  * tone="safeguard" is the calm data banner: white, slate left rule.
  */
 export function Callout({
   tone = "info",
   icon,
   title,
+  items,
   children,
   actions,
   role,
@@ -71,7 +75,8 @@ export function Callout({
     <div className={cx("uk-callout", `uk-tone-${tone}`, className)} role={role} {...rest}>
       <Icon icon={icon || CALLOUT_ICONS[tone] || "info"} size="lg" className="uk-callout-icon" />
       <div className="uk-callout-body">
-        {title && <strong className="uk-callout-title">{title}</strong>}
+        {hasContent(title) && <strong className="uk-callout-title">{title}</strong>}
+        <IconBullets compact items={items} className="uk-callout-bullets" />
         {children}
       </div>
       {hasContent(actions) && <div className="uk-callout-actions">{actions}</div>}
@@ -79,8 +84,18 @@ export function Callout({
   );
 }
 
-/** One line of muted caption text with an icon. */
+/**
+ * One line of muted caption text with an icon. Text from data that holds
+ * several sentences becomes one icon bullet per sentence.
+ */
 export function Note({ icon = "info", children, className = "" }) {
+  if (typeof children === "string") {
+    const items = proseItems(children, icon);
+    if (items.length > 1) {
+      return <IconBullets compact items={items} className={cx("uk-note-list", className)} />;
+    }
+    if (items.length === 1) children = items[0].text;
+  }
   return (
     <p className={cx("uk-note", className)}>
       <Icon icon={icon} size="sm" />
@@ -89,10 +104,14 @@ export function Note({ icon = "info", children, className = "" }) {
   );
 }
 
-/** Centred placeholder for a panel with nothing to show. */
+/**
+ * Centred placeholder for a panel with nothing to show: an icon, a
+ * one-line title and optional icon bullets (``items``) for the detail.
+ */
 export function EmptyState({
   icon = "empty",
   title,
+  items,
   children,
   action,
   role = "status",
@@ -103,6 +122,7 @@ export function EmptyState({
     <div className={cx("uk-empty", className)} role={role}>
       <IconBadge icon={icon} tone={tone} size="lg" shape="circle" />
       {title && <div className="uk-empty-title">{title}</div>}
+      <IconBullets compact items={items} className="uk-empty-bullets" />
       {hasContent(children) && <div className="uk-empty-body">{children}</div>}
       {hasContent(action) && <div className="uk-empty-action">{action}</div>}
     </div>

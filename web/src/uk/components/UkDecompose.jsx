@@ -1,5 +1,4 @@
 import React from "react";
-import { ApproxBadge } from "./UkHeadline.jsx";
 import { DEDUCTION_FIELDS, MARKET_FIELDS, STATE_FIELDS } from "./UkControls.jsx";
 import {
   UK_GROUPS,
@@ -23,12 +22,14 @@ import {
   Legend,
   PillSelect,
   StatusChip,
+  SourceTag,
   SubTabs,
   TableWrap,
   Takeaway,
   decompIcon,
   groupIcon,
   largestBy,
+  sourceLegendItems,
 } from "../ui/index.js";
 
 export const DECOMP_MODES = [
@@ -40,11 +41,36 @@ export const DECOMP_MODES = [
 ];
 
 const LINE_MODE_TEXT = {
-  fixed:
-    "Fixed line: the baseline measure's line is held; only resources change.",
-  floating:
-    "Floating line: the median and line are recomputed under each definition, so the steps end exactly at the target measure.",
+  fixed: [
+    { key: "held", icon: "lineFixed", text: "Fixed line: the baseline measure's line is held" },
+    { key: "res", icon: "income", text: "Only resources change between steps" },
+  ],
+  floating: [
+    { key: "median", icon: "lineFloating", text: "Floating line: median and line recomputed per definition" },
+    { key: "end", icon: "target", text: "Steps end exactly at the target measure" },
+  ],
 };
+
+/** Legend item naming the source of every value in a chart. */
+export function sourceLegendItem(kind = "pe") {
+  return kind === "official"
+    ? sourceLegendItems({ pe: false, official: true })[0]
+    : kind === "pe-approx"
+      ? sourceLegendItems({ pe: false, approx: true, official: false })[0]
+      : sourceLegendItems({ official: false })[0];
+}
+
+/** A numeric column header with the source tag under the label. */
+export function SourcedTh({ children, kind = "pe", publisher, className = "uk-num" }) {
+  return (
+    <th scope="col" className={className}>
+      <span className="uk-dc-src-th">
+        <span>{children}</span>
+        <SourceTag kind={kind} publisher={publisher} compact />
+      </span>
+    </th>
+  );
+}
 
 const FIELD_LABELS = Object.fromEntries(
   [...MARKET_FIELDS, ...STATE_FIELDS, ...DEDUCTION_FIELDS].map(([k, label]) => [
@@ -171,12 +197,11 @@ export function marginalEffects(block, group) {
 
 /** One line describing each decomposition, shown under the mode pills. */
 const MODE_DESCRIPTIONS = {
-  bridge: "How the rate changes step by step from before to after housing costs",
-  shapley:
-    "How much each definition accounts for the gap between HBAI and the SMC-style measure",
-  waterfall: "How the rate changes as each tax and benefit is added to market income",
-  marginal: "How much each income or deduction moves the rate, one at a time",
-  trend: "How relative and absolute poverty move between years",
+  bridge: "Rate step by step from before to after housing costs",
+  shapley: "Each definition's share of the HBAI to SMC-style gap",
+  waterfall: "Rate as each tax and benefit is added to market income",
+  marginal: "Rate change from each income or deduction, one at a time",
+  trend: "Relative and absolute poverty change between years",
 };
 
 const DIRECTION_LEGEND = [
@@ -188,6 +213,16 @@ const BRIDGE_LEGEND = [
   ...DIRECTION_LEGEND,
 ];
 
+/** Legend items plus the source of every value in the chart. */
+function legendWithSource(items, kind = "pe") {
+  return <Legend items={[...items, sourceLegendItem(kind)]} />;
+}
+
+/** "FYE 2025 · label", or the label alone without a year. */
+function withYear(fyLabel, text) {
+  return fyLabel ? `${fyLabel} · ${text}` : text;
+}
+
 /** "1. Add earnings" -> "Add earnings": row order already shows sequence. */
 function displayLabel(label) {
   return String(label ?? "").replace(/^\s*\d+\s*[.):]\s*/, "");
@@ -198,7 +233,7 @@ function lineModeChip(mode) {
   return (
     <StatusChip
       status={mode === "fixed" ? "fixedLine" : "floatingLine"}
-      tip={LINE_MODE_TEXT[mode]}
+      tip={<IconBullets items={LINE_MODE_TEXT[mode]} />}
     />
   );
 }
@@ -209,22 +244,28 @@ function originNote(origin) {
   if (/^could not compute/i.test(origin)) {
     return (
       <Callout tone="danger" icon="error" role="alert" className="uk-dc-origin">
-        {origin}
+        {String(origin).trim().replace(/\.$/, "")}
       </Callout>
     );
   }
   return (
     <div className="uk-dc-origin">
-      <StatusChip status={/live/i.test(origin) ? "live" : "buildTime"}>{origin}</StatusChip>
+      <StatusChip status={/live/i.test(origin) ? "live" : "buildTime"}>
+        {String(origin).trim().replace(/\.$/, "")}
+      </StatusChip>
     </div>
   );
 }
 
 function Unavailable({ what, mode }) {
   return (
-    <EmptyState icon={decompIcon(mode)} title="Not available for this year" role="status">
-      The {what} for this year is not in the published summary and the
-      microdata bundle has not loaded, so it cannot be shown yet.
+    <EmptyState icon={decompIcon(mode)} title={`No ${what} for this year`} role="status">
+      <IconBullets
+        items={[
+          { key: "summary", icon: "empty", text: "Not in the published summary for this year" },
+          { key: "bundle", icon: "dataLocal", text: "Microdata bundle not loaded" },
+        ]}
+      />
     </EmptyState>
   );
 }
@@ -238,8 +279,8 @@ function StepsTable({ steps, caption }) {
         <thead>
           <tr>
             <th scope="col">Step</th>
-            <th scope="col" className="uk-num">Rate</th>
-            <th scope="col" className="uk-num">Change</th>
+            <SourcedTh>Rate</SourcedTh>
+            <SourcedTh>Change</SourcedTh>
           </tr>
         </thead>
         <tbody>
@@ -292,7 +333,7 @@ function stepsTakeaway(steps) {
     (s) => s.delta,
   );
   if (!big) return null;
-  return `The rate goes from ${fmtPct(first.rate, 2)} to ${fmtPct(last.rate, 2)}; "${displayLabel(big.label)}" moves it most (${fmtPp(big.delta, 2)}).`;
+  return `Rate ${fmtPct(first.rate, 2)} → ${fmtPct(last.rate, 2)}; largest step: ${displayLabel(big.label)} (${fmtPp(big.delta, 2)})`;
 }
 
 function shapleyTakeaway(sh) {
@@ -302,7 +343,7 @@ function shapleyTakeaway(sh) {
     (f) => f.value,
   );
   if (!big) return null;
-  return `The two measures differ by ${fmtPp(sh.total, 2)}; the largest factor is "${big.label}" (${fmtPp(big.value, 2)}).`;
+  return `Gap between the measures: ${fmtPp(sh.total, 2)}; largest factor: ${big.label} (${fmtPp(big.value, 2)})`;
 }
 
 function marginalTakeaway(rows) {
@@ -313,8 +354,8 @@ function marginalTakeaway(rows) {
   if (!big) return null;
   const pp = fmtPp(Math.abs(big.fixed), 2).replace(/^[+−-]/, "");
   return big.fixed < 0
-    ? `${big.label} has the largest effect: without it the rate would be ${pp} higher (line held fixed).`
-    : `${big.label} has the largest effect: without it the rate would be ${pp} lower (line held fixed).`;
+    ? `Largest effect: ${big.label}; without it the rate is ${pp} higher, line held fixed`
+    : `Largest effect: ${big.label}; without it the rate is ${pp} lower, line held fixed`;
 }
 
 function trendTakeaway(rows) {
@@ -324,14 +365,16 @@ function trendTakeaway(rows) {
   const r = ok[ok.length - 1];
   if (!r) return null;
   const basis = r.basis ? ` (${r.basis})` : "";
-  return `From ${r.period}${basis}, relative poverty changed by ${fmtPp(r.relative, 2)} and absolute poverty by ${fmtPp(r.absolute, 2)}.`;
+  return `${r.period}${basis}: relative ${fmtPp(r.relative, 2)}, absolute ${fmtPp(r.absolute, 2)}`;
 }
 
 /** A mode's result: takeaway, one chart card and the origin chip. */
-function Result({ takeaway, origin, children }) {
+function Result({ takeaway, origin, kind = "pe", children }) {
   return (
     <div className="uk-dc-result">
-      <Takeaway>{takeaway}</Takeaway>
+      <Takeaway icon="takeaway" chips={<SourceTag kind={kind} />} className="uk-dc-takeaway">
+        {takeaway}
+      </Takeaway>
       {children}
       {originNote(origin)}
     </div>
@@ -347,9 +390,13 @@ function BridgeMode({ steps, data, fyLabel, origin }) {
         level={2}
         icon={decompIcon("bridge")}
         title="Relative BHC to relative AHC"
-        subtitle={`${fyLabel}: each row adds one housing-cost step to the rate above it`}
-        badge={lineModeChip(data?.line_mode || "floating")}
-        legend={<Legend items={BRIDGE_LEGEND} />}
+        subtitle={withYear(fyLabel, "one housing-cost step per row")}
+        badge={
+          <>
+            <SourceTag kind="pe" /> {lineModeChip(data?.line_mode || "floating")}
+          </>
+        }
+        legend={legendWithSource(BRIDGE_LEGEND)}
         table={<StepsTable steps={steps} caption="BHC to AHC bridge" />}
       >
         <BridgeChart ariaLabel="Relative BHC to relative AHC" {...bridgeProps(steps, "End: relative low income, after housing costs")} />
@@ -365,37 +412,41 @@ function ShapleyMode({ sh, data, fyLabel, origin }) {
   const bridgeable = isFiniteNumber(sh.start) && isFiniteNumber(sh.end);
   const maxAbs = Math.max(0, ...sh.factors.map((f) => Math.abs(f.value ?? 0)));
   return (
-    <Result takeaway={shapleyTakeaway(sh)} origin={origin}>
+    <Result takeaway={shapleyTakeaway(sh)} origin={origin} kind="pe-approx">
       <ChartCard
         id="uk-dc-chart"
         level={2}
         icon={decompIcon("shapley")}
         title="HBAI relative AHC to SMC-style"
-        subtitle={`${fyLabel}: each row is one factor's average contribution to the gap`}
+        subtitle={withYear(fyLabel, "one factor's average contribution per row")}
         badge={
           <>
-            <ApproxBadge reason="The SMC-style measure approximates the Social Metrics Commission's" />{" "}
-            {lineModeChip(data?.line_mode || "floating")}
+            <SourceTag kind="pe-approx" /> {lineModeChip(data?.line_mode || "floating")}
           </>
         }
-        legend={<Legend items={bridgeable ? BRIDGE_LEGEND : DIRECTION_LEGEND} />}
+        legend={legendWithSource(bridgeable ? BRIDGE_LEGEND : DIRECTION_LEGEND, "pe-approx")}
         about={
           <IconBullets
             items={[
               {
                 key: "exact",
                 icon: "decompShapley",
-                text: `Exact Shapley values over ${sh.factors.length} factors (${2 ** sh.factors.length} coalitions).`,
+                text: `Exact Shapley values: ${sh.factors.length} factors, ${2 ** sh.factors.length} coalitions`,
               },
               {
                 key: "avg",
                 icon: "steps",
-                text: "Each bar is a factor's average contribution over every order of applying them.",
+                text: "Each bar: a factor's average contribution over every order of applying them",
               },
               {
                 key: "sum",
                 icon: "povertyGap",
-                text: `The bars sum to the total gap of ${fmtPp(sh.total, 2)}.`,
+                text: `Bars sum to the total gap: ${fmtPp(sh.total, 2)}`,
+              },
+              {
+                key: "approx",
+                icon: "approximation",
+                text: "SMC-style: PolicyEngine approximation of the Social Metrics Commission measure",
               },
             ]}
           />
@@ -408,7 +459,7 @@ function ShapleyMode({ sh, data, fyLabel, origin }) {
               <thead>
                 <tr>
                   <th scope="col">Factor</th>
-                  <th scope="col" className="uk-num">Contribution</th>
+                  <SourcedTh kind="pe-approx">Contribution</SourcedTh>
                 </tr>
               </thead>
               <tbody>
@@ -473,9 +524,13 @@ function WaterfallMode({ steps, data, fyLabel, origin }) {
         level={2}
         icon={decompIcon("waterfall")}
         title="Market income to HBAI net income"
-        subtitle={`${fyLabel}: each row adds one tax or benefit to the rate above it`}
-        badge={lineModeChip(data?.line_mode || "fixed")}
-        legend={<Legend items={BRIDGE_LEGEND} />}
+        subtitle={withYear(fyLabel, "one tax or benefit per row")}
+        badge={
+          <>
+            <SourceTag kind="pe" /> {lineModeChip(data?.line_mode || "fixed")}
+          </>
+        }
+        legend={legendWithSource(BRIDGE_LEGEND)}
         table={<StepsTable steps={steps} caption="Tax-benefit waterfall" />}
       >
         <BridgeChart
@@ -500,21 +555,36 @@ function MarginalMode({ rows, fyLabel, origin }) {
         level={2}
         icon={decompIcon("marginal")}
         title="Effect of each element on the rate"
-        subtitle={`${fyLabel}: relative BHC rate with the element minus the rate without it, line held fixed, largest first`}
-        badge={lineModeChip("fixed")}
-        legend={<Legend items={DIRECTION_LEGEND} />}
+        subtitle={withYear(fyLabel, "relative BHC, largest first")}
+        badge={
+          <>
+            <SourceTag kind="pe" /> {lineModeChip("fixed")}
+          </>
+        }
+        legend={legendWithSource(DIRECTION_LEGEND)}
         about={
           <IconBullets
             items={[
               {
+                key: "bar",
+                icon: "decompMarginal",
+                text: "Each bar: rate with the element minus rate without it",
+              },
+              { key: "held", icon: "lineFixed", text: "Chart: line held fixed" },
+              {
                 key: "static",
-                icon: "lineFixed",
-                text: "Static counterfactuals: removing an element changes nobody's behaviour or other entitlements.",
+                icon: "decompBridge",
+                text: "Static counterfactuals: no change in behaviour",
+              },
+              {
+                key: "entitle",
+                icon: "stateSupport",
+                text: "Removing an element leaves other entitlements unchanged",
               },
               {
                 key: "floating",
                 icon: "lineFloating",
-                text: "Under a floating line the median also moves; the table shows both.",
+                text: "Floating line: median also moves; both shown in the table",
               },
             ]}
           />
@@ -526,8 +596,8 @@ function MarginalMode({ rows, fyLabel, origin }) {
               <thead>
                 <tr>
                   <th scope="col">Element</th>
-                  <th scope="col" className="uk-num">Fixed line</th>
-                  <th scope="col" className="uk-num">Floating line</th>
+                  <SourcedTh>Fixed line</SourcedTh>
+                  <SourcedTh>Floating line</SourcedTh>
                 </tr>
               </thead>
               <tbody>
@@ -569,10 +639,10 @@ function TrendMode({ rows, projection, origin }) {
         level={2}
         icon={decompIcon("trend")}
         title="Relative versus absolute poverty between years"
-        subtitle="Change in each rate between bundle years, in percentage points"
+        subtitle="Change per rate between bundle years, pp"
         badge={
           <>
-            {lineModeChip("floating")}
+            <SourceTag kind="pe" /> {lineModeChip("floating")}
             {projection && (
               <>
                 {" "}
@@ -584,17 +654,23 @@ function TrendMode({ rows, projection, origin }) {
         about={
           <IconBullets
             items={[
-              { key: "rel", icon: "relative", text: "The relative line moves with the median." },
-              { key: "abs", icon: "absolute", text: "The absolute line moves with prices." },
+              { key: "rel", icon: "relative", text: "Relative line: moves with the median" },
+              { key: "abs", icon: "absolute", text: "Absolute line: moves with prices" },
               {
                 key: "div",
                 icon: "decompTrend",
-                text: "The divergence (relative change minus absolute change) splits exactly into income growth and the two lines moving differently.",
+                text: "Divergence: relative change minus absolute change",
               },
-              { key: "proj", icon: "projection", text: "Later years are projections under current policy." },
+              {
+                key: "split",
+                icon: "decompShapley",
+                text: "Splits exactly into income growth and line movement",
+              },
+              { key: "proj", icon: "projection", text: "Later years: projections under current policy" },
             ]}
           />
         }
+        legend={<Legend items={[sourceLegendItem("pe")]} />}
       >
         <TableWrap>
           <table className="clean-table uk-table uk-dc-trend-table">
@@ -603,11 +679,11 @@ function TrendMode({ rows, projection, origin }) {
               <tr>
                 <th scope="col">Period</th>
                 <th scope="col">Basis</th>
-                <th scope="col" className="uk-num">Relative change</th>
-                <th scope="col" className="uk-num">Absolute change</th>
-                <th scope="col" className="uk-num">Divergence</th>
-                <th scope="col" className="uk-num">Of which income growth</th>
-                <th scope="col" className="uk-num">Of which line movement</th>
+                <SourcedTh>Relative change</SourcedTh>
+                <SourcedTh>Absolute change</SourcedTh>
+                <SourcedTh>Divergence</SourcedTh>
+                <SourcedTh>Of which income growth</SourcedTh>
+                <SourcedTh>Of which line movement</SourcedTh>
               </tr>
             </thead>
             <tbody>
@@ -672,6 +748,7 @@ export function UkDecompose({
           {fyLabel && <Chip icon="year">{fyLabel}</Chip>}
           <Chip icon={groupIcon(group)}>{groupLabel}</Chip>
           {projection && <StatusChip status="projection" />}
+          <SourceTag kind="pe" />
         </div>
         <h2 id="uk-dc-title" className="uk-h2 uk-dc-title">
           What moves the poverty rate
@@ -699,10 +776,10 @@ export function UkDecompose({
           />
         </div>
         {MODE_DESCRIPTIONS[mode] && (
-          <p className="uk-dc-mode-desc">
-            <Icon icon={decompIcon(mode)} size="sm" />
-            <span>{MODE_DESCRIPTIONS[mode]}</span>
-          </p>
+          <IconBullets
+            className="uk-dc-mode-desc"
+            items={[{ key: mode, icon: decompIcon(mode), text: MODE_DESCRIPTIONS[mode] }]}
+          />
         )}
       </Card>
 

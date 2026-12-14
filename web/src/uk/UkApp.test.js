@@ -436,7 +436,7 @@ test("shows the synthetic banner when no real bundle is published", async () => 
   assert.equal(banner2.props.mode, "aggregates");
   assert.match(
     text(banner2),
-    /Live custom measures are running on synthetic demonstration data\. Figures for the named measures above are computed on Microcosm UK\./,
+    /Named measures: computed on Microcosm UK.*Live custom measures: run on synthetic demonstration data/,
   );
   real.page.unmount();
 

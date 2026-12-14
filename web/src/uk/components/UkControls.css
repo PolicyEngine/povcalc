@@ -131,3 +131,43 @@
     transition: none;
   }
 }
+
+/* Label row: the label and its RailTip side by side. */
+.uk-ctl-label-row {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+  margin-bottom: var(--uk-space-1);
+}
+
+.uk-app .uk-ctl .uk-ctl-label-row .uk-ctl-label {
+  margin-bottom: 0;
+}
+
+.uk-app .uk-ctl-tip > summary.uk-ctl-tip-btn {
+  min-height: 20px;
+  padding: 0 5px;
+}
+
+.uk-app .uk-ctl-tip > .uk-ctl-tip-pop {
+  left: auto;
+  right: 0;
+  width: min(240px, 80vw);
+  max-width: min(240px, 80vw);
+}
+
+.uk-ctl-tip-title {
+  display: block;
+  margin-bottom: var(--uk-space-2);
+  font-weight: 600;
+  color: var(--color-gray-900);
+}
+
+.uk-app .uk-ctl-tip-pop .uk-bullet {
+  font-size: var(--uk-fs-caption);
+  line-height: 1.4;
+}
+
+.uk-ctl-label-row > .uk-ctl-tip {
+  margin-left: auto;
+}

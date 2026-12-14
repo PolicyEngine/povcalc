@@ -313,3 +313,24 @@
   overflow: visible;
   white-space: normal;
 }
+
+.uk-source-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2, 8px) var(--uk-space-5, 24px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  color: var(--muted-foreground);
+}
+
+.uk-source-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
+}
+
+.uk-bench th .uk-source-tag {
+  font-size: inherit;
+}

@@ -65,7 +65,7 @@ def test_managed_bundle_provenance(built):
         bundle["runtime_dataset_sha256"]
         == (bundle["certified_data_artifact_sha256"])
     )
-    assert result["bundle"]["policyengine_bundle"]["bundle_id"] == "uk-6.27.2"
+    assert result["bundle"]["policyengine_bundle"]["bundle_id"] == "uk-6.28.0"
 
 
 def test_gate_passes(built):
