@@ -60,7 +60,7 @@ def model_variables(system, year):
         income=[*income, "miscellaneous_income", "general_assistance"],
         credits=list(parameter("gov.irs.credits.refundable")(date)),
         tax="""income_tax_before_refundable_credits income_tax state_income_tax
-        employee_social_security_tax employee_medicare_tax
+        employee_payroll_tax employee_social_security_tax employee_medicare_tax
         additional_medicare_tax employee_state_payroll_tax self_employment_tax
         dependent_income_tax tax_unit_is_joint""".split(),
     )
@@ -189,6 +189,19 @@ def _on_filer(p, amounts):
     return p.TAX_ID.map(units).where(first, 0.0)
 
 
+def _round_tax(p, tax, fica):
+    """Put each tax unit's rounding difference on its filer's row."""
+    amounts = tax.drop(columns=KEYS)
+    totals = amounts.groupby(p.TAX_ID, sort=False).sum()
+    # The model's single-precision components can sum to a different cent
+    # than its payroll total.
+    totals["fica"] = fica
+    rows = amounts.round(2)
+    residual = totals.round(2) - rows.groupby(p.TAX_ID, sort=False).sum()
+    for name in amounts:
+        tax[name] = (rows[name] + _on_filer(p, residual[name])).round(2)
+
+
 def overlay_frames(persons, results, year):
     p = persons.reset_index(drop=True)
     q, t = results.entities["person"], results.entities["tax_unit"]
@@ -201,8 +214,13 @@ def overlay_frames(persons, results, year):
 
     # Each person's own Social Security and Medicare tax stay on their row;
     # the rest of the unit's payroll tax goes with its return.
-    own = q.employee_social_security_tax + q.employee_medicare_tax
-    rest = t.additional_medicare_tax + t.employee_state_payroll_tax
+    social_security = q.employee_social_security_tax.to_numpy(float)
+    own = social_security + q.employee_medicare_tax.to_numpy(float)
+    additional = t.additional_medicare_tax.to_numpy(float)
+    rest = additional + t.employee_state_payroll_tax.to_numpy(float)
+    self_employment = q.self_employment_tax.astype(float)
+    fica = self_employment.groupby(p.TAX_ID, sort=False).sum()
+    fica += t.employee_payroll_tax.to_numpy(float)
 
     tax = p[KEYS].assign(
         fedtax_bc=on_return(before) + q.dependent_income_tax,
@@ -210,15 +228,16 @@ def overlay_frames(persons, results, year):
         actc=on_return(t.refundable_ctc),
         other_credits=on_return(other),
         sttax=on_return(t.state_income_tax),
-        fica=own.to_numpy() + _on_filer(p, rest) + q.self_employment_tax,
+        fica=own + _on_filer(p, rest) + self_employment,
     )
+    _round_tax(p, tax, fica)
     if year not in engine.PE_TRANSFER_OVERLAY_YEARS:
-        return tax.round(2), None
+        return tax, None
 
     s = results.entities["spm_unit"]
     first = ~p.SPM_ID.duplicated()
     ssi = q[results.variables["ssi"]].astype(float).sum(axis=1, skipna=False)
-    meals = s.free_school_meals + s.reduced_price_school_meals
+    meals = s[MEALS].astype(float).sum(axis=1, skipna=False)
     transfer = p[KEYS].assign(
         ssi=ssi.where(p.SSI_VAL > 0, 0).mask(pe._child_ssi(p), p.SSI_VAL),
         tanf=_first(p.SPM_ID, s.tanf) + q.general_assistance,
@@ -229,7 +248,7 @@ def overlay_frames(persons, results, year):
         wic=q.wic.astype(float),
         broadband=np.where(first, p.get("SPM_BBSUBVAL", 0), 0),
     )
-    return tax.round(2), transfer.round(2)
+    return tax, transfer.round(2)
 
 
 def _check_programs(p, results, policy, checks, report):

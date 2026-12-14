@@ -402,21 +402,24 @@ def test_tax_unit_roles_2021():
 
 
 @pytest.mark.parametrize("year", [2021, 2025])
-def test_joint_payroll_tax(year):
+@pytest.mark.parametrize(
+    "wages, spouse_wages",
+    [(95_007, 20_533), (125_481, 124_560), (51_402, 51_402)],
+)
+def test_joint_payroll_tax(year, wages, spouse_wages):
     couple = [
-        dict(FILESTAT=1, A_SPOUSE=2, WSAL_VAL=95_007),
-        dict(FILESTAT=1, A_SPOUSE=1, A_SEX=2, WSAL_VAL=20_533),
+        dict(FILESTAT=1, A_SPOUSE=2, WSAL_VAL=wages),
+        dict(FILESTAT=1, A_SPOUSE=1, A_SEX=2, WSAL_VAL=spouse_wages),
     ]
     persons, households = _cps([couple])
     tables = pe.build_tables(persons, households, pe.read_policy(system, year))
     variables = build.model_variables(system, year)
-    variables["test"] = ["employee_payroll_tax"]
     results = build.run_year(tables, year, variables, 1)
     tax, _ = build.overlay_frames(persons, results, year)
     q, t = results.entities["person"], results.entities["tax_unit"]
     assert t.tax_unit_is_joint.item()
-    expected = t.employee_payroll_tax.item() + q.self_employment_tax.sum()
-    assert round(tax.fica.sum(), 2) == round(float(expected), 2)
+    expected = t.employee_payroll_tax.item() + sum(q.self_employment_tax)
+    assert round(tax.fica.sum(), 2) == round(expected, 2)
 
 
 def test_chunked_overlays():

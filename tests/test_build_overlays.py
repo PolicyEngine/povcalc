@@ -61,7 +61,8 @@ def sample():
         ssi=["ssi", "supplement"],
     )
     q["dependent_income_tax"] = q["self_employment_tax"] = q["wic"] = 0.0
-    q["employee_social_security_tax"] = q["employee_medicare_tax"] = 0.0
+    q["employee_social_security_tax"] = np.float32(0)
+    q["employee_medicare_tax"] = np.float32(0)
     q.loc[1:2, "self_employment_tax"] = [1.256, 14]
     q.loc[2, "wic"] = 53
     q["ssi"] = p.SSI_VAL.where(p.RESNSSI2 == 0, 0)
@@ -75,9 +76,10 @@ def sample():
         state_income_tax=0,
         additional_medicare_tax=0,
         employee_state_payroll_tax=0,
+        employee_payroll_tax=0.0,
         tax_unit_is_joint=False,
     )
-    t.loc[0] = [11, 100.236, 40.236, 10, 20, 30, -6, 94, 5, True]
+    t.loc[0] = [11, 100.236, 40.236, 10, 20, 30, -6, 94, 5, 99, True]
     s = pd.DataFrame(
         0,
         index=tables["spm_unit"].index,
@@ -149,6 +151,7 @@ def test_return_on_filer_row_and_own_payroll_tax(sample):
         7,
         3,
     ]
+    r.entities["tax_unit"].loc[0, "employee_payroll_tax"] += 10
     tax, transfer = build.overlay_frames(p, r, 2024)
     assert tax.iloc[:2, 2:].values.tolist() == [
         [0, 0, 0, 0, 0, 10],
@@ -180,6 +183,27 @@ def test_only_dependents(sample):
         [13, 0, 0, 0, 0, 1.26],
     ]
     assert not problems((p, tables, r, (tax, transfer)))
+
+
+def test_payroll_precision_on_dependent(sample):
+    p, _, r, _ = sample
+    q = r.entities["person"]
+    q.loc[0, "employee_social_security_tax"] = 10_000
+    q.loc[0, "employee_medicare_tax"] = np.float32(0.0051)
+    r.entities["tax_unit"].loc[0, "employee_payroll_tax"] += 10_000.0051
+    tax, _ = build.overlay_frames(p, r, 2024)
+    assert tax.fica[:2].tolist() == [10_000.01, 100.25]
+
+
+def test_tax_rounding_on_filer(sample):
+    p, _, r, _ = sample
+    q = r.entities["person"]
+    q.loc[:1, "self_employment_tax"] = [1.004, 2.004]
+    p.loc[3:4, "DEP_STAT"] = 1
+    q.loc[3:4, "dependent_income_tax"] = [3.006, 4.006]
+    tax, _ = build.overlay_frames(p, r, 2024)
+    assert tax.fica[:2].tolist() == [1, 101.01]
+    assert tax.fedtax_bc[3:5].tolist() == [3, 4.01]
 
 
 def test_validate_inputs():
