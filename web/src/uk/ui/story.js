@@ -106,7 +106,11 @@ export function shortSource(source) {
     const head = [publisher, series].filter(Boolean).join(" ");
     return date ? `${head}, ${date}` : head;
   }
-  const cut = title.split(/[,:]/)[0].trim();
+  let cut = title.split(/[,:]/)[0].trim();
+  // Never leave a bracket open: "choice (UK design section 2.3" -> "choice".
+  if ((cut.match(/\(/g) || []).length > (cut.match(/\)/g) || []).length) {
+    cut = cut.slice(0, cut.lastIndexOf("(")).trim();
+  }
   return cut || title;
 }
 

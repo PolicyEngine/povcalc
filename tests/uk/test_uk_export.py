@@ -679,7 +679,7 @@ def test_combined_measure_is_context_only_and_its_leg_is_compared():
     assert context["model"] is None and context["gap_pp"] is None
     assert context["flagged"] is None
     assert context["context_label"] == (
-        "Not comparable: model has no material deprivation items"
+        "Not comparable: Microcosm UK has no material deprivation items"
     )
     leg = cells[f"{combined}|children|2024|low_income_leg"]
     assert leg["comparable"] is True

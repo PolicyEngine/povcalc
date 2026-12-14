@@ -64,7 +64,26 @@ export function RecordTable({ data, caption, empty, latest = false, exclude, off
   let records = collectRecords(data);
   if (exclude) records = records.filter(({ path }) => !exclude(path));
   if (latest) records = latestRecords(records);
+  // Pending series get one line under the table; rows with no value at all
+  // (such as a block of definitions) are not table rows.
+  const pendingRecords = records.filter(({ record }) => isPendingRecord(record));
+  records = records.filter(
+    ({ record }) => !isPendingRecord(record) && recordValueText(record) !== "–",
+  );
+  const pendingLine = pendingRecords.length ? (
+    <p className="uk-ref-pending-line">
+      {pendingRecords.map(({ path, record }, i) => (
+        <span key={`${path.join(".")}-${i}`} className="uk-ref-chips">
+          <StatusChip status="pending" tip={record.reason || undefined}>
+            {`${recordLabel(record, path).replace(/^Pending · /, "")}: not yet available`}
+          </StatusChip>
+          {recordSource(record) && <SourceChip record={record} label="Source page" />}
+        </span>
+      ))}
+    </p>
+  ) : null;
   if (!records.length) {
+    if (pendingLine) return <div className="uk-ref-records">{pendingLine}</div>;
     if (typeof empty === "string" && !empty.trim()) return null;
     return (
       <p className="uk-ref-empty">
@@ -167,6 +186,7 @@ export function RecordTable({ data, caption, empty, latest = false, exclude, off
           <SourceChip source={sources[0]} prefix="Source: " />
         </p>
       )}
+      {pendingLine}
     </div>
   );
 }
@@ -192,7 +212,33 @@ export function BudgetTable({ table, year, caption }) {
   const source =
     entries.map(([, v]) => recordSource(v)).find(Boolean) ||
     recordSource(table);
-  const nameOf = (type, v) => v?.published_household_type || codeLabel(type);
+  // Rows moved from a published year by CPI are PolicyEngine's, not the
+  // publisher's: tag them PolicyEngine and name the year they came from.
+  const movedFrom = entries
+    .map(([, v]) => /^cpi_moved_from_(\d{4})$/.exec(v?.derived || "")?.[1])
+    .find(Boolean);
+  const derived = Boolean(movedFrom);
+  const baseRow = (type) => (movedFrom ? table[movedFrom]?.[type] : null);
+  const publishedName = (type, v) =>
+    v?.published_household_type ||
+    baseRow(type)?.published_household_type ||
+    codeLabel(type);
+  // Two family types can share a published name ("1 adult" for a single
+  // working-age adult and a single pensioner): fall back to the type then.
+  const nameCounts = {};
+  for (const [type, v] of entries) {
+    const n = publishedName(type, v);
+    nameCounts[n] = (nameCounts[n] || 0) + 1;
+  }
+  const nameOf = (type, v) => {
+    const n = publishedName(type, v);
+    return nameCounts[n] > 1 ? codeLabel(type) : n;
+  };
+  const tag = derived ? (
+    <SourceTag kind="pe" />
+  ) : (
+    <SourceTag kind="official" publisher={source ? shortSource(source) : undefined} />
+  );
   return (
     <div className="uk-ref-budget">
       <div className="uk-ref-budget-head">
@@ -201,7 +247,12 @@ export function BudgetTable({ table, year, caption }) {
         </span>
         {y !== String(year) && <Chip icon="year">Nearest published year</Chip>}
         <Chip icon="poundWeek">£ per week</Chip>
-        <SourceTag kind="official" publisher={source ? shortSource(source) : undefined} />
+        {tag}
+        {derived && (
+          <Chip icon="projection">
+            {fiscalYearLabel(movedFrom)} published budget, uprated by CPI
+          </Chip>
+        )}
       </div>
       <BarList
         ariaLabel={`${caption}, ${fiscalYearLabel(y)}`}
@@ -229,8 +280,7 @@ export function BudgetTable({ table, year, caption }) {
               <tr>
                 <th scope="col">Family type</th>
                 <th scope="col" className="uk-num">
-                  <SourceTag kind="official" publisher={source ? shortSource(source) : undefined} />{" "}
-                  £ per week
+                  {tag} £ per week
                 </th>
               </tr>
             </thead>

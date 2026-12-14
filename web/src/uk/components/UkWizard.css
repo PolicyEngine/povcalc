@@ -95,7 +95,17 @@
 }
 
 .uk-wz-step-name {
-  overflow-wrap: anywhere;
+  /* Break between words only: "Threshold" must never split mid-word. */
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+
+@media (max-width: 420px) {
+  .uk-wz-step-name {
+    font-size: 11px;
+    letter-spacing: -0.01em;
+  }
 }
 
 /* Step body */

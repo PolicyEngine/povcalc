@@ -54,6 +54,25 @@ const CODE_LABELS = {
   SOME_WORKING: "Some adults in work",
   WORKLESS: "Workless",
   PENSIONER_HOUSEHOLD: "Pensioner household",
+  SINGLE_WORKING_AGE: "Single adult, working-age",
+  SINGLE_PENSIONER: "Single pensioner",
+  COUPLE_WORKING_AGE: "Couple, working-age",
+  COUPLE_PENSIONER: "Couple, pensioners",
+  LONE_PARENT_1: "Lone parent, 1 child",
+  LONE_PARENT_2: "Lone parent, 2 children",
+  LONE_PARENT_3: "Lone parent, 3 children",
+  LONE_PARENT_4: "Lone parent, 4 children",
+  COUPLE_1: "Couple, 1 child",
+  COUPLE_2: "Couple, 2 children",
+  COUPLE_3: "Couple, 3 children",
+  COUPLE_4: "Couple, 4 children",
+  material_deprivation: "Material deprivation",
+  persistent_low_income: "Persistent low income",
+  fuel_poverty: "Fuel poverty",
+  lilee: "LILEE fuel poverty (full measure)",
+  lilee_low_income_leg: "LILEE low-income leg",
+  affordability10: "Energy spending above 10% of income",
+  energy_burden_10pct: "Energy spending above 10% of income",
   uk: "United Kingdom",
   england: "England",
   scotland: "Scotland",
@@ -63,7 +82,7 @@ const CODE_LABELS = {
 
 /** A readable label for an enum code such as ``EAST_OF_ENGLAND``. */
 // Acronyms that keep their capitals when a code is turned into words.
-const ACRONYMS = /\b(lilee|hbai|smc|mis|jrf|bhc|ahc|epc|uk|frs)\b/g;
+const ACRONYMS = /\b(lilee|hbai|smc|mis|jrf|bhc|ahc|epc|uk|frs|oecd|cpi|cpih|rpi|desnz)\b/g;
 
 export function codeLabel(code) {
   if (code == null) return "";
@@ -342,7 +361,11 @@ export function isPendingRecord(record) {
 /** A readable label for a record found at ``path``. */
 export function recordLabel(record, path) {
   if (record?.label) return record.label;
-  const parts = [record?.measure || record?.preset, record?.group]
+  const idHead = typeof record?.id === "string" ? record.id.split(".")[0] : null;
+  // A differently defined official figure is named by what it measures,
+  // not by the PolicyEngine preset it is compared with.
+  const named = record?.differently_defined && idHead ? idHead : null;
+  const parts = [named || record?.measure || record?.preset || idHead, record?.group]
     .filter(Boolean)
     .map(codeLabel);
   if (record?.geography && !["UK", "uk"].includes(record.geography)) {
@@ -350,7 +373,12 @@ export function recordLabel(record, path) {
   }
   // A series published as both a rate and a count: say which this row is.
   const unit = String(record?.unit || "");
-  if (parts.length && /million|count|number/.test(unit)) parts.push("number of people");
+  // Material deprivation was asked on more than one question suite.
+  if (parts.length && record?.question_suite) {
+    parts.push(String(record.question_suite).replace(/ suite of questions$/, " questions"));
+  }
+  if (parts.length && /households/.test(unit) && /million/.test(unit)) parts.push("number of households");
+  else if (parts.length && /million|count|number/.test(unit)) parts.push("number of people");
   else if (parts.length && /percent|share/.test(unit) && record?.measure) parts.push("rate");
   if (parts.length) return parts.join(" · ");
   return path
@@ -370,6 +398,7 @@ const META_FIELDS = new Set([
 ]);
 
 function unitValueText(v, unit) {
+  if (/percentage_points|\bpp\b/.test(unit)) return `${v.toFixed(1)} pp`;
   if (/percent|pct|%/.test(unit)) return fmtPct(v);
   if (/share|fraction|ratio/.test(unit)) return fmtPct(v * 100);
   if (/gbp|£|pound/i.test(unit)) {

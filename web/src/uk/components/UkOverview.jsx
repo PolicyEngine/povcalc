@@ -237,7 +237,7 @@ function extremes(rows) {
   return hi === lo ? null : { hi, lo };
 }
 
-function TargetsSummary({ items, presets, fyLabel }) {
+function TargetsSummary({ items, presets, fyLabel, moreNote = null }) {
   const compared = items.filter(({ v }) => v.comparable && isFiniteNumber(v.gap));
   const above = compared.filter(({ v }) => v.gap > 0).length;
   const takeaway = compared.length
@@ -307,6 +307,9 @@ function TargetsSummary({ items, presets, fyLabel }) {
           );
         })}
       </div>
+      {moreNote && (
+        <IconBullets items={[{ key: "more", icon: "statutory", text: moreNote }]} />
+      )}
     </Card>
   );
 }
@@ -508,10 +511,16 @@ export function UkOverview({
     return v.length ? Math.max(...v) : null;
   };
 
-  const targetItems = statutoryTargetRows(refData?.statutory_targets, presets).map((r) => ({
-    r,
-    v: targetView(r, r.preset ? resultForPreset?.(r.preset) : null, refData),
-  }));
+  // The overview shows each Act's final targets that PolicyEngine computes;
+  // interim targets and persistent low income live on the targets tab.
+  const allTargetRows = statutoryTargetRows(refData?.statutory_targets, presets);
+  const targetItems = allTargetRows
+    .filter((r) => (r.stage === "target" || r.stage === "final") && r.preset)
+    .map((r) => ({
+      r,
+      v: targetView(r, resultForPreset?.(r.preset), refData),
+    }));
+  const hiddenTargets = allTargetRows.length - targetItems.length;
 
   const tabLink = (id) => ({
     href: `?country=uk&tab=${id}`,
@@ -802,7 +811,7 @@ export function UkOverview({
           kicker="Against targets"
           icon="stepTargets"
           title="Statutory child poverty targets"
-          subtitle="Children below each line vs each Act's target level"
+          subtitle="Final targets in each Act, children below each line"
           id="uk-ov-targets"
           actions={
             onOpenTab ? (
@@ -821,7 +830,16 @@ export function UkOverview({
             ) : null
           }
         >
-          <TargetsSummary items={targetItems} presets={presets} fyLabel={fyLabel} />
+          <TargetsSummary
+            items={targetItems}
+            presets={presets}
+            fyLabel={fyLabel}
+            moreNote={
+              hiddenTargets > 0
+                ? `${hiddenTargets} more (Scottish interim targets, persistent low income): All targets`
+                : null
+            }
+          />
         </StoryStep>
       )}
 

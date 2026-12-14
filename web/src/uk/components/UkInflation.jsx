@@ -48,11 +48,12 @@ function shortAnchorLabel(label) {
   return cut > 0 ? String(label).slice(0, cut) : String(label);
 }
 
-function rangeTakeaway(usable, fyLabel) {
+function rangeTakeaway(usable, fyLabel, anchorLabel) {
   const lines = usable.map((r) => r.line_week).filter(isFiniteNumber);
   const rates = usable.map((r) => r.all_pct).filter(isFiniteNumber);
   if (usable.length < 2 || lines.length < 2 || rates.length < 2 || !fyLabel) return null;
-  return `${fyLabel} absolute line across indices: ${fmtPounds(Math.min(...lines))} to ${fmtPounds(Math.max(...lines))} a week; rate ${fmtPct(Math.min(...rates))} to ${fmtPct(Math.max(...rates))}`;
+  const anchorPart = anchorLabel ? ` (${anchorLabel})` : "";
+  return `${fyLabel} absolute line${anchorPart} across indices: ${fmtPounds(Math.min(...lines))} to ${fmtPounds(Math.max(...lines))} a week; rate ${fmtPct(Math.min(...rates))} to ${fmtPct(Math.max(...rates))}`;
 }
 
 /** "Computed at build time on X." -> "Computed at build time on X". */
@@ -276,7 +277,11 @@ export function UkInflation({
             />
           </div>
         </div>
-        <Takeaway chips={<SourceTag kind="pe" />}>{rangeTakeaway(usable, fyLabel)}</Takeaway>
+        <Takeaway chips={<SourceTag kind="pe" />}>{rangeTakeaway(
+            usable,
+            fyLabel,
+            shortAnchorLabel(Object.fromEntries(INFLATION_ANCHORS)[anchor] ?? ""),
+          )}</Takeaway>
         <IconBullets
           items={[
             {

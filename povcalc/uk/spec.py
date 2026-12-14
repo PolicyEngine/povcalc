@@ -174,7 +174,7 @@ UK_PRESET_APPROXIMATIONS = {
 #: Text shown beside a published statistic that is defined differently from
 #: the preset it is filed under, in place of any gap.
 NOT_COMPARABLE_MATERIAL_DEPRIVATION = (
-    "Not comparable: model has no material deprivation items"
+    "Not comparable: Microcosm UK has no material deprivation items"
 )
 
 #: Presets whose own published statistic is not what povcalc computes. The

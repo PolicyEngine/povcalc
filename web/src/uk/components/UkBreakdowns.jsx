@@ -383,7 +383,7 @@ export function UkTrend({
             {
               key: "axis",
               icon: "year",
-              text: "Axis: policyengine-uk year, the calendar year the financial year starts",
+              text: "Axis: financial year ending (FYE), e.g. FYE 2027 = 2026-27",
             },
           ]}
         />
@@ -424,6 +424,10 @@ export function UkTrend({
         series={series}
         selectedYear={selectedYear}
         onSelectYear={onSelectYear}
+        formatYear={(y) => `FYE ${y + 1}`}
+        tickEvery={5}
+        pointLabels={false}
+        showLegend={false}
       />
     </ChartCard>
   );

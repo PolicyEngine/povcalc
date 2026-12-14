@@ -216,7 +216,11 @@
 
 .uk-ov-alt-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  /* At most three columns, so six cards sit as two even rows. */
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(max(230px, calc((100% - 2 * var(--uk-gap-card, 24px)) / 3)), 1fr)
+  );
   gap: var(--uk-gap-card, 24px);
 }
 
@@ -236,6 +240,10 @@
 /* Step 6: links into the other tabs */
 .uk-ov-links {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  /* At most three columns, so six cards sit as two even rows. */
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(max(230px, calc((100% - 2 * var(--uk-gap-card, 24px)) / 3)), 1fr)
+  );
   gap: var(--uk-gap-card, 24px);
 }

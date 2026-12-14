@@ -42,12 +42,12 @@ const REF = {
   preset_published_comparison: {
     cpa2010_combined_low_income: {
       low_income_series: "hbai_relative_bhc_70",
-      context_label: "Not comparable: model has no material deprivation items",
+      context_label: "Not comparable: Microcosm UK has no material deprivation items",
       comparable_note: "Compared with the 70% series.",
     },
     scotland2017_combined_low_income: {
       low_income_series: null,
-      context_label: "Not comparable: model has no material deprivation items",
+      context_label: "Not comparable: Microcosm UK has no material deprivation items",
     },
   },
   benchmarks: {
@@ -90,7 +90,7 @@ test("a combined target never shows a gap; the published combined rate is contex
   const v = targetView(combined, { headline_pct: 29.4, child_pct: 29.4 }, REF);
   assert.equal(v.comparable, false);
   assert.equal(v.gap, null);
-  assert.equal(v.gapText, "Not comparable: model has no material deprivation items");
+  assert.equal(v.gapText, "Not comparable: Microcosm UK has no material deprivation items");
   assert.equal(v.modelNote, "Low-income leg only");
   assert.equal(v.published.value, 13.7);
   assert.equal(v.publishedNote, "Combined measure (context only)");

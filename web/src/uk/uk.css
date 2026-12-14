@@ -1187,3 +1187,16 @@
   align-items: center;
   gap: var(--uk-space-2);
 }
+
+/* Explore on narrow screens: the guided step card comes before the results,
+   so the first thing a reader sees is the choice they are making. (The US
+   view keeps its own order.) */
+@media (max-width: 860px) {
+  .uk-shell .explorer-layout.guided > .rail {
+    order: 0;
+    border-top: none;
+    border-bottom: 1px solid var(--border);
+    padding-top: 0;
+    padding-bottom: 22px;
+  }
+}

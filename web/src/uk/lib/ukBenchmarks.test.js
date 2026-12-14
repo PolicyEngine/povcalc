@@ -58,7 +58,7 @@ const REF = {
   preset_published_comparison: {
     cpa2010_combined_low_income: {
       low_income_series: "hbai_relative_bhc_70",
-      context_label: "Not comparable: model has no material deprivation items",
+      context_label: "Not comparable: Microcosm UK has no material deprivation items",
       comparable_note: "Compared with the 70% series.",
     },
   },
@@ -145,7 +145,7 @@ test("the combined measure is context only; its low-income leg is compared", () 
   assert.equal(context.gap, null);
   assert.equal(context.flagged, false);
   assert.equal(context.reviewThreshold, null);
-  assert.equal(context.contextLabel, "Not comparable: model has no material deprivation items");
+  assert.equal(context.contextLabel, "Not comparable: Microcosm UK has no material deprivation items");
   const leg = rows["cpa2010_combined_low_income|children|2024|low_income_leg"];
   assert.equal(leg.comparable, true);
   assert.equal(leg.published, 31);

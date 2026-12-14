@@ -143,7 +143,6 @@ function ScaleTable({ scales }) {
                 {perRow && (
                   <td>
                     <span className="uk-m-source-cell">
-                      <SourceTag kind="official" publisher={src?.title} compact />
                       <SourceChip source={src} />
                     </span>
                   </td>
@@ -153,17 +152,10 @@ function ScaleTable({ scales }) {
           </tbody>
         </table>
       </TableWrap>
-      {shared ? (
+      {shared && (
         <div className="uk-m-source-once">
-          <SourceTag kind="official" publisher={shared.title} />
           <SourceChip source={shared} prefix="Source: " />
         </div>
-      ) : (
-        !perRow && (
-          <div className="uk-m-source-once">
-            <SourceTag kind="official" />
-          </div>
-        )
       )}
     </div>
   );

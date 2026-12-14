@@ -298,7 +298,11 @@ export function UkVerification({
     <div className="uk-verification uk-story">
       <Card accent className="uk-ver-intro">
         <div className="uk-ver-intro-chips">
-          {dataModeLabel && <Chip icon="dataSource">{dataModeLabel}</Chip>}
+          {dataModeLabel && (
+            <Chip icon="dataSource">
+              {dataModeLabel.charAt(0).toUpperCase() + dataModeLabel.slice(1)}
+            </Chip>
+          )}
           {fyLabel && <Chip icon="year">{fyLabel}</Chip>}
         </div>
         <Takeaway>{takeaway}</Takeaway>
