@@ -97,6 +97,7 @@ export function useEffect(effect, deps) {
 }
 export const Fragment = "Fragment";
 export function createElement(type, props, ...children) {
+  if (props?.ref && typeof type === "string") props.ref.current = {};
   return { type, props: { ...props, children } };
 }
 export function mount(Component) {
@@ -916,6 +917,69 @@ test("retained basket links display the named estimates and explain the base yea
     const { page, until } = open(`?variant=${variant}&custom=true&anchor_year=2018`);
     const anchored = await until(summaryIn, "the anchored variant");
     assert.match(text(anchored), /same result as that reconstruction/);
+    page.unmount();
+  }
+});
+
+test("cached 2025 Harmonized SPM discloses only affected historical years, including CSV", async (t) => {
+  const { page, until } = open("?year=2025&variant=spm_consistent_2026");
+  t.after(() => page.unmount());
+  const tree = await until(loaded, "the page");
+  const rent = "Local rent adjustments for 2019–2024 are approximate (PolicyEngine/povcalc#60).";
+  const subsidy = "Housing subsidies for 2018–2024 keep the values Census capped at its own thresholds (PolicyEngine/povcalc#60).";
+  const check = (node) => {
+    assert.ok(text(node).includes(rent));
+    assert.ok(text(node).includes(subsidy));
+  };
+  check(tree);
+  assert.equal(find(tree, (n) => n.props?.role === "status" && /povcalc#60/.test(text(n))).length, 0);
+  const [summary] = find(tree, (n) => n.type?.name === "WizardSummary");
+  check(summary.type(summary.props));
+  click(/^Export Python \/ Stata code/)(tree);
+  const drawer = (node) => find(node, (n) => n.props?.className === "drawer")[0];
+  const expanded = await until((node) => find(drawer(node), (n) => n.type === "pre").length, "code");
+  check(drawer(expanded));
+
+  let csv;
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    csv = blob.text();
+    return "blob:test";
+  });
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  t.after(() => { delete globalThis.document; });
+  click(/^Download CSV/)(expanded);
+  const rows = (await csv).split("\n");
+  const rents = rows.find((row) => row.startsWith("Rent index notice,"));
+  assert.match(rents, /^Rent index notice,,"In 2019,/);
+  assert.match(rents, /#60\).",$/);
+  assert.deepEqual([...rents.matchAll(/"In (\d+),/g)].map((m) => Number(m[1])),
+    [2019, 2020, 2021, 2022, 2023, 2024]);
+  const subsidies = rows.find((row) => row.startsWith("Housing subsidy notice,"));
+  assert.equal(subsidies.match(/"Census caps/g).length, 7);
+  assert.match(subsidies, /#60\).",$/);
+});
+
+test("mobile cue describes exactly the selected rate's notices", async (t) => {
+  globalThis.IntersectionObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: false }]); }
+    disconnect() {}
+  };
+  t.after(() => { delete globalThis.IntersectionObserver; });
+  for (const [query, fields] of [
+    ["?year=2019&variant=spm_consistent_2026", ["rent_index_notice", "housing_subsidy_notice"]],
+    ["?year=2025&variant=spm_anchored_2019_cpi_u", ["housing_subsidy_notice"]],
+    ["?year=2025&variant=spm_consistent_2026", []],
+  ]) {
+    const { page, until } = open(query);
+    const sticky = (node) => find(node, (n) => n.props?.className === "pov-mobile-sticky")[0];
+    const tree = await until(sticky, "sticky rate");
+    const [cue] = find(sticky(tree), (n) => n.type === "span" && text(n) === "Approximate");
+    assert.deepEqual(cue?.props["aria-describedby"]?.split(" ") ?? [], fields);
+    for (const field of fields) {
+      const [notice] = find(tree, (n) => n.props?.id === field);
+      assert.match(text(notice), /PolicyEngine\/povcalc#60/);
+    }
     page.unmount();
   }
 });

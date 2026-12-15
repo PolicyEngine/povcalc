@@ -217,10 +217,11 @@ measure-specific field names in the core schema:
    index differs by tenure. In D.C. in 2019 it is 1.710, 1.771 and 1.706 for
    the three tenures, against 1.623 with Census's shares
    ([PolicyEngine/povcalc#60](https://github.com/PolicyEngine/povcalc/issues/60)).
-   `povcalc` counts housing subsidies at the values Census capped at its own
-   thresholds. It doesn't recompute the cap for other or anchored thresholds,
-   so where a threshold is lower than Census's, some subsidized renters'
-   resources are slightly too high.
+   Census caps each housing subsidy at the housing part of its own threshold,
+   less the tenant's rent payment. `povcalc` keeps those capped values and
+   doesn't recompute the cap for other or anchored thresholds. Where a
+   threshold's housing part is lower than Census's, some subsidized renters'
+   resources are too high; where it is higher, some may be too low.
    Equivalence scales include the 48-cell Orshansky matrix, Betson
    3-parameter [@betson1996equivalence], 1995 NAS $(A + pK)^f$
    [@citro1995measuring], and linear per-person. Any threshold can be anchored
@@ -651,9 +652,9 @@ composite), 2025 OPM spans 7.95% (CPI Telephone) to 11.22% (CPI Utilities) and
 
 `povcalc` counts housing subsidies in these anchored rates at the values
 Census capped at its own thresholds. If we capped them at each anchored
-threshold instead, we estimate the 2025 anchored rates would rise by at most
-0.26 percentage points under any index the Explorer offers, assuming every
-subsidized renter's subsidy sits at Census's cap.
+threshold instead, we estimate that the 2025 rates from 2019 and 2021 bases
+would rise by at most 0.26 percentage points under any of the 25 indices,
+assuming every subsidized renter's subsidy sits at Census's cap.
 
 ## Demographic, geographic, health-inclusive, and 3-year state profiles
 

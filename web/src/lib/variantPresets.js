@@ -64,7 +64,7 @@ export const ANCHOR_INFO = {
 
 export const HOUSING_SUBSIDY_INFO = {
   title: "Housing subsidies",
-  method: "povcalc counts housing subsidies at the values Census capped at its own thresholds. It doesn't recompute the cap for other or anchored thresholds, so where a threshold is lower than Census's, some subsidized renters' resources are slightly too high.",
+  method: "Census caps each housing subsidy at the housing part of its own threshold, less the tenant's rent payment. povcalc keeps those capped values and doesn't recompute the cap for other or anchored thresholds. Where a threshold's housing part is lower than Census's, some subsidized renters' resources are too high; where it is higher, some may be too low.",
 };
 
 // Research variants that apply only to CPS ASEC.

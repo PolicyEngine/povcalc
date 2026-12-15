@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
   SPM_POOLING,
+  HOUSING_SUBSIDY_NOTICE,
+  formatYearRanges,
   ceThresholdMethod,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
@@ -37,6 +39,7 @@ import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
+import subsidyNotices from "./lib/subsidyNotices.json";
 import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
 import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
@@ -53,7 +56,7 @@ import {
   withCeShare,
 } from "./lib/variantPresets.js";
 
-const DATA_VERSION = "2026-12-15-v2";
+const DATA_VERSION = "2026-12-15-v3";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -462,53 +465,47 @@ export default function App() {
     }
   };
 
-  const headlineEvaluation = useMemo(() => {
-    if (!summary || !refData) return null;
-    if (activeBundles[year]) {
-      return evaluateBundle(activeBundles[year], refData, spec);
-    }
-    if (spec.pool_household) return null;
-    const cached = lookupSummaryResult(
-      summary,
-      year,
-      activePreset,
-      variantSelect,
-      dataset,
-    );
-    if (cached) {
+  // Compute the headline and history together so every surface sees the
+  // same notices, including while downloaded bundles replace cached rates.
+  const yearEvaluations = useMemo(() => {
+    if (!summary || !refData) return YEARS.map(() => null);
+    const subsidyYears = dataset === "cps" ? subsidyNotices[variantSelect || activePreset] : null;
+    return YEARS.map((yr) => {
+      if (dataset === "microcosm" && !MICROCOSM_YEARS.includes(yr)) return null;
+      if (activeBundles[yr]) return evaluateBundle(activeBundles[yr], refData, spec);
+      if (spec.pool_household) return null;
+      const cached = lookupSummaryResult(summary, yr, activePreset, variantSelect, dataset);
+      if (!cached) return null;
       return {
         ...cached,
-        rent_index_notice: ceThresholdMethod(refData, year, spec).rentNotice,
+        rent_index_notice: ceThresholdMethod(refData, yr, spec).rentNotice,
+        housing_subsidy_notice: subsidyYears?.includes(yr) ? HOUSING_SUBSIDY_NOTICE : null,
         tax_model_available: true,
         transfer_source_available: true,
         from_summary: true,
       };
-    }
-    return null;
-  }, [activeBundles, refData, spec, year, summary, activePreset, variantSelect, dataset]);
-  const liveResult = headlineResult(headlineEvaluation);
-  const modelNotice = unavailableModelNotice(headlineEvaluation, spec, year);
-
-  const liveYearResults = useMemo(() => {
-    if (!summary || !refData) return YEARS.map(() => null);
-    return YEARS.map((yr) => {
-      if (dataset === "microcosm" && !MICROCOSM_YEARS.includes(yr)) {
-        return null;
-      }
-      if (activeBundles[yr]) {
-        const r = evaluateBundle(activeBundles[yr], refData, spec);
-        return headlineResult(r);
-      }
-      if (spec.pool_household) return null;
-      return lookupSummaryResult(
-        summary,
-        yr,
-        activePreset,
-        variantSelect,
-        dataset,
-      );
     });
   }, [activeBundles, refData, spec, summary, activePreset, variantSelect, dataset]);
+  const headlineEvaluation = yearEvaluations[YEARS.indexOf(year)];
+  const modelNotice = unavailableModelNotice(headlineEvaluation, spec, year);
+  const liveYearResults = useMemo(() => yearEvaluations.map(headlineResult), [yearEvaluations]);
+  const liveResult = liveYearResults[YEARS.indexOf(year)];
+  const displayYrs = dataset === "microcosm" && breakdown !== "overall" ? MICROCOSM_YEARS : YEARS;
+  const noticeRows = [
+    ["Rent index notice", "rent_index_notice"],
+    ["Housing subsidy notice", "housing_subsidy_notice"],
+  ].map(([label, field]) => {
+    const messages = displayYrs.map((yr) => liveYearResults[YEARS.indexOf(yr)]?.[field]);
+    const years = formatYearRanges(displayYrs.filter((_, i) => messages[i]));
+    return { label, field, messages, years };
+  }).filter((row) => row.years);
+  const selectedNotices = noticeRows.filter(({ field }) => liveResult?.[field]);
+  const historyNotices = noticeRows.map(({ field, years }) =>
+    field === "rent_index_notice"
+      ? `Local rent adjustments for ${years} are approximate (PolicyEngine/povcalc#60).`
+      : `Housing subsidies for ${years} keep the values Census capped at its own thresholds (PolicyEngine/povcalc#60).`
+  );
+  const resultNotices = [...selectedNotices.map(({ field }) => liveResult[field]), ...historyNotices];
 
   const liveSeries = useMemo(
     () => liveYearResults.map((r) => (r ? r.all_pct : null)),
@@ -1035,7 +1032,7 @@ export default function App() {
                   <WizardSummary
                     dataset={dataset}
                     spec={spec}
-                    rentIndexNotice={liveResult?.rent_index_notice}
+                    resultNotices={resultNotices}
                     baseYear={spec.anchor_year ?? year}
                     activePreset={activePreset}
                     variantSelect={variantSelect}
@@ -1753,9 +1750,9 @@ export default function App() {
                     {!spec.ce_include_inkind && " Food spending still includes purchases made with SNAP."}
                   </p>
                 )}
-              {liveResult?.rent_index_notice && (
-                <p className="wiz-note" role="status">{liveResult.rent_index_notice}</p>
-              )}
+              {selectedNotices.map(({ field }) => (
+                <p key={field} id={field} className="wiz-note" role="status">{liveResult[field]}</p>
+              ))}
               {liveResult ? (
                 <div className="hero-row" ref={heroRef}>
                   <div>
@@ -1912,8 +1909,11 @@ export default function App() {
                             ? "Selected measure broken down by housing tenure across CPS ASEC (2018–2025)."
                             : "Selected measure broken down by health insurance coverage across CPS ASEC (2018–2025)."}
                 </p>
+                {historyNotices.map((notice) => (
+                  <p key={notice} className="wiz-note">{notice}</p>
+                ))}
                 <TrendChart
-                  years={dataset === "microcosm" && breakdown !== "overall" ? MICROCOSM_YEARS : YEARS}
+                  years={displayYrs}
                   series={
                     dataset === "microcosm" && breakdown !== "overall"
                       ? chartSeries.map((s) => ({
@@ -1940,10 +1940,6 @@ export default function App() {
                     type="button"
                     className="text-btn"
                     onClick={() => {
-                      const displayYrs =
-                        dataset === "microcosm" && breakdown !== "overall"
-                          ? MICROCOSM_YEARS
-                          : YEARS;
                       const header = ["Series", ...displayYrs].join(",");
                       const rows = chartSeries.map((s) => {
                         const vals = displayYrs.map((dy) => {
@@ -1956,6 +1952,10 @@ export default function App() {
                         rows.push(["CE basket", ...displayYrs.map((yr) =>
                           `"${ceShareLabel(spec, refData, yr)}"`
                         )].join(","));
+                      }
+                      for (const { label, messages } of noticeRows) {
+                        const cells = messages.map((msg) => msg ? `"${msg.replaceAll('"', '""')}"` : "");
+                        rows.push([label, ...cells].join(","));
                       }
                       const blob = new Blob([[header, ...rows].join("\n")], {
                         type: "text/csv;charset=utf-8",
@@ -1977,10 +1977,7 @@ export default function App() {
                       <thead>
                         <tr>
                           <th>Series</th>
-                          {(dataset === "microcosm" && breakdown !== "overall"
-                            ? MICROCOSM_YEARS
-                            : YEARS
-                          ).map((dy) => (
+                          {displayYrs.map((dy) => (
                             <th className="num" key={dy}>{dy}</th>
                           ))}
                         </tr>
@@ -1989,10 +1986,7 @@ export default function App() {
                         {chartSeries.map((s) => (
                           <tr key={s.name}>
                             <td><strong>{s.name}</strong></td>
-                            {(dataset === "microcosm" && breakdown !== "overall"
-                              ? MICROCOSM_YEARS
-                              : YEARS
-                            ).map((dy) => {
+                            {displayYrs.map((dy) => {
                               const v = s.values[YEARS.indexOf(dy)];
                               return (
                                 <td className="num" key={dy}>
@@ -2060,9 +2054,9 @@ export default function App() {
                     </div>
                   )}
                 </div>
-                {showCode && codeText && liveResult?.rent_index_notice && (
-                  <p className="wiz-note">{liveResult.rent_index_notice}</p>
-                )}
+                {showCode && resultNotices.map((notice) => (
+                  <p key={notice} className="wiz-note">{notice}</p>
+                ))}
                 {showCode && (codeText ? (
                   <pre className="code-box">{codeText}</pre>
                 ) : (
@@ -2690,6 +2684,11 @@ export default function App() {
             <span className="pov-mobile-sticky-rate">
               {liveResult.all_pct.toFixed(2)}%
             </span>
+            {selectedNotices.length > 0 && (
+              <span aria-describedby={selectedNotices.map(({ field }) => field).join(" ")}>
+                Approximate
+              </span>
+            )}
             <span className="pov-mobile-sticky-meta">
               {year} · {(liveResult.poor_thousands / 1000).toFixed(1)}M ·{" "}
               {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs SPM

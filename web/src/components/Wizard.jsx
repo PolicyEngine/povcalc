@@ -1622,7 +1622,7 @@ export function Wizard({
 export function WizardSummary({
   dataset = "cps",
   spec,
-  rentIndexNotice,
+  resultNotices = [],
   baseYear,
   activePreset,
   variantSelect,
@@ -1856,7 +1856,9 @@ export function WizardSummary({
                 spec.geographic_adjustment}
             </strong>
           </div>
-          {rentIndexNotice && <p className="wiz-note">{rentIndexNotice}</p>}
+          {resultNotices.map((notice) => (
+            <p className="wiz-note" key={notice}>{notice}</p>
+          ))}
           <div className="wiz-summary-row">
             <span>Equivalence scale</span>
             <strong>

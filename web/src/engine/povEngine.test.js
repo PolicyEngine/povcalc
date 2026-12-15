@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
+import { buildSubsidyNotices } from "../../buildSubsidyNotices.js";
 import {
   affectedRentIndexYears,
   defaultSpecForPreset,
@@ -91,6 +92,7 @@ test("Census housing shares identify rent-index years beyond rounding precision"
     );
   }
   assert.deepEqual(affectedRentIndexYears(ref), [2019, 2020, 2021, 2022, 2023, 2024]);
+  assert.match(rentIndexMethod(ref), /all three tenures, up to rounding,/);
   assert.match(rentIndexMethod(ref), /For 2019–2024, Census used shares/);
 
   const row = years[2021];
@@ -1118,6 +1120,64 @@ test("coverage notices name every missing PolicyEngine US overlay", () => {
       }
     } else {
       assert.equal(notice, null);
+    }
+  }
+});
+
+test("housing notice requires a counted positive subsidy and over a dollar of threshold change", () => {
+  const bundle = unitBundle(2025, {
+    fips: [11], nper: [4], kids: [2], adults: [2], cash: [0],
+  });
+  const u = bundle.cohabiting;
+  u.ce_thresh = [REF.spm_base_thresholds[2025][3]];
+  u.house = [1];
+  const published = defaultSpecForPreset("spm", REF);
+  const custom = { ...withCeShare(published, "0.78", REF), other_needs_multiplier: 1 };
+  const notice = (spec) => evaluateBundle(bundle, REF, spec).housing_subsidy_notice;
+  const expected = "Census caps each housing subsidy at the housing part of its own threshold, less the tenant's rent payment. " +
+    "povcalc keeps those capped values and doesn't recompute the cap for these thresholds, so some subsidized renters' resources may be too high or too low (PolicyEngine/povcalc#60).";
+  assert.equal(notice(published), undefined);
+  assert.equal(notice(custom), expected);
+  assert.equal(notice(VARIANT_PRESETS.spm_anchored_2019_cpi_u.apply(REF)), expected);
+  assert.equal(notice({ ...custom, include_housing_subsidies: false }), undefined);
+  u.rep_snap = u.rep_liheap = [0];
+  assert.equal(notice({ ...custom, transfer_source: "reported_dollars_only" }), undefined);
+  for (const key of ["snap", "ssi", "tanf", "house", "lunch", "liheap", "wic", "bb"]) {
+    u[`pe_${key}`] = u[key];
+  }
+  assert.equal(notice({ ...custom, transfer_source: "policyengine" }), expected);
+  const base = evaluateBundle(bundle, REF, custom, { includeUnitResults: true }).unit_results[0].threshold;
+  u.ce_thresh = [base + 1];
+  assert.equal(notice(custom), undefined);
+  u.ce_thresh = [base - 2];
+  assert.equal(notice(custom), expected);
+  u.house = [0];
+  assert.equal(notice(custom), undefined);
+});
+
+test("cached subsidy flags match every preset evaluated on the shipped units", () => {
+  const flags = JSON.parse(readFileSync(new URL("../lib/subsidyNotices.json", import.meta.url)));
+  assert.deepEqual(flags, buildSubsidyNotices(), "Run node web/buildSubsidyNotices.js");
+});
+
+test("2025 SPM multiples and health need alone leave the housing cap unchanged", () => {
+  const bundle = unitBundle(2025, {
+    fips: [11], nper: [4], kids: [2], adults: [2], cash: [0],
+  });
+  Object.assign(bundle.cohabiting, {
+    ce_thresh: [REF.spm_base_thresholds[2025][3]],
+    hin: [20], house: [1], hh: [0], hh_ref: [1],
+  });
+  for (const spec of [
+    defaultSpecForPreset("spm", REF),
+    VARIANT_PRESETS.spm_deep_50pct.apply(REF),
+    VARIANT_PRESETS.spm_200pct.apply(REF),
+    defaultSpecForPreset("hipm", REF),
+  ]) {
+    for (const pool_household of [false, true]) {
+      const result = evaluateBundle(bundle, REF, { ...spec, pool_household });
+      assert.equal(result.n_units, 1);
+      assert.equal(result.housing_subsidy_notice, undefined);
     }
   }
 });

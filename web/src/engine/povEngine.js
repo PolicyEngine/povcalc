@@ -69,7 +69,7 @@ export function supportedAnchorYear(refData, raw) {
   return supportedAnchorYears(refData).includes(year) ? year : null;
 }
 
-function formatYearRanges(years) {
+export function formatYearRanges(years) {
   const runs = [];
   for (const year of years) {
     const run = runs.at(-1);
@@ -521,11 +521,15 @@ export function affectedRentIndexYears(refData) {
   return Object.keys(years).filter((year) => housingSharesDiffer(years[year])).map(Number);
 }
 
+export const HOUSING_SUBSIDY_NOTICE =
+  "Census caps each housing subsidy at the housing part of its own threshold, less the tenant's rent payment. " +
+  "povcalc keeps those capped values and doesn't recompute the cap for these thresholds, so some subsidized renters' resources may be too high or too low (PolicyEngine/povcalc#60).";
+
 export function rentIndexMethod(refData) {
   const years = formatYearRanges(affectedRentIndexYears(refData));
   return "The ACS rent index uses CPS ASEC SPM_GEOADJ as Census published it. " +
     "For other CE thresholds, povcalc recovers the rent index as MGI = 1 + (SPM_GEOADJ − 1)/s_h with each tenure's BLS housing share. " +
-    "That gives one index for all three tenures where Census used the same shares." +
+    "That gives one index for all three tenures, up to rounding, where Census used the same shares." +
     (years ? ` For ${years}, Census used shares from before BLS's July 2026 correction, so the recovered index differs by tenure.` : "");
 }
 
@@ -645,10 +649,16 @@ function aggregateHouseholdUnitData(cohabiting, baseThresholds) {
   const { hh, hh_ref: hhRef, ...columns } = cohabiting;
   const counts = [];
   const references = [];
+  // A pooled threshold replaces ce_thresh below. Keep the Census thresholds
+  // for the original units whose capped subsidies enter the household.
+  const subsidyThresholds = [];
   for (let i = 0; i < hh.length; i++) {
     const household = hh[i];
     counts[household] = (counts[household] ?? 0) + 1;
     if (hhRef[i]) references[household] = i;
+    if (cohabiting.house?.[i] > 0) {
+      (subsidyThresholds[household] ??= []).push(cohabiting.ce_thresh[i]);
+    }
   }
 
   const units = {};
@@ -673,7 +683,7 @@ function aggregateHouseholdUnitData(cohabiting, baseThresholds) {
       baseThresholds[units.ten[h]] * scale * geo,
     );
   }
-  return { units, pooledScales };
+  return { units, pooledScales, subsidyThresholds };
 }
 
 /** Sum unit columns by household and keep the reference unit's attributes. */
@@ -883,6 +893,12 @@ export function evaluateBundle(
     !isCalculatedOnly &&
     spec.transfer_source === "policyengine" &&
     Boolean(u.pe_snap);
+
+  // PolicyEngine transfers retain the same Census-capped housing values.
+  const housing = spec.include_housing_subsidies && !isReportedDollarsOnly
+    ? (isPeTransfers ? u.pe_house : useCohab ? u.house : null)
+    : null;
+  let subsidyNotice = false;
 
   // Select tax model arrays (Census Tax Model, NBER TAXSIM 35, or PolicyEngine US).
   // For calculated-only datasets (Microcosm), base arrays are already PolicyEngine US calculated.
@@ -1147,6 +1163,13 @@ export function evaluateBundle(
       }
     }
 
+    // Neither health need nor the poverty-line multiple changes housing.
+    if (!subsidyNotice && housing?.[i] > 0) {
+      subsidyNotice = household
+        ? household.subsidyThresholds[i]?.some((t) => Math.abs(baseThresh - t) > 1)
+        : Math.abs(baseThresh - u.ce_thresh[i]) > 1;
+    }
+
     // Optional orthogonal Health Insurance Need
     if (spec.include_health_insurance_need) {
       baseThresh = roundHalfEven(baseThresh + u.hin[i] * healthNeedScale);
@@ -1233,6 +1256,7 @@ export function evaluateBundle(
   return {
     reference_year: yr,
     n_units: n,
+    ...(subsidyNotice && { housing_subsidy_notice: HOUSING_SUBSIDY_NOTICE }),
     ...(rentNotice && { rent_index_notice: rentNotice }),
     household_unit_available: householdUnitAvailable,
     tax_model_available: taxModelAvailable,
