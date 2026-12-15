@@ -1458,16 +1458,88 @@ test("a link carries a tab's own controls only while that tab shows", () => {
   }
 });
 
-test("old share links preserve the engine method and estimate", () => {
+// Queries and rates from main at 6da3c92, before one control replaced the CE
+// band share list and the harmonize switch. Its buildScenarioQuery wrote every
+// query, and its parser and engine gave each rate on this fixture.
+const OLD_CE_LINKS = [
+  ["?", 44.27584571779591],
+  ["?housing_tenure_split=false", 33.0021230507269],
+  ["?other_needs_multiplier=1", 33.0021230507269],
+  ["?other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
+  ["?other_needs_multiplier=1.15", 33.0021230507269],
+  ["?other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
+  ["?other_needs_multiplier=1.25", 44.27584571779591],
+  ["?other_needs_multiplier=1.25&housing_tenure_split=false", 55.08939444558201],
+  ["?harmonize_ce_methodology=true", 33.0021230507269],
+  ["?harmonize_ce_methodology=true&housing_tenure_split=false", 55.08939444558201],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1", 33.0021230507269],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1.15", 33.0021230507269],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1.25", 44.27584571779591],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1.25&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83", 33.0021230507269],
+  ["?ce_reference_share=0.83&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1", 33.0021230507269],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1.15", 33.0021230507269],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1.25", 44.27584571779591],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1.25&housing_tenure_split=false", 66.36311711265101],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true", 33.0021230507269],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1", 33.0021230507269],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.15", 33.0021230507269],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.25", 44.27584571779591],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.25&housing_tenure_split=false", 66.36311711265101],
+  ["?variant=spm_consistent_2026", 33.0021230507269],
+  ["?variant=spm_ce_no_internet", 33.0021230507269],
+  ["?variant=spm_ce_cash_only", 33.0021230507269],
+];
+
+test("links the old CE controls wrote keep their estimates", () => {
+  for (const [query, rate] of OLD_CE_LINKS) {
+    const parsed = parseLink(query);
+    assert.equal(parsed?.notice ?? null, null, query);
+    const spec = parsed?.spec ?? defaultSpecForPreset("spm", refData);
+    const result = evaluateBundle(fixture.bundle, refData, spec);
+    assert.equal(result.all_pct, rate, query);
+  }
+});
+
+// Main wrote these after an edit to the no-internet or cash-only preset. The
+// page no longer offers those switches, so it drops them and says so.
+const OLD_EDITED_PRESET_LINKS = [
+  "?include_snap=false&ce_include_internet=false",
+  "?ce_include_internet=false&ce_reference_share=0.83",
+  "?ce_include_internet=false&other_needs_multiplier=1",
+  "?include_snap=false&ce_include_inkind=false",
+  "?ce_include_inkind=false&ce_reference_share=0.83",
+  "?ce_include_inkind=false&other_needs_multiplier=1",
+];
+
+test("old links to edited basket presets say what they drop", () => {
+  for (const query of OLD_EDITED_PRESET_LINKS) {
+    const { spec, notice } = parseLink(query);
+    assert.match(notice, /does not offer.*ce_include_(internet|inkind)=false/, query);
+    assert.equal(spec.ce_include_internet, true, query);
+    assert.equal(spec.ce_include_inkind, true, query);
+  }
+});
+
+test("each share of median spending names its method", () => {
   const base = defaultSpecForPreset("spm", refData);
   for (let p = 78; p <= 83; p++) {
     for (const flag of [true, false]) {
-      const { spec, notice } = parseLink(`?ce_reference_share=${p/100}&harmonize_ce_methodology=${flag}`);
-      const expected = { ...base, ce_reference_share: p/100, harmonize_ce_methodology: flag };
+      const { spec, notice } = parseLink(
+        `?ce_reference_share=${p / 100}&harmonize_ce_methodology=${flag}`,
+      );
       assert.equal(notice, null);
-      assert.deepEqual(spec, expected);
-      assert.equal(evaluateBundle(fixture.bundle, refData, spec).all_pct,
-        evaluateBundle(fixture.bundle, refData, expected).all_pct);
+      assert.deepEqual(spec, {
+        ...base, ce_reference_share: p / 100, harmonize_ce_methodology: flag,
+      });
       assert.equal(ceShareLabel(spec, refData, 2025),
         flag || p !== 82 ? `${p}%, BLS corrected tables` : "As published by Census");
     }

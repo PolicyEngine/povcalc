@@ -1321,7 +1321,7 @@ export function Wizard({
                 <InfoTip
                   title="Threshold structure"
                   concept="How the baseline poverty line is constructed before equivalence scaling and geographic adjustment."
-                  method="Component basket uses FCSUti means from BLS's published shares and thresholds for 2019 Revised–2025. For 2018, povcalc reconstructs components to approximate BLS's earlier thresholds. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
+                  method="The component basket follows the share of median spending you pick. “As published by Census” starts from each year's published SPM thresholds. A percentage builds them from BLS's corrected tables for 2019 Revised–2025, or, for 2018, from components povcalc reconstructs to approximate BLS's earlier thresholds. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1345,7 +1345,7 @@ export function Wizard({
                     <InfoTip
                       title="BLS Consumer Expenditure (CE) FCSUti components"
                       concept="SPM thresholds are built from 5-year Consumer Expenditure outlays on Food, Clothing, Shelter, Utilities, Telephone, and Internet (FCSUti) for units with children."
-                      method="With the housing tenure split on, renters, owners with a mortgage and owners without one each get their own threshold, because their shelter and utility costs differ. With it off, povcalc pools them into one threshold."
+                      method="With the housing tenure split on, renters, owners with a mortgage and owners without one each get their own threshold, because their shelter and utility costs differ. With it off, povcalc pools them into one national threshold. Under “As published by Census”, the local rent adjustment still differs by tenure, so similar families in one area can have different thresholds."
                     />
                   </span>
                   <div className="wiz-chip-group">
