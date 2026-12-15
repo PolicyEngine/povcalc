@@ -208,6 +208,17 @@ ALLOWLIST = [
         for value, label in ((1.15, "(NAS low)"), (1.25, "(NAS high)"))
     ],
     *[
+        ExceptionSite(
+            "web/src/components/Wizard.test.js",
+            MODULE,
+            value,
+            f"other_needs_multiplier={value}",
+            "NAS other-needs option in an old Explorer link.",
+            count=8,
+        )
+        for value in (1.15, 1.25)
+    ],
+    *[
         ExceptionSite(APP, "App", 65, fragment, REPORTING_AGE)
         for fragment in (
             'name: "Older adults (65+)"',
