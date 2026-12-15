@@ -306,7 +306,7 @@ test("the Wizard offers whole shares from 78% to 83% and defaults to Census", ()
   );
   assert.deepEqual(
     options.filter((o) => o.label.includes("BLS")),
-    [{ value: "0.82", label: "82% (current BLS share)" }],
+    [{ value: "0.82", label: "82% (BLS share)" }],
   );
   for (const { value } of [...options.slice(1), { value: "0.80" }]) {
     const parsed = parseLink(`?ce_reference_share=${value}`);

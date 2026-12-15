@@ -1345,7 +1345,7 @@ export function Wizard({
                     <InfoTip
                       title="BLS Consumer Expenditure (CE) FCSUti components"
                       concept="SPM thresholds are built from 5-year Consumer Expenditure outlays on Food, Clothing, Shelter, Utilities, Telephone, and Internet (FCSUti) for units with children."
-                      method="BLS’s corrected thresholds start with 2019 Revised. Harmonization uses BLS’s corrected method for 2019 Revised–2025. For 2018, povcalc reconstructs components to approximate BLS’s earlier 30th–36th percentile thresholds."
+                      method="With the housing tenure split on, renters, owners with a mortgage and owners without one each get their own threshold, because their shelter and utility costs differ. With it off, povcalc pools them into one threshold."
                     />
                   </span>
                   <div className="wiz-chip-group">

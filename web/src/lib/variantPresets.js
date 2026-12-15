@@ -19,7 +19,7 @@ export function ceShareOptions(refData) {
     { value: "census", label: "As published by Census" },
     ...shares.map((share) => ({
       value: String(share),
-      label: `${Math.round(share * 100)}%${share === current ? " (current BLS share)" : ""}`,
+      label: `${Math.round(share * 100)}%${share === current ? " (BLS share)" : ""}`,
     })),
   ];
 }
@@ -53,7 +53,7 @@ export function withCeShare(spec, value, refData) {
 export const CE_SHARE_INFO = {
   title: "Share of median spending",
   concept: "The 1995 NAS Panel suggested 78% to 83% of median spending on food, clothing and shelter including utilities for families with two adults and two children (Citro and Michael, 1995, p. 57). BLS currently uses 82%.",
-  method: "As published uses the thresholds Census applied in each year's original release. Each percentage uses mean spending in the 47th–53rd percentile band from BLS's corrected tables, 2019 Revised–2025. The percentages other than 82% are a sensitivity check across the panel's range and do not reproduce other BLS methods. For 2018, povcalc reconstructs components to approximate BLS's earlier thresholds.",
+  method: "“As published by Census” uses the thresholds Census applied in each year's original release. Each percentage uses mean spending in the 47th–53rd percentile band from BLS's corrected tables, 2019 Revised–2025. The percentages other than 82% are a sensitivity check across the panel's range and do not reproduce other BLS methods. For 2018, povcalc reconstructs components to approximate BLS's earlier thresholds.",
 };
 
 export const ANCHOR_INFO = {
