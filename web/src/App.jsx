@@ -500,6 +500,7 @@ export default function App() {
     return { label, field, messages, years };
   }).filter((row) => row.years);
   const selectedNotices = noticeRows.filter(({ field }) => liveResult?.[field]);
+  const historyIds = noticeRows.map(({ field }) => `history-${field}`);
   const historyNotices = noticeRows.map(({ field, years }) =>
     field === "rent_index_notice"
       ? `Local rent adjustments for ${years} are approximate (PolicyEngine/povcalc#60).`
@@ -1909,8 +1910,8 @@ export default function App() {
                             ? "Selected measure broken down by housing tenure across CPS ASEC (2018–2025)."
                             : "Selected measure broken down by health insurance coverage across CPS ASEC (2018–2025)."}
                 </p>
-                {historyNotices.map((notice) => (
-                  <p key={notice} className="wiz-note">{notice}</p>
+                {historyNotices.map((notice, i) => (
+                  <p id={historyIds[i]} key={historyIds[i]} className="wiz-note">{notice}</p>
                 ))}
                 <TrendChart
                   years={displayYrs}
@@ -1973,7 +1974,7 @@ export default function App() {
                 </div>
                 {showDataTable && (
                   <div className="table-scroll" style={{ marginTop: 8 }}>
-                    <table className="clean-table">
+                    <table className="clean-table" aria-describedby={historyIds.join(" ") || undefined}>
                       <thead>
                         <tr>
                           <th>Series</th>
@@ -2327,6 +2328,11 @@ export default function App() {
                 method={refData.inflation_indices.fcsuti_cpi.note}
               />
             </p>
+            {filtered.some((row) => subsidyNotices[row.name]?.includes(effYear)) && (
+              <p className="wiz-note">
+                Housing subsidies in these anchored rates keep the values Census capped at its own thresholds (PolicyEngine/povcalc#60).
+              </p>
+            )}
             <HorizontalBarChart
               highlightKey="cpi_u"
               items={sorted.map((r) => ({

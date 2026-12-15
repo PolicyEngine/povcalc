@@ -11,6 +11,10 @@ import { VARIANT_PRESETS, YEARS } from "./src/lib/variantPresets.js";
 const data = (file) => readFileSync(new URL(`./public/data/${file}`, import.meta.url));
 export function buildSubsidyNotices() {
   const ref = JSON.parse(data("reference.json"));
+  const summary = JSON.parse(data("summary.json"));
+  const sweeps = Object.entries(summary)
+    .filter(([key]) => key.startsWith("inflation_sweeps_from_"))
+    .map(([, sweep]) => sweep);
   const presets = [
     ...["opm", "spm", "fpl", "hipm"].map((id) => [id, defaultSpecForPreset(id, ref)]),
     ...Object.entries(VARIANT_PRESETS).map(([id, preset]) => [id, preset.apply(ref)]),
@@ -18,7 +22,18 @@ export function buildSubsidyNotices() {
   const flags = {};
   for (const year of YEARS) {
     const bundle = JSON.parse(gunzipSync(data(`units_${year}.json.gz`)));
-    for (const [id, spec] of presets) {
+    // Sweep row names identify the measure, index and base year. Use the
+    // same per-year flag lookup as Explore for each displayed combination.
+    const comparisons = [...presets];
+    for (const sweep of sweeps) {
+      for (const [measure, rows] of Object.entries(sweep)) {
+        const base = defaultSpecForPreset(measure === "spm_anchored" ? "spm" : measure, ref);
+        for (const { name, anchor_year, inflation_index } of rows[year] ?? []) {
+          if (year > anchor_year) comparisons.push([name, { ...base, anchor_year, inflation_index }]);
+        }
+      }
+    }
+    for (const [id, spec] of comparisons) {
       if (headlineResult(evaluateBundle(bundle, ref, spec))?.housing_subsidy_notice) {
         (flags[id] ??= []).push(year);
       }

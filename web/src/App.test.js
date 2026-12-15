@@ -935,6 +935,11 @@ test("cached 2025 Harmonized SPM discloses only affected historical years, inclu
   assert.equal(find(tree, (n) => n.props?.role === "status" && /povcalc#60/.test(text(n))).length, 0);
   const [summary] = find(tree, (n) => n.type?.name === "WizardSummary");
   check(summary.type(summary.props));
+  click(/^View data table/)(tree);
+  const dataTable = (node) => find(node, (n) => n.type === "table" && text(n).startsWith("Series"))[0];
+  const opened = await until(dataTable, "expanded history table");
+  const ids = dataTable(opened).props["aria-describedby"].split(" ");
+  check(ids.map((id) => find(opened, (n) => n.props?.id === id)[0]));
   click(/^Export Python \/ Stata code/)(tree);
   const drawer = (node) => find(node, (n) => n.props?.className === "drawer")[0];
   const expanded = await until((node) => find(drawer(node), (n) => n.type === "pre").length, "code");
@@ -981,5 +986,20 @@ test("mobile cue describes exactly the selected rate's notices", async (t) => {
       assert.match(text(notice), /PolicyEngine\/povcalc#60/);
     }
     page.unmount();
+  }
+});
+
+test("Inflation discloses Census caps only for displayed sweeps with subsidy flags", async () => {
+  const message = "Housing subsidies in these anchored rates keep the values Census capped at its own thresholds (PolicyEngine/povcalc#60).";
+  for (const measure of ["spm", "opm"]) {
+    for (const base of [2019, 2021]) {
+      const { page, until } = open(
+        `?tab=inflation&inflation_measure=${measure}&inflation_base=${base}&year=2025`,
+      );
+      const tree = await until(loaded, "inflation sweep");
+      assert.ok(text(tree).includes(`2025 ${measure === "spm" ? "Anchored SPM" : "OPM"} Uprated from ${base}`));
+      assert.equal(text(tree).includes(message), measure === "spm");
+      page.unmount();
+    }
   }
 });

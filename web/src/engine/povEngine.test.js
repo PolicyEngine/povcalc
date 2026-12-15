@@ -1181,3 +1181,25 @@ test("2025 SPM multiples and health need alone leave the housing cap unchanged",
     }
   }
 });
+
+test("PolicyEngine housing on legal families retains OPM rates and discloses reused caps", () => {
+  // Rates from 3697bb2, before adding the subsidy notice.
+  for (const [year, related, split] of [
+    [2024, 9.86769235452516, 10.883639505559472],
+    [2025, 9.389977286115199, 10.336397417388985],
+  ]) {
+    const bundle = JSON.parse(gunzipSync(readFileSync(
+      new URL(`../../public/data/units_${year}.json.gz`, import.meta.url),
+    )));
+    for (const [pool_related_subfamilies, expected] of [[true, related], [false, split]]) {
+      const result = evaluateBundle(bundle, REF, {
+        ...defaultSpecForPreset("opm", REF),
+        transfer_source: "policyengine",
+        include_housing_subsidies: true,
+        pool_related_subfamilies,
+      });
+      assert.equal(result.all_pct, expected);
+      assert.match(result.housing_subsidy_notice, /Census caps each housing subsidy/);
+    }
+  }
+});

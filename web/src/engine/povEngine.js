@@ -894,8 +894,8 @@ export function evaluateBundle(
     spec.transfer_source === "policyengine" &&
     Boolean(u.pe_snap);
 
-  // PolicyEngine transfers retain the same Census-capped housing values.
-  const housing = spec.include_housing_subsidies && !isReportedDollarsOnly
+  // CPS PolicyEngine transfers retain Census caps. Microcosm computes its own.
+  const housing = !isCalculatedOnly && spec.include_housing_subsidies && !isReportedDollarsOnly
     ? (isPeTransfers ? u.pe_house : useCohab ? u.house : null)
     : null;
   let subsidyNotice = false;
@@ -1167,7 +1167,8 @@ export function evaluateBundle(
     if (!subsidyNotice && housing?.[i] > 0) {
       subsidyNotice = household
         ? household.subsidyThresholds[i]?.some((t) => Math.abs(baseThresh - t) > 1)
-        : Math.abs(baseThresh - u.ce_thresh[i]) > 1;
+        // Legal families reuse SPM caps without a matching Census threshold.
+        : u.ce_thresh?.[i] == null || Math.abs(baseThresh - u.ce_thresh[i]) > 1;
     }
 
     // Optional orthogonal Health Insurance Need
