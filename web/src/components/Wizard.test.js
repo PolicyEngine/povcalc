@@ -290,6 +290,62 @@ const anchoredRate = (spec) => {
   return result.all_pct;
 };
 
+test("the Wizard offers whole shares from 78% to 83% and defaults to BLS's 82%", () => {
+  const session = guidedSession();
+  session.app.step = 4;
+  const tree = session.render();
+  const [select] = find(tree, (n) => n.props?.ariaLabel === "CE band share");
+  const { value, options } = select.props;
+  assert.equal(value, "0.82");
+  assert.deepEqual(
+    options.map((o) => Number(o.value)),
+    [0.78, 0.79, 0.8, 0.81, 0.82, 0.83],
+  );
+  assert.deepEqual(
+    options.filter((o) => o.label.includes("BLS")),
+    [{ value, label: "82% (current BLS share)" }],
+  );
+  for (const { value } of [...options, { value: "0.80" }]) {
+    const parsed = parseLink(`?ce_reference_share=${value}`);
+    assert.equal(parsed.spec.ce_reference_share, Number(value), value);
+    assert.equal(parsed.notice, null, value);
+  }
+});
+
+test("the Wizard has no individual CE basket switches", () => {
+  const session = guidedSession();
+  session.app.step = 4;
+  const chips = find(session.render(), (n) => typeof n.props?.selected === "boolean");
+  const labels = chips.map(text);
+  assert.ok(labels.includes("Housing tenure split"));
+  for (const label of ["Clothing", "Telephone", "Internet", "In-kind in CE"]) {
+    assert.ok(!labels.includes(label), label);
+  }
+  for (const [name, variant] of Object.entries(VARIANT_PRESETS)) {
+    const spec = variant.apply(refData);
+    assert.ok(!("ce_include_clothing" in spec), name);
+    assert.ok(!("ce_include_telephone" in spec), name);
+  }
+});
+
+test("edits to published CE variants link by name and keep the edits", () => {
+  for (const variant of [
+    "spm_ce_cash_only",
+    "spm_ce_no_internet",
+  ]) {
+    const base = parseLink(`?variant=${variant}`);
+    assert.equal(base.variantSelect, variant);
+    const spec = { ...base.spec, ce_reference_share: 0.83, include_snap: false };
+    const query = buildScenarioQuery(spec, null, "", 2025, refData);
+    assert.equal(new URLSearchParams(query).get("variant"), variant);
+    assert.doesNotMatch(query, /ce_include_/);
+    const parsed = parseLink(query);
+    assert.equal(parsed.notice, null);
+    assert.equal(parsed.variantSelect, "");
+    assert.deepEqual(parsed.spec, spec);
+  }
+});
+
 test("a link's unsupported base year opens with a notice, not a crash", () => {
   const parse = parseLink;
   const evaluate = anchoredRate;
@@ -1161,7 +1217,7 @@ test("a link value the page does not know is ignored, and the page says so", () 
   for (const field of [
     "dataset", "year", "variant", "preset", "threshold_structure",
     "geographic_adjustment", "equivalence_scale", "inflation_index",
-    "tax_model", "transfer_source", ...FLAGS, "decomp_age",
+    "tax_model", "transfer_source", "ce_reference_share", ...FLAGS, "decomp_age",
     "inflation_measure", "inflation_base", "inflation_series",
   ]) {
     for (const raw of ["junk", "2026", "1", "TRUE", "constructor", "__proto__"]) {
@@ -1174,8 +1230,16 @@ test("a link value the page does not know is ignored, and the page says so", () 
     }
   }
 
-  // The page wrote these on 12/06 and 12/07, then dropped them.
+  // Retired controls and shares outside the offered whole percents.
   for (const old of [
+    "ce_include_clothing=false",
+    "ce_include_telephone=false",
+    "ce_include_internet=false",
+    "ce_include_inkind=false",
+    "ce_reference_share=0.86",
+    "ce_reference_share=0.77",
+    "ce_reference_share=0.84",
+    "ce_reference_share=0.815",
     "preset=ppm",
     "variant=spm_usda_tfp_food",
     "variant=spm_hud_fmr_housing",

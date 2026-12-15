@@ -35,7 +35,11 @@ from povcalc import (
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
 )
-from povcalc.engine import _nas_two_parameter_scale, _round_half_up
+from povcalc.engine import (
+    TENURE_CODE_TO_KEY,
+    _nas_two_parameter_scale,
+    _round_half_up,
+)
 from povcalc.household import _betson_three_parameter_scale
 
 YEAR = 2025
@@ -284,10 +288,6 @@ def ce_harmonized():
         geographic_adjustment="none",
         ce_reference_share=1.0,
         other_needs_multiplier=1.0,
-        ce_include_clothing=False,
-        ce_include_telephone=False,
-        ce_include_internet=False,
-        ce_include_inkind=False,
         **NAS,
     )
     sizes = ((1, 0), (1, 1), (2, 1), (2, 2), (1, 4), (3, 3))
@@ -531,6 +531,33 @@ def test_threshold_ties_round_alike(build, references, monkeypatch):
     assert [row["threshold"] for row in units] == thresholds.tolist()
     assert [row["poor"] for row in units] == (resources < thresholds).tolist()
     assert [row["resources"] for row in units] == resources.tolist()
+
+
+def test_nas_median_shares_match_browser(references, browser_variants):
+    """Both engines apply each share once to the full reference basket."""
+    spm = PRESETS["spm"]
+    assert spm.ce_reference_share == 0.82
+    assert browser_variants["top"]["spm"]["ce_reference_share"] == 0.82
+    published = load_ce_components()["years"][str(YEAR)][
+        "published_bls_thresholds_082"
+    ]
+    frame = _frame(
+        [
+            [_unit(2, 2, tenure=t, threshold=round(published[key]))]
+            for t, key in TENURE_CODE_TO_KEY.items()
+        ]
+    )
+    bundle = build_web_unit_bundle(frame, overlays={})
+    specs = [replace(spm, ce_reference_share=p / 100) for p in range(78, 84)]
+    results = invariants.browser(references, [(bundle, s) for s in specs])
+    for spec, result in zip(specs, results, strict=True):
+        factor = spec.ce_reference_share / spm.ce_reference_share
+        expected = [
+            round(published[key] * factor)
+            for key in TENURE_CODE_TO_KEY.values()
+        ]
+        assert _python(frame, spec)[1].tolist() == expected
+        assert [u["threshold"] for u in result["unit_results"]] == expected
 
 
 def _summary_keys():

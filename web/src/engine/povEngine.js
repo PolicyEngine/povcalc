@@ -342,8 +342,7 @@ export function defaultSpecForPreset(preset, refData) {
     tax_model: "census_tax_model",
     transfer_source: "reported_receipt",
     threshold_structure: "component_basket",
-    ce_include_clothing: true,
-    ce_include_telephone: true,
+    // Preserve the published variants that subtract original band means.
     ce_include_internet: true,
     ce_include_inkind: true,
     ce_reference_share: refData.methods.ce_reference_share.value,
@@ -489,8 +488,6 @@ export function normalizeEquivalenceScale(spec) {
 
 export function isDefaultBlsCeBasket(spec, methods) {
   return (
-    spec.ce_include_clothing &&
-    spec.ce_include_telephone &&
     spec.ce_include_internet &&
     spec.ce_include_inkind &&
     Math.abs(Number(spec.ce_reference_share) - methods.ce_reference_share.value) <
@@ -511,8 +508,8 @@ function componentBasket2a2c(refData, yearStr, spec) {
   const incIk = Boolean(spec.ce_include_inkind);
 
   const food4p = share * (p.food + (incIk ? p.nslp + p.wic : 0.0));
-  const clothing4p = spec.ce_include_clothing ? share * p.clothing : 0.0;
-  const telephone4p = spec.ce_include_telephone ? share * p.telephone : 0.0;
+  const clothing4p = share * p.clothing;
+  const telephone4p = share * p.telephone;
   const internet4p = spec.ce_include_internet
     ? share * (p.internet + (incIk ? p.broadband : 0.0))
     : 0.0;
@@ -1418,8 +1415,6 @@ print(evaluate_measure(df, spec))`;
 }
 
 const BLS_CE_BASKET_FIELDS = [
-  "ce_include_clothing",
-  "ce_include_telephone",
   "ce_include_internet",
   "ce_include_inkind",
   "ce_reference_share",

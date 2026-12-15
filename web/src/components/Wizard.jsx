@@ -17,7 +17,7 @@ import {
   ceChoiceLabels,
   shownValue,
 } from "../lib/ceChoices.js";
-import { YEARS } from "../lib/variantPresets.js";
+import { ANCHOR_INFO, CE_SHARE_INFO, YEARS, ceShareOptions } from "../lib/variantPresets.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -115,11 +115,11 @@ const STARTING_CARDS = [
   {
     id: "spm_anchored_2019_cpi_u",
     kind: "variant",
-    title: "Anchored SPM (2019 base, CPI-U)",
+    title: "Anchored SPM (2019 base, CPI-U prices only)",
     description:
-      "Holds the pre-pandemic 2019 SPM threshold fixed in real terms via CPI-U, so the threshold moves with prices only.",
+      "Updates the 2019 SPM threshold for prices alone. Official SPM thresholds also reflect changes in spending.",
     info: {
-      concept: "Fixes the 2019 SPM standard of living in real terms. BLS updates official SPM thresholds each year with spending on food, clothing, shelter, utilities, telephone and internet, as the NAS Panel and the ITWG intended, so anchored and SPM rates differ by design.",
+      concept: "BLS updates official SPM thresholds each year with spending on food, clothing, shelter, utilities, telephone and internet as well as prices, as the NAS Panel and the ITWG intended. BLS uses prices to express each year's spending in threshold-year dollars. Anchored thresholds track prices alone, so the rates differ by design.",
       method: "Scales the exact 2019 BLS/Census SPM tenure base thresholds by official FRED/BLS annual CPI-U ratios (CPIAUCNS) while preserving each year's geographic adjustment and equivalence scale.",
     },
   },
@@ -286,6 +286,13 @@ const TAB_CONTROLS = {
   infFilter: ["inflation", "inflation_series", ["aggregate", "all"]],
 };
 
+// These published variants still have results. Link edits to a variant
+// by its name so a custom link never writes a retired basket switch.
+const BASKET_VARIANTS = {
+  ce_include_inkind: "spm_ce_cash_only",
+  ce_include_internet: "spm_ce_no_internet",
+};
+
 export function buildScenarioQuery(
   spec,
   activePreset,
@@ -321,6 +328,13 @@ export function buildScenarioQuery(
     if (dataset === "microcosm" && (k === "tax_model" || k === "transfer_source")) {
       continue;
     }
+    if (REMOVED_FIELDS.includes(k)) {
+      if (v === false && BASKET_VARIANTS[k]) {
+        params.set("variant", BASKET_VARIANTS[k]);
+        params.set("custom", "true");
+      }
+      continue;
+    }
     if (v !== base[k]) {
       params.set(k, v === null ? "null" : String(v));
       diffs += 1;
@@ -341,9 +355,13 @@ export const MICROCOSM_LINK_NOTICE =
 
 const CE_LINK_FIELDS = new Set(CE_CHOICE_FIELDS.map(([field]) => field));
 
-// Settings the page offered before 0770980 removed them. Links carried them
-// only when they changed the measure, so any value gets the notice.
+// Links carried these former controls only when they changed the measure.
+// Even a field the engine still uses for a published preset gets a notice.
 const REMOVED_FIELDS = [
+  "ce_include_clothing",
+  "ce_include_telephone",
+  "ce_include_internet",
+  "ce_include_inkind",
   "food_standard",
   "housing_standard",
   "include_homeowner_net_flow",
@@ -368,6 +386,7 @@ function linkFieldValues(refData, variantPresets) {
     year: YEARS.map(String),
     variant: Object.keys(variantPresets),
     preset: ["opm", "spm", "fpl", "hipm"],
+    ce_reference_share: ceShareOptions(refData).map(({ value }) => value),
     threshold_structure: Object.keys(STRUCTURE_LABELS),
     geographic_adjustment: Object.keys(GEO_LABELS),
     equivalence_scale: Object.keys(SCALE_LABELS),
@@ -387,7 +406,10 @@ function dropUnknownValues(params, known) {
   const dropped = [];
   for (const [field, values] of Object.entries(known)) {
     const raw = params.get(field);
-    if (raw === null || values.includes(raw)) continue;
+    if (raw === null) continue;
+    // A share of 0.80 is the same choice the page writes as 0.8.
+    const value = field === "ce_reference_share" ? String(Number(raw)) : raw;
+    if (values.includes(value)) continue;
     params.delete(field);
     if (raw.trim()) dropped.push(`${field}=${shownValue(raw)}`);
   }
@@ -506,9 +528,6 @@ export function parseScenarioQuery(
   // preset's or variant's spec.
   const next = { ...base };
   let changed = household;
-  // A link that carried only the removed 0.86 share still names a scenario,
-  // but leaves the spec at its default (so the SPM preset still applies).
-  let legacyShareOnly = false;
   for (const [k, defVal] of Object.entries(base)) {
     if (!params.has(k) || CE_LINK_FIELDS.has(k)) continue;
     const raw = params.get(k);
@@ -542,11 +561,6 @@ export function parseScenarioQuery(
       // Other numeric fields keep their default when the link leaves them blank.
       if (blank) continue;
       if (finite) {
-        // Old links may carry the removed 0.86 share: keep the default share.
-        if (k === "ce_reference_share" && ![defVal, 0.83].includes(n)) {
-          legacyShareOnly = true;
-          continue;
-        }
         next[k] = n;
         changed = true;
       }
@@ -557,11 +571,11 @@ export function parseScenarioQuery(
   }
   if (household) Object.assign(next, SPM_POOLING, { pool_household: true });
   const ce = withCe(next);
-  // A named link opens as its preset or variant and, apart from the
-  // notices, ignores its other fields, unless its CE choices take effect on
-  // the measure those fields describe: then the measure is the preset's or
-  // variant's no longer, so the link opens, and links, as a custom one.
-  if (!household && (validVariant || preset) && !ce.moved) {
+  // Most named links ignore other fields. A custom measure keeps any CE
+  // choices it can use and may name a published basket variant as its base.
+  const editedBasket =
+    params.get("custom") === "true" && Object.values(BASKET_VARIANTS).includes(variant);
+  if (!household && (validVariant || preset) && !ce.moved && !editedBasket) {
     const named = withCe(base);
     return {
       tab,
@@ -588,7 +602,6 @@ export function parseScenarioQuery(
   );
   if (
     !changed &&
-    !legacyShareOnly &&
     !notice &&
     !params.has("year") &&
     !params.has("dataset") &&
@@ -657,7 +670,6 @@ export function Wizard({
     () => Object.entries(refData?.inflation_indices || {}),
     [refData],
   );
-  const ceReferenceShare = refData.methods.ce_reference_share.value;
   const ceOtherNeedsMultiplier = refData.methods.ce_other_needs_multiplier.value;
   const linearIncrement = refData.methods.linear_per_person_increment.value;
   const akHiTable = refData.pe_parameters.derived.ak_hi_ratio_4p;
@@ -1307,7 +1319,7 @@ export function Wizard({
                 <InfoTip
                   title="Threshold structure"
                   concept="How the baseline poverty line is constructed before equivalence scaling and geographic adjustment."
-                  method="Component basket uses BLS CE FCSUti means backed out of BLS's published spm_shares.xlsx & spm_thresholds.xlsx. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
+                  method="Component basket uses FCSUti means from BLS's published shares and thresholds for 2019 Revised–2025. For 2018, povcalc reconstructs components to approximate BLS's earlier thresholds. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1327,28 +1339,14 @@ export function Wizard({
               <>
                 <div className="wiz-subsection">
                   <span className="wiz-label pov-label-tip">
-                    BLS CE basket components
+                    CE threshold method
                     <InfoTip
                       title="BLS Consumer Expenditure (CE) FCSUti components"
                       concept="SPM thresholds are built from 5-year Consumer Expenditure outlays on Food, Clothing, Shelter, Utilities, Telephone, and Internet (FCSUti) for units with children."
-                      method="2-adult, 2-child component estimates derived from BLS's published spm_shares.xlsx & spm_thresholds.xlsx (2019R–2025). When any component or share differs from the annual Census release, povcalc re-weights the exact tenure-invariant ACS rent index MGI recovered by inverting SPM_GEOADJ."
+                      method="BLS’s corrected thresholds start with 2019 Revised. Harmonization uses BLS’s corrected method for 2019 Revised–2025. For 2018, povcalc reconstructs components to approximate BLS’s earlier 30th–36th percentile thresholds."
                     />
                   </span>
                   <div className="wiz-chip-group">
-                    {[
-                      ["ce_include_clothing", "Clothing"],
-                      ["ce_include_telephone", "Telephone"],
-                      ["ce_include_internet", "Internet"],
-                      ["ce_include_inkind", "In-kind in CE"],
-                    ].map(([k, lbl]) => (
-                      <ToggleChip
-                        key={k}
-                        selected={spec[k]}
-                        onClick={() => updateToggle(k, !spec[k])}
-                      >
-                        {lbl}
-                      </ToggleChip>
-                    ))}
                     <ToggleChip
                       selected={spec.housing_tenure_split}
                       onClick={() =>
@@ -1369,14 +1367,17 @@ export function Wizard({
                         )
                       }
                     >
-                      Harmonize 2026 BLS 0.82
+                      Harmonize 2019 Revised–2025
                     </ToggleChip>
                   </div>
                 </div>
 
                 <div className="wiz-two-col">
                   <div className="field" style={{ marginBottom: 0 }}>
-                    <label>CE band share</label>
+                    <label className="pov-label-tip">
+                      CE band share
+                      <InfoTip {...CE_SHARE_INFO} />
+                    </label>
                     <PeSelect
                       ariaLabel="CE band share"
                       className="w-full"
@@ -1385,13 +1386,7 @@ export function Wizard({
                       onValueChange={(v) =>
                         updateToggle("ce_reference_share", Number(v))
                       }
-                      options={[
-                        {
-                          value: String(ceReferenceShare),
-                          label: `${Math.round(ceReferenceShare * 100)}% (BLS current)`,
-                        },
-                        { value: "0.83", label: "83% (Pre-2026 BLS)" },
-                      ]}
+                      options={ceShareOptions(refData)}
                     />
                   </div>
                   <div className="field" style={{ marginBottom: 0 }}>
@@ -1491,11 +1486,7 @@ export function Wizard({
             <div className="wiz-subsection">
               <span className="wiz-label pov-label-tip">
                 Base-year anchoring
-                <InfoTip
-                  title="Base-year anchoring & inflation indexing"
-                  concept="Holds a chosen base year's poverty threshold fixed in real terms with a price index, so the threshold moves with prices only. BLS updates official SPM thresholds with spending as well, by design, so anchored and SPM trends differ."
-                  method="Multiplies the exact base-year threshold by index[year] / index[base_year] across 23 BLS and BEA annual indices (via FRED), BLS's posted FCSUti price index (a research series) and an approximate FCSUti composite (2005–2025)."
-                />
+                <InfoTip {...ANCHOR_INFO} />
               </span>
               <div className="wiz-chip-group">
                 <ToggleChip
@@ -1532,7 +1523,13 @@ export function Wizard({
                     />
                   </div>
                   <div className="field" style={{ marginBottom: 0 }}>
-                    <label>Inflation index</label>
+                    <label className="pov-label-tip">
+                      Inflation index
+                      <InfoTip
+                        title="FCSUti approximation"
+                        method={refData.inflation_indices.fcsuti_cpi.note}
+                      />
+                    </label>
                     <PeSelect
                       ariaLabel="Inflation index"
                       className="w-full"
@@ -1541,7 +1538,7 @@ export function Wizard({
                       onValueChange={(v) => updateToggle("inflation_index", v)}
                       options={allIndices.map(([k, info]) => ({
                         value: k,
-                        label: info.label,
+                        label: info.display_label ?? info.label,
                       }))}
                     />
                   </div>
@@ -1673,6 +1670,7 @@ export function WizardSummary({
   ].filter(Boolean);
 
   const inflationLabel =
+    refData?.inflation_indices?.[spec.inflation_index]?.display_label ||
     refData?.inflation_indices?.[spec.inflation_index]?.label ||
     spec.inflation_index;
   const scale = effectiveEquivalenceScale(spec);
@@ -1842,7 +1840,9 @@ export function WizardSummary({
             <div className="wiz-summary-row">
               <span>CE basket</span>
               <strong>
-                {spec.harmonize_ce_methodology ? "2026 BLS 0.82 (harmonized)" : `${Math.round(spec.ce_reference_share * 100)}% BLS CE`}
+                {Math.round(spec.ce_reference_share * 100)}% of band mean
+                {spec.harmonize_ce_methodology &&
+                  (baseYear === 2018 ? " (earlier method, reconstructed)" : " (harmonized)")}
               </strong>
             </div>
           )}

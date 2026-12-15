@@ -837,3 +837,33 @@ test("a deduction after splitting subfamilies stores the whole SPM unit", async 
   assert.equal(exportRefusalNotice(spec, year, JSON.parse(DATA["reference.json"])), null);
   page.unmount();
 });
+
+test("All controls offers the NAS shares and keeps the CE basket fixed", async () => {
+  const { page, until } = open("");
+  await until(wizardIn, "the wizard");
+  buttons(page.tree, /^All controls$/)[0].props.onClick();
+  const tree = await until(subfamilyBox, "All controls");
+  const [share] = find(tree, (n) => n.props?.ariaLabel === "CE band share");
+  assert.equal(share.props.value, "0.82");
+  assert.deepEqual(share.props.options.map((o) => Number(o.value)), [
+    0.78, 0.79, 0.80, 0.81, 0.82, 0.83,
+  ]);
+  assert.doesNotMatch(text(tree), /CE (clothing|telephone|internet|in-kind benefits)/i);
+  page.unmount();
+});
+
+test("the inflation chart identifies the FCSUti approximation", async () => {
+  const { page, until } = open("?tab=inflation");
+  const tree = await until(
+    (t) => find(t, (n) => n.props?.title === "FCSUti approximation").length,
+    "the FCSUti note",
+  );
+  const [tip] = find(tree, (n) => n.props?.title === "FCSUti approximation");
+  for (const term of ["primary", "hand-set", "no published source", "fixed every year", "largest", "omits internet"]) {
+    assert.ok(tip.props.method.includes(term), term);
+  }
+  const [chart] = find(tree, (n) => n.props?.highlightKey === "cpi_u");
+  const composite = chart.props.items.find((item) => item.key === "fcsuti_cpi");
+  assert.match(composite.label, /approximation.*hand-set.*no internet/);
+  page.unmount();
+});

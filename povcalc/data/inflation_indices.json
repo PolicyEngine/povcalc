@@ -704,7 +704,8 @@
    "label": "FCSUti composite CPI (approximation; spm-calculator fixed weights)",
    "category": "aggregate",
    "source": "spm_calculator.fcsuti_cpi.get_fcsuti_cpi(base_year=2021)",
-   "note": "Approximation, not a BLS series: spm-calculator 1.1.0 (spm_calculator.fcsuti_cpi) combines five CPI-U series (food and beverages, apparel, shelter, fuels and utilities, telephone services; no home internet) with fixed weights (0.30, 0.05, 0.45, 0.12 and 0.04, normalized over their 0.96 total), rebased to 2021 = 100.",
+   "display_label": "FCSUti approximation (fixed hand-set weights, no internet)",
+   "note": "BLS's posted FCSUti index is the primary series. To approximate it, spm-calculator 1.1.0 uses hand-set weights that roughly reflect FCSUti spending shares. The weights have no published source and stay fixed every year. No CE sample underlies them. Shelter has the largest weight. The composite omits internet. It rebases five U.S. city average CPI-U series to 2021 = 100 and divides each weight by their 0.96 total. The weights are 0.30 for food and beverages, 0.05 for apparel, 0.45 for shelter, 0.12 for fuels and utilities and 0.04 for telephone services.",
    "values": {
     "2005": 70.9435,
     "2006": 73.3232,

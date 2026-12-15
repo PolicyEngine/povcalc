@@ -39,12 +39,15 @@ import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
 import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
 import {
+  ANCHOR_INFO,
+  CE_SHARE_INFO,
   CPS_ONLY_VARIANTS,
   VARIANT_PRESETS,
   YEARS,
+  ceShareOptions,
 } from "./lib/variantPresets.js";
 
-const DATA_VERSION = "2026-12-13-v1";
+const DATA_VERSION = "2026-12-14-v1";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -666,7 +669,6 @@ export default function App() {
   const officialOpm = summary.presets[yrStr].opm;
   const officialSpm = summary.presets[yrStr].spm;
   const allIndices = Object.entries(refData.inflation_indices);
-  const ceReferenceShare = refData.methods.ce_reference_share.value;
   const ceOtherNeedsMultiplier = refData.methods.ce_other_needs_multiplier.value;
   const fplOptions = fplIncomeLimitOptions(refData, year);
   const versions = {
@@ -1112,11 +1114,7 @@ export default function App() {
                     <div className="field">
                       <label className="pov-label-tip">
                         CE band share
-                        <InfoTip
-                          title="BLS CE expenditure-band share"
-                          concept="BLS sets SPM thresholds as a share of the 47th–53rd percentile FCSUti spending band (82% starting 2026; 83% previously)."
-                          method="Component means backed out of BLS's published spm_shares.xlsx & spm_thresholds.xlsx (2019R–2025), so they reproduce BLS thresholds by construction."
-                        />
+                        <InfoTip {...CE_SHARE_INFO} />
                       </label>
                       <PeSelect
                         ariaLabel="CE band share"
@@ -1126,13 +1124,7 @@ export default function App() {
                         onValueChange={(v) =>
                           updateToggle("ce_reference_share", Number(v))
                         }
-                        options={[
-                          {
-                            value: String(ceReferenceShare),
-                            label: `${Math.round(ceReferenceShare * 100)}% (BLS current)`,
-                          },
-                          { value: "0.83", label: "83% (Pre-2026 BLS)" },
-                        ]}
+                        options={ceShareOptions(refData)}
                       />
                     </div>
                     <div className="field">
@@ -1163,22 +1155,14 @@ export default function App() {
                         ]}
                       />
                     </div>
-                    {[
-                      ["ce_include_clothing", "CE clothing"],
-                      ["ce_include_telephone", "CE telephone"],
-                      ["ce_include_internet", "CE internet"],
-                      ["ce_include_inkind", "CE in-kind benefits"],
-                      ["harmonize_ce_methodology", "Harmonize 2026 BLS 0.82 series"],
-                    ].map(([k, lbl]) => (
-                      <label className="check-row" key={k}>
-                        <input
-                          type="checkbox"
-                          checked={spec[k]}
-                          onChange={(e) => updateToggle(k, e.target.checked)}
-                        />
-                        {lbl}
-                      </label>
-                    ))}
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={spec.harmonize_ce_methodology}
+                        onChange={(e) => updateToggle("harmonize_ce_methodology", e.target.checked)}
+                      />
+                      Harmonize 2019 Revised–2025
+                    </label>
                     <label className="check-row">
                       <input
                         type="checkbox"
@@ -1282,6 +1266,7 @@ export default function App() {
                     }
                   />
                   Anchor to fixed base year
+                  <InfoTip {...ANCHOR_INFO} />
                 </label>
               </div>
               {spec.anchor_year !== null && (
@@ -1301,7 +1286,13 @@ export default function App() {
                     />
                   </div>
                   <div className="field">
-                    <label>Inflation index</label>
+                    <label className="pov-label-tip">
+                      Inflation index
+                      <InfoTip
+                        title="FCSUti approximation"
+                        method={refData.inflation_indices.fcsuti_cpi.note}
+                      />
+                    </label>
                     <PeSelect
                       ariaLabel="Inflation index"
                       size="sm"
@@ -1310,7 +1301,7 @@ export default function App() {
                       onValueChange={(v) => updateToggle("inflation_index", v)}
                       options={allIndices.map(([k, info]) => ({
                         value: k,
-                        label: info.label,
+                        label: info.display_label ?? info.label,
                       }))}
                     />
                   </div>
@@ -1744,6 +1735,15 @@ export default function App() {
                 </div>
               )}
 
+              {spec.threshold_structure === "component_basket" &&
+                (!spec.ce_include_inkind || !spec.ce_include_internet) && (
+                  <p className="wiz-note">
+                    This preset subtracts {!spec.ce_include_inkind ? "in-kind benefits" : "home internet"} from
+                    the original band means. Households trade off spending across items,
+                    so removing one can change which households fall in the band.
+                    This calculation keeps the original ranking.
+                  </p>
+                )}
               {liveResult ? (
                 <div className="hero-row" ref={heroRef}>
                   <div>
@@ -2304,15 +2304,21 @@ export default function App() {
               {effYear} {infBase === "opm" ? "OPM" : "Anchored SPM"} Uprated from {infAnchor}
             </h2>
             <p className="chart-sub">
-              Teal = official CPI-U benchmark; blue = aggregate BLS/BEA indices (plus{" "}
-              {hasBlsFcsuti ? "BLS's posted FCSUti price index and " : ""}an approximate
-              FCSUti composite); gray = CPI-U sub-indices.
+              Teal marks the official CPI-U benchmark, blue marks aggregate indices
+              and gray marks CPI-U sub-indices.{" "}
+              {hasBlsFcsuti && "BLS’s posted index is the primary FCSUti series. "}
+              The approximation uses fixed, hand-set weights and omits internet.
+              <InfoTip
+                title="FCSUti approximation"
+                method={refData.inflation_indices.fcsuti_cpi.note}
+              />
             </p>
             <HorizontalBarChart
               highlightKey="cpi_u"
               items={sorted.map((r) => ({
                 key: r.inflation_index,
-                label: refData.inflation_indices[r.inflation_index].label,
+                label: refData.inflation_indices[r.inflation_index].display_label ??
+                  refData.inflation_indices[r.inflation_index].label,
                 value: r.all_pct,
                 category: r.category,
               }))}
@@ -2547,9 +2553,9 @@ export default function App() {
               P60-268; Census&apos;s 2023 HIPM paper revised 2022 HIPM to 14.3%. Applying
               BLS&apos;s 0.82-share formula to CE component means backed out of BLS&apos;s published
               tables reproduces its reference thresholds (2019 Revised–2025) to &lt;$0.0002; this
-              checks the formula and does not replicate BLS from CE microdata. BLS published 2018
-              under the earlier 30th–36th percentile method, so the 2018 components are
-              reconstructed and fall outside this check.
+              checks the formula and does not replicate BLS from CE microdata. BLS’s corrected thresholds start
+              with 2019 Revised. For 2018, povcalc reconstructs components to approximate
+              BLS’s earlier 30th–36th percentile thresholds and excludes that year from this check.
             </p>
           </div>
 

@@ -135,16 +135,7 @@ def _native_cases():
             threshold_multiplier=rng.choice((0, 0.5, 1, 1.38, 2, 3.25)),
         )
         if kind == 8:
-            changes[
-                rng.choice(
-                    (
-                        "ce_include_clothing",
-                        "ce_include_telephone",
-                        "ce_include_internet",
-                        "ce_include_inkind",
-                    )
-                )
-            ] = False
+            # A nondefault share always requires a native export warning.
             changes.update(
                 equivalence_scale=rng.choice(
                     (
@@ -156,7 +147,7 @@ def _native_cases():
                 harmonize_ce_methodology=bool(rng.getrandbits(1)),
                 nas_child_weight=rng.choice((0.5, 0.7, 0.9)),
                 nas_economy_scale=rng.choice((0.6, 0.7, 0.8)),
-                ce_reference_share=rng.choice((0.81, 0.82, 0.83)),
+                ce_reference_share=rng.choice((0.78, 0.79, 0.80, 0.81, 0.83)),
                 other_needs_multiplier=rng.choice((1.15, 1.2, 1.25)),
             )
         if kind == 10:

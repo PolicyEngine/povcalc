@@ -208,8 +208,6 @@ def generate_stata_do(
     if spec.threshold_structure == "component_basket":
         if (
             spec.harmonize_ce_methodology
-            or not spec.ce_include_clothing
-            or not spec.ce_include_telephone
             or not spec.ce_include_internet
             or not spec.ce_include_inkind
             or abs(spec.ce_reference_share - CE_REFERENCE_SHARE) > 1e-9

@@ -353,8 +353,8 @@ def evaluate_microcosm_measure(
         food4p = share * (
             p["food"] + (p["nslp"] + p["wic"] if inc_ik else 0.0)
         )
-        cloth4p = share * p["clothing"] if spec.ce_include_clothing else 0.0
-        tel4p = share * p["telephone"] if spec.ce_include_telephone else 0.0
+        cloth4p = share * p["clothing"]
+        tel4p = share * p["telephone"]
         net4p = (
             share * (p["internet"] + (p["broadband"] if inc_ik else 0.0))
             if spec.ce_include_internet

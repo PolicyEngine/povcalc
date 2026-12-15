@@ -8,6 +8,30 @@ export const YEARS = Object.freeze([
   2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025,
 ]);
 
+// The 1995 NAS Panel's range, applied to the same component means.
+export function ceShareOptions(refData) {
+  const current = refData.methods.ce_reference_share.value;
+  // Older reference files only carry the default share.
+  const shares = refData.ce_components.nas_reference_shares ??
+    [0.78, 0.79, 0.8, 0.81, 0.82, 0.83];
+  return shares.map((share) => ({
+    value: String(share),
+    label: `${Math.round(share * 100)}%${share === current ? " (current BLS share)" : ""}`,
+  }));
+}
+
+export const CE_SHARE_INFO = {
+  title: "Share of median spending",
+  concept: "The 1995 NAS Panel suggested 78% to 83% of median spending on food, clothing and shelter including utilities for families with two adults and two children (Citro and Michael, 1995, p. 57). BLS currently uses 82%.",
+  method: "The other shares are a sensitivity check across the panel’s range. They keep the same basket and do not reproduce other BLS methods. For 2019 Revised–2025, povcalc uses mean spending in the 47th–53rd percentile band from BLS’s tables. For 2018, it reconstructs components to approximate BLS’s earlier thresholds.",
+};
+
+export const ANCHOR_INFO = {
+  title: "Base-year anchoring",
+  concept: "An anchored threshold moves with prices only. Official SPM thresholds reflect spending on necessities as well as prices. BLS uses prices to express each year’s spending in threshold-year dollars.",
+  method: "povcalc multiplies the base-year threshold by the ratio of the selected price index in the current year to its value in the base year.",
+};
+
 // Research variants that apply only to CPS ASEC.
 export const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",
@@ -37,7 +61,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_consistent_2026: {
-    label: "Consistent 2026-Methodology SPM (0.82-share, 2019R–2025)",
+    label: "Harmonized SPM (2019 Revised–2025, earlier method in 2018)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       harmonize_ce_methodology: true,
@@ -72,7 +96,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_anchored_2019_cpi_u: {
-    label: "Anchored SPM (2019 base, CPI-U)",
+    label: "Anchored SPM (2019 base, CPI-U prices only)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       anchor_year: 2019,
@@ -80,7 +104,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_anchored_2019_pce: {
-    label: "Anchored SPM (2019 base, BEA PCE)",
+    label: "Anchored SPM (2019 base, BEA PCE prices only)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       anchor_year: 2019,
@@ -88,7 +112,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_anchored_cpi_u: {
-    label: "Anchored SPM (2021 base, CPI-U)",
+    label: "Anchored SPM (2021 base, CPI-U prices only)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       anchor_year: 2021,
@@ -96,7 +120,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_anchored_pce: {
-    label: "Anchored SPM (2021 base, BEA PCE)",
+    label: "Anchored SPM (2021 base, BEA PCE prices only)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       anchor_year: 2021,
@@ -139,14 +163,14 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_ce_cash_only: {
-    label: "SPM without in-kind in CE threshold",
+    label: "SPM without in-kind benefits in the CE threshold (fixed band)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       ce_include_inkind: false,
     }),
   },
   spm_ce_no_internet: {
-    label: "SPM without internet in CE threshold",
+    label: "SPM without home internet in the CE threshold (fixed band)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       ce_include_internet: false,
