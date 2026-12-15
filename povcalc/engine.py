@@ -799,7 +799,7 @@ def _equivalence_scale_for_unit(
 def _component_basket_2a2c(
     year: int, spec: PovertyMeasure
 ) -> Dict[str, object]:
-    """Assemble exact 2-adult, 2-child BLS CE component-basket dollar pieces for ``year``."""
+    """Assemble CE components for a unit of two adults and two children."""
     ce_all = load_ce_components()
     ce_yr = ce_all["years"][str(year)]
     p = ce_yr["pooled"]
@@ -810,8 +810,8 @@ def _component_basket_2a2c(
     inc_ik = bool(spec.ce_include_inkind)
 
     food_4p = share * (p["food"] + ((p["nslp"] + p["wic"]) if inc_ik else 0.0))
-    clothing_4p = share * p["clothing"] if spec.ce_include_clothing else 0.0
-    telephone_4p = share * p["telephone"] if spec.ce_include_telephone else 0.0
+    clothing_4p = share * p["clothing"]
+    telephone_4p = share * p["telephone"]
     internet_4p = (
         share * (p["internet"] + (p["broadband"] if inc_ik else 0.0))
         if spec.ce_include_internet
@@ -931,9 +931,7 @@ def _pooled_base(
 
 def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
     return (
-        spec.ce_include_clothing
-        and spec.ce_include_telephone
-        and spec.ce_include_internet
+        spec.ce_include_internet
         and spec.ce_include_inkind
         and abs(float(spec.ce_reference_share) - CE_REFERENCE_SHARE) < 1e-9
         and abs(float(spec.other_needs_multiplier) - CE_OTHER_NEEDS_MULTIPLIER)
@@ -1044,8 +1042,9 @@ def compute_thresholds(
         if exact_census_ce:
             base = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
         elif use_harmonized:
-            # Build directly from harmonized BLS CE component means (2019R-2025),
-            # avoiding any 0.83/0.82 double-counting or 2019 pre-ITWG distortion.
+            # The component totals already apply the selected share. Use
+            # them directly to avoid counting it twice or mixing the original
+            # 2019 Census bases with BLS's revised 2019 components.
             ref_base = np.empty(len(df), dtype=np.float64)
             for t_code in (1, 2, 3):
                 ref_base[tenure == t_code] = _ce_choice_scaled(

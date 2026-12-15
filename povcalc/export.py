@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from copy import deepcopy
 from dataclasses import fields
 from pathlib import Path
 from typing import Dict, Mapping, Optional
@@ -32,6 +33,7 @@ from .reference import (
     CE_CHOICE_FIELDS,
     CE_OTHER_NEEDS_MULTIPLIER,
     CE_REFERENCE_SHARE,
+    DATA_DIR,
     REFERENCE_YEARS,
     inflation_factor,
     load_ce_components,
@@ -53,6 +55,13 @@ def build_web_reference() -> dict:
         str(yr): {f"{n}|{k}|{int(e)}": v for (n, k, e), v in mat.items()}
         for yr, mat in load_opm_threshold_matrices().items()
     }
+    # Only the Explorer disclosure needs the shares behind SPM_GEOADJ.
+    # Leave the cached components used for calculations untouched.
+    components = deepcopy(load_ce_components())
+    source = DATA_DIR / "census_geoadj_housing_shares.json"
+    shares = json.loads(source.read_text(encoding="utf-8"))["years"]
+    for year, row in components["years"].items():
+        row["census_geoadj_housing_shares"] = shares[year]
     return {
         "reference_years": list(REFERENCE_YEARS),
         "inflation_indices": load_inflation_indices(),
@@ -65,7 +74,7 @@ def build_web_reference() -> dict:
             for yr, d in load_spm_base_thresholds().items()
         },
         "hipm_benchmarks": load_hipm_benchmarks(),
-        "ce_components": load_ce_components(),
+        "ce_components": components,
         "pe_parameters": load_pe_parameters(),
         "methods": load_methods(),
     }
@@ -79,6 +88,7 @@ def _spec_literal(spec: PovertyMeasure) -> str:
     ce_fields = {name for name, _ in CE_CHOICE_FIELDS}
     parts = []
     for field in fields(spec):
+        # Retired constructor fields have repr=False.
         if not field.repr:
             continue
         value = getattr(spec, field.name)
@@ -208,8 +218,6 @@ def generate_stata_do(
     if spec.threshold_structure == "component_basket":
         if (
             spec.harmonize_ce_methodology
-            or not spec.ce_include_clothing
-            or not spec.ce_include_telephone
             or not spec.ce_include_internet
             or not spec.ce_include_inkind
             or abs(spec.ce_reference_share - CE_REFERENCE_SHARE) > 1e-9

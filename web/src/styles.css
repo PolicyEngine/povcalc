@@ -946,6 +946,10 @@ select.clean-select {
   color: var(--muted-foreground);
 }
 
+.wiz-note + .hero-row {
+  margin-top: 12px;
+}
+
 .wiz-chip-group {
   display: flex;
   flex-wrap: wrap;

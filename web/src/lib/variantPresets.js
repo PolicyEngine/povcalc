@@ -1,12 +1,71 @@
 import {
   defaultSpecForPreset,
   snapGrossIncomeLimit,
+  usesHarmonizedCe,
 } from "../engine/povEngine.js";
 
 // The CPS ASEC reference years the app evaluates.
 export const YEARS = Object.freeze([
   2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025,
 ]);
+
+// The 1995 NAS Panel's range, applied to the same component means.
+export function ceShareOptions(refData) {
+  const current = refData.methods.ce_reference_share.value;
+  // Older reference files only carry the default share.
+  const shares = refData.ce_components.nas_reference_shares ??
+    [0.78, 0.79, 0.8, 0.81, 0.82, 0.83];
+  return [
+    { value: "census", label: "As published by Census" },
+    ...shares.map((share) => ({
+      value: String(share),
+      label: `${Math.round(share * 100)}%${share === current ? " (BLS share)" : ""}`,
+    })),
+  ];
+}
+
+export function ceShareValue(spec, refData) {
+  return usesHarmonizedCe(spec, refData.methods) ? String(spec.ce_reference_share) : "census";
+}
+
+export function ceShareLabel(spec, refData, year) {
+  if (ceShareValue(spec, refData) === "census") return "As published by Census";
+  const source = (spec.anchor_year ?? year) === 2018 ? "reconstructed components" : "BLS corrected tables";
+  return `${Math.round(spec.ce_reference_share * 100)}%, ${source}`;
+}
+
+export function withCeShare(spec, value, refData) {
+  if (value !== "census") {
+    return { ...spec, ce_reference_share: Number(value), harmonize_ce_methodology: true };
+  }
+  // Either fixed-band omission would force the component calculation.
+  const base = defaultSpecForPreset("spm", refData);
+  return {
+    ...spec,
+    ce_reference_share: base.ce_reference_share,
+    harmonize_ce_methodology: false,
+    other_needs_multiplier: base.other_needs_multiplier,
+    ce_include_inkind: true,
+    ce_include_internet: true,
+  };
+}
+
+export const CE_SHARE_INFO = {
+  title: "Share of median spending",
+  concept: "The 1995 NAS Panel suggested 78% to 83% of median spending on food, clothing and shelter including utilities for families with two adults and two children (Citro and Michael, 1995, p. 57). BLS currently uses 82%.",
+  method: "“As published by Census” uses the thresholds Census applied in each year's original release. Each percentage uses mean spending in the 47th–53rd percentile band from BLS's corrected tables, 2019 Revised–2025. The percentages other than 82% are a sensitivity check across the panel's range and do not reproduce other BLS methods. For 2018, povcalc reconstructs components to approximate BLS's earlier thresholds.",
+};
+
+export const ANCHOR_INFO = {
+  title: "Base-year anchoring",
+  concept: "An anchored threshold moves with prices only. Official SPM thresholds reflect spending on necessities as well as prices. BLS uses prices to express each year’s spending in threshold-year dollars.",
+  method: "povcalc multiplies the base-year threshold by the ratio of the selected price index in the current year to its value in the base year.",
+};
+
+export const HOUSING_SUBSIDY_INFO = {
+  title: "Housing subsidies",
+  method: "Census caps each housing subsidy at the housing part of its own threshold, less the tenant's rent payment. povcalc keeps those capped values and doesn't recompute the cap for other or anchored thresholds. Where a threshold's housing part is lower than Census's, some subsidized renters' resources are too high; where it is higher, some may be too low.",
+};
 
 // Research variants that apply only to CPS ASEC.
 export const CPS_ONLY_VARIANTS = new Set([
@@ -37,7 +96,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_consistent_2026: {
-    label: "Consistent 2026-Methodology SPM (0.82-share, 2019R–2025)",
+    label: "Harmonized SPM (2019 Revised–2025, earlier method in 2018)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       harmonize_ce_methodology: true,
@@ -72,7 +131,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_anchored_2019_cpi_u: {
-    label: "Anchored SPM (2019 base, CPI-U)",
+    label: "Anchored SPM (2019 base, CPI-U prices only)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       anchor_year: 2019,
@@ -80,7 +139,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_anchored_2019_pce: {
-    label: "Anchored SPM (2019 base, BEA PCE)",
+    label: "Anchored SPM (2019 base, BEA PCE prices only)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       anchor_year: 2019,
@@ -88,7 +147,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_anchored_cpi_u: {
-    label: "Anchored SPM (2021 base, CPI-U)",
+    label: "Anchored SPM (2021 base, CPI-U prices only)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       anchor_year: 2021,
@@ -96,7 +155,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_anchored_pce: {
-    label: "Anchored SPM (2021 base, BEA PCE)",
+    label: "Anchored SPM (2021 base, BEA PCE prices only)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       anchor_year: 2021,
@@ -139,14 +198,14 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_ce_cash_only: {
-    label: "SPM without in-kind in CE threshold",
+    label: "SPM without imputed in-kind benefits in the CE threshold (fixed band)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       ce_include_inkind: false,
     }),
   },
   spm_ce_no_internet: {
-    label: "SPM without internet in CE threshold",
+    label: "SPM without home internet in the CE threshold (fixed band)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       ce_include_internet: false,

@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
+import { buildSubsidyNotices } from "../../buildSubsidyNotices.js";
 import {
+  affectedRentIndexYears,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   evaluateBundle,
@@ -14,11 +16,12 @@ import {
   generateStataSnippetFromSpec,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
+  rentIndexMethod,
   supportedAnchorYear,
   usesCohabitingUnit,
 } from "./povEngine.js";
 import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
-import { VARIANT_PRESETS } from "../lib/variantPresets.js";
+import { VARIANT_PRESETS, withCeShare } from "../lib/variantPresets.js";
 
 const REF = JSON.parse(
   readFileSync(new URL("../../public/data/reference.json", import.meta.url), "utf8"),
@@ -78,6 +81,72 @@ const unitBundle = (year, { fips, nper, kids, adults, cash }) => {
   };
   return { reference_year: year, related: units, cohabiting: units };
 };
+
+test("Census housing shares identify rent-index years beyond rounding precision", () => {
+  const ref = structuredClone(REF);
+  const years = ref.ce_components.years;
+  for (let year = 2018; year <= 2025; year++) {
+    assert.deepEqual(
+      Object.keys(years[year].census_geoadj_housing_shares).sort(),
+      Object.keys(years[year].housing_share_of_threshold).sort(),
+    );
+  }
+  assert.deepEqual(affectedRentIndexYears(ref), [2019, 2020, 2021, 2022, 2023, 2024]);
+  assert.match(rentIndexMethod(ref), /all three tenures, up to rounding,/);
+  assert.match(rentIndexMethod(ref), /For 2019–2024, Census used shares/);
+
+  const row = years[2021];
+  row.census_geoadj_housing_shares = { ...row.housing_share_of_threshold };
+  row.census_geoadj_housing_shares.renter += 0.0005;
+  assert.match(rentIndexMethod(ref), /For 2019–2020 and 2022–2024,/);
+  row.census_geoadj_housing_shares.renter += 0.000001;
+  assert.ok(affectedRentIndexYears(ref).includes(2021));
+});
+
+test("only recovered ACS rents warn, using the reference year even when anchored", () => {
+  const published = defaultSpecForPreset("spm", REF);
+  const custom = withCeShare(published, "0.78", REF);
+  const evaluate = (year, spec, ref = REF) => {
+    const bundle = unitBundle(year, {
+      fips: [11], nper: [4], kids: [2], adults: [2], cash: [0],
+    });
+    bundle.cohabiting.geo10k = [13073];
+    return evaluateBundle(bundle, ref, spec, { includeUnitResults: true });
+  };
+  const notice = "In 2019, Census built its local rent adjustment with BLS's housing shares from before the July 2026 correction. " +
+    "povcalc recovers the rent index with the corrected shares, so local adjustments under this setting are approximate. " +
+    "National thresholds are unaffected (PolicyEngine/povcalc#60).";
+  for (const spec of [
+    custom,
+    { ...custom, housing_tenure_split: false },
+    { ...custom, anchor_year: 2025 },
+    VARIANT_PRESETS.spm_consistent_2026.apply(REF),
+    VARIANT_PRESETS.spm_ce_cash_only.apply(REF),
+    VARIANT_PRESETS.spm_ce_no_internet.apply(REF),
+  ]) {
+    const result = evaluate(2019, spec);
+    assert.equal(headlineResult(result).rent_index_notice, notice);
+    assert.equal(exportRefusalNotice(spec, 2019, REF), null);
+  }
+  for (const [year, spec] of [
+    [2018, custom],
+    [2025, custom],
+    [2025, { ...custom, anchor_year: 2019 }],
+    [2019, published],
+    [2019, { ...published, housing_tenure_split: false }],
+    [2019, { ...custom, geographic_adjustment: "none" }],
+    [2019, { ...custom, geographic_adjustment: "alaska_hawaii" }],
+  ]) {
+    assert.equal(evaluate(year, spec).rent_index_notice, undefined);
+  }
+  // Only the disclosure changes if the two share series agree.
+  const ref = structuredClone(REF);
+  const row = ref.ce_components.years[2019];
+  row.census_geoadj_housing_shares = row.housing_share_of_threshold;
+  const matched = evaluate(2019, custom, ref);
+  assert.equal(matched.rent_index_notice, undefined);
+  assert.deepEqual(matched.unit_results, evaluate(2019, custom).unit_results);
+});
 
 test("the HHS guideline scale is linear outside the HHS structure", () => {
   const scale = (threshold_structure, equivalence_scale = "hhs_guideline") =>
@@ -1051,6 +1120,86 @@ test("coverage notices name every missing PolicyEngine US overlay", () => {
       }
     } else {
       assert.equal(notice, null);
+    }
+  }
+});
+
+test("housing notice requires a counted positive subsidy and over a dollar of threshold change", () => {
+  const bundle = unitBundle(2025, {
+    fips: [11], nper: [4], kids: [2], adults: [2], cash: [0],
+  });
+  const u = bundle.cohabiting;
+  u.ce_thresh = [REF.spm_base_thresholds[2025][3]];
+  u.house = [1];
+  const published = defaultSpecForPreset("spm", REF);
+  const custom = { ...withCeShare(published, "0.78", REF), other_needs_multiplier: 1 };
+  const notice = (spec) => evaluateBundle(bundle, REF, spec).housing_subsidy_notice;
+  const expected = "Census caps each housing subsidy at the housing part of its own threshold, less the tenant's rent payment. " +
+    "povcalc keeps those capped values and doesn't recompute the cap for these thresholds, so some subsidized renters' resources may be too high or too low (PolicyEngine/povcalc#60).";
+  assert.equal(notice(published), undefined);
+  assert.equal(notice(custom), expected);
+  assert.equal(notice(VARIANT_PRESETS.spm_anchored_2019_cpi_u.apply(REF)), expected);
+  assert.equal(notice({ ...custom, include_housing_subsidies: false }), undefined);
+  u.rep_snap = u.rep_liheap = [0];
+  assert.equal(notice({ ...custom, transfer_source: "reported_dollars_only" }), undefined);
+  for (const key of ["snap", "ssi", "tanf", "house", "lunch", "liheap", "wic", "bb"]) {
+    u[`pe_${key}`] = u[key];
+  }
+  assert.equal(notice({ ...custom, transfer_source: "policyengine" }), expected);
+  const base = evaluateBundle(bundle, REF, custom, { includeUnitResults: true }).unit_results[0].threshold;
+  u.ce_thresh = [base + 1];
+  assert.equal(notice(custom), undefined);
+  u.ce_thresh = [base - 2];
+  assert.equal(notice(custom), expected);
+  u.house = [0];
+  assert.equal(notice(custom), undefined);
+});
+
+test("cached subsidy flags match every preset evaluated on the shipped units", () => {
+  const flags = JSON.parse(readFileSync(new URL("../lib/subsidyNotices.json", import.meta.url)));
+  assert.deepEqual(flags, buildSubsidyNotices(), "Run node web/buildSubsidyNotices.js");
+});
+
+test("2025 SPM multiples and health need alone leave the housing cap unchanged", () => {
+  const bundle = unitBundle(2025, {
+    fips: [11], nper: [4], kids: [2], adults: [2], cash: [0],
+  });
+  Object.assign(bundle.cohabiting, {
+    ce_thresh: [REF.spm_base_thresholds[2025][3]],
+    hin: [20], house: [1], hh: [0], hh_ref: [1],
+  });
+  for (const spec of [
+    defaultSpecForPreset("spm", REF),
+    VARIANT_PRESETS.spm_deep_50pct.apply(REF),
+    VARIANT_PRESETS.spm_200pct.apply(REF),
+    defaultSpecForPreset("hipm", REF),
+  ]) {
+    for (const pool_household of [false, true]) {
+      const result = evaluateBundle(bundle, REF, { ...spec, pool_household });
+      assert.equal(result.n_units, 1);
+      assert.equal(result.housing_subsidy_notice, undefined);
+    }
+  }
+});
+
+test("PolicyEngine housing on legal families retains OPM rates and discloses reused caps", () => {
+  // Rates from 3697bb2, before adding the subsidy notice.
+  for (const [year, related, split] of [
+    [2024, 9.86769235452516, 10.883639505559472],
+    [2025, 9.389977286115199, 10.336397417388985],
+  ]) {
+    const bundle = JSON.parse(gunzipSync(readFileSync(
+      new URL(`../../public/data/units_${year}.json.gz`, import.meta.url),
+    )));
+    for (const [pool_related_subfamilies, expected] of [[true, related], [false, split]]) {
+      const result = evaluateBundle(bundle, REF, {
+        ...defaultSpecForPreset("opm", REF),
+        transfer_source: "policyengine",
+        include_housing_subsidies: true,
+        pool_related_subfamilies,
+      });
+      assert.equal(result.all_pct, expected);
+      assert.match(result.housing_subsidy_notice, /Census caps each housing subsidy/);
     }
   }
 });

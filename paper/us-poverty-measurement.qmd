@@ -41,9 +41,10 @@ abstract: |
   2019–2025) exceeds the whole pre-pandemic-to-2025 SPM–OPM divergence;
   holding the 2019 SPM threshold fixed in real CPI-U terms turns the 2019–2025
   SPM trend from a +1.40 pp rise (11.71% to 13.11%) into a -1.46 pp decline
-  (11.71% to 10.25%), a gap that follows from the SPM's design, under which
-  thresholds track spending on basic necessities as well as prices; and
-  switching from CPI-U to BEA PCE, one of 23 packaged
+  (11.71% to 10.25%). The anchored threshold tracks prices alone. Official
+  SPM thresholds reflect spending on necessities as well as prices because
+  BLS converts each year's spending to threshold-year dollars.
+  Switching from CPI-U to BEA PCE, one of 23 packaged
   BLS and BEA indices (plus BLS's posted FCSUti price index and an
   approximate FCSUti composite), trims 2025
   poverty by a further 0.32–0.49 pp. Cross-model overlays show tight agreement
@@ -92,7 +93,7 @@ those assumptions explicit, modular, and verifiable [@policyengine2026povcalc].
 The contribution is fourfold:
 
 1. **A measure-agnostic atomic specification.** Official OPM, OPM+, Official
-   SPM, Harmonized 2026-Methodology SPM, Anchored SPM, HHS FPL, and `povcalc`'s
+   SPM, Harmonized SPM (2019 Revised–2025), Anchored SPM, HHS FPL, and `povcalc`'s
    public-use HIPM approximation are all expressed as presets over a single
    orthogonal `PovertyMeasure`
    schema rather than separate code paths.
@@ -192,19 +193,36 @@ measure-specific field names in the core schema:
 5. **Modular thresholds, geography, scale, and inflation indexing.** Three
    threshold structures are supported: (a) the 1963 Orshansky 48-cell
    food-multiplier matrix [@orshansky1965counting], (b) the modular BLS CE
-   FCSUti component basket [@bls2026spmthresholds] with independent toggles for
-   clothing, telephone, internet, and in-kind CE components, a configurable
-   reference-band share (0.82 current BLS or 0.83 pre-2026 BLS),
-   a `harmonize_ce_methodology` flag constructing all years 2019 Revised–2025
-   directly from the July 2026 BLS 0.82-share tables, and a configurable
-   other-needs multiplier (default $1.20\times$), and (c) official HHS ASPE
+   FCSUti component basket [@bls2026spmthresholds], and (c) official HHS ASPE
    linear poverty guidelines for the 48 contiguous states + DC, Alaska, and
-   Hawaii. For custom CE baskets, `povcalc` inverts Census's composite
-   `SPM_GEOADJ` using each tenure's exact BLS housing share $s_{h,t}$ to
-   recover the tenure-invariant ACS Median Gross Rent Index
-   $\widehat{\text{MGI}}_u = 1 + (\text{SPM\_GEOADJ}_u - 1) / s_{h,t}$
-   (reproducing `MGI = 2.087` to three decimals across all three tenures in
-   California). Equivalence scales include the 48-cell Orshansky matrix, Betson
+   Hawaii. For the CE basket, users can vary the other-needs multiplier
+   (default $1.20\times$) and the share of median spending. The 1995 NAS Panel
+   suggested a range of 78% to 83% of median spending on food, clothing, and
+   shelter (including utilities) among two-adult, two-child families
+   [@citro1995measuring, p. 57]. By default, the Explorer uses the thresholds
+   Census published. Users can instead apply any whole percentage from 78% to
+   83% to the component means in BLS's corrected tables for 2019 Revised–2025.
+   At 82%, BLS's current share, this gives the Harmonized SPM. The other
+   percentages offer a sensitivity check across the panel's range and do not
+   reproduce earlier BLS methods. Households trade off spending across items, so
+   changing the basket would require ranking consumer units again and
+   selecting a new band.
+   Selecting a percentage sets `harmonize_ce_methodology` to true.
+   For custom CE thresholds, `povcalc` uses each tenure's BLS housing share
+   $s_{h,t}$ to recover the ACS Median Gross Rent Index
+   $\widehat{\text{MGI}}_u = 1 + (\text{SPM\_GEOADJ}_u - 1) / s_{h,t}$.
+   Where Census built `SPM_GEOADJ` with the same shares, this recovers one
+   index for all three tenures, up to rounding. For 2019 to 2024, Census used
+   BLS's housing shares from before the July 2026 correction, so the recovered
+   index differs by tenure. In D.C. in 2019 it is 1.710, 1.771 and 1.706 for
+   the three tenures, against 1.623 with Census's shares
+   ([PolicyEngine/povcalc#60](https://github.com/PolicyEngine/povcalc/issues/60)).
+   Census caps each housing subsidy at the housing part of its own threshold,
+   less the tenant's rent payment. `povcalc` keeps those capped values and
+   doesn't recompute the cap for other or anchored thresholds. Where a
+   threshold's housing part is lower than Census's, some subsidized renters'
+   resources are too high; where it is higher, some may be too low.
+   Equivalence scales include the 48-cell Orshansky matrix, Betson
    3-parameter [@betson1996equivalence], 1995 NAS $(A + pK)^f$
    [@citro1995measuring], and linear per-person. Any threshold can be anchored
    to a fixed base year and uprated using any of **23 BLS and BEA inflation
@@ -271,7 +289,7 @@ derive Census's resource or threshold inputs.
 
 ## BLS CE threshold formula parity and browser engine parity
 
-Following the July 2026 BLS methodological correction [@bls2026spmthresholds],
+Under BLS's corrected method [@bls2026spmthresholds],
 the reference 2-adult, 2-child SPM threshold equals
 
 $$
@@ -302,8 +320,9 @@ $\text{SU}_{\text{tenure}} = \sum_{h \in \mathcal{H}} E_{h,\text{tenure}}$.
 Because $\text{FCSUti}_{\text{pooled}} - \text{SU}_{\text{pooled}} = \sum_{c \in \mathcal{C}} E_c$,
 the first two terms equal $\sum_{c \in \mathcal{C}} E_c + 0.20 \cdot \text{FCSUti}_{\text{pooled}}$,
 which yields the form above. The 1.2 multiplier adds 20 percent of pooled
-FCSUti spending for other basic needs, and the 0.82 share reflects BLS's July
-2026 rebasing to 82 percent of median (47th to 53rd percentile) spending
+FCSUti spending for other basic needs. The 0.82 factor reflects BLS's target
+of 82 percent of median spending, which BLS estimates using the mean
+from the 47th to 53rd percentiles
 [@creamer2026spmcorrected]. Separate thresholds by
 tenure reflect the different out-of-pocket shelter costs of owners with
 mortgages, owners without mortgages, and renters: the ITWG called for
@@ -317,11 +336,11 @@ out of BLS's published `spm_shares.xlsx` and `spm_thresholds.xlsx` in
 `povcalc/data/ce_components.json` reproduces BLS's published thresholds to less
 than \$0.0002. Because `povcalc` backs the components out of those
 thresholds, this check confirms arithmetic consistency rather than an
-independent replication from CE microdata. For 2018, which BLS published under
-the earlier 30th–36th percentile method, `ce_components.json` holds components
-reconstructed to approximate the old-method thresholds, so agreement there
-checks only the reconstruction arithmetic. Whole-dollar Census base thresholds
-in `povcalc/data/spm_base_thresholds.json` reproduce `SPM_POVTHRESHOLD` to
+independent replication from CE microdata. BLS's corrected thresholds start
+with 2019 Revised. For 2018, `povcalc` reconstructs components to approximate
+the thresholds BLS published under its earlier 30th–36th percentile method.
+Agreement in 2018 checks only the reconstruction arithmetic. Whole-dollar
+Census base thresholds in `povcalc/data/spm_base_thresholds.json` reproduce `SPM_POVTHRESHOLD` to
 within \$0.50 rounding. Client-side JavaScript (`povEngine.js`) replicates
 Python across all eight years of compact gzipped unit bundles (82.77 MB total,
 streamed lazily only when users leave precomputed presets) within **0.0027 pp**
@@ -355,17 +374,15 @@ when it pools them) or PolicyEngine's on Microcosm. For related families
 and the Alaska and Hawaii schedule it builds one from the CPS ASEC's base
 thresholds, the equivalence scale and the geographic adjustment. Either way the ratio moves the unit's
 tenure base, or the bases pooled across tenure groups when the tenure
-split is off. Under a harmonized or toggled basket it is that basket's
-own threshold.
-BLS's choices therefore
-leave every measure's thresholds as they were, and the basket toggles,
-geographic adjustment, equivalence scale, and anchoring apply as before. Because the ratio scales
+split is off. For a custom CE threshold, `povcalc` applies the ratio to
+that threshold. BLS's choices therefore leave every measure's thresholds
+as they were. Geography, equivalence scale, and anchoring apply as before. Because the ratio scales
 the whole threshold, the geographic adjustment keeps the selected basket's
 housing share even when a choice moves shelter spending. The ratio
 measures the replication's response to a choice, not BLS's: the
 replication leaves out home internet and BLS's in-kind benefit imputations
 and sits up to about 2.8 percent from BLS's published thresholds, and its
-ratios come from the full basket whatever basket toggles a user sets.
+ratios use the same out-of-pocket basket throughout.
 Standard errors come from the CE's 44 balanced repeated replication
 weights. A ratio is missing, never set to BLS's, when it rests on fewer
 than 30 interviews, when its tenure group has no interviews
@@ -466,20 +483,22 @@ statistical breaks:
    in-kind benefit) and
    the earlier work-expense estimates, whereas 2020–2024 reflect the revisions
    the SPM ITWG approved in September 2020 and BLS first applied to the 2020
-   thresholds (0.83 share) [@bls2026spmthresholds], and 2025 reflects the July
-   2026 BLS 0.82-share correction.
+   thresholds [@bls2026spmthresholds]. On July 17, 2026, BLS
+   [reissued the 2019 Revised–2024 thresholds](https://www.bls.gov/pir/spm/spm_thresholds_2024_correction.htm)
+   using the corrected 0.82 share. BLS continued that method in the
+   [2025 thresholds it finalized on August 24, 2026](https://www.bls.gov/pir/spm/spm_thresholds_2025.htm).
    `povcalc` provides both the as-published SPM series (**12.73%** in 2018,
    **11.71%** in 2019, **9.13%** in 2020, **7.77%** in 2021, **12.39%** in
    2022, **12.93%** in 2023–2024, **13.11%** in 2025) and a **Harmonized
-   2026-Methodology SPM** built directly from the July 2026 BLS CE tables for
-   2019–2025 (**11.59%** in 2019, **9.05%** in 2020, **7.66%** in 2021,
+   SPM** built directly from BLS's CE tables for
+   2019 Revised–2025 (**11.59%** in 2019, **9.05%** in 2020, **7.66%** in 2021,
    **12.10%** in 2022, **12.76%** in 2023, **12.94%** in 2024, **13.11%** in
-   2025); its 2018 value (**12.74%**) uses components reconstructed to
-   approximate the old-method 2018 thresholds, since the July 2026 tables start
-   in 2019. In August 2026, Census published a corrected 2019–2024 SPM series
+   2025). For comparison, the preset also reports **12.74%** for 2018.
+   `povcalc` reconstructs components to approximate BLS's earlier thresholds
+   for that year. In August 2026, Census published a corrected 2019–2024 SPM series
    on BLS's July 17, 2026 thresholds (11.7, 9.1, 7.7, 12.1, 12.7, and 13.0
    percent for 2019–2024) [@creamer2026spmcorrected]; the Harmonized
-   2026-Methodology preset tracks it within 0.12 pp.
+   SPM preset tracks it within 0.12 pp.
 2. **March 2020 (RY2019) COVID-19 nonresponse bias:** Reference year 2019 was
    fielded in March 2020 during pandemic lockdowns, when response rates fell ~10
    percentage points and nonresponse bias depressed measured 2019 poverty
@@ -490,8 +509,8 @@ statistical breaks:
 3. **2020 Census population controls:** Implemented beginning in RY2021.
 4. **October 2025 CPI-U annual average:** BLS's 2025 CPI-U annual index
    reflects the 11-month published average due to the October 2025 federal data
-   gap; BLS's FCSUti, and the CPI-U column in its FCSUti table, instead
-   interpolate October [@bls2026spm2025].
+   gap. The CPI-U column in BLS's FCSUti table differs from this average
+   [@bls2026spm2025].
 5. **Sampling uncertainty:** This release reports point estimates without
    160-replicate SDR margins of error (`REPWT1`–`REPWT160`), so small subgroup
    gaps (such as 2025 SPM Hispanic 20.03% vs. Black non-Hispanic 19.77%) may
@@ -550,11 +569,10 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
   2019 threshold, which also follows the original method, so its gap from the
   official SPM trend carries that method change too (2019: 11.71% as
   published vs. 11.59% harmonized). Starting from 2018 gives nearly the same
-  block change, so March 2020 nonresponse does not drive the result. The gap
-  between anchored and official SPM trends follows from the SPM's design: the
-  NAS Panel recommended, and the ITWG adopted, thresholds that move with
-  spending on basic necessities as well as with prices, so rates from
-  price-anchored thresholds differ from SPM rates by design
+  block change, so March 2020 nonresponse does not drive the result.
+  Anchored and official SPM trends differ by design. The NAS Panel
+  recommended, and the ITWG adopted, thresholds that track spending on
+  basic necessities as well as prices
   [@citro1995measuring; @garnershort2008; @garnerbetson2010; @itwg2010spm].
   @schild2023 decomposes the 2022 jump in the SPM threshold itself into the
   effects of inflation and other factors.
@@ -568,9 +586,10 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
 
 Because OPM thresholds (and any anchored SPM) are updated solely by a price
 index, the choice of deflator materially shifts measured poverty over
-multi-year inflation episodes. Official SPM thresholds, by contrast, follow the
-NAS Panel and ITWG design of moving with spending on necessities as well as
-with prices, so anchored rates differ from SPM rates by design
+multi-year inflation episodes. BLS uses prices to express each year's spending
+in threshold-year dollars before it averages expenditures. Official SPM
+thresholds thus track spending on necessities as well as prices, as the NAS
+Panel and ITWG intended. Anchored rates differ from SPM rates by design
 [@citro1995measuring; @garnershort2008; @garnerbetson2010]. Table 4 summarizes
 2025 OPM and Anchored SPM poverty rates across major aggregate and category
 indices uprated from both 2019 and 2021 bases.
@@ -589,7 +608,16 @@ indices uprated from both 2019 and 2021 bases.
 | FCSUti composite CPI (approximation; spm-calculator fixed weights) | 10.47% | 10.74% | 10.49% | 11.10% |
 | BLS FCSUti price index (published research series) | 10.49% | 10.83% | 10.53% | 11.17% |
 
-: Sensitivity of 2025 US poverty rates (OPM and Anchored SPM) to choice of inflation index uprated from 2019 and 2021 bases. `spm-calculator` 1.1.0 builds the FCSUti composite from five CPI-U series (food and beverages, apparel, shelter, fuels and utilities, and telephone services; no internet) with fixed weights, so it approximates an FCSUti price index rather than reproducing a BLS series. The BLS FCSUti price index row uses the annual FCSUti index levels BLS posts for 2002–2025 (2013=100) [@bls2026fcsuticpi], retrieved 10 December 2026. {#tbl-sensitivity}
+: Sensitivity of 2025 US poverty rates (OPM and Anchored SPM) to choice of inflation index uprated from 2019 and 2021 bases. Our primary FCSUti row uses the annual index levels BLS posts for 2002–2025 (2013=100) [@bls2026fcsuticpi], retrieved 10 December 2026. {#tbl-sensitivity}
+
+The composite approximates BLS's posted FCSUti index. `spm-calculator` 1.1.0
+rebases five U.S. city average CPI-U series to 2021 = 100. It assigns 0.30 to
+food and beverages, 0.05 to apparel, 0.45 to shelter, 0.12 to fuels and
+utilities, and 0.04 to telephone services, then divides each weight by
+their sum of 0.96. These hand-set weights approximate FCSUti spending shares.
+Shelter has the largest weight. The weights have no published source.
+We did not estimate them from a CE sample. They stay fixed every year,
+and the composite omits internet.
 
 Switching from CPI-U to chained CPI-U trims 2025 poverty by -0.15 pp on OPM
 and -0.27 pp on 2019-anchored SPM; switching to BEA PCE trims it by **-0.32 pp**
@@ -604,15 +632,16 @@ the user picks. BLS's posted FCSUti price index rises slightly faster than the
 composite: 29.3% from 2019 to 2025 against 28.8%, and 22.4% from 2021 against
 21.9% (CPI-U: 25.9% and 18.8% on the 11-month basis; 26.0% and 18.9% in BLS's
 own CPI-U column). It puts 2025 anchored SPM at 10.83% from a 2019 base and
-11.17% from a 2021 base, against 10.74% and 11.10% under the composite. BLS
-did not collect October 2025 prices; it imputes October by geometric
-interpolation between September and November, averages FCSUti over 12 months,
-and builds the CPI-U in its table the same way [@bls2026spm2025]. That CPI-U
-(138.289, 2013=100) sits 0.07% above the official 11-month average (138.198)
-that the packaged CPI series and the composite use, and FRED's monthly CPI-U
-reproduces it with October set between September and November. BLS publishes
-no 11-month FCSUti, so the effect on FCSUti is inferred: if interpolating
-October moves FCSUti about as much as it moves CPI-U, about 0.08 of the 0.47
+11.17% from a 2021 base, against 10.74% and 11.10% under the composite.
+
+The table's 2025 CPI-U (138.289, 2013=100) sits 0.07% above the official
+11-month average (138.198) [@bls2026spm2025]. The packaged CPI series and
+the composite use the 11 published months. We reproduce the table's CPI-U
+by taking the geometric mean of September and November for October 2025
+in FRED's monthly series, averaging all 12 months, dividing by BLS's
+published 2013 annual average of 232.957, and multiplying by 100. The table
+gives no 11-month FCSUti value. If interpolating October moves FCSUti about as much as it
+moves CPI-U, about 0.08 of the 0.47
 percentage points by which BLS's 2019–2025 FCSUti price growth exceeds the
 composite's (and 0.08 of 0.52 from 2021) comes from the averaging rather than
 the basket. On the 11-month basis, 2025 anchored SPM would be about 10.81% from
@@ -620,6 +649,12 @@ a 2019 base and 11.15% from a 2021 base. Across all 25 packaged indices (23 BLS
 and BEA indices, BLS's posted FCSUti price index and the approximate FCSUti
 composite), 2025 OPM spans 7.95% (CPI Telephone) to 11.22% (CPI Utilities) and
 2019-anchored SPM spans 7.36% to 12.08%.
+
+`povcalc` counts housing subsidies in these anchored rates at the values
+Census capped at its own thresholds. If we capped them at each anchored
+threshold instead, we estimate that the 2025 rates from 2019 and 2021 bases
+would rise by at most 0.26 percentage points under any of the 25 indices,
+assuming every subsidized renter's subsidy sits at Census's cap.
 
 ## Demographic, geographic, health-inclusive, and 3-year state profiles
 
@@ -752,7 +787,8 @@ every capability of `povcalc` directly in the browser without a server backend:
 - **Guided Wizard and All Controls:** Users can build custom measures through a
   5-step Guided Wizard (*Start → Unit → Income → Expenses → Threshold*) with
   one-click reset, or switch to the full All Controls sidebar for granular
-  program, threshold-component, equivalence-scale, and indexing toggles. Every
+  controls over programs, the share of median spending, the other-needs
+  multiplier, the tenure split, equivalence scales, and indexing. Every
   option displays an inline `?` methodology popover detailing both its
   conceptual role and exact CPS ASEC variable formula.
 - **Five integrated views:** *Explore* (2018–2025 trends by overall, age,

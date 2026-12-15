@@ -35,7 +35,11 @@ from povcalc import (
     load_opm_threshold_matrices,
     load_spm_base_thresholds,
 )
-from povcalc.engine import _nas_two_parameter_scale, _round_half_up
+from povcalc.engine import (
+    TENURE_CODE_TO_KEY,
+    _nas_two_parameter_scale,
+    _round_half_up,
+)
 from povcalc.household import _betson_three_parameter_scale
 
 YEAR = 2025
@@ -284,10 +288,6 @@ def ce_harmonized():
         geographic_adjustment="none",
         ce_reference_share=1.0,
         other_needs_multiplier=1.0,
-        ce_include_clothing=False,
-        ce_include_telephone=False,
-        ce_include_internet=False,
-        ce_include_inkind=False,
         **NAS,
     )
     sizes = ((1, 0), (1, 1), (2, 1), (2, 2), (1, 4), (3, 3))
@@ -533,6 +533,33 @@ def test_threshold_ties_round_alike(build, references, monkeypatch):
     assert [row["resources"] for row in units] == resources.tolist()
 
 
+def test_nas_median_shares_match_browser(references, browser_variants):
+    """Both engines apply each share once to the full reference basket."""
+    spm = PRESETS["spm"]
+    assert spm.ce_reference_share == 0.82
+    assert browser_variants["top"]["spm"]["ce_reference_share"] == 0.82
+    published = load_ce_components()["years"][str(YEAR)][
+        "published_bls_thresholds_082"
+    ]
+    frame = _frame(
+        [
+            [_unit(2, 2, tenure=t, threshold=round(published[key]))]
+            for t, key in TENURE_CODE_TO_KEY.items()
+        ]
+    )
+    bundle = build_web_unit_bundle(frame, overlays={})
+    specs = [replace(spm, ce_reference_share=p / 100) for p in range(78, 84)]
+    results = invariants.browser(references, [(bundle, s) for s in specs])
+    for spec, result in zip(specs, results, strict=True):
+        factor = spec.ce_reference_share / spm.ce_reference_share
+        expected = [
+            round(published[key] * factor)
+            for key in TENURE_CODE_TO_KEY.values()
+        ]
+        assert _python(frame, spec)[1].tolist() == expected
+        assert [u["threshold"] for u in result["unit_results"]] == expected
+
+
 def _summary_keys():
     """Return App.jsx's VARIANT_TO_SUMMARY_KEY as {variant: (section, key)}.
 
@@ -611,8 +638,50 @@ def test_variant_spec_matches_python_preset(
     """The browser's spec for a preset or variant is Python's (#23)."""
     spec = browser_variants[group][variant]
     python = asdict(PRESETS[preset])
+    assert python.pop("ce_include_clothing") is True
+    assert python.pop("ce_include_telephone") is True
     # Only Python's measures carry a name and a label.
     assert set(python) - set(spec) == {"name", "label"}
     assert set(spec) <= set(python)
     del python["name"], python["label"]
     assert spec == python
+
+
+@pytest.mark.parametrize("year", range(2018, 2026))
+def test_ce_share_methods_by_tenure(year):
+    refs = json.loads(
+        (invariants.ROOT / "web/public/data/reference.json").read_text()
+    )
+    bases = load_spm_base_thresholds()[year]
+    frame = _frame(
+        [
+            [_unit(2, 2, tenure=t, threshold=bases[t])]
+            for t in TENURE_CODE_TO_KEY
+        ]
+    )
+    frame["reference_year"] = year
+    bundle = build_web_unit_bundle(frame, overlays={})
+    specs = [
+        replace(
+            PRESETS["spm"],
+            ce_reference_share=p / 100,
+            harmonize_ce_methodology=flag,
+        )
+        for p in range(78, 84)
+        for flag in (False, True)
+    ]
+    results = invariants.browser(refs, [(bundle, s) for s in specs])
+    previous = None
+    for spec, result in zip(specs, results, strict=True):
+        thresholds = _python(frame, spec)[1]
+        assert [
+            u["threshold"] for u in result["unit_results"]
+        ] == thresholds.tolist()
+        if not spec.harmonize_ce_methodology:
+            original = thresholds
+            continue
+        if spec.ce_reference_share != 0.82:
+            np.testing.assert_array_equal(original, thresholds)
+        if year >= 2019 and previous is not None:
+            assert (thresholds > previous).all()
+        previous = thresholds
