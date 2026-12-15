@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
   SPM_POOLING,
+  ceThresholdMethod,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   evaluateBundle,
@@ -13,6 +14,7 @@ import {
   normalizeCeChoices,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
+  rentIndexMethod,
   usesAnyTax,
   requiresCohabitingUnit,
   snapGrossIncomeLimit,
@@ -42,6 +44,7 @@ import {
   ANCHOR_INFO,
   CE_SHARE_INFO,
   CPS_ONLY_VARIANTS,
+  HOUSING_SUBSIDY_INFO,
   VARIANT_PRESETS,
   YEARS,
   ceShareOptions,
@@ -50,7 +53,7 @@ import {
   withCeShare,
 } from "./lib/variantPresets.js";
 
-const DATA_VERSION = "2026-12-15-v1";
+const DATA_VERSION = "2026-12-15-v2";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -475,6 +478,7 @@ export default function App() {
     if (cached) {
       return {
         ...cached,
+        rent_index_notice: ceThresholdMethod(refData, year, spec).rentNotice,
         tax_model_available: true,
         transfer_source_available: true,
         from_summary: true,
@@ -1031,6 +1035,7 @@ export default function App() {
                   <WizardSummary
                     dataset={dataset}
                     spec={spec}
+                    rentIndexNotice={liveResult?.rent_index_notice}
                     baseYear={spec.anchor_year ?? year}
                     activePreset={activePreset}
                     variantSelect={variantSelect}
@@ -1184,7 +1189,7 @@ export default function App() {
                     <InfoTip
                       title="Geographic cost-of-living adjustment"
                       concept="Adjusts the housing portion of thresholds for local rent differences."
-                      method="Uses exact CPS ASEC SPM_GEOADJ (and exact inverted MGI = 1 + (SPM_GEOADJ − 1)/s_h on custom CE baskets). Alaska & Hawaii uses exact HHS Federal Register FPL schedules."
+                      method={`${rentIndexMethod(refData)} Alaska & Hawaii uses exact HHS Federal Register FPL schedules.`}
                     />
                   </label>
                   <PeSelect
@@ -1549,14 +1554,17 @@ export default function App() {
                   ["include_wic", "WIC"],
                   ["include_broadband_subsidies", "Broadband (2021–24)"],
                 ].map(([k, lbl]) => (
-                  <label className="check-row" key={k}>
-                    <input
-                      type="checkbox"
-                      checked={spec[k]}
-                      onChange={(e) => updateToggle(k, e.target.checked)}
-                    />
-                    {lbl}
-                  </label>
+                  <div className="pov-label-tip" key={k}>
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={spec[k]}
+                        onChange={(e) => updateToggle(k, e.target.checked)}
+                      />
+                      {lbl}
+                    </label>
+                    {k === "include_housing_subsidies" && <InfoTip {...HOUSING_SUBSIDY_INFO} />}
+                  </div>
                 ))}
               </Accordion>
 
@@ -1745,6 +1753,9 @@ export default function App() {
                     {!spec.ce_include_inkind && " Food spending still includes purchases made with SNAP."}
                   </p>
                 )}
+              {liveResult?.rent_index_notice && (
+                <p className="wiz-note" role="status">{liveResult.rent_index_notice}</p>
+              )}
               {liveResult ? (
                 <div className="hero-row" ref={heroRef}>
                   <div>
@@ -2049,6 +2060,9 @@ export default function App() {
                     </div>
                   )}
                 </div>
+                {showCode && codeText && liveResult?.rent_index_notice && (
+                  <p className="wiz-note">{liveResult.rent_index_notice}</p>
+                )}
                 {showCode && (codeText ? (
                   <pre className="code-box">{codeText}</pre>
                 ) : (

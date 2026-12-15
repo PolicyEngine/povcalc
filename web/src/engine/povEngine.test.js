@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
 import {
+  affectedRentIndexYears,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   evaluateBundle,
@@ -14,11 +15,12 @@ import {
   generateStataSnippetFromSpec,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
+  rentIndexMethod,
   supportedAnchorYear,
   usesCohabitingUnit,
 } from "./povEngine.js";
 import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
-import { VARIANT_PRESETS } from "../lib/variantPresets.js";
+import { VARIANT_PRESETS, withCeShare } from "../lib/variantPresets.js";
 
 const REF = JSON.parse(
   readFileSync(new URL("../../public/data/reference.json", import.meta.url), "utf8"),
@@ -78,6 +80,71 @@ const unitBundle = (year, { fips, nper, kids, adults, cash }) => {
   };
   return { reference_year: year, related: units, cohabiting: units };
 };
+
+test("Census housing shares identify rent-index years beyond rounding precision", () => {
+  const ref = structuredClone(REF);
+  const years = ref.ce_components.years;
+  for (let year = 2018; year <= 2025; year++) {
+    assert.deepEqual(
+      Object.keys(years[year].census_geoadj_housing_shares).sort(),
+      Object.keys(years[year].housing_share_of_threshold).sort(),
+    );
+  }
+  assert.deepEqual(affectedRentIndexYears(ref), [2019, 2020, 2021, 2022, 2023, 2024]);
+  assert.match(rentIndexMethod(ref), /For 2019–2024, Census used shares/);
+
+  const row = years[2021];
+  row.census_geoadj_housing_shares = { ...row.housing_share_of_threshold };
+  row.census_geoadj_housing_shares.renter += 0.0005;
+  assert.match(rentIndexMethod(ref), /For 2019–2020 and 2022–2024,/);
+  row.census_geoadj_housing_shares.renter += 0.000001;
+  assert.ok(affectedRentIndexYears(ref).includes(2021));
+});
+
+test("only recovered ACS rents warn, using the reference year even when anchored", () => {
+  const published = defaultSpecForPreset("spm", REF);
+  const custom = withCeShare(published, "0.78", REF);
+  const evaluate = (year, spec, ref = REF) => {
+    const bundle = unitBundle(year, {
+      fips: [11], nper: [4], kids: [2], adults: [2], cash: [0],
+    });
+    bundle.cohabiting.geo10k = [13073];
+    return evaluateBundle(bundle, ref, spec, { includeUnitResults: true });
+  };
+  const notice = "In 2019, Census built its local rent adjustment with BLS's housing shares from before the July 2026 correction. " +
+    "povcalc recovers the rent index with the corrected shares, so local adjustments under this setting are approximate. " +
+    "National thresholds are unaffected (PolicyEngine/povcalc#60).";
+  for (const spec of [
+    custom,
+    { ...custom, housing_tenure_split: false },
+    { ...custom, anchor_year: 2025 },
+    VARIANT_PRESETS.spm_consistent_2026.apply(REF),
+    VARIANT_PRESETS.spm_ce_cash_only.apply(REF),
+    VARIANT_PRESETS.spm_ce_no_internet.apply(REF),
+  ]) {
+    const result = evaluate(2019, spec);
+    assert.equal(headlineResult(result).rent_index_notice, notice);
+    assert.equal(exportRefusalNotice(spec, 2019, REF), null);
+  }
+  for (const [year, spec] of [
+    [2018, custom],
+    [2025, custom],
+    [2025, { ...custom, anchor_year: 2019 }],
+    [2019, published],
+    [2019, { ...published, housing_tenure_split: false }],
+    [2019, { ...custom, geographic_adjustment: "none" }],
+    [2019, { ...custom, geographic_adjustment: "alaska_hawaii" }],
+  ]) {
+    assert.equal(evaluate(year, spec).rent_index_notice, undefined);
+  }
+  // Only the disclosure changes if the two share series agree.
+  const ref = structuredClone(REF);
+  const row = ref.ce_components.years[2019];
+  row.census_geoadj_housing_shares = row.housing_share_of_threshold;
+  const matched = evaluate(2019, custom, ref);
+  assert.equal(matched.rent_index_notice, undefined);
+  assert.deepEqual(matched.unit_results, evaluate(2019, custom).unit_results);
+});
 
 test("the HHS guideline scale is linear outside the HHS structure", () => {
   const scale = (threshold_structure, equivalence_scale = "hhs_guideline") =>

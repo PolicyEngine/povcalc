@@ -292,6 +292,21 @@ const anchoredRate = (spec) => {
   return result.all_pct;
 };
 
+test("the Wizard explains both CE baskets, local rents and Census's subsidy cap", () => {
+  const session = guidedSession();
+  const tip = (title) => find(session.render(), (n) => n.props?.title === title)[0].props;
+  session.app.step = 2;
+  assert.match(tip("Housing subsidies").method, /doesn't recompute the cap for other or anchored thresholds/);
+  session.app.step = 4;
+  const basket = tip("BLS Consumer Expenditure (CE) basket").concept;
+  assert.match(basket, /five years of Consumer Expenditure/);
+  assert.match(basket, /revised 2019 thresholds.*FCSUti/);
+  assert.match(basket, /first published for 2018 and 2019.*\(FCSU\).*telephone in utilities and no internet/);
+  const geography = tip("Geographic cost-of-living adjustment").method;
+  assert.match(geography, /For 2019–2024, Census used shares/);
+  assert.match(geography, /recovered index differs by tenure/);
+});
+
 test("the Wizard offers whole shares from 78% to 83% and defaults to Census", () => {
   const session = guidedSession();
   session.app.step = 4;

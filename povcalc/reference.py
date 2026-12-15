@@ -425,8 +425,14 @@ def recover_acs_rent_index(
     tenure_code: np.ndarray,
     reference_year: int,
 ) -> np.ndarray:
-    """Invert Census composite ``SPM_GEOADJ`` to recover the tenure-invariant
-    ACS Median Gross Rent Index ``MGI = 1 + (SPM_GEOADJ - 1) / s_{h,t}``.
+    """Estimate the ACS Median Gross Rent Index using each tenure's BLS
+    housing share in ``MGI = 1 + (SPM_GEOADJ - 1) / s_{h,t}``.
+
+    This recovers one index across tenures up to rounding when Census used
+    the same shares. In 2019–2024 Census built ``SPM_GEOADJ`` with shares
+    from before BLS's July 2026 correction. Using the corrected shares here
+    makes local adjustments approximate and the recovered index can differ
+    by tenure. National thresholds are unaffected (PolicyEngine/povcalc#60).
     """
     ce_yr = load_ce_components()["years"][str(reference_year)]
     shares = ce_yr["housing_share_of_threshold"]

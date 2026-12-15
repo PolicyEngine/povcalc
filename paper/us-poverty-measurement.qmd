@@ -208,12 +208,20 @@ measure-specific field names in the core schema:
    changing the basket would require ranking consumer units again and
    selecting a new band.
    Selecting a percentage sets `harmonize_ce_methodology` to true.
-   For custom CE thresholds, `povcalc` inverts Census's
-   composite `SPM_GEOADJ` using each tenure's exact BLS housing share $s_{h,t}$ to
-   recover the tenure-invariant ACS Median Gross Rent Index
-   $\widehat{\text{MGI}}_u = 1 + (\text{SPM\_GEOADJ}_u - 1) / s_{h,t}$
-   (reproducing `MGI = 2.087` to three decimals across all three tenures in
-   California). Equivalence scales include the 48-cell Orshansky matrix, Betson
+   For custom CE thresholds, `povcalc` uses each tenure's BLS housing share
+   $s_{h,t}$ to recover the ACS Median Gross Rent Index
+   $\widehat{\text{MGI}}_u = 1 + (\text{SPM\_GEOADJ}_u - 1) / s_{h,t}$.
+   Where Census built `SPM_GEOADJ` with the same shares, this recovers one
+   index for all three tenures, up to rounding. For 2019 to 2024, Census used
+   BLS's housing shares from before the July 2026 correction, so the recovered
+   index differs by tenure. In D.C. in 2019 it is 1.710, 1.771 and 1.706 for
+   the three tenures, against 1.623 with Census's shares
+   ([PolicyEngine/povcalc#60](https://github.com/PolicyEngine/povcalc/issues/60)).
+   `povcalc` counts housing subsidies at the values Census capped at its own
+   thresholds. It doesn't recompute the cap for other or anchored thresholds,
+   so where a threshold is lower than Census's, some subsidized renters'
+   resources are slightly too high.
+   Equivalence scales include the 48-cell Orshansky matrix, Betson
    3-parameter [@betson1996equivalence], 1995 NAS $(A + pK)^f$
    [@citro1995measuring], and linear per-person. Any threshold can be anchored
    to a fixed base year and uprated using any of **23 BLS and BEA inflation
@@ -640,6 +648,12 @@ a 2019 base and 11.15% from a 2021 base. Across all 25 packaged indices (23 BLS
 and BEA indices, BLS's posted FCSUti price index and the approximate FCSUti
 composite), 2025 OPM spans 7.95% (CPI Telephone) to 11.22% (CPI Utilities) and
 2019-anchored SPM spans 7.36% to 12.08%.
+
+`povcalc` counts housing subsidies in these anchored rates at the values
+Census capped at its own thresholds. If we capped them at each anchored
+threshold instead, we estimate the 2025 anchored rates would rise by at most
+0.26 percentage points under any index the Explorer offers, assuming every
+subsidized renter's subsidy sits at Census's cap.
 
 ## Demographic, geographic, health-inclusive, and 3-year state profiles
 

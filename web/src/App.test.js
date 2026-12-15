@@ -573,6 +573,33 @@ test("with the CE option live, a link's CE choices load the ratios and apply", a
   page.unmount();
 });
 
+test("live and cached rates keep the rent warning beside the rate, summary and exports", async () => {
+  for (const [query, bundle] of [
+    ["?year=2019&variant=spm_consistent_2026", () => null],
+    ["?year=2019&ce_reference_share=0.78", (year) => ({ ...fixture.bundle, reference_year: year })],
+  ]) {
+    const { page, until } = open(query, bundle);
+    const tree = await until(
+      (t) => find(t, (n) => n.props?.className === "hero-number").length,
+      query,
+    );
+    const [notice] = find(tree, (n) => n.props?.role === "status" && /povcalc#60/.test(text(n)));
+    assert.match(text(notice), /^In 2019, Census built/);
+    const [summary] = find(tree, (n) => n.type?.name === "WizardSummary");
+    assert.ok(text(summary.type(summary.props)).includes(text(notice)));
+    click(/^Export Python \/ Stata code/)(tree);
+    const drawer = (t) => find(t, (n) => n.props?.className === "drawer")[0];
+    const expanded = await until((t) => find(drawer(t), (n) => n.type === "pre").length, "code");
+    assert.ok(text(drawer(expanded)).includes(text(notice)));
+    click(/^All controls$/)(expanded);
+    const all = await until((t) => find(t, (n) => n.props?.ariaLabel === "Geography").length, "all controls");
+    const tip = (title) => find(all, (n) => n.props?.title === title)[0].props.method;
+    assert.match(tip("Geographic cost-of-living adjustment"), /For 2019–2024, Census used shares/);
+    assert.match(tip("Housing subsidies"), /doesn't recompute the cap for other or anchored thresholds/);
+    page.unmount();
+  }
+});
+
 test("with the CE option live, a named link's CE choices keep its base year", async () => {
   // CE choices make the SPM preset a custom measure, so the page keeps the
   // link's 2019 base year and refuses the choices there instead of showing

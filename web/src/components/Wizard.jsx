@@ -9,6 +9,7 @@ import {
   effectiveEquivalenceScale,
   fplIncomeLimitOptions,
   normalizeEquivalenceScale,
+  rentIndexMethod,
   supportedAnchorYear,
   unsupportedAnchorNotice,
 } from "../engine/povEngine.js";
@@ -17,7 +18,7 @@ import {
   ceChoiceLabels,
   shownValue,
 } from "../lib/ceChoices.js";
-import { ANCHOR_INFO, CE_SHARE_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
+import { ANCHOR_INFO, CE_SHARE_INFO, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -1029,13 +1030,15 @@ export function Wizard({
               </div>
               <div className="wiz-chip-group">
                 {IN_KIND_ITEMS.map(([k, lbl]) => (
-                  <ToggleChip
-                    key={k}
-                    selected={spec[k]}
-                    onClick={() => updateToggle(k, !spec[k])}
-                  >
-                    {lbl}
-                  </ToggleChip>
+                  <span className="pov-label-tip" key={k}>
+                    <ToggleChip
+                      selected={spec[k]}
+                      onClick={() => updateToggle(k, !spec[k])}
+                    >
+                      {lbl}
+                    </ToggleChip>
+                    {k === "include_housing_subsidies" && <InfoTip {...HOUSING_SUBSIDY_INFO} />}
+                  </span>
                 ))}
               </div>
             </div>
@@ -1343,8 +1346,8 @@ export function Wizard({
                   <span className="wiz-label pov-label-tip">
                     CE threshold method
                     <InfoTip
-                      title="BLS Consumer Expenditure (CE) FCSUti components"
-                      concept="SPM thresholds are built from 5-year Consumer Expenditure outlays on Food, Clothing, Shelter, Utilities, Telephone, and Internet (FCSUti) for units with children."
+                      title="BLS Consumer Expenditure (CE) basket"
+                      concept="BLS builds SPM thresholds from five years of Consumer Expenditure Interview Survey data. Since the revised 2019 thresholds, the basket includes food, clothing, shelter, utilities, telephone and home internet (FCSUti). The thresholds first published for 2018 and 2019 used food, clothing, shelter and utilities (FCSU), with telephone in utilities and no internet."
                       method="With the housing tenure split on, renters, owners with a mortgage and owners without one each get their own threshold, because their shelter and utility costs differ. With it off, povcalc pools them into one national threshold. Under “As published by Census”, the local rent adjustment still differs by tenure, so similar families in one area can have different thresholds."
                     />
                   </span>
@@ -1411,7 +1414,7 @@ export function Wizard({
                 <InfoTip
                   title="Geographic cost-of-living adjustment"
                   concept="Adjusts the housing share of the threshold for local rent differences across metropolitan areas and states."
-                  method={`ACS metro/non-metro rent index uses exact CPS ASEC SPM_GEOADJ (and recovers tenure-invariant MGI = 1 + (SPM_GEOADJ − 1)/s_h for custom CE baskets). The Alaska and Hawaii option uses the exact HHS schedules for FPL. For other thresholds it uses the ratios of each state's four-person HHS guideline to the contiguous guideline in the threshold's base year, ${akHiYear} here (${akHiRatios.AK.toFixed(4)}× for Alaska and ${akHiRatios.HI.toFixed(4)}× for Hawaii).`}
+                  method={`${rentIndexMethod(refData)} The Alaska and Hawaii option uses the exact HHS schedules for FPL. For other thresholds it uses the ratios of each state's four-person HHS guideline to the contiguous guideline in the threshold's base year, ${akHiYear} here (${akHiRatios.AK.toFixed(4)}× for Alaska and ${akHiRatios.HI.toFixed(4)}× for Hawaii).`}
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1619,6 +1622,7 @@ export function Wizard({
 export function WizardSummary({
   dataset = "cps",
   spec,
+  rentIndexNotice,
   baseYear,
   activePreset,
   variantSelect,
@@ -1852,6 +1856,7 @@ export function WizardSummary({
                 spec.geographic_adjustment}
             </strong>
           </div>
+          {rentIndexNotice && <p className="wiz-note">{rentIndexNotice}</p>}
           <div className="wiz-summary-row">
             <span>Equivalence scale</span>
             <strong>

@@ -62,6 +62,11 @@ export const ANCHOR_INFO = {
   method: "povcalc multiplies the base-year threshold by the ratio of the selected price index in the current year to its value in the base year.",
 };
 
+export const HOUSING_SUBSIDY_INFO = {
+  title: "Housing subsidies",
+  method: "povcalc counts housing subsidies at the values Census capped at its own thresholds. It doesn't recompute the cap for other or anchored thresholds, so where a threshold is lower than Census's, some subsidized renters' resources are slightly too high.",
+};
+
 // Research variants that apply only to CPS ASEC.
 export const CPS_ONLY_VARIANTS = new Set([
   "spm_reported_transfers",

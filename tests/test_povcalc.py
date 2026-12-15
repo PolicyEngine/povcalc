@@ -462,6 +462,31 @@ def test_spec_schema_is_measure_agnostic_and_excludes_relative_poverty():
         assert "median" not in spec.label.lower()
 
 
+def test_web_reference_exports_census_geoadj_housing_shares():
+    source = DATA_DIR / "census_geoadj_housing_shares.json"
+    expected = json.loads(source.read_text(encoding="utf-8"))["years"]
+    exported = build_web_reference()["ce_components"]["years"]
+    components = load_ce_components()["years"]
+    assert set(expected) == set(exported) == {str(y) for y in REFERENCE_YEARS}
+    for year, row in exported.items():
+        shares = row["census_geoadj_housing_shares"]
+        assert "census_geoadj_housing_shares" not in components[year]
+        assert shares == expected[year]
+        assert shares.keys() == row["housing_share_of_threshold"].keys()
+        if year in ("2018", "2025"):
+            assert shares == row["housing_share_of_threshold"]
+        else:
+            assert all(round(v, 3) == v for v in shares.values())
+
+
+def test_dc_rent_index_still_uses_corrected_shares():
+    # D.C. in 2019, in tenure code order. The Explorer's disclosure must
+    # not change the recovery used for thresholds (PolicyEngine/povcalc#60).
+    geo = np.array([1.3111, 1.2575, 1.3073])
+    recovered = recover_acs_rent_index(geo, np.array([1, 2, 3]), 2019)
+    assert recovered.round(3).tolist() == [1.710, 1.771, 1.706]
+
+
 def test_packaged_tables_and_five_year_receipt():
     assert len(load_inflation_indices()) == 25
     assert set(load_opm_threshold_matrices()) == set(REFERENCE_YEARS)
@@ -511,7 +536,7 @@ def test_packaged_tables_and_five_year_receipt():
             td["divergence_pp"]["all"], abs=1e-2
         )
 
-    # State-level ACA SLCSP: 51 jurisdictions, NY/VT pure community rating, & tenure-invariant MGI recovery
+    # State-level ACA SLCSP: 51 jurisdictions and NY/VT pure community rating.
     hipm_cfg = load_hipm_benchmarks()
     assert len(hipm_cfg["state_aca_silver_40_monthly"]["2025"]) == 51
     ny_25_60 = lookup_state_aca_silver_annual(
@@ -526,6 +551,7 @@ def test_packaged_tables_and_five_year_receipt():
         np.array([6, 6]), np.array([25, 60]), 2025
     )
     assert ca_25_60[1] > ca_25_60[0] * 2.5
+    # California in 2025 agrees across tenures up to rounding.
     mgi_ca = recover_acs_rent_index(
         np.array([1.4659, 1.3388, 1.4713]), np.array([1, 2, 3]), 2025
     )

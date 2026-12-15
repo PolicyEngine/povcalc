@@ -69,25 +69,27 @@ export function supportedAnchorYear(refData, raw) {
   return supportedAnchorYears(refData).includes(year) ? year : null;
 }
 
-/**
- * Say which base years povcalc can anchor thresholds to and ``outcome`` for
- * a base year outside them.
- */
-export function unsupportedAnchorNotice(refData, outcome) {
+function formatYearRanges(years) {
   const runs = [];
-  for (const year of supportedAnchorYears(refData)) {
+  for (const year of years) {
     const run = runs.at(-1);
     if (run && year === run[1] + 1) run[1] = year;
     else runs.push([year, year]);
   }
   const labels = runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`));
-  if (labels.length === 0) {
+  if (labels.length < 2) return labels[0] ?? "";
+  return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+}
+
+/**
+ * Say which base years povcalc can anchor thresholds to and ``outcome`` for
+ * a base year outside them.
+ */
+export function unsupportedAnchorNotice(refData, outcome) {
+  const coverage = formatYearRanges(supportedAnchorYears(refData));
+  if (!coverage) {
     return `povcalc has no threshold tables for a base year, so ${outcome}.`;
   }
-  const coverage =
-    labels.length === 1
-      ? labels[0]
-      : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
   return `povcalc has threshold tables for base years ${coverage} only, so ${outcome}.`;
 }
 
@@ -503,6 +505,43 @@ export function usesHarmonizedCe(spec, methods) {
     (Boolean(spec.harmonize_ce_methodology) || !isDefaultBlsCeBasket(spec, methods));
 }
 
+// Census rounded its housing shares to three decimals. Use these only for
+// disclosure, never in recoverMgiAt or the threshold calculation (#60).
+function housingSharesDiffer(row) {
+  const census = row?.census_geoadj_housing_shares;
+  if (!census) return false;
+  return Object.entries(census).some(
+    ([tenure, share]) =>
+      Math.abs(row.housing_share_of_threshold[tenure] - share) > 0.0005 + Number.EPSILON,
+  );
+}
+
+export function affectedRentIndexYears(refData) {
+  const years = refData.ce_components.years;
+  return Object.keys(years).filter((year) => housingSharesDiffer(years[year])).map(Number);
+}
+
+export function rentIndexMethod(refData) {
+  const years = formatYearRanges(affectedRentIndexYears(refData));
+  return "The ACS rent index uses CPS ASEC SPM_GEOADJ as Census published it. " +
+    "For other CE thresholds, povcalc recovers the rent index as MGI = 1 + (SPM_GEOADJ − 1)/s_h with each tenure's BLS housing share. " +
+    "That gives one index for all three tenures where Census used the same shares." +
+    (years ? ` For ${years}, Census used shares from before BLS's July 2026 correction, so the recovered index differs by tenure.` : "");
+}
+
+// The local factor comes from the reference year, even for an anchored
+// basket. Cached headline results use the same rule as evaluateBundle.
+export function ceThresholdMethod(refData, year, spec) {
+  const useHarmonizedCe = usesHarmonizedCe(spec, refData.methods);
+  const recoverRentIndex = useHarmonizedCe && spec.geographic_adjustment === "acs_rent_index";
+  const rentNotice = recoverRentIndex && housingSharesDiffer(refData.ce_components.years[year])
+    ? `In ${year}, Census built its local rent adjustment with BLS's housing shares from before the July 2026 correction. ` +
+      "povcalc recovers the rent index with the corrected shares, so local adjustments under this setting are approximate. " +
+      "National thresholds are unaffected (PolicyEngine/povcalc#60)."
+    : null;
+  return { useHarmonizedCe, recoverRentIndex, rentNotice };
+}
+
 function componentBasket2a2c(refData, yearStr, spec) {
   const ceYr = refData.ce_components.years[yearStr];
   const p = ceYr.pooled;
@@ -801,7 +840,7 @@ export function evaluateBundle(
       ? componentBasket2a2c(refData, targetYrStr, spec)
       : null;
 
-  const useHarmonizedCe = usesHarmonizedCe(spec, methods);
+  const { useHarmonizedCe, recoverRentIndex, rentNotice } = ceThresholdMethod(refData, yr, spec);
 
   let asecPooledTarget = 0.0;
   const ceRefBaseByTen = { 1: 0, 2: 0, 3: 0 };
@@ -1079,7 +1118,7 @@ export function evaluateBundle(
       } else if (useHarmonizedCe) {
         const targetB = ceRefBaseByTen[ten];
         let gCustom = geoMultAt(i);
-        if (spec.geographic_adjustment === "acs_rent_index") {
+        if (recoverRentIndex) {
           const sh = comp.housingShareByTenure[ten];
           gCustom = sh * mgiMultAt(i) + (1.0 - sh);
         }
@@ -1194,6 +1233,7 @@ export function evaluateBundle(
   return {
     reference_year: yr,
     n_units: n,
+    ...(rentNotice && { rent_index_notice: rentNotice }),
     household_unit_available: householdUnitAvailable,
     tax_model_available: taxModelAvailable,
     transfer_source_available: transferSourceAvailable,
