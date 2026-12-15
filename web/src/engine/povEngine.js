@@ -498,6 +498,11 @@ export function isDefaultBlsCeBasket(spec, methods) {
   );
 }
 
+export function usesHarmonizedCe(spec, methods) {
+  return spec.threshold_structure === "component_basket" &&
+    (Boolean(spec.harmonize_ce_methodology) || !isDefaultBlsCeBasket(spec, methods));
+}
+
 function componentBasket2a2c(refData, yearStr, spec) {
   const ceYr = refData.ce_components.years[yearStr];
   const p = ceYr.pooled;
@@ -796,10 +801,7 @@ export function evaluateBundle(
       ? componentBasket2a2c(refData, targetYrStr, spec)
       : null;
 
-  const defaultBlsCeBasket = isDefaultBlsCeBasket(spec, methods);
-  const useHarmonizedCe =
-    spec.threshold_structure === "component_basket" &&
-    (Boolean(spec.harmonize_ce_methodology) || !defaultBlsCeBasket);
+  const useHarmonizedCe = usesHarmonizedCe(spec, methods);
 
   let asecPooledTarget = 0.0;
   const ceRefBaseByTen = { 1: 0, 2: 0, 3: 0 };
@@ -829,7 +831,6 @@ export function evaluateBundle(
   const isExactCensusCe =
     spec.threshold_structure === "component_basket" &&
     !useHarmonizedCe &&
-    defaultBlsCeBasket &&
     ceRatios === null &&
     useCohab &&
     spec.geographic_adjustment === "acs_rent_index" &&

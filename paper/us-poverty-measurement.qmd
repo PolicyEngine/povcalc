@@ -199,13 +199,16 @@ measure-specific field names in the core schema:
    (default $1.20\times$) and the share of median spending. The 1995 NAS Panel
    suggested a range of 78% to 83% of median spending on food, clothing, and
    shelter (including utilities) among two-adult, two-child families
-   [@citro1995measuring, p. 57]. The Explorer defaults to BLS's current 82%.
-   The other whole percentages offer a sensitivity check across the panel's
-   range. They use the same FCSUti basket and do not reproduce earlier BLS
-   methods. Households trade off spending across items, so changing the basket
-   would require ranking consumer units again and selecting a new band. The
-   `harmonize_ce_methodology` option uses BLS's 0.82-share tables for
-   2019 Revised–2025. For custom CE thresholds, `povcalc` inverts Census's
+   [@citro1995measuring, p. 57]. By default, the Explorer uses the thresholds
+   Census published. Users can instead apply any whole percentage from 78% to
+   83% to the component means in BLS's corrected tables for 2019 Revised–2025.
+   At 82%, BLS's current share, this gives the Harmonized SPM. The other
+   percentages offer a sensitivity check across the panel's range and do not
+   reproduce earlier BLS methods. Households trade off spending across items, so
+   changing the basket would require ranking consumer units again and
+   selecting a new band.
+   Selecting a percentage sets `harmonize_ce_methodology` to true.
+   For custom CE thresholds, `povcalc` inverts Census's
    composite `SPM_GEOADJ` using each tenure's exact BLS housing share $s_{h,t}$ to
    recover the tenure-invariant ACS Median Gross Rent Index
    $\widehat{\text{MGI}}_u = 1 + (\text{SPM\_GEOADJ}_u - 1) / s_{h,t}$
@@ -474,7 +477,7 @@ statistical breaks:
    thresholds [@bls2026spmthresholds]. On July 17, 2026, BLS
    [reissued the 2019 Revised–2024 thresholds](https://www.bls.gov/pir/spm/spm_thresholds_2024_correction.htm)
    using the corrected 0.82 share. BLS continued that method in the
-   [2025 thresholds it published on August 24, 2026](https://www.bls.gov/pir/spm/spm_thresholds_2025.htm).
+   [2025 thresholds it finalized on August 24, 2026](https://www.bls.gov/pir/spm/spm_thresholds_2025.htm).
    `povcalc` provides both the as-published SPM series (**12.73%** in 2018,
    **11.71%** in 2019, **9.13%** in 2020, **7.77%** in 2021, **12.39%** in
    2022, **12.93%** in 2023–2024, **13.11%** in 2025) and a **Harmonized
@@ -625,9 +628,10 @@ own CPI-U column). It puts 2025 anchored SPM at 10.83% from a 2019 base and
 The table's 2025 CPI-U (138.289, 2013=100) sits 0.07% above the official
 11-month average (138.198) [@bls2026spm2025]. The packaged CPI series and
 the composite use the 11 published months. We reproduce the table's CPI-U
-by interpolating October 2025 between September and November in FRED's
-monthly series and averaging all 12 months. The table gives no 11-month
-FCSUti value. If interpolating October moves FCSUti about as much as it
+by taking the geometric mean of September and November for October 2025
+in FRED's monthly series, averaging all 12 months, dividing by BLS's
+published 2013 annual average of 232.957, and multiplying by 100. The table
+gives no 11-month FCSUti value. If interpolating October moves FCSUti about as much as it
 moves CPI-U, about 0.08 of the 0.47
 percentage points by which BLS's 2019–2025 FCSUti price growth exceeds the
 composite's (and 0.08 of 0.52 from 2021) comes from the averaging rather than
@@ -768,7 +772,8 @@ every capability of `povcalc` directly in the browser without a server backend:
 - **Guided Wizard and All Controls:** Users can build custom measures through a
   5-step Guided Wizard (*Start → Unit → Income → Expenses → Threshold*) with
   one-click reset, or switch to the full All Controls sidebar for granular
-  program, threshold-component, equivalence-scale, and indexing toggles. Every
+  controls over programs, the share of median spending, the other-needs
+  multiplier, the tenure split, equivalence scales, and indexing. Every
   option displays an inline `?` methodology popover detailing both its
   conceptual role and exact CPS ASEC variable formula.
 - **Five integrated views:** *Explore* (2018–2025 trends by overall, age,

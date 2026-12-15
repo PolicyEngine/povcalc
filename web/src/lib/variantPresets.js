@@ -1,6 +1,7 @@
 import {
   defaultSpecForPreset,
   snapGrossIncomeLimit,
+  usesHarmonizedCe,
 } from "../engine/povEngine.js";
 
 // The CPS ASEC reference years the app evaluates.
@@ -14,16 +15,45 @@ export function ceShareOptions(refData) {
   // Older reference files only carry the default share.
   const shares = refData.ce_components.nas_reference_shares ??
     [0.78, 0.79, 0.8, 0.81, 0.82, 0.83];
-  return shares.map((share) => ({
-    value: String(share),
-    label: `${Math.round(share * 100)}%${share === current ? " (current BLS share)" : ""}`,
-  }));
+  return [
+    { value: "census", label: "As published by Census" },
+    ...shares.map((share) => ({
+      value: String(share),
+      label: `${Math.round(share * 100)}%${share === current ? " (current BLS share)" : ""}`,
+    })),
+  ];
+}
+
+export function ceShareValue(spec, refData) {
+  return usesHarmonizedCe(spec, refData.methods) ? String(spec.ce_reference_share) : "census";
+}
+
+export function ceShareLabel(spec, refData, year) {
+  if (ceShareValue(spec, refData) === "census") return "As published by Census";
+  const source = (spec.anchor_year ?? year) === 2018 ? "reconstructed components" : "BLS corrected tables";
+  return `${Math.round(spec.ce_reference_share * 100)}%, ${source}`;
+}
+
+export function withCeShare(spec, value, refData) {
+  if (value !== "census") {
+    return { ...spec, ce_reference_share: Number(value), harmonize_ce_methodology: true };
+  }
+  // Either fixed-band omission would force the component calculation.
+  const base = defaultSpecForPreset("spm", refData);
+  return {
+    ...spec,
+    ce_reference_share: base.ce_reference_share,
+    harmonize_ce_methodology: false,
+    other_needs_multiplier: base.other_needs_multiplier,
+    ce_include_inkind: true,
+    ce_include_internet: true,
+  };
 }
 
 export const CE_SHARE_INFO = {
   title: "Share of median spending",
   concept: "The 1995 NAS Panel suggested 78% to 83% of median spending on food, clothing and shelter including utilities for families with two adults and two children (Citro and Michael, 1995, p. 57). BLS currently uses 82%.",
-  method: "The other shares are a sensitivity check across the panel’s range. They keep the same basket and do not reproduce other BLS methods. For 2019 Revised–2025, povcalc uses mean spending in the 47th–53rd percentile band from BLS’s tables. For 2018, it reconstructs components to approximate BLS’s earlier thresholds.",
+  method: "As published uses the thresholds Census applied in each year's original release. Each percentage uses mean spending in the 47th–53rd percentile band from BLS's corrected tables, 2019 Revised–2025. The percentages other than 82% are a sensitivity check across the panel's range and do not reproduce other BLS methods. For 2018, povcalc reconstructs components to approximate BLS's earlier thresholds.",
 };
 
 export const ANCHOR_INFO = {
@@ -163,7 +193,7 @@ export const VARIANT_PRESETS = {
     }),
   },
   spm_ce_cash_only: {
-    label: "SPM without in-kind benefits in the CE threshold (fixed band)",
+    label: "SPM without imputed in-kind benefits in the CE threshold (fixed band)",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       ce_include_inkind: false,

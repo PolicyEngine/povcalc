@@ -45,9 +45,12 @@ import {
   VARIANT_PRESETS,
   YEARS,
   ceShareOptions,
+  ceShareValue,
+  ceShareLabel,
+  withCeShare,
 } from "./lib/variantPresets.js";
 
-const DATA_VERSION = "2026-12-14-v1";
+const DATA_VERSION = "2026-12-15-v1";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -1103,7 +1106,7 @@ export default function App() {
                 title="Basket & scale options"
                 meta={
                   spec.threshold_structure === "component_basket"
-                    ? `${Math.round(spec.ce_reference_share * 100)}% · ${spec.other_needs_multiplier.toFixed(2)}×`
+                    ? `${ceShareLabel(spec, refData, year)} · ${spec.other_needs_multiplier.toFixed(2)}×`
                     : `${Math.round(spec.threshold_multiplier * 100)}%`
                 }
                 open={openGroups.has("threshold_details")}
@@ -1113,16 +1116,16 @@ export default function App() {
                   <>
                     <div className="field">
                       <label className="pov-label-tip">
-                        CE band share
+                        Share of median spending
                         <InfoTip {...CE_SHARE_INFO} />
                       </label>
                       <PeSelect
-                        ariaLabel="CE band share"
+                        ariaLabel="Share of median spending"
                         size="sm"
                         className="w-full"
-                        value={String(spec.ce_reference_share)}
+                        value={ceShareValue(spec, refData)}
                         onValueChange={(v) =>
-                          updateToggle("ce_reference_share", Number(v))
+                          setSpecBulk((prev) => withCeShare(prev, v, refData))
                         }
                         options={ceShareOptions(refData)}
                       />
@@ -1155,14 +1158,6 @@ export default function App() {
                         ]}
                       />
                     </div>
-                    <label className="check-row">
-                      <input
-                        type="checkbox"
-                        checked={spec.harmonize_ce_methodology}
-                        onChange={(e) => updateToggle("harmonize_ce_methodology", e.target.checked)}
-                      />
-                      Harmonize 2019 Revised–2025
-                    </label>
                     <label className="check-row">
                       <input
                         type="checkbox"
@@ -1738,10 +1733,16 @@ export default function App() {
               {spec.threshold_structure === "component_basket" &&
                 (!spec.ce_include_inkind || !spec.ce_include_internet) && (
                   <p className="wiz-note">
-                    This preset subtracts {!spec.ce_include_inkind ? "in-kind benefits" : "home internet"} from
-                    the original band means. Households trade off spending across items,
-                    so removing one can change which households fall in the band.
-                    This calculation keeps the original ranking.
+                    {(spec.anchor_year ?? year) === 2018 ? (
+                      <>povcalc reconstructs 2018 components to approximate BLS’s earlier thresholds.
+                        This preset gives the same result as that reconstruction.</>
+                    ) : (
+                      <>This preset subtracts {!spec.ce_include_inkind ? "imputed in-kind benefits" : "home internet"} from
+                        the original band means. Households trade off spending across items,
+                        so removing one can change which households fall in the band.
+                        This calculation keeps the original ranking.</>
+                    )}
+                    {!spec.ce_include_inkind && " Food spending still includes purchases made with SNAP."}
                   </p>
                 )}
               {liveResult ? (
@@ -1940,6 +1941,11 @@ export default function App() {
                         });
                         return [`"${s.name}"`, ...vals].join(",");
                       });
+                      if (spec.threshold_structure === "component_basket") {
+                        rows.push(["CE basket", ...displayYrs.map((yr) =>
+                          `"${ceShareLabel(spec, refData, yr)}"`
+                        )].join(","));
+                      }
                       const blob = new Blob([[header, ...rows].join("\n")], {
                         type: "text/csv;charset=utf-8",
                       });

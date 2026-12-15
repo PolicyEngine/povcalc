@@ -22,6 +22,8 @@ import {
 import {
   CPS_ONLY_VARIANTS,
   VARIANT_PRESETS,
+  ceShareLabel,
+  withCeShare,
   YEARS,
 } from "../lib/variantPresets.js";
 
@@ -290,22 +292,23 @@ const anchoredRate = (spec) => {
   return result.all_pct;
 };
 
-test("the Wizard offers whole shares from 78% to 83% and defaults to BLS's 82%", () => {
+test("the Wizard offers whole shares from 78% to 83% and defaults to Census", () => {
   const session = guidedSession();
   session.app.step = 4;
   const tree = session.render();
-  const [select] = find(tree, (n) => n.props?.ariaLabel === "CE band share");
+  const [select] = find(tree, (n) => n.props?.ariaLabel === "Share of median spending");
   const { value, options } = select.props;
-  assert.equal(value, "0.82");
+  assert.equal(value, "census");
+  assert.equal(options[0].label, "As published by Census");
   assert.deepEqual(
-    options.map((o) => Number(o.value)),
+    options.slice(1).map((o) => Number(o.value)),
     [0.78, 0.79, 0.8, 0.81, 0.82, 0.83],
   );
   assert.deepEqual(
     options.filter((o) => o.label.includes("BLS")),
-    [{ value, label: "82% (current BLS share)" }],
+    [{ value: "0.82", label: "82% (current BLS share)" }],
   );
-  for (const { value } of [...options, { value: "0.80" }]) {
+  for (const { value } of [...options.slice(1), { value: "0.80" }]) {
     const parsed = parseLink(`?ce_reference_share=${value}`);
     assert.equal(parsed.spec.ce_reference_share, Number(value), value);
     assert.equal(parsed.notice, null, value);
@@ -335,6 +338,36 @@ test("edits to published CE variants link by name and keep the edits", () => {
   ]) {
     const base = parseLink(`?variant=${variant}`);
     assert.equal(base.variantSelect, variant);
+    const summary = JSON.parse(readFileSync(
+      new URL("../../public/data/summary.json", import.meta.url), "utf8",
+    ));
+    const session = guidedSession();
+    session.app.spec = base.spec;
+    session.app.step = 4;
+    for (const share of ["0.83", "0.82"]) {
+      const [control] = find(session.render(), (n) => n.props?.ariaLabel === "Share of median spending");
+      control.props.onValueChange(share);
+      assert.equal(session.app.spec.ce_reference_share, Number(share));
+      assert.equal(session.app.spec.harmonize_ce_methodology, true);
+    }
+    // The new percentage control explicitly selects the corrected method.
+    const corrected = parseLink(buildScenarioQuery(session.app.spec, null, "", 2025, refData));
+    assert.deepEqual(corrected.spec, session.app.spec);
+    assert.equal(anchoredRate(corrected.spec), anchoredRate(base.spec));
+    assert.deepEqual(withCeShare(corrected.spec, "census", refData), defaultSpecForPreset("spm", refData));
+    // Older links could also reverse just the share with harmonization off.
+    for (const year of [2024, 2025]) {
+      const edited = { ...base.spec, ce_reference_share: 0.83 };
+      const restored = { ...edited, ce_reference_share: base.spec.ce_reference_share };
+      const link = buildScenarioQuery(restored, null, "", year, refData);
+      for (const query of [link, link + "&custom=true"]) {
+        const opened = parseLink(query);
+        assert.deepEqual(opened.spec, base.spec);
+        assert.equal(opened.variantSelect, variant);
+        assert.equal(summary.presets[opened.year][opened.variantSelect].all_pct,
+          summary.presets[year][variant].all_pct);
+      }
+    }
     const spec = { ...base.spec, ce_reference_share: 0.83, include_snap: false };
     const query = buildScenarioQuery(spec, null, "", 2025, refData);
     assert.equal(new URLSearchParams(query).get("variant"), variant);
@@ -1423,4 +1456,25 @@ test("a link carries a tab's own controls only while that tab shows", () => {
   ]) {
     assert.equal(share({ ...state, tab }), query);
   }
+});
+
+test("old share links preserve the engine method and estimate", () => {
+  const base = defaultSpecForPreset("spm", refData);
+  for (let p = 78; p <= 83; p++) {
+    for (const flag of [true, false]) {
+      const { spec, notice } = parseLink(`?ce_reference_share=${p/100}&harmonize_ce_methodology=${flag}`);
+      const expected = { ...base, ce_reference_share: p/100, harmonize_ce_methodology: flag };
+      assert.equal(notice, null);
+      assert.deepEqual(spec, expected);
+      assert.equal(evaluateBundle(fixture.bundle, refData, spec).all_pct,
+        evaluateBundle(fixture.bundle, refData, expected).all_pct);
+      assert.equal(ceShareLabel(spec, refData, 2025),
+        flag || p !== 82 ? `${p}%, BLS corrected tables` : "As published by Census");
+    }
+  }
+  const custom = { ...base, other_needs_multiplier: 1 };
+  assert.equal(ceShareLabel(custom, refData, 2025), "82%, BLS corrected tables");
+  assert.equal(ceShareLabel(custom, refData, 2018), "82%, reconstructed components");
+  assert.deepEqual(withCeShare(custom, "census", refData), base);
+  assert.equal(withCeShare(base, "0.82", refData).harmonize_ce_methodology, true);
 });

@@ -2797,6 +2797,25 @@ def test_fcsuti_prose_repeats_table4_and_the_index_growth():
     # of the BLS series' lead over the composite it would explain if
     # interpolating October moves FCSUti as much as CPI-U.
     rebased = cpi_u["2025"] / cpi_u[str(base_year)] * 100
+    # BLS CPI-U, U.S. city average, all items, January–December 2025.
+    # https://www.bls.gov/regions/mid-atlantic/data/consumerpriceindexhistorical_us_table.htm
+    monthly = [
+        317.671,
+        319.082,
+        319.799,
+        320.795,
+        321.465,
+        322.561,
+        323.048,
+        323.976,
+        324.800,
+        (324.800 * 324.122) ** 0.5,
+        324.122,
+        324.054,
+    ]
+    annual_base = 232.957  # Published annual base, rounded to three decimals.
+    assert f"published 2013 annual average of {annual_base:.3f}" in text
+    assert round(sum(monthly) / 12 / annual_base * 100, 3) == posted["2025"]
     ratio = posted["2025"] / rebased
     assert (
         "The table's 2025 CPI-U "
@@ -2890,3 +2909,173 @@ def test_browser_export_gates_overlay_years_like_python(name, years):
     match = re.search(rf"export const {name} = \[([^\]]*)\];", source)
     assert match is not None, name
     assert tuple(int(y) for y in match.group(1).split(",")) == years
+
+
+def test_retired_basket_fields_preserve_exported_constructors():
+    from povcalc.export import _spec_literal
+
+    # Python and Stata bridge literals exported by 6da3c92.
+    assert (
+        PovertyMeasure(
+            name="opm",
+            label="Official Poverty Measure (OPM)",
+            pool_related_subfamilies=True,
+            pool_cohabiting_partners=False,
+            pool_foster_children=False,
+            pool_unrelated_children_under_15=False,
+            pool_household=False,
+            exclude_unrelated_children_under_15=True,
+            include_social_security=True,
+            include_ssi=True,
+            include_tanf=True,
+            include_unemployment_insurance=True,
+            include_workers_comp=True,
+            include_child_support_received=True,
+            include_snap=False,
+            include_housing_subsidies=False,
+            include_school_lunch=False,
+            include_liheap=False,
+            include_wic=False,
+            include_broadband_subsidies=False,
+            include_federal_income_tax=False,
+            include_eitc=False,
+            include_refundable_ctc=False,
+            include_other_refundable_credits=False,
+            include_state_income_tax=False,
+            include_payroll_tax=False,
+            deduct_work_and_childcare=False,
+            cap_work_and_childcare=True,
+            deduct_medical_oop=False,
+            deduct_child_support_paid=False,
+            include_health_insurance_benefit=False,
+            tax_model="census_tax_model",
+            transfer_source="reported_receipt",
+            threshold_structure="orshansky_food_multiplier",
+            ce_include_clothing=True,
+            ce_include_telephone=True,
+            ce_include_internet=True,
+            ce_include_inkind=True,
+            ce_reference_share=0.82,
+            harmonize_ce_methodology=False,
+            other_needs_multiplier=1.2,
+            include_health_insurance_need=False,
+            geographic_adjustment="none",
+            housing_tenure_split=False,
+            equivalence_scale="orshansky_48cell",
+            nas_child_weight=0.7,
+            nas_economy_scale=0.7,
+            anchor_year=None,
+            inflation_index="cpi_u",
+            threshold_multiplier=1.0,
+        )
+        == PRESETS["opm"]
+    )
+    assert (
+        PovertyMeasure(
+            name="spm",
+            label="Supplemental Poverty Measure (SPM)",
+            pool_related_subfamilies=True,
+            pool_cohabiting_partners=True,
+            pool_foster_children=True,
+            pool_unrelated_children_under_15=True,
+            pool_household=False,
+            exclude_unrelated_children_under_15=False,
+            include_social_security=True,
+            include_ssi=True,
+            include_tanf=True,
+            include_unemployment_insurance=True,
+            include_workers_comp=True,
+            include_child_support_received=True,
+            include_snap=True,
+            include_housing_subsidies=True,
+            include_school_lunch=True,
+            include_liheap=True,
+            include_wic=True,
+            include_broadband_subsidies=True,
+            include_federal_income_tax=True,
+            include_eitc=True,
+            include_refundable_ctc=True,
+            include_other_refundable_credits=True,
+            include_state_income_tax=True,
+            include_payroll_tax=True,
+            deduct_work_and_childcare=True,
+            cap_work_and_childcare=True,
+            deduct_medical_oop=True,
+            deduct_child_support_paid=True,
+            include_health_insurance_benefit=False,
+            tax_model="census_tax_model",
+            transfer_source="reported_receipt",
+            threshold_structure="component_basket",
+            ce_include_clothing=True,
+            ce_include_telephone=True,
+            ce_include_internet=True,
+            ce_include_inkind=True,
+            ce_reference_share=0.82,
+            harmonize_ce_methodology=False,
+            other_needs_multiplier=1.2,
+            include_health_insurance_need=False,
+            geographic_adjustment="acs_rent_index",
+            housing_tenure_split=True,
+            equivalence_scale="three_parameter",
+            nas_child_weight=0.7,
+            nas_economy_scale=0.7,
+            anchor_year=None,
+            inflation_index="cpi_u",
+            threshold_multiplier=1.0,
+        )
+        == PRESETS["spm"]
+    )
+    positional = (
+        "spm",
+        "Supplemental Poverty Measure (SPM)",
+        True,
+        True,
+        True,
+        True,
+        False,
+        False,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        False,
+        "census_tax_model",
+        "reported_receipt",
+        "component_basket",
+        True,
+        True,
+        True,
+        True,
+    )
+    # The original positional prefix leaves the later fields at their defaults.
+    assert PovertyMeasure(*positional) == replace(
+        PRESETS["spm"],
+        geographic_adjustment="none",
+        housing_tenure_split=False,
+        equivalence_scale="orshansky_48cell",
+    )
+    for name in ("ce_include_clothing", "ce_include_telephone"):
+        for preset in ("spm", "opm"):
+            assert name not in _spec_literal(PRESETS[preset])
+        with pytest.raises(
+            ValueError, match="changes which consumer units BLS's band covers"
+        ):
+            replace(PRESETS["spm"], **{name: False})

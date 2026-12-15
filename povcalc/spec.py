@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 import numbers
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from typing import Dict, Optional
 
 from .reference import (
@@ -133,6 +134,9 @@ class PovertyMeasure:
     # Axis 3: Modular threshold construction
     threshold_structure: str = "orshansky_food_multiplier"
     # "orshansky_food_multiplier" | "component_basket" | "administrative_guideline"
+    # Retain the original constructor slots for previously exported scripts.
+    ce_include_clothing: bool = dataclass_field(default=True, repr=False)
+    ce_include_telephone: bool = dataclass_field(default=True, repr=False)
     # The published variants subtract components from the original band
     # means without reranking consumer units.
     ce_include_internet: bool = True
@@ -176,6 +180,12 @@ class PovertyMeasure:
     ce_tenure: str = "pooled_band"
 
     def __post_init__(self) -> None:
+        for option in ("ce_include_clothing", "ce_include_telephone"):
+            if not getattr(self, option):
+                raise ValueError(
+                    f"{option}=False is no longer available because dropping "
+                    "an item changes which consumer units BLS's band covers."
+                )
         multiplier = _validate_threshold_multiplier(self.threshold_multiplier)
         if type(self.threshold_multiplier) not in (int, float):
             # A numpy scalar or fraction would reach the Python export as

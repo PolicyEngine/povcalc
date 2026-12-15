@@ -843,9 +843,9 @@ test("All controls offers the NAS shares and keeps the CE basket fixed", async (
   await until(wizardIn, "the wizard");
   buttons(page.tree, /^All controls$/)[0].props.onClick();
   const tree = await until(subfamilyBox, "All controls");
-  const [share] = find(tree, (n) => n.props?.ariaLabel === "CE band share");
-  assert.equal(share.props.value, "0.82");
-  assert.deepEqual(share.props.options.map((o) => Number(o.value)), [
+  const [share] = find(tree, (n) => n.props?.ariaLabel === "Share of median spending");
+  assert.equal(share.props.value, "census");
+  assert.deepEqual(share.props.options.slice(1).map((o) => Number(o.value)), [
     0.78, 0.79, 0.80, 0.81, 0.82, 0.83,
   ]);
   assert.doesNotMatch(text(tree), /CE (clothing|telephone|internet|in-kind benefits)/i);
@@ -864,6 +864,31 @@ test("the inflation chart identifies the FCSUti approximation", async () => {
   }
   const [chart] = find(tree, (n) => n.props?.highlightKey === "cpi_u");
   const composite = chart.props.items.find((item) => item.key === "fcsuti_cpi");
-  assert.match(composite.label, /approximation.*hand-set.*no internet/);
+  assert.equal(composite.label, "FCSUti approximation (fixed weights)");
   page.unmount();
+});
+
+test("retained basket links display the named estimates and explain the base year", async () => {
+  const summary = JSON.parse(DATA["summary.json"]);
+  const summaryIn = (tree) => find(tree, (n) => n.type?.name === "WizardSummary")[0];
+  for (const variant of ["spm_ce_cash_only", "spm_ce_no_internet"]) {
+    for (const year of [2018, 2024, 2025]) {
+      const { page, until } = open(`?variant=${variant}&custom=true${year === 2025 ? "" : "&year=" + year}`);
+      const tree = await until(summaryIn, "the selected variant");
+      assert.equal(summaryIn(tree).props.variantSelect, variant);
+      const [hero] = find(tree, (n) => n.props?.className === "hero-number");
+      assert.equal(text(hero), summary.presets[year][variant].all_pct.toFixed(2) + "%");
+      assert.match(text(tree), year === 2018 ? /same result as that reconstruction/ : /original ranking/);
+      if (variant === "spm_ce_cash_only") {
+        assert.match(text(tree), /purchases made with SNAP/);
+        assert.equal(summaryIn(tree).props.variantPresets[variant].label,
+          "SPM without imputed in-kind benefits in the CE threshold (fixed band)");
+      }
+      page.unmount();
+    }
+    const { page, until } = open(`?variant=${variant}&custom=true&anchor_year=2018`);
+    const anchored = await until(summaryIn, "the anchored variant");
+    assert.match(text(anchored), /same result as that reconstruction/);
+    page.unmount();
+  }
 });

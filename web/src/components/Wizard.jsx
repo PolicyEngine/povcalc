@@ -17,7 +17,7 @@ import {
   ceChoiceLabels,
   shownValue,
 } from "../lib/ceChoices.js";
-import { ANCHOR_INFO, CE_SHARE_INFO, YEARS, ceShareOptions } from "../lib/variantPresets.js";
+import { ANCHOR_INFO, CE_SHARE_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -331,7 +331,6 @@ export function buildScenarioQuery(
     if (REMOVED_FIELDS.includes(k)) {
       if (v === false && BASKET_VARIANTS[k]) {
         params.set("variant", BASKET_VARIANTS[k]);
-        params.set("custom", "true");
       }
       continue;
     }
@@ -340,6 +339,7 @@ export function buildScenarioQuery(
       diffs += 1;
     }
   }
+  if (diffs && params.has("variant")) params.set("custom", "true");
   if (
     diffs === 0 &&
     year === 2025 &&
@@ -386,7 +386,7 @@ function linkFieldValues(refData, variantPresets) {
     year: YEARS.map(String),
     variant: Object.keys(variantPresets),
     preset: ["opm", "spm", "fpl", "hipm"],
-    ce_reference_share: ceShareOptions(refData).map(({ value }) => value),
+    ce_reference_share: ceShareOptions(refData).slice(1).map(({ value }) => value),
     threshold_structure: Object.keys(STRUCTURE_LABELS),
     geographic_adjustment: Object.keys(GEO_LABELS),
     equivalence_scale: Object.keys(SCALE_LABELS),
@@ -574,7 +574,9 @@ export function parseScenarioQuery(
   // Most named links ignore other fields. A custom measure keeps any CE
   // choices it can use and may name a published basket variant as its base.
   const editedBasket =
-    params.get("custom") === "true" && Object.values(BASKET_VARIANTS).includes(variant);
+    changed &&
+    params.get("custom") === "true" &&
+    Object.values(BASKET_VARIANTS).includes(variant);
   if (!household && (validVariant || preset) && !ce.moved && !editedBasket) {
     const named = withCe(base);
     return {
@@ -1358,33 +1360,22 @@ export function Wizard({
                     >
                       Housing tenure split
                     </ToggleChip>
-                    <ToggleChip
-                      selected={spec.harmonize_ce_methodology}
-                      onClick={() =>
-                        updateToggle(
-                          "harmonize_ce_methodology",
-                          !spec.harmonize_ce_methodology,
-                        )
-                      }
-                    >
-                      Harmonize 2019 Revised–2025
-                    </ToggleChip>
                   </div>
                 </div>
 
                 <div className="wiz-two-col">
                   <div className="field" style={{ marginBottom: 0 }}>
                     <label className="pov-label-tip">
-                      CE band share
+                      Share of median spending
                       <InfoTip {...CE_SHARE_INFO} />
                     </label>
                     <PeSelect
-                      ariaLabel="CE band share"
+                      ariaLabel="Share of median spending"
                       className="w-full"
                       size="sm"
-                      value={String(spec.ce_reference_share)}
+                      value={ceShareValue(spec, refData)}
                       onValueChange={(v) =>
-                        updateToggle("ce_reference_share", Number(v))
+                        setSpecBulk((prev) => withCeShare(prev, v, refData))
                       }
                       options={ceShareOptions(refData)}
                     />
@@ -1840,9 +1831,7 @@ export function WizardSummary({
             <div className="wiz-summary-row">
               <span>CE basket</span>
               <strong>
-                {Math.round(spec.ce_reference_share * 100)}% of band mean
-                {spec.harmonize_ce_methodology &&
-                  (baseYear === 2018 ? " (earlier method, reconstructed)" : " (harmonized)")}
+                {ceShareLabel(spec, refData, baseYear)}
               </strong>
             </div>
           )}

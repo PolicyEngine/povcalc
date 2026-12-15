@@ -638,8 +638,50 @@ def test_variant_spec_matches_python_preset(
     """The browser's spec for a preset or variant is Python's (#23)."""
     spec = browser_variants[group][variant]
     python = asdict(PRESETS[preset])
+    assert python.pop("ce_include_clothing") is True
+    assert python.pop("ce_include_telephone") is True
     # Only Python's measures carry a name and a label.
     assert set(python) - set(spec) == {"name", "label"}
     assert set(spec) <= set(python)
     del python["name"], python["label"]
     assert spec == python
+
+
+@pytest.mark.parametrize("year", range(2018, 2026))
+def test_ce_share_methods_by_tenure(year):
+    refs = json.loads(
+        (invariants.ROOT / "web/public/data/reference.json").read_text()
+    )
+    bases = load_spm_base_thresholds()[year]
+    frame = _frame(
+        [
+            [_unit(2, 2, tenure=t, threshold=bases[t])]
+            for t in TENURE_CODE_TO_KEY
+        ]
+    )
+    frame["reference_year"] = year
+    bundle = build_web_unit_bundle(frame, overlays={})
+    specs = [
+        replace(
+            PRESETS["spm"],
+            ce_reference_share=p / 100,
+            harmonize_ce_methodology=flag,
+        )
+        for p in range(78, 84)
+        for flag in (False, True)
+    ]
+    results = invariants.browser(refs, [(bundle, s) for s in specs])
+    previous = None
+    for spec, result in zip(specs, results, strict=True):
+        thresholds = _python(frame, spec)[1]
+        assert [
+            u["threshold"] for u in result["unit_results"]
+        ] == thresholds.tolist()
+        if not spec.harmonize_ce_methodology:
+            original = thresholds
+            continue
+        if spec.ce_reference_share != 0.82:
+            np.testing.assert_array_equal(original, thresholds)
+        if year >= 2019 and previous is not None:
+            assert (thresholds > previous).all()
+        previous = thresholds

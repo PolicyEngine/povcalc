@@ -79,6 +79,7 @@ def _spec_literal(spec: PovertyMeasure) -> str:
     ce_fields = {name for name, _ in CE_CHOICE_FIELDS}
     parts = []
     for field in fields(spec):
+        # Retired constructor fields have repr=False.
         if not field.repr:
             continue
         value = getattr(spec, field.name)
