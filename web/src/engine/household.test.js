@@ -130,11 +130,7 @@ test("Older and Microcosm bundles report household mode unavailable", () => {
   const microcosm = { ...bundle, calculated_only: true };
   for (const unavailable of [older, microcosm]) {
     const result = evaluateBundle(unavailable, refData, spec, options);
-    // The pooled threshold differs from the subsidized unit's Census
-    // threshold. Without household data there is no subsidy to compare.
-    const { housing_subsidy_notice, ...otherFields } = available;
-    assert.match(housing_subsidy_notice, /Census caps each housing subsidy/);
-    assert.deepEqual(Object.keys(result), Object.keys(otherFields));
+    assert.deepEqual(Object.keys(result), Object.keys(available));
     assert.equal(result.household_unit_available, false);
     assert.equal(result.n_units, 0);
     assert.equal(result.universe_thousands, 0);

@@ -69,6 +69,7 @@ from povcalc.reference import (
     DATA_DIR,
     MEDICARE_ELIGIBILITY_AGE,
     alaska_hawaii_factors,
+    census_geoadj_housing_shares,
     linear_per_person_scale,
     load_methods,
     load_pe_parameters,
@@ -479,12 +480,11 @@ def test_web_reference_exports_census_geoadj_housing_shares():
             assert all(round(v, 3) == v for v in shares.values())
 
 
-def test_dc_rent_index_still_uses_corrected_shares():
-    # D.C. in 2019, in tenure code order. The Explorer's disclosure must
-    # not change the recovery used for thresholds (PolicyEngine/povcalc#60).
+def test_dc_rent_index_uses_census_shares():
+    # D.C. in 2019, in tenure code order.
     geo = np.array([1.3111, 1.2575, 1.3073])
     recovered = recover_acs_rent_index(geo, np.array([1, 2, 3]), 2019)
-    assert recovered.round(3).tolist() == [1.710, 1.771, 1.706]
+    assert recovered.round(3).tolist() == [1.623, 1.623, 1.623]
 
 
 def test_packaged_tables_and_five_year_receipt():
@@ -555,7 +555,7 @@ def test_packaged_tables_and_five_year_receipt():
     mgi_ca = recover_acs_rent_index(
         np.array([1.4659, 1.3388, 1.4713]), np.array([1, 2, 3]), 2025
     )
-    assert np.max(mgi_ca) - np.min(mgi_ca) < 0.01
+    assert np.ptp(mgi_ca) < 0.0005
     # 3-year state table covers all 51 jurisdictions
     assert len(receipt["state_3yr_2023_2025"]) == 51
 
@@ -1202,10 +1202,13 @@ def test_exports_and_web_bundle():
         native = generate_stata_do(spec, 2025, mode="native")
         bridge = generate_stata_do(spec, 2025, mode="python_bridge")
         py = generate_python_snippet(spec, 2025)
-        assert (
-            "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1"
-            in native
-        )
+        if preset_name == "spm_no_geoadj":
+            assert native.endswith("exit 198\n")
+        else:
+            assert (
+                "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1"
+                in native
+            )
         assert "from povcalc import" in bridge
         assert "evaluate_measure" in py
     # Native Stata must fail loud (emit WARNING) on HIPM/TAXSIM instead of silently dropping
@@ -1616,6 +1619,16 @@ _NATIVE_WARNING_PRESETS = {
     "spm_ce_no_internet": "custom BLS CE component shares/toggles",
     "hipm": "health-inclusive accounting",
 }
+_RENT_INDEX_PRESETS = {
+    "spm_consistent_2026",
+    "spm_ce_cash_only",
+    "spm_ce_no_internet",
+}
+_HOUSING_CAP_PRESETS = _RENT_INDEX_PRESETS | {
+    "spm_no_geoadj",
+    "spm_no_tenure",
+    "spm_nas_scale",
+}
 
 
 @pytest.mark.parametrize("year", REFERENCE_YEARS)
@@ -1623,6 +1636,16 @@ def test_native_stata_presets_reproduce_engine_or_warn(year):
     frames = _do_file_frames(year)
     for preset, spec in PRESETS.items():
         native = generate_stata_do(spec, year, mode="native")
+        recovers_rent = preset in _RENT_INDEX_PRESETS
+        adjusts_subsidy = preset in _HOUSING_CAP_PRESETS
+        assert ("recovering the ACS rent index" in native) == recovers_rent
+        assert ("housing subsidy cap" in native) == adjusts_subsidy
+        needs_bridge = recovers_rent or adjusts_subsidy
+        assert native.endswith("exit 198\n") == needs_bridge
+        if needs_bridge:
+            assert "* WARNING:" in native and "mode='python_bridge'" in native
+            assert "import delimited" not in native
+            assert "alt_poor" not in native
         # An anchored preset in its own base year is the published measure.
         if preset in _NATIVE_WARNING_PRESETS and spec.anchor_year != year:
             assert "* WARNING:" in native, preset
@@ -1765,6 +1788,9 @@ def test_native_stata_merges_keep_households_without_people():
     for year in REFERENCE_YEARS:
         for spec in PRESETS.values():
             native = generate_stata_do(spec, year, mode="native")
+            if native.endswith("exit 198\n"):
+                assert "import delimited" not in native
+                continue
             merges = [
                 ln for ln in native.splitlines() if ln.startswith("merge ")
             ]
@@ -1910,6 +1936,10 @@ def test_browser_native_stata_closing_commands_run():
         with contextlib.redirect_stdout(printed):
             exec(command, {})
         do_file = printed.getvalue()
+        if "exit 198" in item["snippet"]:
+            assert do_file.startswith("* Reproducible Stata 16+ bridge")
+            assert "evaluate_measure(df, spec)" in do_file
+            continue
         assert do_file.startswith("* Native Stata replication"), item["name"]
         if "WARNING" not in item["snippet"]:
             assert "* WARNING:" not in do_file, item["name"]
@@ -2274,14 +2304,15 @@ def test_households_pool_resources_and_use_reference_attributes():
     roommates_threshold = round(base[1] * (1.41 / 3**0.7) * 1.1234)
     family_threshold = round(base[2] * ((2 + 0.5) / 3) ** 0.7 * 0.95)
     # Roommates: (10000 + 1000 - 500 - 100) + (11000 + 400 - 100 - 200).
-    # Family and roomer: (22000 + 2500 + 1800 - 900 - 300 - 200)
-    # plus (40000 - 700 - 2000 - 1000).
+    # The family and roomer's combined payment exceeds the household
+    # allowance, removing all $1,800 in housing assistance.
+    # (22000 + 2500 - 900 - 300 - 200) + (40000 - 700 - 2000 - 1000).
     assert resources.tolist() == [
         21500,
         21500,
-        61200,
-        61200,
-        61200,
+        59400,
+        59400,
+        59400,
         4000,
         26000,
         19999,
@@ -2517,7 +2548,19 @@ def _household_ref_data():
         },
         "fpl_guidelines": {y: load_fpl_guidelines()[y] for y in years},
         "ce_components": {
-            "years": {y: load_ce_components()["years"][str(y)] for y in years}
+            "census_housing_cap": load_ce_components()["census_housing_cap"],
+            "microcosm_geoadj_housing_share": load_ce_components()[
+                "microcosm_geoadj_housing_share"
+            ],
+            "years": {
+                y: {
+                    **load_ce_components()["years"][str(y)],
+                    "census_geoadj_housing_shares": census_geoadj_housing_shares(
+                        y
+                    ),
+                }
+                for y in years
+            },
         },
         "hipm_benchmarks": {
             "years": {

@@ -2,9 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
   SPM_POOLING,
-  HOUSING_SUBSIDY_NOTICE,
-  formatYearRanges,
-  ceThresholdMethod,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   evaluateBundle,
@@ -39,12 +36,12 @@ import { InfoTip } from "./components/InfoTip.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
-import subsidyNotices from "./lib/subsidyNotices.json";
 import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
 import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
 import {
   ANCHOR_INFO,
+  ANCHORED_SUBSIDIES,
   CE_SHARE_INFO,
   CPS_ONLY_VARIANTS,
   HOUSING_SUBSIDY_INFO,
@@ -56,7 +53,7 @@ import {
   withCeShare,
 } from "./lib/variantPresets.js";
 
-const DATA_VERSION = "2026-12-15-v3";
+const DATA_VERSION = "2026-12-16-v2";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -465,11 +462,9 @@ export default function App() {
     }
   };
 
-  // Compute the headline and history together so every surface sees the
-  // same notices, including while downloaded bundles replace cached rates.
+  // Share one evaluation per year between the headline and history.
   const yearEvaluations = useMemo(() => {
     if (!summary || !refData) return YEARS.map(() => null);
-    const subsidyYears = dataset === "cps" ? subsidyNotices[variantSelect || activePreset] : null;
     return YEARS.map((yr) => {
       if (dataset === "microcosm" && !MICROCOSM_YEARS.includes(yr)) return null;
       if (activeBundles[yr]) return evaluateBundle(activeBundles[yr], refData, spec);
@@ -478,8 +473,6 @@ export default function App() {
       if (!cached) return null;
       return {
         ...cached,
-        rent_index_notice: ceThresholdMethod(refData, yr, spec).rentNotice,
-        housing_subsidy_notice: subsidyYears?.includes(yr) ? HOUSING_SUBSIDY_NOTICE : null,
         tax_model_available: true,
         transfer_source_available: true,
         from_summary: true,
@@ -491,22 +484,7 @@ export default function App() {
   const liveYearResults = useMemo(() => yearEvaluations.map(headlineResult), [yearEvaluations]);
   const liveResult = liveYearResults[YEARS.indexOf(year)];
   const displayYrs = dataset === "microcosm" && breakdown !== "overall" ? MICROCOSM_YEARS : YEARS;
-  const noticeRows = [
-    ["Rent index notice", "rent_index_notice"],
-    ["Housing subsidy notice", "housing_subsidy_notice"],
-  ].map(([label, field]) => {
-    const messages = displayYrs.map((yr) => liveYearResults[YEARS.indexOf(yr)]?.[field]);
-    const years = formatYearRanges(displayYrs.filter((_, i) => messages[i]));
-    return { label, field, messages, years };
-  }).filter((row) => row.years);
-  const selectedNotices = noticeRows.filter(({ field }) => liveResult?.[field]);
-  const historyIds = noticeRows.map(({ field }) => `history-${field}`);
-  const historyNotices = noticeRows.map(({ field, years }) =>
-    field === "rent_index_notice"
-      ? `Local rent adjustments for ${years} are approximate (PolicyEngine/povcalc#60).`
-      : `Housing subsidies for ${years} keep the values Census capped at its own thresholds (PolicyEngine/povcalc#60).`
-  );
-  const resultNotices = [...selectedNotices.map(({ field }) => liveResult[field]), ...historyNotices];
+  const selectedVariant = availableVariantPresets[variantSelect];
 
   const liveSeries = useMemo(
     () => liveYearResults.map((r) => (r ? r.all_pct : null)),
@@ -1033,7 +1011,6 @@ export default function App() {
                   <WizardSummary
                     dataset={dataset}
                     spec={spec}
-                    resultNotices={resultNotices}
                     baseYear={spec.anchor_year ?? year}
                     activePreset={activePreset}
                     variantSelect={variantSelect}
@@ -1187,7 +1164,7 @@ export default function App() {
                     <InfoTip
                       title="Geographic cost-of-living adjustment"
                       concept="Adjusts the housing portion of thresholds for local rent differences."
-                      method={`${rentIndexMethod(refData)} Alaska & Hawaii uses exact HHS Federal Register FPL schedules.`}
+                      method={`${rentIndexMethod()} The Alaska and Hawaii option uses HHS guideline schedules.`}
                     />
                   </label>
                   <PeSelect
@@ -1365,7 +1342,7 @@ export default function App() {
                     <InfoTip
                       title="Transfer valuation & take-up source"
                       concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US modeled eligibility with full take-up."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC & school meals among units PolicyEngine US models as eligible while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
+                      method={`Reported receipt starts with CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC & school meals among units PolicyEngine US models as eligible while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
                     />
                   </label>
                   <PeSelect
@@ -1751,9 +1728,6 @@ export default function App() {
                     {!spec.ce_include_inkind && " Food spending still includes purchases made with SNAP."}
                   </p>
                 )}
-              {selectedNotices.map(({ field }) => (
-                <p key={field} id={field} className="wiz-note" role="status">{liveResult[field]}</p>
-              ))}
               {liveResult ? (
                 <div className="hero-row" ref={heroRef}>
                   <div>
@@ -1767,6 +1741,9 @@ export default function App() {
                       )}
                       {Math.abs(liveResult.all_pct - officialSpm.all_pct) >= 0.005 && (
                         <> · {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs CPS SPM</>
+                      )}
+                      {dataset === "cps" && selectedVariant?.description && (
+                        <InfoTip title={selectedVariant.label} method={selectedVariant.description} />
                       )}
                     </div>
                     {liveResult.deep_50_pct != null && (
@@ -1910,9 +1887,6 @@ export default function App() {
                             ? "Selected measure broken down by housing tenure across CPS ASEC (2018–2025)."
                             : "Selected measure broken down by health insurance coverage across CPS ASEC (2018–2025)."}
                 </p>
-                {historyNotices.map((notice, i) => (
-                  <p id={historyIds[i]} key={historyIds[i]} className="wiz-note">{notice}</p>
-                ))}
                 <TrendChart
                   years={displayYrs}
                   series={
@@ -1954,10 +1928,6 @@ export default function App() {
                           `"${ceShareLabel(spec, refData, yr)}"`
                         )].join(","));
                       }
-                      for (const { label, messages } of noticeRows) {
-                        const cells = messages.map((msg) => msg ? `"${msg.replaceAll('"', '""')}"` : "");
-                        rows.push([label, ...cells].join(","));
-                      }
                       const blob = new Blob([[header, ...rows].join("\n")], {
                         type: "text/csv;charset=utf-8",
                       });
@@ -1974,7 +1944,7 @@ export default function App() {
                 </div>
                 {showDataTable && (
                   <div className="table-scroll" style={{ marginTop: 8 }}>
-                    <table className="clean-table" aria-describedby={historyIds.join(" ") || undefined}>
+                    <table className="clean-table">
                       <thead>
                         <tr>
                           <th>Series</th>
@@ -2055,9 +2025,6 @@ export default function App() {
                     </div>
                   )}
                 </div>
-                {showCode && resultNotices.map((notice) => (
-                  <p key={notice} className="wiz-note">{notice}</p>
-                ))}
                 {showCode && (codeText ? (
                   <pre className="code-box">{codeText}</pre>
                 ) : (
@@ -2177,6 +2144,7 @@ export default function App() {
                 </h2>
                 <p className="chart-sub">
                   Exact microdata progression from Census OPM (0 diffs) to Census SPM (0 diffs).
+                  {" "}From step 3, where they enter, housing subsidies keep the values Census capped at its own thresholds, so step 9 differs from the SPM without geographic adjustment on the Explore tab.
                 </p>
                 <DivergingBarChart
                   items={br.steps.slice(1).map((s) => ({ label: s.label, value: s[deltaKey] }))}
@@ -2328,11 +2296,7 @@ export default function App() {
                 method={refData.inflation_indices.fcsuti_cpi.note}
               />
             </p>
-            {filtered.some((row) => subsidyNotices[row.name]?.includes(effYear)) && (
-              <p className="wiz-note">
-                Housing subsidies in these anchored rates keep the values Census capped at its own thresholds (PolicyEngine/povcalc#60).
-              </p>
-            )}
+            {infBase === "spm" && <p className="wiz-note">{ANCHORED_SUBSIDIES}</p>}
             <HorizontalBarChart
               highlightKey="cpi_u"
               items={sorted.map((r) => ({
@@ -2690,11 +2654,6 @@ export default function App() {
             <span className="pov-mobile-sticky-rate">
               {liveResult.all_pct.toFixed(2)}%
             </span>
-            {selectedNotices.length > 0 && (
-              <span aria-describedby={selectedNotices.map(({ field }) => field).join(" ")}>
-                Approximate
-              </span>
-            )}
             <span className="pov-mobile-sticky-meta">
               {year} · {(liveResult.poor_thousands / 1000).toFixed(1)}M ·{" "}
               {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs SPM

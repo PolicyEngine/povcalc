@@ -250,7 +250,11 @@ def evaluate_microcosm_measure(
     ce_comp = load_ce_components()
     ce_bases = load_spm_base_thresholds()
 
-    mgi = recover_acs_rent_index(geo, ten, yr)
+    # Historical bundles predate the metadata and use fixed district shares.
+    shares = b.get(
+        "geoadj_housing_share", ce_comp["microcosm_geoadj_housing_share"]
+    )
+    mgi = recover_acs_rent_index(geo, ten, yr, factor_shares=shares)
     if spec.geographic_adjustment == "none":
         geo_mult = np.ones_like(geo)
     elif spec.geographic_adjustment == "acs_rent_index":

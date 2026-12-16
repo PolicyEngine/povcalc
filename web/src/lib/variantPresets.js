@@ -62,10 +62,26 @@ export const ANCHOR_INFO = {
   method: "povcalc multiplies the base-year threshold by the ratio of the selected price index in the current year to its value in the base year.",
 };
 
+export const ANCHORED_SUBSIDIES =
+  "Anchored rates keep housing subsidies at the values Census capped at its own thresholds.";
+
 export const HOUSING_SUBSIDY_INFO = {
   title: "Housing subsidies",
-  method: "Census caps each housing subsidy at the housing part of its own threshold, less the tenant's rent payment. povcalc keeps those capped values and doesn't recompute the cap for other or anchored thresholds. Where a threshold's housing part is lower than Census's, some subsidized renters' resources are too high; where it is higher, some may be too low.",
+  method: "Census caps each housing subsidy at the housing part of its own threshold minus the tenant's payment. For other thresholds built from CE spending, povcalc estimates the tenant's payment from income and deductions. HHS guideline and official poverty thresholds keep Census's subsidies. It lowers a subsidy only if it exceeds the new cap, and by no more than the drop in the housing amount. It can't raise a subsidy when the cap rises, because the public file leaves out the uncapped benefit. " + ANCHORED_SUBSIDIES,
 };
+
+function anchoredSpm(year, index) {
+  const prices = index === "cpi_u" ? "CPI-U" : "BEA PCE";
+  return {
+    label: `Anchored SPM (${year} base, ${prices} prices only)`,
+    description: `povcalc adjusts the ${year} SPM threshold for price changes alone using ${prices}. ${ANCHORED_SUBSIDIES}`,
+    apply: (refData) => ({
+      ...defaultSpecForPreset("spm", refData),
+      anchor_year: year,
+      inflation_index: index,
+    }),
+  };
+}
 
 // Research variants that apply only to CPS ASEC.
 export const CPS_ONLY_VARIANTS = new Set([
@@ -130,38 +146,10 @@ export const VARIANT_PRESETS = {
       threshold_multiplier: 2.0,
     }),
   },
-  spm_anchored_2019_cpi_u: {
-    label: "Anchored SPM (2019 base, CPI-U prices only)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      anchor_year: 2019,
-      inflation_index: "cpi_u",
-    }),
-  },
-  spm_anchored_2019_pce: {
-    label: "Anchored SPM (2019 base, BEA PCE prices only)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      anchor_year: 2019,
-      inflation_index: "pce",
-    }),
-  },
-  spm_anchored_cpi_u: {
-    label: "Anchored SPM (2021 base, CPI-U prices only)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      anchor_year: 2021,
-      inflation_index: "cpi_u",
-    }),
-  },
-  spm_anchored_pce: {
-    label: "Anchored SPM (2021 base, BEA PCE prices only)",
-    apply: (refData) => ({
-      ...defaultSpecForPreset("spm", refData),
-      anchor_year: 2021,
-      inflation_index: "pce",
-    }),
-  },
+  spm_anchored_2019_cpi_u: anchoredSpm(2019, "cpi_u"),
+  spm_anchored_2019_pce: anchoredSpm(2019, "pce"),
+  spm_anchored_cpi_u: anchoredSpm(2021, "cpi_u"),
+  spm_anchored_pce: anchoredSpm(2021, "pce"),
   spm_no_geoadj: {
     label: "SPM without geographic adj. (NGA)",
     apply: (refData) => ({

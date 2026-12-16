@@ -3,6 +3,21 @@
  "note_2018": "The 2018 entry is not part of BLS's 0.82-share series: BLS published 2018 thresholds under the earlier 30th-36th percentile FCSU method (without internet, and with SNAP as the only in-kind benefit). Its components are reconstructed so that the 0.82-share formula returns old-method thresholds, which sit $1.46 to $1.73 above the whole-dollar 2018 values in spm_base_thresholds.json. Both engines read the published_bls_thresholds_082 key for every year, so it keeps that name; for 2018, agreement with it checks only the reconstruction's arithmetic.",
  "nas_reference_shares": [0.78, 0.79, 0.80, 0.81, 0.82, 0.83],
  "formula": "T_h = share * (food + nslp + wic + clothing + telephone + internet + broadband + shelter_h + utilities_h + liheap_h + rental_assistance_h + (other_needs_multiplier - 1) * FCSUti_pooled)",
+ "census_housing_cap": {
+  "source": "Census SPM technical documentation section 4.3.1 and footnote 31, https://www2.census.gov/programs-surveys/supplemental-poverty-measure/datasets/spm/spm_techdoc.pdf. Approximate tenant payments with the deductions observable in both public-use engines. See Johnson, Renwick and Short, pp. 9–10 and 14, https://www.census.gov/content/dam/Census/library/working-papers/2010/demo/spm-housingassistancejuly2011.pdf.",
+  "gross_fraction": 0.10,
+  "adjusted_fraction": 0.30,
+  "child_deduction": 480,
+  "older_head_age": 62,
+  "older_deduction": 400,
+  "medical_floor": 0.03
+ },
+ "microcosm_geoadj_source": "PolicyEngine US 1.822.5 uses congressional district rents for 2023 in both Microcosm years. See https://github.com/PolicyEngine/spm-calculator/blob/2541464a/spm_calculator/geoadj.py#L32-L36",
+ "microcosm_geoadj_housing_share": {
+  "owner_with_mortgage": 0.434,
+  "owner_without_mortgage": 0.323,
+  "renter": 0.443
+ },
  "years": {
   "2018": {
    "pooled": {

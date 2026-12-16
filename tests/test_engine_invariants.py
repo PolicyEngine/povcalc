@@ -51,6 +51,7 @@ from povcalc.household import (
     build_household_frame,
 )
 from povcalc.microcosm import microcosm_uses_cohabiting_unit
+from povcalc.reference import census_geoadj_housing_shares
 from scripts.build_all_artifacts import PE_BUILD_IN, check_overlays
 
 YEAR = 2025
@@ -143,9 +144,10 @@ def references():
         f"{n}|{k}|{int(old)}": value
         for (n, k, old), value in load_opm_threshold_matrices()[year].items()
     }
-    data["ce_components"]["years"][year] = load_ce_components()["years"][
-        str(year)
-    ]
+    data["ce_components"]["years"][year] = {
+        **load_ce_components()["years"][str(year)],
+        "census_geoadj_housing_shares": census_geoadj_housing_shares(year),
+    }
     data["hipm_benchmarks"]["years"][year] = load_hipm_benchmarks()["years"][
         str(year)
     ]
@@ -396,6 +398,8 @@ def test_seeded_boundary_monotonicity_and_households(units, references):
         (baseline, households),
         (paired, spec),
         (paired, households),
+        # Keep subsidies fixed while testing the pooling identity.
+        (paired, replace(households, anchor_year=YEAR)),
     ]
     payload = []
     for frame, measure in cases:
@@ -432,12 +436,18 @@ def test_seeded_boundary_monotonicity_and_households(units, references):
         assert np.isfinite(thresholds).all()
     assert browser_results[0] == browser_results[4]
     assert browser_results[0]["all_pct"] <= browser_results[1]["all_pct"]
-    before, after = browser_results[-2:]
-    assert python[-2][0][~paired["SPM_ID"].duplicated()].sum() == (
+    before, adjusted, fixed = browser_results[-3:]
+    assert python[-3][0][~paired["SPM_ID"].duplicated()].sum() == (
         python[-1][0][~paired["PH_SEQ"].duplicated()].sum()
     )
     assert sum(row["resources"] for row in before["unit_results"]) == sum(
-        row["resources"] for row in after["unit_results"]
+        row["resources"] for row in fixed["unit_results"]
+    )
+    # These synthetic pairs mix tenures and areas. A lower pooled housing
+    # allowance can reduce assistance, but cannot increase it.
+    assert np.all(python[-2][0] <= python[-1][0])
+    assert sum(row["resources"] for row in adjusted["unit_results"]) < sum(
+        row["resources"] for row in fixed["unit_results"]
     )
 
     micro_cases = [

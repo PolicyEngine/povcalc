@@ -582,12 +582,11 @@ test("Live BLS defaults reproduce the published whole-dollar reference threshold
   }
 });
 
-test("Microcosm's calculated housing subsidy has no Census cap notice", () => {
+test("Microcosm retains modeled assistance even if a lower CPS cap would bind", () => {
   const data = structuredClone(microcosm.bundle);
-  const { spec } = microcosm.cases.find((c) => c.name === "2021-anchored, CPI-U");
+  const spec = { ...spm, ce_reference_share: 0.78 };
   const before = evaluateBundle(data, refData, spec, options);
-  data.cohabiting.house[0] += 1;
+  data.cohabiting.house[0] += 50000;
   const result = evaluateBundle(data, refData, spec, options);
-  assert.equal(result.unit_results[0].resources, before.unit_results[0].resources + 1);
-  assert.equal(result.housing_subsidy_notice, undefined);
+  assert.equal(result.unit_results[0].resources, before.unit_results[0].resources + 50000);
 });

@@ -116,7 +116,34 @@ class ExceptionSite(NamedTuple):
         ] and self.source_fragment in literal.source
 
 
+CENSUS_RENT = (
+    "Census's historical tenant payment imputation uses the age of the "
+    "unit head. Its cutoff happens to equal Social Security's minimum age."
+)
+
 ALLOWLIST = [
+    ExceptionSite(
+        "povcalc/data/ce_components.json",
+        "census_housing_cap.older_head_age",
+        62,
+        "62",
+        CENSUS_RENT,
+    ),
+    ExceptionSite(
+        PAPER,
+        "Atomic specification (`PovertyMeasure`)",
+        62,
+        "for a unit head aged",
+        CENSUS_RENT,
+    ),
+    ExceptionSite(
+        "scripts/compare_spm_housing.py",
+        "table_2",
+        65,
+        "df.A_AGE >=",
+        REPORTING_AGE,
+        count=2,
+    ),
     ExceptionSite(
         "povcalc/reference.py",
         "lookup_opm_thresholds",

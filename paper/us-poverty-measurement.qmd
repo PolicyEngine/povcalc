@@ -208,20 +208,22 @@ measure-specific field names in the core schema:
    changing the basket would require ranking consumer units again and
    selecting a new band.
    Selecting a percentage sets `harmonize_ce_methodology` to true.
-   For custom CE thresholds, `povcalc` uses each tenure's BLS housing share
-   $s_{h,t}$ to recover the ACS Median Gross Rent Index
+   For custom CE thresholds, `povcalc` recovers the ACS Median Gross Rent Index
    $\widehat{\text{MGI}}_u = 1 + (\text{SPM\_GEOADJ}_u - 1) / s_{h,t}$.
-   Where Census built `SPM_GEOADJ` with the same shares, this recovers one
-   index for all three tenures, up to rounding. For 2019 to 2024, Census used
-   BLS's housing shares from before the July 2026 correction, so the recovered
-   index differs by tenure. In D.C. in 2019 it is 1.710, 1.771 and 1.706 for
-   the three tenures, against 1.623 with Census's shares
-   ([PolicyEngine/povcalc#60](https://github.com/PolicyEngine/povcalc/issues/60)).
-   Census caps each housing subsidy at the housing part of its own threshold,
-   less the tenant's rent payment. `povcalc` keeps those capped values and
-   doesn't recompute the cap for other or anchored thresholds. Where a
-   threshold's housing part is lower than Census's, some subsidized renters'
-   resources are too high; where it is higher, some may be too low.
+   It uses the three-decimal housing share $s_{h,t}$ that Census used for
+   the unit's tenure and income reference year. It then applies the rent index to the
+   housing part of the selected basket.
+   [Census](https://www2.census.gov/programs-surveys/supplemental-poverty-measure/datasets/spm/spm_techdoc.pdf#page=15)
+   caps each housing subsidy at the housing part of its threshold minus the
+   tenant's payment. For other CE-based thresholds, `povcalc` estimates that payment
+   as the greater of 10% of nonnegative SPM unit cash income and 30% of
+   [adjusted income](https://www.census.gov/content/dam/Census/library/working-papers/2010/demo/spm-housingassistancejuly2011.pdf#page=9).
+   It deducts \$480 per child and, for a unit head aged 62 or older, \$400
+   plus medical expenses above 3% of income. It reduces a subsidy only
+   when the new cap falls below the published subsidy, by at most the drop
+   in housing need. The public file omits the uncapped benefit, so
+   `povcalc` cannot estimate increases. Anchored rates keep housing subsidies
+   at the values Census capped at its own thresholds.
    Equivalence scales include the 48-cell Orshansky matrix, Betson
    3-parameter [@betson1996equivalence], 1995 NAS $(A + pK)^f$
    [@citro1995measuring], and linear per-person. Any threshold can be anchored
@@ -491,14 +493,14 @@ statistical breaks:
    **11.71%** in 2019, **9.13%** in 2020, **7.77%** in 2021, **12.39%** in
    2022, **12.93%** in 2023–2024, **13.11%** in 2025) and a **Harmonized
    SPM** built directly from BLS's CE tables for
-   2019 Revised–2025 (**11.59%** in 2019, **9.05%** in 2020, **7.66%** in 2021,
-   **12.10%** in 2022, **12.76%** in 2023, **12.94%** in 2024, **13.11%** in
+   2019 Revised–2025 (**11.64%** in 2019, **9.06%** in 2020, **7.68%** in 2021,
+   **12.11%** in 2022, **12.79%** in 2023, **12.97%** in 2024, **13.11%** in
    2025). For comparison, the preset also reports **12.74%** for 2018.
    `povcalc` reconstructs components to approximate BLS's earlier thresholds
    for that year. In August 2026, Census published a corrected 2019–2024 SPM series
    on BLS's July 17, 2026 thresholds (11.7, 9.1, 7.7, 12.1, 12.7, and 13.0
    percent for 2019–2024) [@creamer2026spmcorrected]; the Harmonized
-   SPM preset tracks it within 0.12 pp.
+   SPM preset tracks it within 0.091 pp.
 2. **March 2020 (RY2019) COVID-19 nonresponse bias:** Reference year 2019 was
    fielded in March 2020 during pandemic lockdowns, when response rates fell ~10
    percentage points and nonresponse bias depressed measured 2019 poverty
@@ -532,6 +534,9 @@ raises it to 7.10% (+0.58 pp); subtracting MOOP raises it to 8.58% (+1.47 pp);
 swapping to the unified national FCSUti threshold lifts it to 13.66% (+5.08 pp);
 splitting by housing tenure lowers it to 12.85% (-0.81 pp); and applying
 geographic rent adjustments brings it to Official SPM at 13.11% (+0.26 pp).
+From step 3, where they enter, housing subsidies keep the values Census capped
+at its own thresholds. The preset without geographic adjustment instead lowers subsidies
+that its own threshold would cap, so its 2025 rate is 13.04%, not 12.85%.
 
 Second, because sequential order matters when crossing the poverty line,
 `povcalc` computes an order-independent **hybrid decomposition**: it evaluates
@@ -568,7 +573,7 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
   (11.71% to **10.25%**). The anchored series starts from the as-published
   2019 threshold, which also follows the original method, so its gap from the
   official SPM trend carries that method change too (2019: 11.71% as
-  published vs. 11.59% harmonized). Starting from 2018 gives nearly the same
+  published vs. 11.64% harmonized). Starting from 2018 gives nearly the same
   block change, so March 2020 nonresponse does not drive the result.
   Anchored and official SPM trends differ by design. The NAS Panel
   recommended, and the ITWG adopted, thresholds that track spending on
