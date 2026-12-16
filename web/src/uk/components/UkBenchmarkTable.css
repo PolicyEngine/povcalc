@@ -1,0 +1,336 @@
+/* Tier-2 benchmark table (UkBenchmarkTable.jsx). Tokens only. */
+
+.uk-bench-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5, 24px);
+}
+
+.uk-bench-meta,
+.uk-bench-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2, 8px) var(--uk-space-3, 12px);
+}
+
+.uk-bench-meta-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
+}
+
+.uk-bench-meta-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.uk-bench-filters .uk-filter-pills {
+  flex: 1 1 auto;
+}
+
+.uk-app .uk-check.uk-bench-flagged-toggle {
+  margin: 0;
+  gap: 6px;
+  cursor: pointer;
+  background: var(--uk-surface);
+  border: 1px solid var(--border);
+}
+
+.uk-bench-flagged-toggle:has(input:checked) {
+  background: var(--uk-tint);
+  border-color: var(--uk-accent);
+  color: var(--uk-accent-text);
+}
+
+.uk-bench-flagged-toggle input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.uk-bench-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-6, 32px);
+}
+
+.uk-bench-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3, 12px);
+  min-width: 0;
+}
+
+.uk-bench-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2, 8px) var(--uk-space-3, 12px);
+}
+
+.uk-bench-group-icon {
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-bench-group-title {
+  margin: 0;
+  font-size: var(--uk-fs-body, 0.9375rem);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.uk-bench-group-count {
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  color: var(--muted-foreground);
+}
+
+.uk-bench-group-source {
+  margin-left: auto;
+}
+
+.uk-app .uk-bench th,
+.uk-app .uk-bench td {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  vertical-align: middle;
+}
+
+.uk-bench-status {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.uk-app .uk-bench .uk-bench-measure {
+  font-weight: 500;
+  min-width: 9rem;
+}
+
+.uk-bench-select {
+  gap: 4px;
+}
+
+.uk-bench-select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.uk-bench-select[aria-pressed="true"] {
+  color: var(--uk-accent-text);
+}
+
+.uk-bench-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.uk-bench-chips:empty {
+  display: none;
+}
+
+.uk-bench-groupname {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-gray-700);
+}
+
+.uk-bench-groupname .uk-icon {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.uk-bench-gap-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--uk-space-3, 12px);
+  white-space: nowrap;
+}
+
+.uk-bench-explanations .uk-bench-expl-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3, 12px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uk-bench-expl {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.uk-bench-expl-head {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.uk-bench-expl-head .uk-icon {
+  color: var(--muted-foreground);
+}
+
+.uk-bench-expl-text {
+  font-size: var(--uk-fs-small, 0.875rem);
+  color: var(--color-gray-700);
+  line-height: 1.5;
+}
+
+/* Detail panel */
+.uk-bench-detail-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--uk-space-3, 12px);
+}
+
+.uk-bench-detail-value {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--uk-radius-md, 8px);
+  background: var(--uk-surface);
+}
+
+.uk-bench-detail-value .uk-num {
+  font-size: var(--uk-fs-xl, 1.5rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+.uk-bench-detail-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  color: var(--muted-foreground);
+}
+
+.uk-bench-layout .uk-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-4, 16px);
+}
+
+/* Keep the table within the main column beside the detail panel. */
+.uk-app .uk-bench .uk-gapbar {
+  width: 60px;
+}
+
+.uk-app .uk-bench th,
+.uk-app .uk-bench td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.uk-app .uk-bench .uk-bench-measure,
+.uk-app .uk-bench .uk-bench-group-cell {
+  white-space: normal;
+}
+
+.uk-app .uk-bench .uk-bench-group-cell {
+  min-width: 8rem;
+}
+
+.uk-bench-groupname {
+  align-items: flex-start;
+}
+
+.uk-bench-groupname .uk-icon {
+  margin-top: 2px;
+}
+
+.uk-app .uk-bench .uk-bench-gap {
+  white-space: nowrap;
+}
+
+@media (min-width: 900px) {
+  .uk-bench-layout.uk-detail-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+  }
+}
+
+.uk-bench-group-source {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.uk-app .uk-bench .uk-bench-measure {
+  min-width: 10rem;
+}
+
+.uk-app .uk-bench .uk-bench-measure {
+  min-width: 10rem;
+}
+
+.uk-app .uk-bench .uk-bench-group-cell {
+  min-width: 9.5rem;
+}
+
+.uk-bench-context {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+}
+
+.uk-bench-select > span:first-child {
+  white-space: nowrap;
+}
+
+.uk-bench-groupname .uk-hint {
+  display: block;
+  font-size: var(--uk-fs-micro, 0.75rem);
+}
+
+/* Long threshold chips wrap on narrow screens instead of running off. */
+.uk-bench-meta-group {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.uk-bench-meta-group .uk-chip {
+  max-width: 100%;
+  height: auto;
+}
+
+.uk-bench-meta-group .uk-chip-text {
+  overflow: visible;
+  white-space: normal;
+}
+
+.uk-source-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2, 8px) var(--uk-space-5, 24px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  color: var(--muted-foreground);
+}
+
+.uk-source-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
+}
+
+.uk-bench th .uk-source-tag {
+  font-size: inherit;
+}

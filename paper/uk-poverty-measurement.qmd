@@ -1,0 +1,144 @@
+---
+title: "Unbundling UK poverty measurement"
+author:
+  - name: "PolicyEngine"
+bibliography: references-uk.bib
+abstract: |
+  UK debates over poverty cite several official and unofficial measures
+  that differ in their income definition, housing-cost treatment, sharing
+  unit, equivalence scale, threshold and anchor year. This paper documents
+  `povcalc.uk`, an extension of the open-source `povcalc` package and the
+  PolicyEngine Poverty Explorer that expresses each of these measures
+  through one schema of atomic choices. Every tax and benefit comes from
+  PolicyEngine UK, run through policyengine.py on the Microcosm UK national
+  release for 2024-25. The paper sets out the schema, the unit bundles,
+  the median and line algorithm shared by the Python and browser engines,
+  the decompositions, and a two-tier verification: exact reconstruction of
+  the model's own HBAI income and poverty flags, and reported gaps against
+  published HBAI statistics. All figures in this version come from
+  synthetic demonstration data, pending review of real-data outputs for
+  publication.
+---
+
+{{< include _generated/uk_status.md >}}
+
+# Introduction
+
+The Department for Work and Pensions' Households Below Average Income
+(HBAI) statistics report relative and absolute low income, before and after
+housing costs, for children, working-age adults and pensioners
+[@dwp2026hbai]. Statute defines further child poverty measures
+[@cpa2010; @wrwa2016; @cpsa2017], the Scottish Government reports the
+Scottish ones [@scotgov_piis], and other bodies publish measures built on
+different resource concepts and thresholds [@smc_measuring_poverty;
+@dwp_bar; @crsp_mis; @jrf_destitution; @desnz_fuel_poverty]. Each label
+bundles many independent choices. `povcalc.uk` separates them so that a
+user can move from one measure to another one choice at a time and see
+what each choice contributes.
+
+The US side of `povcalc` takes the same approach to the Official and
+Supplemental Poverty Measures. The UK side shares its design: a frozen
+specification with no measure-named fields, precomputed columnar unit
+bundles in which a microsimulation model computes every tax and benefit,
+engines in Python and in the browser held to identical results by a
+parity test, exact
+decompositions, and generated reference data in which every value carries
+a source.
+
+# Measure grammar
+
+`UKPovertyMeasure` has four axes: the unit and universe; resources (each
+HBAI income component, each direct tax and deduction, housing and other
+costs); the threshold (a share of a median, a budget standard, or an
+expenditure share, with its anchor, median source and geography,
+smoothing, inflation index and equivalence scale); and data provenance
+(modelled or reported benefits). Its defaults reproduce HBAI relative low
+income before housing costs. Each published measure is a preset, a set of
+overrides from the defaults. The methodology document lists every field,
+value and preset, and the departures of each computed measure from its
+published counterpart.
+
+Three choices carry most of the differences between UK measures. Housing
+costs: HBAI reports income before housing costs (BHC) and after housing
+costs (AHC), deducting rent, water charges, mortgage interest, structural
+insurance and service charges. The anchor: relative measures use the
+contemporary median, while absolute measures hold a past median fixed in
+real terms, at FYE 2025 for HBAI's current series and at FYE 2011 for the
+legacy series and the statutory measures. The resource concept: the Social
+Metrics Commission's approach also deducts childcare and mortgage capital,
+adds liquid assets, and excludes extra-costs disability benefits.
+
+# Data
+
+Unit bundles hold, for each household and benefit unit, every HBAI income
+component, deduction and housing cost that PolicyEngine UK
+[@policyengine_uk] computes through policyengine.py [@policyengine_py] on
+Microcosm UK [@microcosm_uk], together with HBAI person classifications
+and the model's own poverty outputs. Microcosm UK derives from the Family
+Resources Survey and the HMRC Survey of Personal Incomes. Unit-level
+outputs are not published, and aggregate outputs from real data await a
+publication review; the data and licensing document sets out the position.
+This version therefore reports results from synthetic bundles that share
+the real bundles' schema.
+
+# Engine
+
+Resources are the sum of the included income columns minus the active
+deductions, with HBAI's reset of negative BHC income to zero, then minus
+the chosen costs. Equivalisation uses the modified OECD scale from
+PolicyEngine UK's parameters, choosing the BHC or AHC companion by the
+housing-cost setting, or an alternative scale. The median is a
+person-weighted inverse-CDF median without interpolation, the convention
+PolicyEngine UK uses, computed on integer weights so that the Python and
+browser engines can classify every unit identically, which a parity test
+checks. A unit is poor when its
+equivalised resources fall strictly below the line.
+
+Counterfactuals state whether the line is fixed at the baseline or
+recomputed. Marginal element effects and the tax-benefit waterfall hold
+the line fixed; definitional bridges recompute it, so that each ends
+exactly at its target measure.
+
+# Verification
+
+Tier 1 checks that the bundles reconstruct the model's own HBAI income
+before and after the zero reset, AHC income, equivalisation factors, and
+absolute and relative poverty flags, and that weights are conserved.
+The table below reports the audit of the receipt this version was built
+from.
+
+{{< include _generated/uk_audit.md >}}
+
+Tier 2 compares model rates and medians with published HBAI statistics and
+the other published series, and reports the gaps. It is not a pass-or-fail
+check: Microcosm UK is not calibrated to poverty, and PolicyEngine models
+entitlement and take-up where HBAI uses reported receipt.
+
+{{< include _generated/uk_benchmarks.md >}}
+
+# Results
+
+The table below reports every preset for each bundle year in the receipt.
+
+{{< include _generated/uk_presets.md >}}
+
+# Limitations
+
+Several measures are approximations, labelled as such in the results: the
+Social Metrics Commission-style measure (household rather than sharing
+unit, a benefit-receipt proxy for disability costs, imputed liquid
+assets), the Minimum Income Standard comparison (restricted to the
+household types the budgets cover), the destitution income criterion
+(without the lacking-essentials criterion), and the energy measures
+(imputed actual spending rather than required fuel costs). Material
+deprivation, persistent low income and the full LILEE rate are shown only
+as published series [@dwp_income_dynamics]. One base year exists, so the
+later bundle years are projections under current policy, and no year
+before FYE 2025 is recomputed.
+
+# Reproducibility
+
+`paper/_generate_uk_tables.py` renders the tables in this paper from
+`receipt_uk.json`, which `scripts/uk/build_uk_artifacts.py` writes. The
+verification document lists every command needed to rebuild the bundles,
+the receipt, the tables and this paper.

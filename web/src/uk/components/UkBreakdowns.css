@@ -1,0 +1,43 @@
+/* Explore charts (UkBreakdowns.jsx): who is below the line, and over time. */
+.uk-bd .uk-chart-actions,
+.uk-trend .uk-chart-actions {
+  max-width: 100%;
+}
+
+.uk-bd .uk-chart-actions .uk-subtabs {
+  flex-wrap: wrap;
+}
+
+.uk-bd .uk-bar-value,
+.uk-bd .uk-table .uk-num,
+.uk-trend .uk-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.uk-bd .uk-table th.uk-num,
+.uk-bd .uk-table td.uk-num {
+  text-align: right;
+}
+
+/* TrendChart draws its own key with an inline display style; the card's
+   Legend replaces it, so this override needs !important. */
+.uk-trend .uk-chart-body > div > div:first-child:not(:only-child) {
+  display: none !important;
+}
+
+.uk-trend .uk-chart-notes,
+.uk-bd .uk-chart-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3);
+}
+
+/* One-line takeaways in these cards: body size, so they fit a line. */
+.uk-app .uk-bd .uk-takeaway-sentence,
+.uk-app .uk-trend .uk-takeaway-sentence {
+  font-size: var(--uk-fs-body);
+}
+
+.uk-bd .uk-table th .uk-src-tag {
+  margin-left: 4px;
+}

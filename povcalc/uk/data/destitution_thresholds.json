@@ -1,0 +1,218 @@
+{
+ "description": "JRF destitution income thresholds, weekly pounds after housing costs, keyed by policyengine-uk period (October 2025 = 2025, FYE 2026) and the bundle's mis_type labels. This is the income criterion only: JRF's definition also counts lacking essentials, which no household survey reproduces.",
+ "published_table": {
+  "2025": {
+   "1 adult": {
+    "value": 105,
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "Couple / 2 adults": {
+    "value": 160,
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "1 adult, 1 child": {
+    "value": 140,
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "1 adult, 2 children": {
+    "value": 175,
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "2 adults, 1 child": {
+    "value": 195,
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "2 adults, 2 children": {
+    "value": 230,
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "2 adults, 3 children": {
+    "value": 265,
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   }
+  }
+ },
+ "thresholds": {
+  "2025": {
+   "SINGLE_WORKING_AGE": {
+    "value": 105,
+    "published_household_type": "1 adult",
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "SINGLE_PENSIONER": {
+    "value": 105,
+    "published_household_type": "1 adult",
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "COUPLE_WORKING_AGE": {
+    "value": 160,
+    "published_household_type": "Couple / 2 adults",
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "COUPLE_PENSIONER": {
+    "value": 160,
+    "published_household_type": "Couple / 2 adults",
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "LONE_PARENT_1": {
+    "value": 140,
+    "published_household_type": "1 adult, 1 child",
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "LONE_PARENT_2": {
+    "value": 175,
+    "published_household_type": "1 adult, 2 children",
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "COUPLE_1": {
+    "value": 195,
+    "published_household_type": "2 adults, 1 child",
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "COUPLE_2": {
+    "value": 230,
+    "published_household_type": "2 adults, 2 children",
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   },
+   "COUPLE_3": {
+    "value": 265,
+    "published_household_type": "2 adults, 3 children",
+    "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), table 'Destitution income threshold calculation for October 2025 by household composition', column 'Rounded income threshold (£)'",
+    "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+    "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "from the HTML table of the briefing page",
+    "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+   }
+  }
+ },
+ "formula": {
+  "2025": {
+   "first_adult": {
+    "value": 105
+   },
+   "additional_adult": {
+    "value": 55
+   },
+   "child": {
+    "value": 35
+   },
+   "source_title": "JRF / Heriot-Watt University (Bramley and Ayed), Destitution in the UK: income thresholds for October 2025 (briefing, 13 January 2026), text: 'The best fit was £105 for the first adult, £55 for subsequent adults and £35 for children'",
+   "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds-for-october-2025",
+   "source_sha256": "35b644652da3760d4b17d11e67b0e8440dfc5e94b22f2b47d61b1db2297520cb",
+   "retrieved_on": "2026-12-13",
+   "pinned_file": null,
+   "transcribed": "from the HTML table of the briefing page",
+   "basis": "weekly income after housing costs ('Housing costs are not included, as in the UK we typically measure poverty after housing costs')"
+  }
+ },
+ "formula_note": "povcalc.uk.reference fills mis_type labels absent from the published table (LONE_PARENT_3, LONE_PARENT_4, COUPLE_4) from the published best-fit formula and flags them derived; the formula reproduces every published family type in the table.",
+ "derived_years": {
+  "method": "Thresholds for bundle years without a published table are the nearest published year's moved by the cpi index, flagged derived (povcalc approximation).",
+  "index": "cpi",
+  "status": "povcalc_choice"
+ },
+ "pending": {
+  "october_2024_and_2026": {
+   "status": "pending",
+   "reason": "Earlier and later threshold briefings not yet pinned.",
+   "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-income-thresholds"
+  },
+  "destitution_rates": {
+   "status": "pending",
+   "reason": "Destitution in the UK 2023 study figures not pinned (the rate also depends on the essentials criterion).",
+   "source_url": "https://www.jrf.org.uk/deep-poverty-and-destitution/destitution-in-the-uk-2023"
+  }
+ }
+}

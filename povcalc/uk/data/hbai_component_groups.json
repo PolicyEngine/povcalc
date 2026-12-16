@@ -1,0 +1,323 @@
+{
+  "description": "Map from each policyengine-uk HBAI component to its povcalc UK bundle column group, the UKPovertyMeasure flag that switches it, and its sign in HBAI household net income. A null flag means the group is always on. Hand-written and reviewed; tests/uk/test_uk_bundle.py asserts every add and subtract is mapped exactly once. The builder sends any component the model adds later and this map does not know to oth_add or oth_sub and lists it in the audit.",
+  "source": {
+    "source_title": "policyengine-uk 3.0.1, policyengine_uk/variables/household/income/hbai_household_net_income.py (HBAI_HOUSEHOLD_NET_INCOME_ADDS, HBAI_HOUSEHOLD_NET_INCOME_SUBTRACTS) and hbai_household_net_income_ahc.py (subtracts)",
+    "source_url": "https://pypi.org/project/policyengine-uk/3.0.1/",
+    "design": "UK design section 3.4 column-group notes and Amendment A2.4",
+    "model_version": "3.0.1",
+    "certified_by": "policyengine[uk]==6.28.0"
+  },
+  "notes": {
+    "it": "isa_cash_interest_flat_rate_charge is a charge on cash ISA interest collected with income tax, so it travels with deduct_income_tax.",
+    "oth_sub": "LVT (a land value tax reform variable, zero under current law) has no HBAI deduction flag, so it is always on.",
+    "othben": "One-off energy support (warm_home_discount, winter_heating_payment, energy_bills_rebate, household_energy_payment) and grants (ssmg, best_start_grant) go here; HBAI itself classes the energy items as miscellaneous income.",
+    "inkind": "tax_free_childcare is the government top-up HBAI counts as income."
+  },
+  "groups": {
+    "emp": {
+      "flag": "include_employment_income",
+      "sign": 1,
+      "variables": [
+        "employment_income"
+      ]
+    },
+    "semp": {
+      "flag": "include_self_employment_income",
+      "sign": 1,
+      "variables": [
+        "self_employment_income"
+      ]
+    },
+    "inv": {
+      "flag": "include_investment_income",
+      "sign": 1,
+      "variables": [
+        "savings_interest_income",
+        "other_investment_income",
+        "tax_free_savings_income",
+        "individual_savings_account_dividend_income",
+        "dividend_income",
+        "miscellaneous_income",
+        "property_income_after_finance_costs",
+        "sublet_income"
+      ]
+    },
+    "ppen": {
+      "flag": "include_private_pension_income",
+      "sign": 1,
+      "variables": [
+        "private_pension_income"
+      ]
+    },
+    "ptrans": {
+      "flag": "include_private_transfers",
+      "sign": 1,
+      "variables": [
+        "private_transfer_income",
+        "maintenance_income",
+        "spousal_maintenance_income"
+      ]
+    },
+    "sp": {
+      "flag": "include_state_pension",
+      "sign": 1,
+      "variables": [
+        "state_pension"
+      ]
+    },
+    "uc": {
+      "flag": "include_universal_credit",
+      "sign": 1,
+      "variables": [
+        "universal_credit"
+      ]
+    },
+    "legacy": {
+      "flag": "include_legacy_means_tested",
+      "sign": 1,
+      "variables": [
+        "housing_benefit",
+        "child_tax_credit",
+        "working_tax_credit",
+        "income_support",
+        "jsa_income",
+        "esa_income"
+      ]
+    },
+    "pc": {
+      "flag": "include_pension_credit",
+      "sign": 1,
+      "variables": [
+        "pension_credit"
+      ]
+    },
+    "cb": {
+      "flag": "include_child_benefit",
+      "sign": 1,
+      "variables": [
+        "child_benefit"
+      ]
+    },
+    "scp": {
+      "flag": "include_scottish_child_payment",
+      "sign": 1,
+      "variables": [
+        "scottish_child_payment"
+      ]
+    },
+    "disab": {
+      "flag": "include_disability_benefits",
+      "sign": 1,
+      "variables": [
+        "pip",
+        "dla",
+        "attendance_allowance",
+        "adult_disability_payment",
+        "child_disability_payment"
+      ]
+    },
+    "carer": {
+      "flag": "include_carer_benefits",
+      "sign": 1,
+      "variables": [
+        "carers_allowance",
+        "carer_support_payment",
+        "scottish_carer_supplement"
+      ]
+    },
+    "contrib": {
+      "flag": "include_contributory_benefits",
+      "sign": 1,
+      "variables": [
+        "jsa_contrib",
+        "esa_contrib",
+        "incapacity_benefit",
+        "bsp",
+        "widowed_parents_allowance",
+        "maternity_allowance",
+        "statutory_sick_pay",
+        "statutory_maternity_pay",
+        "statutory_paternity_pay"
+      ]
+    },
+    "othben": {
+      "flag": "include_other_benefits",
+      "sign": 1,
+      "variables": [
+        "winter_fuel_allowance",
+        "pawhp",
+        "cost_of_living_support_payment",
+        "afcs",
+        "war_widows_pension",
+        "iidb",
+        "sda",
+        "ssmg",
+        "best_start_grant",
+        "warm_home_discount",
+        "winter_heating_payment",
+        "energy_bills_rebate",
+        "household_energy_payment"
+      ]
+    },
+    "cts": {
+      "flag": "include_council_tax_support",
+      "sign": 1,
+      "variables": [
+        "council_tax_benefit"
+      ]
+    },
+    "inkind": {
+      "flag": "include_inkind_benefits",
+      "sign": 1,
+      "variables": [
+        "free_school_meals",
+        "free_school_fruit_veg",
+        "free_school_milk",
+        "free_tv_licence_value",
+        "healthy_start_vouchers_in_income",
+        "best_start_foods",
+        "tax_free_childcare"
+      ]
+    },
+    "oth_add": {
+      "flag": null,
+      "sign": 1,
+      "variables": []
+    },
+    "tloss": {
+      "flag": "include_self_employment_income",
+      "sign": -1,
+      "variables": [
+        "trading_loss"
+      ]
+    },
+    "it": {
+      "flag": "deduct_income_tax",
+      "sign": -1,
+      "variables": [
+        "income_tax",
+        "isa_cash_interest_flat_rate_charge"
+      ]
+    },
+    "ni": {
+      "flag": "deduct_national_insurance",
+      "sign": -1,
+      "variables": [
+        "national_insurance"
+      ]
+    },
+    "ct": {
+      "flag": "deduct_council_tax",
+      "sign": -1,
+      "variables": [
+        "council_tax",
+        "scottish_high_value_council_tax",
+        "domestic_rates"
+      ]
+    },
+    "pencon": {
+      "flag": "deduct_pension_contributions",
+      "sign": -1,
+      "variables": [
+        "employee_pension_contributions",
+        "personal_pension_contributions"
+      ]
+    },
+    "slr": {
+      "flag": "deduct_student_loan_repayments",
+      "sign": -1,
+      "variables": [
+        "student_loan_repayments"
+      ]
+    },
+    "maint": {
+      "flag": "deduct_maintenance_paid",
+      "sign": -1,
+      "variables": [
+        "maintenance_expenses",
+        "external_child_payments"
+      ]
+    },
+    "oth_sub": {
+      "flag": null,
+      "sign": -1,
+      "variables": [
+        "LVT"
+      ]
+    }
+  },
+  "housing": {
+    "rent": {
+      "variables": [
+        "rent"
+      ]
+    },
+    "water": {
+      "variables": [
+        "water_and_sewerage_charges"
+      ]
+    },
+    "mortint": {
+      "variables": [
+        "mortgage_interest_repayment"
+      ]
+    },
+    "strins": {
+      "variables": [
+        "structural_insurance_payments"
+      ]
+    },
+    "svc": {
+      "variables": [
+        "housing_service_charges"
+      ]
+    }
+  },
+  "extras": {
+    "mortcap": {
+      "variables": [
+        "mortgage_capital_repayment"
+      ],
+      "entity": "household"
+    },
+    "childcare": {
+      "variables": [
+        "childcare_expenses"
+      ],
+      "entity": "person"
+    },
+    "energy": {
+      "variables": [
+        "domestic_energy_consumption"
+      ],
+      "entity": "household"
+    },
+    "liquid": {
+      "variables": [
+        "savings"
+      ],
+      "entity": "household"
+    }
+  },
+  "reported_benefits": {
+    "reported": [
+      "universal_credit_reported",
+      "housing_benefit_reported",
+      "child_benefit_reported",
+      "pension_credit_reported",
+      "state_pension_reported",
+      "child_tax_credit_reported",
+      "working_tax_credit_reported",
+      "income_support_reported",
+      "jsa_income_reported",
+      "esa_income_reported",
+      "carers_allowance_reported",
+      "council_tax_benefit_reported"
+    ],
+    "note": "rep_ben sums the reported columns; mod_ben sums the modelled variable named by dropping the _reported suffix."
+  },
+  "catch_all": {
+    "add": "oth_add",
+    "subtract": "oth_sub"
+  }
+}

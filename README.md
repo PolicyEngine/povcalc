@@ -77,3 +77,74 @@ cd web
 npm install
 npm run dev
 ```
+
+## United Kingdom
+
+`povcalc.uk` applies the same approach to UK low-income and poverty
+measures. One grammar, `UKPovertyMeasure`, expresses DWP's Households Below
+Average Income (HBAI) relative and absolute measures before and after
+housing costs (FYE 2025 and FYE 2011 anchors), the Child Poverty Act 2010
+and Child Poverty (Scotland) Act 2017 measures, and labelled approximations
+of the Social Metrics Commission measure, the Minimum Income Standard,
+destitution income and energy cost burden. Every tax and benefit comes from
+PolicyEngine UK (`policyengine[uk]==6.28.0`, which pins `policyengine-uk`
+3.0.1) run on the Microcosm UK national release for 2024-25.
+
+- Toggle the unit, each income component, each deduction, housing costs,
+  the share of the median, the anchor, the inflation index, the
+  equivalence scale and the median's source and geography.
+- Decompose BHC to AHC, HBAI to SMC-style (64-coalition Shapley), and
+  market income to HBAI net income.
+- Verify in two tiers: exact reconstruction of the model's own HBAI income
+  and poverty flags, then reported gaps against published HBAI tables.
+- Open the UK workbench with `?country=uk`. US links are unchanged.
+
+Real unit-level UK data is never committed or deployed. The repository
+ships a synthetic fixture and synthetic bundles, and aggregates built from
+them, all marked `synthetic: true`. See
+[data and licensing](docs/uk/data-and-licensing.md).
+
+Quickstart on the synthetic fixture (no model, no microdata):
+
+```py
+from pathlib import Path
+
+from povcalc.uk import (
+    UKPovertyMeasure,
+    compute_bhc_to_ahc_bridge,
+    evaluate_uk_measure,
+    load_uk_bundle,
+)
+from povcalc.uk.spec import build_uk_presets
+
+fixture = Path("tests/fixtures/uk/units_uk_fixture.json")
+bundle = load_uk_bundle(2024, bundle_path=fixture)
+ref = bundle["fixture_ref"]  # synthetic reference values for the fixture
+
+ahc = UKPovertyMeasure.from_preset("hbai_relative_ahc", ref=ref)
+without_uc = UKPovertyMeasure.from_preset(
+    "hbai_relative_ahc", ref=ref, include_universal_credit=False
+)
+anchored = UKPovertyMeasure.from_preset("hbai_absolute_ahc", ref=ref)
+
+for spec in (ahc, without_uc, anchored):
+    result = evaluate_uk_measure(bundle, spec, ref=ref)
+    print(spec.name, result["all_pct"], result["child_pct"])
+
+presets = build_uk_presets(ref["methods"])
+print(compute_bhc_to_ahc_bridge(bundle, ref=ref, presets=presets))
+```
+
+To run on Microcosm UK instead, build the bundles locally
+(`scripts/uk/build_uk_bundles.py`), then call `load_uk_bundle(year)` and
+omit `ref` to use the packaged reference data.
+
+Documentation:
+
+- [Methodology](docs/uk/methodology.md): the grammar, resources, median and
+  line, every preset, and where each measure departs from the published one.
+- [Data and licensing](docs/uk/data-and-licensing.md): model and dataset
+  pins, the bundle schema, and the publication position.
+- [Verification](docs/uk/verification.md): the two tiers and how to rebuild
+  every artefact.
+- Methods paper: `paper/uk-poverty-measurement.qmd`.

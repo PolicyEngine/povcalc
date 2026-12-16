@@ -17,7 +17,17 @@ function useIsCompactViewport() {
 /**
  * Clean multi-series SVG trend chart (2021-2025).
  */
-export function TrendChart({ years, series, selectedYear = null, onSelectYear = null }) {
+export function TrendChart({
+  years,
+  series,
+  selectedYear = null,
+  onSelectYear = null,
+  // Optional (UK view): defaults keep the US chart exactly as before.
+  formatYear = (yr) => yr,
+  tickEvery = 1,
+  pointLabels = true,
+  showLegend = true,
+}) {
   const compact = useIsCompactViewport();
   const width = compact ? 440 : 760;
   const height = compact ? 270 : 295;
@@ -80,6 +90,7 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
 
   return (
     <div>
+      {showLegend && (
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 6, fontSize: "0.8rem" }}>
         {series.map((s) => (
           <span key={s.name} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -97,6 +108,7 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
           </span>
         ))}
       </div>
+      )}
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
         {yTicks.map((t) => (
           <g key={t}>
@@ -121,6 +133,9 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
         ))}
         {years.map((yr, i) => {
           const isSel = selectedYear === yr;
+          const step = compact ? tickEvery * 2 : tickEvery;
+          const showTick =
+            step <= 1 || isSel || i === years.length - 1 || (i % step === 0 && years.length - 1 - i >= step / 2);
           return (
             <g
               key={yr}
@@ -139,6 +154,7 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
                   strokeDasharray="3 3"
                 />
               )}
+              {showTick && (
               <text
                 x={xOf(i)}
                 y={height - 8}
@@ -147,8 +163,9 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
                 fontWeight={isSel ? "700" : "400"}
                 fill={isSel ? "#0f766e" : "#475569"}
               >
-                {yr}
+                {formatYear(yr)}
               </text>
+              )}
             </g>
           );
         })}
@@ -187,9 +204,9 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
                       stroke={isSel && !s.dashed ? "#ffffff" : undefined}
                       strokeWidth={isSel && !s.dashed ? 1.8 : undefined}
                     >
-                      <title>{`${s.name} (${p.yr}): ${p.v.toFixed(2)}%`}</title>
+                      <title>{`${s.name} (${formatYear(p.yr)}): ${p.v.toFixed(2)}%`}</title>
                     </circle>
-                    {!s.dashed && solidCount === 1 && i < pts.length - 1 && (
+                    {pointLabels && !s.dashed && solidCount === 1 && i < pts.length - 1 && (
                       <text
                         x={i === 0 ? p.x + 2 : p.x}
                         y={p.y - 9}

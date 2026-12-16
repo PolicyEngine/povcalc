@@ -1,0 +1,18 @@
+/* Data banner (UkDataBanner.jsx). Prefix: uk-banner-. A privacy
+   safeguard: calm white card with a slate rule, never yellow, always
+   visible. The look comes from Callout tone="safeguard": an icon title
+   and icon bullets. */
+
+.uk-app .uk-callout.uk-tone-safeguard.uk-banner,
+.uk-app .uk-callout.uk-tone-safeguard.uk-data-badge {
+  margin: 0;
+}
+
+.uk-app .uk-callout.uk-tone-safeguard.uk-banner .uk-callout-body,
+.uk-app .uk-callout.uk-tone-safeguard.uk-data-badge .uk-callout-body {
+  gap: 6px;
+}
+
+.uk-app .uk-banner-local .uk-callout-icon {
+  color: var(--color-gray-900);
+}
