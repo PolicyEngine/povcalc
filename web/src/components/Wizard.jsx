@@ -18,7 +18,7 @@ import {
   ceChoiceLabels,
   shownValue,
 } from "../lib/ceChoices.js";
-import { ANCHOR_INFO, CE_SHARE_INFO, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
+import { ANCHOR_INFO, ANCHORED_SUBSIDIES, CE_SHARE_INFO, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -118,7 +118,7 @@ const STARTING_CARDS = [
     kind: "variant",
     title: "Anchored SPM (2019 base, CPI-U prices only)",
     description:
-      "Updates the 2019 SPM threshold for prices alone. Official SPM thresholds also reflect changes in spending.",
+      "Updates the 2019 SPM threshold for prices alone. Official SPM thresholds also reflect changes in spending. " + ANCHORED_SUBSIDIES,
     info: {
       concept: "BLS updates official SPM thresholds each year with spending on food, clothing, shelter, utilities, telephone and internet as well as prices, as the NAS Panel and the ITWG intended. BLS uses prices to express each year's spending in threshold-year dollars. Anchored thresholds track prices alone, so the rates differ by design.",
       method: "Scales the exact 2019 BLS/Census SPM tenure base thresholds by official FRED/BLS annual CPI-U ratios (CPIAUCNS) while preserving each year's geographic adjustment and equivalence scale.",
@@ -1138,7 +1138,7 @@ export function Wizard({
                     <InfoTip
                       title="Transfer valuation & take-up source"
                       concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or full take-up among units PolicyEngine US models as eligible."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
+                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -1414,7 +1414,7 @@ export function Wizard({
                 <InfoTip
                   title="Geographic cost-of-living adjustment"
                   concept="Adjusts the housing share of the threshold for local rent differences across metropolitan areas and states."
-                  method={`${rentIndexMethod(refData)} The Alaska and Hawaii option uses the exact HHS schedules for FPL. For other thresholds it uses the ratios of each state's four-person HHS guideline to the contiguous guideline in the threshold's base year, ${akHiYear} here (${akHiRatios.AK.toFixed(4)}× for Alaska and ${akHiRatios.HI.toFixed(4)}× for Hawaii).`}
+                  method={`${rentIndexMethod()} The Alaska and Hawaii option uses the exact HHS schedules for FPL. For other thresholds it uses the ratios of each state's four-person HHS guideline to the contiguous guideline in the threshold's base year, ${akHiYear} here (${akHiRatios.AK.toFixed(4)}× for Alaska and ${akHiRatios.HI.toFixed(4)}× for Hawaii).`}
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1622,7 +1622,6 @@ export function Wizard({
 export function WizardSummary({
   dataset = "cps",
   spec,
-  resultNotices = [],
   baseYear,
   activePreset,
   variantSelect,
@@ -1856,9 +1855,6 @@ export function WizardSummary({
                 spec.geographic_adjustment}
             </strong>
           </div>
-          {resultNotices.map((notice) => (
-            <p className="wiz-note" key={notice}>{notice}</p>
-          ))}
           <div className="wiz-summary-row">
             <span>Equivalence scale</span>
             <strong>

@@ -22,8 +22,10 @@ from .asec import (
 from .engine import (
     TAX_OVERLAY_COLUMNS,
     TRANSFER_OVERLAY_COLUMNS,
+    _adjusts_housing_subsidy,
     _align_and_sum_overlay,
     _custom_unit_head_inputs,
+    _is_default_bls_ce_basket,
     _validate_transfer_overlay,
     check_spec,
     load_cached_overlays,
@@ -31,10 +33,8 @@ from .engine import (
 from .household import HOUSEHOLD_MEMBERSHIP_COLUMNS, household_membership
 from .reference import (
     CE_CHOICE_FIELDS,
-    CE_OTHER_NEEDS_MULTIPLIER,
-    CE_REFERENCE_SHARE,
-    DATA_DIR,
     REFERENCE_YEARS,
+    census_geoadj_housing_shares,
     inflation_factor,
     load_ce_components,
     load_fpl_guidelines,
@@ -55,13 +55,12 @@ def build_web_reference() -> dict:
         str(yr): {f"{n}|{k}|{int(e)}": v for (n, k, e), v in mat.items()}
         for yr, mat in load_opm_threshold_matrices().items()
     }
-    # Only the Explorer disclosure needs the shares behind SPM_GEOADJ.
-    # Leave the cached components used for calculations untouched.
+    # Export the shares behind SPM_GEOADJ alongside the basket shares.
     components = deepcopy(load_ce_components())
-    source = DATA_DIR / "census_geoadj_housing_shares.json"
-    shares = json.loads(source.read_text(encoding="utf-8"))["years"]
     for year, row in components["years"].items():
-        row["census_geoadj_housing_shares"] = shares[year]
+        row["census_geoadj_housing_shares"] = dict(
+            census_geoadj_housing_shares(int(year))
+        )
     return {
         "reference_years": list(REFERENCE_YEARS),
         "inflation_indices": load_inflation_indices(),
@@ -215,16 +214,14 @@ def generate_stata_do(
         unsupported.append(
             "health-inclusive accounting (povcalc's public-use HIPM approximation: ACA SLCSP + CMS Medicare benchmarks)"
         )
+    adjusts_subsidy = _adjusts_housing_subsidy(spec, reference_year)
+    recovers_rent = False
     if spec.threshold_structure == "component_basket":
-        if (
-            spec.harmonize_ce_methodology
-            or not spec.ce_include_internet
-            or not spec.ce_include_inkind
-            or abs(spec.ce_reference_share - CE_REFERENCE_SHARE) > 1e-9
-            or abs(spec.other_needs_multiplier - CE_OTHER_NEEDS_MULTIPLIER)
-            > 1e-9
+        if spec.harmonize_ce_methodology or not _is_default_bls_ce_basket(
+            spec
         ):
             unsupported.append("custom BLS CE component shares/toggles")
+            recovers_rent = spec.geographic_adjustment == "acs_rent_index"
         if spec.uses_ce_choices:
             unsupported.append(
                 f"CE threshold choices {spec.ce_choice_key} "
@@ -271,20 +268,13 @@ def generate_stata_do(
             "alaska_hawaii geographic adjustment on non-FPL threshold"
         )
 
+    if adjusts_subsidy:
+        unsupported.append("recomputing the housing subsidy cap")
+    if recovers_rent:
+        unsupported.append("recovering the ACS rent index for a custom basket")
     lines = [
         f"* Native Stata replication: {spec.label}",
         f"* Reference year: {reference_year} (CPS ASEC survey year {sy})",
-        f"* Prerequisite: unzip asecpub{yy}csv.zip into the working directory.",
-        *(
-            [
-                "*   This zip stores its CSVs in cpspb/asec/prod/data/2019/; "
-                "move them up."
-            ]
-            if yy == "19"
-            else []
-        ),
-        "* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT,",
-        "*   SPM_POVTHRESHOLD -> SPMTHRESH, SPM_RESOURCES -> SPMTOTRES, PERLIS==1 -> OFFPOV==1.",
     ]
     if unsupported:
         lines.extend(
@@ -297,8 +287,27 @@ def generate_stata_do(
                 "* for exact replication of these options.",
             ]
         )
+    if adjusts_subsidy or recovers_rent:
+        lines.extend(
+            [
+                'display as error "Use the Stata Python bridge for this housing adjustment."',
+                "exit 198",
+            ]
+        )
+        return "\n".join(lines) + "\n"
     lines.extend(
         [
+            f"* Prerequisite: unzip asecpub{yy}csv.zip into the working directory.",
+            *(
+                [
+                    "*   This zip stores its CSVs in cpspb/asec/prod/data/2019/; "
+                    "move them up."
+                ]
+                if yy == "19"
+                else []
+            ),
+            "* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT,",
+            "*   SPM_POVTHRESHOLD -> SPMTHRESH, SPM_RESOURCES -> SPMTOTRES, PERLIS==1 -> OFFPOV==1.",
             "version 16.0",
             "clear all",
             "set more off",

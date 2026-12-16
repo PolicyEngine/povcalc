@@ -170,6 +170,9 @@ def _python(frame, spec):
 
 def _at_threshold(frame, spec):
     """Shift each unit's cash so that its resources equal its threshold."""
+    # Isolate rounding. Shifting cash also changes the tenant payment
+    # when a unit receives housing assistance.
+    frame = frame.assign(SPM_CAPHOUSESUB=0)
     key = "PH_SEQ" if spec.pool_household else "SPM_ID"
     resources, thresholds = _python(frame, spec)
     gap = dict(zip(frame[key].unique(), thresholds - resources))
@@ -497,9 +500,10 @@ def test_threshold_ties_round_alike(build, references, monkeypatch):
             "povcalc.engine.load_ce_components", lambda: components
         )
         refs = copy.deepcopy(references)
-        refs["ce_components"]["years"][str(YEAR)] = components["years"][
-            str(YEAR)
-        ]
+        # Keep the survey's geographic shares when substituting the basket.
+        refs["ce_components"]["years"][str(YEAR)].update(
+            components["years"][str(YEAR)]
+        )
     if "inflation_indices" in case:
         indices = case["inflation_indices"]
         for module in ("povcalc.reference", "povcalc.engine"):

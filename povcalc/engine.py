@@ -29,11 +29,13 @@ from .household import (
     _betson_three_parameter_scale,
     build_household_frame,
 )
+from .housing import TENURE_CODE_TO_KEY, census_housing_inputs
 from .reference import (
     CE_OTHER_NEEDS_MULTIPLIER,
     CE_REFERENCE_SHARE,
     REFERENCE_YEARS,
     alaska_hawaii_factors,
+    census_geoadj_housing_shares,
     inflation_factor,
     linear_per_person_scale,
     load_ce_components,
@@ -49,12 +51,6 @@ from .reference import (
     recover_acs_rent_index,
 )
 from .spec import PovertyMeasure, _validate_threshold_multiplier
-
-TENURE_CODE_TO_KEY: Dict[int, str] = {
-    1: "owner_with_mortgage",
-    2: "owner_without_mortgage",
-    3: "renter",
-}
 
 TAX_OVERLAY_COLUMNS: Tuple[str, ...] = (
     "fedtax_bc",
@@ -460,6 +456,8 @@ def _align_and_sum_overlay(
             pd.Series(vals, index=df.index).groupby(source_id).transform("sum")
         )
         if is_household:
+            if col == "housing":
+                out["source_housing"] = rounded.to_numpy(dtype=np.float64)
             rounded = rounded.where(first_in_spm, 0.0)
             rounded = rounded.groupby(unit_id).transform("sum")
         out[col] = rounded.to_numpy(dtype=np.float64)
@@ -680,6 +678,8 @@ def _resolve_transfer_vectors(
             "broadband",
         )
     }
+    if "source_housing" in aligned:
+        inkind_out["source_housing"] = aligned["source_housing"]
     return cash_out, inkind_out
 
 
@@ -734,7 +734,10 @@ def compute_resources(
     if spec.include_snap:
         total += inkind_vecs["snap"]
     if spec.include_housing_subsidies:
-        total += inkind_vecs["housing"]
+        housing = inkind_vecs["housing"]
+        if _adjusts_housing_subsidy(spec, df["reference_year"].iat[0]):
+            housing = _recap_housing_subsidy(df, spec, ctx, inkind_vecs)
+        total += housing
     if spec.include_school_lunch:
         total += inkind_vecs["school_lunch"]
     if spec.include_liheap:
@@ -939,6 +942,104 @@ def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
     )
 
 
+def _adjusts_housing_subsidy(
+    spec: PovertyMeasure, reference_year: int
+) -> bool:
+    """Price anchors, health need and cutoff multiples leave subsidies fixed."""
+    return (
+        reference_year in REFERENCE_YEARS
+        and spec.threshold_structure == "component_basket"
+        and spec.anchor_year is None
+        and spec.include_housing_subsidies
+        and spec.transfer_source != "reported_dollars_only"
+        and (
+            not spec.is_full_cohabiting_unit
+            or spec.harmonize_ce_methodology
+            or not _is_default_bls_ce_basket(spec)
+            or spec.uses_ce_choices
+            or not spec.housing_tenure_split
+            or spec.geographic_adjustment != "acs_rent_index"
+            or spec.effective_equivalence_scale
+            in ("nas_two_parameter", "linear_per_person")
+        )
+    )
+
+
+def _recap_housing_subsidy(df, spec, ctx, transfers):
+    """Estimate the loss at the new cap, bounded by the fall in housing need.
+
+    Census §4.3.1 caps each source subsidy separately. The public file
+    does not tell us how much a higher cap would release.
+    """
+    benefit = transfers["housing"]
+    if not np.any(benefit > 0):
+        return benefit
+    year = df["reference_year"].iat[0]
+    ratios = ce_choice_ratios(year, spec)
+    comp = _component_basket_2a2c(year, spec)
+    shares = census_geoadj_housing_shares(year)
+    bases = load_spm_base_thresholds()[year]
+    custom = spec.harmonize_ce_methodology or not _is_default_bls_ce_basket(
+        spec
+    )
+    amounts = {}
+    for code, key in TENURE_CODE_TO_KEY.items():
+        if custom:
+            amount = comp["housing_by_tenure"][code]
+        else:
+            # A rescaled published cutoff retains the unit's geographic
+            # factor and housing share, even with a pooled national base.
+            amount = (
+                _published_ce_base(bases, comp, spec, code, ratios)
+                * shares[key]
+            )
+        amounts[code] = _ce_choice_scaled(
+            amount, ratios, code, spec.housing_tenure_split
+        )
+
+    tenure = df["SPM_TENMORTSTATUS"]
+    geo = (
+        recover_acs_rent_index(df["SPM_GEOADJ"], tenure, year)
+        if spec.geographic_adjustment == "acs_rent_index"
+        else _apply_geo_factor(df, spec.geographic_adjustment, year)
+    )
+    selected = tenure.map(amounts).to_numpy() * (
+        _equivalence_scale_for_unit(ctx, spec) * geo
+    )
+    if spec.is_household_unit:
+        original = df["_source_housing_need"].to_numpy()
+        payment = df["_source_payment"].to_numpy()
+        benefit = transfers.get(
+            "source_housing", df["_source_subsidy"].to_numpy()
+        )
+    else:
+        # A legal family carries the subsidy of its source SPM unit. Use
+        # that unit's published scale and payment inputs for the old cap.
+        original, payment = census_housing_inputs(df)
+
+    fall = np.maximum(original - selected, 0)
+    excess = np.maximum(benefit + payment - selected, 0)
+    loss = np.minimum(np.maximum(benefit, 0), np.minimum(fall, excess))
+    if spec.is_household_unit:
+        source = pd.Series(loss, index=df.index).where(
+            ~df[SOURCE_SPM_ID].duplicated(), 0
+        )
+        loss = source.groupby(ctx["unit_id"]).transform("sum").to_numpy()
+    return transfers["housing"] - loss
+
+
+def _published_ce_base(bases, comp, spec, code, ratios):
+    if spec.housing_tenure_split:
+        return bases[code]
+    return _pooled_base(
+        [
+            float(comp["tenure_mix"][key]) * bases[t]
+            for t, key in TENURE_CODE_TO_KEY.items()
+        ],
+        ratios,
+    )
+
+
 def _round_half_up(values: np.ndarray) -> np.ndarray:
     """Round threshold dollars as JavaScript's Math.round does."""
     lower = np.floor(values)
@@ -1058,20 +1159,10 @@ def compute_thresholds(
             base = np.round(ref_base * factor * eq * geo)
         else:
             bases = load_spm_base_thresholds()
-            mix = comp["tenure_mix"]
-            asec_pooled = _pooled_base(
-                [
-                    float(mix[t_key]) * bases[base_yr][t_code]
-                    for t_code, t_key in TENURE_CODE_TO_KEY.items()
-                ],
-                ce_ratios,
-            )
             ref_base = np.empty(len(df), dtype=np.float64)
             for t_code in (1, 2, 3):
-                val = (
-                    bases[base_yr][t_code]
-                    if spec.housing_tenure_split
-                    else asec_pooled
+                val = _published_ce_base(
+                    bases[base_yr], comp, spec, t_code, ce_ratios
                 )
                 ref_base[tenure == t_code] = _ce_choice_scaled(
                     val, ce_ratios, t_code, spec.housing_tenure_split

@@ -12,10 +12,15 @@ Runs across CPS ASEC reference years 2018-2025 (survey years 2019-2026):
 
 Usage:
     python scripts/build_all_artifacts.py
+
+For changes confined to preset evaluation or reference tables, use
+--presets-only to refresh the receipt, summary and reference from the
+same verified inputs without rebuilding units, overlays or decompositions.
 """
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import hashlib
 import json
@@ -158,7 +163,60 @@ def check_overlays(folder: Path, build: dict) -> None:
         raise ValueError("\n".join(problems))
 
 
+def write_aggregates(payload: dict) -> None:
+    RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
+    RECEIPT_OUT.write_text(
+        json.dumps(payload, indent=1) + "\n", encoding="utf-8"
+    )
+
+    # Write compact web summary & reference tables
+    WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    (WEB_DATA_DIR / "summary.json").write_text(
+        json.dumps(payload, separators=(",", ":")), encoding="utf-8"
+    )
+    (WEB_DATA_DIR / "reference.json").write_text(
+        json.dumps(build_web_reference(), separators=(",", ":")),
+        encoding="utf-8",
+    )
+
+
+def refresh_presets() -> None:
+    """Recompute presets while retaining the original full build metadata."""
+    payload = json.loads(RECEIPT_OUT.read_text(encoding="utf-8"))
+    summary = json.loads((WEB_DATA_DIR / "summary.json").read_text())
+    if payload != summary:
+        raise ValueError("Receipt and summary differ. Run the full build.")
+    for year in REFERENCE_YEARS:
+        key = str(year)
+        df = load_asec_microdata(year)
+        audit = verify_microdata_identities(df)
+        if (
+            payload["inputs"][key] != ASEC_RELEASES[year]
+            or not audit.all_core_zero
+            or audit.to_dict() != payload["microdata_audits"][key]
+        ):
+            raise ValueError(
+                f"CPS inputs or audit changed for {year}. Run the full build."
+            )
+        presets = payload["presets"][key]
+        for name, spec in PRESETS.items():
+            result = evaluate_measure(df, spec)
+            if result != presets[name]:
+                print(
+                    f"{year} {name}: {presets[name]['all_pct']} -> {result['all_pct']}",
+                    flush=True,
+                )
+                presets[name] = result
+        del df
+    write_aggregates(payload)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--presets-only", action="store_true")
+    if parser.parse_args().presets_only:
+        refresh_presets()
+        return
     pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
     cache = default_overlay_cache_dir()
     check_overlays(cache, pe_build)
@@ -409,20 +467,7 @@ def main() -> None:
         "transfer_aggregates_billions": cps_transfer_billions,
     }
 
-    RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
-    RECEIPT_OUT.write_text(
-        json.dumps(payload, indent=1) + "\n", encoding="utf-8"
-    )
-
-    # Write compact web summary & reference tables
-    WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    (WEB_DATA_DIR / "summary.json").write_text(
-        json.dumps(payload, separators=(",", ":")), encoding="utf-8"
-    )
-    (WEB_DATA_DIR / "reference.json").write_text(
-        json.dumps(build_web_reference(), separators=(",", ":")),
-        encoding="utf-8",
-    )
+    write_aggregates(payload)
     print(
         f"Verified {total_persons:,} rows across {len(REFERENCE_YEARS)} years (0 core mismatches). "
         f"Total gzipped unit bundles: {sum(bundle_sizes.values()) / 1e6:.2f} MB."

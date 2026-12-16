@@ -574,7 +574,10 @@ test("with the CE option live, a link's CE choices load the ratios and apply", a
   page.unmount();
 });
 
-test("live and cached rates keep the rent warning beside the rate, summary and exports", async () => {
+const retiredWarnings = /povcalc#60|Local rent adjustments for|Housing subsidies for \d{4}|recovered index differs by tenure/;
+const anchoredDisclosure = "Anchored rates keep housing subsidies at the values Census capped at its own thresholds.";
+
+test("live and cached results explain rents and subsidies in help without warnings", async () => {
   for (const [query, bundle] of [
     ["?year=2019&variant=spm_consistent_2026", () => null],
     ["?year=2019&ce_reference_share=0.78", (year) => ({ ...fixture.bundle, reference_year: year })],
@@ -584,19 +587,19 @@ test("live and cached rates keep the rent warning beside the rate, summary and e
       (t) => find(t, (n) => n.props?.className === "hero-number").length,
       query,
     );
-    const [notice] = find(tree, (n) => n.props?.role === "status" && /povcalc#60/.test(text(n)));
-    assert.match(text(notice), /^In 2019, Census built/);
+    assert.doesNotMatch(text(tree), retiredWarnings);
     const [summary] = find(tree, (n) => n.type?.name === "WizardSummary");
-    assert.ok(text(summary.type(summary.props)).includes(text(notice)));
+    assert.doesNotMatch(text(summary.type(summary.props)), retiredWarnings);
     click(/^Export Python \/ Stata code/)(tree);
     const drawer = (t) => find(t, (n) => n.props?.className === "drawer")[0];
     const expanded = await until((t) => find(drawer(t), (n) => n.type === "pre").length, "code");
-    assert.ok(text(drawer(expanded)).includes(text(notice)));
+    assert.doesNotMatch(text(drawer(expanded)), retiredWarnings);
     click(/^All controls$/)(expanded);
     const all = await until((t) => find(t, (n) => n.props?.ariaLabel === "Geography").length, "all controls");
     const tip = (title) => find(all, (n) => n.props?.title === title)[0].props.method;
-    assert.match(tip("Geographic cost-of-living adjustment"), /For 2019–2024, Census used shares/);
-    assert.match(tip("Housing subsidies"), /doesn't recompute the cap for other or anchored thresholds/);
+    assert.match(tip("Geographic cost-of-living adjustment"), /housing shares Census used/);
+    assert.match(tip("Housing subsidies"), /estimates the tenant's payment/);
+    assert.ok(tip("Housing subsidies").includes(anchoredDisclosure));
     page.unmount();
   }
 });
@@ -921,29 +924,15 @@ test("retained basket links display the named estimates and explain the base yea
   }
 });
 
-test("cached 2025 Harmonized SPM discloses only affected historical years, including CSV", async (t) => {
+test("Harmonized SPM history and CSV keep the basket without notice rows", async (t) => {
   const { page, until } = open("?year=2025&variant=spm_consistent_2026");
   t.after(() => page.unmount());
   const tree = await until(loaded, "the page");
-  const rent = "Local rent adjustments for 2019–2024 are approximate (PolicyEngine/povcalc#60).";
-  const subsidy = "Housing subsidies for 2018–2024 keep the values Census capped at its own thresholds (PolicyEngine/povcalc#60).";
-  const check = (node) => {
-    assert.ok(text(node).includes(rent));
-    assert.ok(text(node).includes(subsidy));
-  };
-  check(tree);
-  assert.equal(find(tree, (n) => n.props?.role === "status" && /povcalc#60/.test(text(n))).length, 0);
-  const [summary] = find(tree, (n) => n.type?.name === "WizardSummary");
-  check(summary.type(summary.props));
+  assert.doesNotMatch(text(tree), retiredWarnings);
   click(/^View data table/)(tree);
   const dataTable = (node) => find(node, (n) => n.type === "table" && text(n).startsWith("Series"))[0];
   const opened = await until(dataTable, "expanded history table");
-  const ids = dataTable(opened).props["aria-describedby"].split(" ");
-  check(ids.map((id) => find(opened, (n) => n.props?.id === id)[0]));
-  click(/^Export Python \/ Stata code/)(tree);
-  const drawer = (node) => find(node, (n) => n.props?.className === "drawer")[0];
-  const expanded = await until((node) => find(drawer(node), (n) => n.type === "pre").length, "code");
-  check(drawer(expanded));
+  assert.equal(dataTable(opened).props["aria-describedby"], undefined);
 
   let csv;
   t.mock.method(URL, "createObjectURL", (blob) => {
@@ -952,54 +941,58 @@ test("cached 2025 Harmonized SPM discloses only affected historical years, inclu
   });
   globalThis.document = { createElement: () => ({ click() {} }) };
   t.after(() => { delete globalThis.document; });
-  click(/^Download CSV/)(expanded);
-  const rows = (await csv).split("\n");
-  const rents = rows.find((row) => row.startsWith("Rent index notice,"));
-  assert.match(rents, /^Rent index notice,,"In 2019,/);
-  assert.match(rents, /#60\).",$/);
-  assert.deepEqual([...rents.matchAll(/"In (\d+),/g)].map((m) => Number(m[1])),
-    [2019, 2020, 2021, 2022, 2023, 2024]);
-  const subsidies = rows.find((row) => row.startsWith("Housing subsidy notice,"));
-  assert.equal(subsidies.match(/"Census caps/g).length, 7);
-  assert.match(subsidies, /#60\).",$/);
+  click(/^Download CSV/)(opened);
+  assert.match(await csv, /^CE basket,.*BLS corrected tables/m);
+  assert.doesNotMatch(await csv, /notice,|povcalc#60/);
 });
 
-test("mobile cue describes exactly the selected rate's notices", async (t) => {
+test("the mobile rate omits the approximation cue", async (t) => {
   globalThis.IntersectionObserver = class {
     constructor(callback) { this.callback = callback; }
     observe() { this.callback([{ isIntersecting: false }]); }
     disconnect() {}
   };
   t.after(() => { delete globalThis.IntersectionObserver; });
-  for (const [query, fields] of [
-    ["?year=2019&variant=spm_consistent_2026", ["rent_index_notice", "housing_subsidy_notice"]],
-    ["?year=2025&variant=spm_anchored_2019_cpi_u", ["housing_subsidy_notice"]],
-    ["?year=2025&variant=spm_consistent_2026", []],
+  for (const query of [
+    "?year=2019&variant=spm_consistent_2026",
+    "?year=2025&variant=spm_anchored_2019_cpi_u",
   ]) {
     const { page, until } = open(query);
     const sticky = (node) => find(node, (n) => n.props?.className === "pov-mobile-sticky")[0];
     const tree = await until(sticky, "sticky rate");
-    const [cue] = find(sticky(tree), (n) => n.type === "span" && text(n) === "Approximate");
-    assert.deepEqual(cue?.props["aria-describedby"]?.split(" ") ?? [], fields);
-    for (const field of fields) {
-      const [notice] = find(tree, (n) => n.props?.id === field);
-      assert.match(text(notice), /PolicyEngine\/povcalc#60/);
-    }
+    assert.doesNotMatch(text(sticky(tree)), /Approximate/);
     page.unmount();
   }
 });
 
-test("Inflation discloses Census caps only for displayed sweeps with subsidy flags", async () => {
-  const message = "Housing subsidies in these anchored rates keep the values Census capped at its own thresholds (PolicyEngine/povcalc#60).";
+test("all four anchored SPM presets explain Census caps in the result's help", async () => {
+  for (const variant of [
+    "spm_anchored_2019_cpi_u", "spm_anchored_2019_pce",
+    "spm_anchored_cpi_u", "spm_anchored_pce",
+  ]) {
+    const { page, until } = open(`?variant=${variant}`);
+    const tree = await until(loaded, variant);
+    const [hero] = find(tree, (n) => n.props?.className === "hero-row");
+    const [tip] = find(hero, (n) => n.props?.title?.startsWith("Anchored SPM"));
+    assert.ok(tip.props.method.includes(anchoredDisclosure));
+    assert.doesNotMatch(text(tree), retiredWarnings);
+    page.unmount();
+  }
+});
+
+test("Inflation discloses Census caps once on every SPM sweep", async () => {
   for (const measure of ["spm", "opm"]) {
     for (const base of [2019, 2021]) {
-      const { page, until } = open(
-        `?tab=inflation&inflation_measure=${measure}&inflation_base=${base}&year=2025`,
-      );
-      const tree = await until(loaded, "inflation sweep");
-      assert.ok(text(tree).includes(`2025 ${measure === "spm" ? "Anchored SPM" : "OPM"} Uprated from ${base}`));
-      assert.equal(text(tree).includes(message), measure === "spm");
-      page.unmount();
+      for (let year = base + 1; year <= 2025; year++) {
+        const { page, until } = open(
+          `?tab=inflation&inflation_measure=${measure}&inflation_base=${base}&year=${year}`,
+        );
+        const tree = await until(loaded, "inflation sweep");
+        assert.ok(text(tree).includes(`${year} ${measure === "spm" ? "Anchored SPM" : "OPM"} Uprated from ${base}`));
+        assert.equal(text(tree).split(anchoredDisclosure).length - 1, measure === "spm" ? 1 : 0);
+        assert.doesNotMatch(text(tree), retiredWarnings);
+        page.unmount();
+      }
     }
   }
 });
