@@ -507,7 +507,7 @@ export function usesHarmonizedCe(spec, methods) {
 
 export function rentIndexMethod() {
   return "For custom CE thresholds, povcalc recovers the ACS rent index with the housing shares Census used to build SPM_GEOADJ. " +
-    "It calculates MGI = 1 + (SPM_GEOADJ − 1)/s_h, where s_h is the housing share for the unit's tenure and survey year.";
+    "It calculates MGI = 1 + (SPM_GEOADJ − 1)/s_h, where s_h is the housing share for the unit's tenure and income reference year.";
 }
 
 // Price anchors, health need and cutoff multiples leave subsidies fixed.

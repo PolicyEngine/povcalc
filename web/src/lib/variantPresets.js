@@ -67,7 +67,7 @@ export const ANCHORED_SUBSIDIES =
 
 export const HOUSING_SUBSIDY_INFO = {
   title: "Housing subsidies",
-  method: "Census caps each housing subsidy at the housing part of its own threshold minus the tenant's payment. For other thresholds, povcalc estimates the tenant's payment from income and deductions. It lowers a subsidy only if it exceeds the new cap, and by no more than the drop in the housing amount. It can't raise a subsidy when the cap rises, because the public file leaves out the uncapped benefit. " + ANCHORED_SUBSIDIES,
+  method: "Census caps each housing subsidy at the housing part of its own threshold minus the tenant's payment. For other thresholds built from CE spending, povcalc estimates the tenant's payment from income and deductions. HHS guideline and official poverty thresholds keep Census's subsidies. It lowers a subsidy only if it exceeds the new cap, and by no more than the drop in the housing amount. It can't raise a subsidy when the cap rises, because the public file leaves out the uncapped benefit. " + ANCHORED_SUBSIDIES,
 };
 
 function anchoredSpm(year, index) {

@@ -211,11 +211,11 @@ measure-specific field names in the core schema:
    For custom CE thresholds, `povcalc` recovers the ACS Median Gross Rent Index
    $\widehat{\text{MGI}}_u = 1 + (\text{SPM\_GEOADJ}_u - 1) / s_{h,t}$.
    It uses the three-decimal housing share $s_{h,t}$ that Census used for
-   the unit's tenure and survey year. It then applies the rent index to the
+   the unit's tenure and income reference year. It then applies the rent index to the
    housing part of the selected basket.
    [Census](https://www2.census.gov/programs-surveys/supplemental-poverty-measure/datasets/spm/spm_techdoc.pdf#page=15)
    caps each housing subsidy at the housing part of its threshold minus the
-   tenant's payment. For other CE thresholds, `povcalc` estimates that payment
+   tenant's payment. For other CE-based thresholds, `povcalc` estimates that payment
    as the greater of 10% of nonnegative SPM unit cash income and 30% of
    [adjusted income](https://www.census.gov/content/dam/Census/library/working-papers/2010/demo/spm-housingassistancejuly2011.pdf#page=9).
    It deducts \$480 per child and, for a unit head aged 62 or older, \$400
@@ -534,8 +534,8 @@ raises it to 7.10% (+0.58 pp); subtracting MOOP raises it to 8.58% (+1.47 pp);
 swapping to the unified national FCSUti threshold lifts it to 13.66% (+5.08 pp);
 splitting by housing tenure lowers it to 12.85% (-0.81 pp); and applying
 geographic rent adjustments brings it to Official SPM at 13.11% (+0.26 pp).
-Every step keeps housing subsidies at the values Census capped at its own
-thresholds. The preset without geographic adjustment instead lowers subsidies
+From step 3, where they enter, housing subsidies keep the values Census capped
+at its own thresholds. The preset without geographic adjustment instead lowers subsidies
 that its own threshold would cap, so its 2025 rate is 13.04%, not 12.85%.
 
 Second, because sequential order matters when crossing the poverty line,
