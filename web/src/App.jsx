@@ -2144,6 +2144,7 @@ export default function App() {
                 </h2>
                 <p className="chart-sub">
                   Exact microdata progression from Census OPM (0 diffs) to Census SPM (0 diffs).
+                  {" "}Every step keeps housing subsidies at the values Census capped at its own thresholds, so step 9 differs from the SPM without geographic adjustment on the Explore tab.
                 </p>
                 <DivergingBarChart
                   items={br.steps.slice(1).map((s) => ({ label: s.label, value: s[deltaKey] }))}

@@ -534,6 +534,9 @@ raises it to 7.10% (+0.58 pp); subtracting MOOP raises it to 8.58% (+1.47 pp);
 swapping to the unified national FCSUti threshold lifts it to 13.66% (+5.08 pp);
 splitting by housing tenure lowers it to 12.85% (-0.81 pp); and applying
 geographic rent adjustments brings it to Official SPM at 13.11% (+0.26 pp).
+Every step keeps housing subsidies at the values Census capped at its own
+thresholds. The preset without geographic adjustment instead lowers subsidies
+that its own threshold would cap, so its 2025 rate is 13.04%, not 12.85%.
 
 Second, because sequential order matters when crossing the poverty line,
 `povcalc` computes an order-independent **hybrid decomposition**: it evaluates
