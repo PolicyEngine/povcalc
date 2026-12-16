@@ -448,7 +448,9 @@ def recover_acs_rent_index(
         # thousandths when forming the public-use geographic factors.
         shares = {
             key: round(value, 3)
-            for key, value in census_geoadj_housing_shares(reference_year).items()
+            for key, value in census_geoadj_housing_shares(
+                reference_year
+            ).items()
         }
     ten = np.asarray(tenure_code, dtype=np.int64)
     geo = np.asarray(spm_geoadj, dtype=np.float64)
