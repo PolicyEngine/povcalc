@@ -105,7 +105,7 @@ def _calc_sum_list(
     return acc
 
 
-def _geoadj_housing_share(variable, yr: int) -> dict:
+def _geoadj_housing_share(system, yr: int) -> dict:
     """Record the shares once per bundle, alongside the factor's source.
 
     The original PE US formula calls get_cd_geoadj with fixed shares.
@@ -113,10 +113,10 @@ def _geoadj_housing_share(variable, yr: int) -> dict:
     year. Identify the active formula, independent of installed versions.
     https://github.com/PolicyEngine/policyengine-us/blob/main/docs-quarto/methodology/spm-poverty.qmd
     """
-    ce = load_ce_components()
+    variable = system.variables["spm_unit_geographic_adjustment"]
     if variable.__module__ == "spm_calculator.policyengine_adapter":
-        return ce["years"][str(yr)]["housing_share_of_threshold"]
-    return ce["microcosm_geoadj_housing_share"]
+        return system.spm_forecast_provider.year_metadata(yr)["housing_shares"]
+    return load_ce_components()["microcosm_geoadj_housing_share"]
 
 
 def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
@@ -842,8 +842,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         "build": BUILD_NAME,
         "calculated_only": True,
         "geoadj_housing_share": _geoadj_housing_share(
-            sim.tax_benefit_system.variables["spm_unit_geographic_adjustment"],
-            yr,
+            sim.tax_benefit_system, yr
         ),
         "weight_scale": 100,
         "cohabiting": cohab_cols,

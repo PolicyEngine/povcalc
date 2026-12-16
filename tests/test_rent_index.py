@@ -4,6 +4,7 @@ import gzip
 import json
 from collections import defaultdict
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -52,15 +53,26 @@ def test_microcosm_builder_records_shares_for_the_active_formula(year):
     class AreaFactor:
         __module__ = "spm_calculator.policyengine_adapter"
 
-    ce = load_ce_components()
+    key = "spm_unit_geographic_adjustment"
+    system = SimpleNamespace(variables={key: DistrictFactor()})
     assert (
-        _geoadj_housing_share(DistrictFactor(), year)
-        == ce["microcosm_geoadj_housing_share"]
+        _geoadj_housing_share(system, year)
+        == load_ce_components()["microcosm_geoadj_housing_share"]
     )
-    assert (
-        _geoadj_housing_share(AreaFactor(), year)
-        == ce["years"][str(year)]["housing_share_of_threshold"]
-    )
+
+    shares = {
+        "owner_with_mortgage": 0.412345678,
+        "owner_without_mortgage": 0.312345678,
+        "renter": 0.432109876,
+    }
+
+    def year_metadata(requested):
+        assert requested == year
+        return {"housing_shares": shares}
+
+    system.variables[key] = AreaFactor()
+    system.spm_forecast_provider = SimpleNamespace(year_metadata=year_metadata)
+    assert _geoadj_housing_share(system, year) == shares
 
 
 @pytest.mark.parametrize("year", [2024, 2025])

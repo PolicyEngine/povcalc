@@ -511,7 +511,8 @@ export function rentIndexMethod() {
 }
 
 // Price anchors, health need and cutoff multiples leave subsidies fixed.
-function adjustsHousingSubsidy(spec, methods) {
+// Partial cohabiting pooling resolves to the full SPM unit here, so the cap follows that unit.
+export function adjustsHousingSubsidy(spec, methods) {
   return !spec.anchor_year && spec.threshold_structure === "component_basket" &&
     spec.include_housing_subsidies && spec.transfer_source !== "reported_dollars_only" &&
     (spec.pool_household || !usesCohabitingUnit(spec) ||
@@ -628,15 +629,10 @@ function aggregateHouseholdUnitData(cohabiting, baseThresholds) {
   const { hh, hh_ref: hhRef, ...columns } = cohabiting;
   const counts = [];
   const references = [];
-  // Keep each source unit so we can apply its cap before adding subsidies.
-  const subsidySources = [];
   for (let i = 0; i < hh.length; i++) {
     const household = hh[i];
     counts[household] = (counts[household] ?? 0) + 1;
     if (hhRef[i]) references[household] = i;
-    if (cohabiting.house?.[i] > 0 || cohabiting.pe_house?.[i] > 0) {
-      (subsidySources[household] ??= []).push(i);
-    }
   }
 
   const units = {};
@@ -647,6 +643,15 @@ function aggregateHouseholdUnitData(cohabiting, baseThresholds) {
       const sums = new Array(counts.length).fill(0);
       for (let i = 0; i < hh.length; i++) sums[hh[i]] += values[i];
       units[column] = sums;
+    }
+  }
+
+  // Keep all sources of a subsidized household, including units with no benefit.
+  const subsidySources = [];
+  for (let i = 0; i < hh.length; i++) {
+    const h = hh[i];
+    if (units.house?.[h] > 0 || units.pe_house?.[h] > 0) {
+      (subsidySources[h] ??= []).push(i);
     }
   }
 
@@ -963,43 +968,35 @@ export function evaluateBundle(
   };
 
   const source = bundle.cohabiting;
-  const sourceBenefits = isPeTransfers ? source?.pe_house : source?.house;
-  let nextSource = 0;
   const housingAt = (i, benefit) => {
-    if (!recap || !(benefit > 0)) return benefit;
+    if (!(benefit > 0)) return benefit;
+    if (!isCalculatedOnly && !useCohab && !u.spm_index) {
+      throw new Error("Missing spm_index column for legal-family housing subsidies.");
+    }
+    if (!recap) return benefit;
     const ten = tenArr[i];
     const target = useHarmonizedCe
       ? ceScaled(comp.housingByTenure[ten], ten)
       : ceRefBaseByTen[ten] * factorShares[TENURE_CODE_TO_KEY[ten]];
     const selected = target * (eqScaleAt(i) * mgiMultAt(i));
-    const lossAt = (j, amount) => {
+    const indices = household
+      ? household.subsidySources[i]
+      : [useCohab ? i : u.spm_index[i]];
+    let original = 0;
+    let payment = 0;
+    for (const j of indices) {
+      if (!Number.isInteger(j) || j < 0 || j >= source.ten.length) {
+        throw new Error("Invalid spm_index for housing subsidy.");
+      }
       const t = source.ten[j];
       const share = factorShares[TENURE_CODE_TO_KEY[t]];
       const rent = recoverMgiAt(source.geo10k[j] / 10000, t, factorShares);
-      const original = ceBaseCur[t] * share * (source.eq10k[j] / 10000 * rent);
-      const payment = tenantPayment(source, j, refData.ce_components.census_housing_cap);
-      // The public file does not reveal the uncapped benefit. Limit the loss
-      // to the fall in housing need even if the payment estimate is high.
-      return Math.min(Math.max(0, amount), Math.max(0, original - selected),
-        Math.max(0, amount + payment - selected));
-    };
-    if (household) {
-      let loss = 0;
-      for (const j of household.subsidySources[i]) loss += lossAt(j, sourceBenefits[j]);
-      return benefit - loss;
+      original += ceBaseCur[t] * share * (source.eq10k[j] / 10000 * rent);
+      payment += tenantPayment(source, j, refData.ce_components.census_housing_cap);
     }
-    if (useCohab) return benefit - lossAt(i, benefit);
-
-    // The CPS overlay puts the subsidy on the first person of each SPM
-    // unit. Both family arrays retain first-person order and omit zeroes
-    // here. The legal family itself has no Census CE threshold.
-    while (nextSource < sourceBenefits.length && !(sourceBenefits[nextSource] > 0)) nextSource++;
-    const j = nextSource++;
-    if (sourceBenefits[j] !== benefit || source.ten[j] !== ten ||
-        source.fips[j] !== fipsArr[i] || source.geo10k[j] !== geo10k[i]) {
-      throw new Error("Cannot match housing subsidy to its source SPM unit.");
-    }
-    return benefit - lossAt(j, benefit);
+    // Apply the selected allowance once, bounded by the fall in housing need.
+    return benefit - Math.min(benefit, Math.max(0, original - selected),
+      Math.max(0, benefit + payment - selected));
   };
 
   let totAll = 0,

@@ -151,6 +151,10 @@ def build_household_frame(df: pd.DataFrame) -> pd.DataFrame:
     first_in_spm = ~df["SPM_ID"].duplicated().to_numpy()
     spm_groups = unit_id[first_in_spm]
     spm_units = df.loc[first_in_spm, sum_cols]
+    # Estimate payments on each source unit's income before pooling.
+    spm_units["_household_housing_need"], spm_units["_household_payment"] = (
+        census_housing_inputs(df.loc[first_in_spm])
+    )
     hipm_cols = list(HIPM_UNIT_COLUMNS)
     spm_units[hipm_cols] = np.round(spm_units[hipm_cols])
     groups = spm_units.groupby(spm_groups, sort=False)
@@ -178,14 +182,8 @@ def build_household_frame(df: pd.DataFrame) -> pd.DataFrame:
         )
 
     out = df.copy()
-    out[sum_cols] = pooled.loc[unit_id].set_axis(out.index)
+    out[pooled.columns] = pooled.loc[unit_id].set_axis(out.index)
     out[ref_cols] = attrs.loc[unit_id].set_axis(out.index)
-    # Hold the source cap inputs in memory before pooling. A household can
-    # contain multiple subsidized units with different Census allowances.
-    out["_source_housing_need"], out["_source_payment"] = (
-        census_housing_inputs(df)
-    )
-    out["_source_subsidy"] = df["SPM_CAPHOUSESUB"]
     out[SOURCE_SPM_ID] = df["SPM_ID"]
     out["SPM_ID"] = unit_id
     out.attrs["povcalc_unit"] = "household"

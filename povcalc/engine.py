@@ -456,8 +456,6 @@ def _align_and_sum_overlay(
             pd.Series(vals, index=df.index).groupby(source_id).transform("sum")
         )
         if is_household:
-            if col == "housing":
-                out["source_housing"] = rounded.to_numpy(dtype=np.float64)
             rounded = rounded.where(first_in_spm, 0.0)
             rounded = rounded.groupby(unit_id).transform("sum")
         out[col] = rounded.to_numpy(dtype=np.float64)
@@ -678,8 +676,6 @@ def _resolve_transfer_vectors(
             "broadband",
         )
     }
-    if "source_housing" in aligned:
-        inkind_out["source_housing"] = aligned["source_housing"]
     return cash_out, inkind_out
 
 
@@ -968,8 +964,7 @@ def _adjusts_housing_subsidy(
 def _recap_housing_subsidy(df, spec, ctx, transfers):
     """Estimate the loss at the new cap, bounded by the fall in housing need.
 
-    Census §4.3.1 caps each source subsidy separately. The public file
-    does not tell us how much a higher cap would release.
+    The public file does not tell us how much a higher cap would release.
     """
     benefit = transfers["housing"]
     if not np.any(benefit > 0):
@@ -1007,11 +1002,9 @@ def _recap_housing_subsidy(df, spec, ctx, transfers):
         _equivalence_scale_for_unit(ctx, spec) * geo
     )
     if spec.is_household_unit:
-        original = df["_source_housing_need"].to_numpy()
-        payment = df["_source_payment"].to_numpy()
-        benefit = transfers.get(
-            "source_housing", df["_source_subsidy"].to_numpy()
-        )
+        # All three inputs have been summed once per source SPM unit.
+        original = df["_household_housing_need"].to_numpy()
+        payment = df["_household_payment"].to_numpy()
     else:
         # A legal family carries the subsidy of its source SPM unit. Use
         # that unit's published scale and payment inputs for the old cap.
@@ -1020,12 +1013,7 @@ def _recap_housing_subsidy(df, spec, ctx, transfers):
     fall = np.maximum(original - selected, 0)
     excess = np.maximum(benefit + payment - selected, 0)
     loss = np.minimum(np.maximum(benefit, 0), np.minimum(fall, excess))
-    if spec.is_household_unit:
-        source = pd.Series(loss, index=df.index).where(
-            ~df[SOURCE_SPM_ID].duplicated(), 0
-        )
-        loss = source.groupby(ctx["unit_id"]).transform("sum").to_numpy()
-    return transfers["housing"] - loss
+    return benefit - loss
 
 
 def _published_ce_base(bases, comp, spec, code, ratios):

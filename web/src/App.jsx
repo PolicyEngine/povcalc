@@ -53,7 +53,7 @@ import {
   withCeShare,
 } from "./lib/variantPresets.js";
 
-const DATA_VERSION = "2026-12-16-v1";
+const DATA_VERSION = "2026-12-16-v2";
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.

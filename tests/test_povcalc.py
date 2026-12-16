@@ -2304,14 +2304,15 @@ def test_households_pool_resources_and_use_reference_attributes():
     roommates_threshold = round(base[1] * (1.41 / 3**0.7) * 1.1234)
     family_threshold = round(base[2] * ((2 + 0.5) / 3) ** 0.7 * 0.95)
     # Roommates: (10000 + 1000 - 500 - 100) + (11000 + 400 - 100 - 200).
-    # Family and roomer: (22000 + 2500 + 1800 - 900 - 300 - 200)
-    # plus (40000 - 700 - 2000 - 1000).
+    # The family and roomer's combined payment exceeds the household
+    # allowance, removing all $1,800 in housing assistance.
+    # (22000 + 2500 - 900 - 300 - 200) + (40000 - 700 - 2000 - 1000).
     assert resources.tolist() == [
         21500,
         21500,
-        61200,
-        61200,
-        61200,
+        59400,
+        59400,
+        59400,
         4000,
         26000,
         19999,

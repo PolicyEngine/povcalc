@@ -1223,6 +1223,37 @@ test("2025 SPM multiples and health need alone leave the housing cap unchanged",
   }
 });
 
+test("legal families follow spm_index when identical subsidies appear in reverse order", () => {
+  const bundle = unitBundle(2024, {
+    fips: Array(5).fill(11), nper: Array(5).fill(4), kids: Array(5).fill(2),
+    adults: Array(5).fill(2), cash: [0, 60000, 0, 0, 0],
+  });
+  const source = bundle.cohabiting;
+  for (const key of ["ssi", "tanf", "snap"]) source[`pe_${key}`] = source[key];
+  source.pe_house = [6000, 6000, 0, 0, 0];
+  // Same subsidy, tenure, state and rent factor, but only the first source
+  // has a low enough payment to retain its subsidy under the family cap.
+  bundle.related = {
+    ...source, spm_index: [1, 0, 2, 3, 4], nper: Array(5).fill(1),
+    kids: Array(5).fill(0), adults: Array(5).fill(1), cash: [0, 15000, 0, 0, 60000],
+  };
+  bundle.split_related = { ...bundle.related, cash: [0, 15000, 0, 60000, 60000] };
+  for (const [section, expected] of [["related", 60], ["split_related", 40]]) {
+    const spec = {
+      ...defaultSpecForPreset("opm", REF),
+      transfer_source: "policyengine", include_housing_subsidies: true,
+      threshold_structure: "component_basket", housing_tenure_split: true,
+      geographic_adjustment: "acs_rent_index", equivalence_scale: "three_parameter",
+      pool_related_subfamilies: section === "related",
+    };
+    assert.equal(evaluateBundle(bundle, REF, spec).all_pct, expected);
+    bundle[section].spm_index = [0, 1, 2, 3, 4];
+    assert.equal(evaluateBundle(bundle, REF, spec).all_pct, expected + 20);
+    delete bundle[section].spm_index;
+    assert.throws(() => evaluateBundle(bundle, REF, spec), /missing spm_index/i);
+  }
+});
+
 test("PolicyEngine housing on legal families retains OPM rates and uses the source SPM allowance for CE thresholds", () => {
   // Both legal-family arrays omit ce_thresh.
   for (const [year, related, split] of [

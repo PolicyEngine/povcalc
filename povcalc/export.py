@@ -894,6 +894,7 @@ def build_web_unit_bundle(
     rel_kids = rel_u["rec_opm_relu18_raw"].to_numpy(dtype=int)
     rel_adults = np.maximum(rel_nper - rel_kids, 1)
     rel_cols = {
+        "spm_index": cohab_u.index.get_indexer(rel_u["SPM_ID"]).tolist(),
         "w_all": np.round(rel_w["w_all"].to_numpy() * 100)
         .astype(int)
         .tolist(),
@@ -1016,6 +1017,7 @@ def build_web_unit_bundle(
         split_nper, split_kids, s_hage, ref_year
     ).astype(int)
     split_cols = {
+        "spm_index": cohab_u.index.get_indexer(split_u["SPM_ID"]).tolist(),
         "w_all": np.round(split_w["w_all"].to_numpy() * 100)
         .astype(int)
         .tolist(),
