@@ -438,7 +438,7 @@ def recover_acs_rent_index(
     *,
     factor_shares: Optional[Dict[str, float]] = None,
 ) -> np.ndarray:
-    """Undo the survey year's composite factor before pricing a new basket.
+    """Undo the income reference year's composite factor before pricing a new basket.
 
     Microcosm supplies the shares used by its PolicyEngine model.
     """

@@ -154,7 +154,7 @@ for (const year of [2024, 2025]) {
   });
 }
 
-test("custom baskets use the shares behind the survey year's factor", () => {
+test("custom baskets use the shares behind the income reference year's factor", () => {
   assert.match(rentIndexMethod(), /housing shares Census used/);
   const bundle = unitBundle(2019, {
     fips: [11], nper: [4], kids: [2], adults: [2], cash: [0],
@@ -1251,6 +1251,13 @@ test("legal families follow spm_index when identical subsidies appear in reverse
     assert.equal(evaluateBundle(bundle, REF, spec).all_pct, expected + 20);
     delete bundle[section].spm_index;
     assert.throws(() => evaluateBundle(bundle, REF, spec), /missing spm_index/i);
+    // Without re-capping (OPM thresholds), older bundles need no spm_index.
+    const opm = {
+      ...defaultSpecForPreset("opm", REF),
+      transfer_source: "policyengine", include_housing_subsidies: true,
+      pool_related_subfamilies: section === "related",
+    };
+    assert.doesNotThrow(() => evaluateBundle(bundle, REF, opm));
   }
 });
 

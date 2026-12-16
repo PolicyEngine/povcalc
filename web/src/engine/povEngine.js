@@ -969,11 +969,10 @@ export function evaluateBundle(
 
   const source = bundle.cohabiting;
   const housingAt = (i, benefit) => {
-    if (!(benefit > 0)) return benefit;
+    if (!(benefit > 0) || !recap) return benefit;
     if (!isCalculatedOnly && !useCohab && !u.spm_index) {
       throw new Error("Missing spm_index column for legal-family housing subsidies.");
     }
-    if (!recap) return benefit;
     const ten = tenArr[i];
     const target = useHarmonizedCe
       ? ceScaled(comp.housingByTenure[ten], ten)
