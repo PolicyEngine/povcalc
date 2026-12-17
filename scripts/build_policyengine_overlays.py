@@ -29,11 +29,20 @@ KNOWN_LIMITS = [
     "Reporters receive twelve months of benefits.",
     "School lunch counts the value above the paid rate. Census counts the full reimbursement.",
     "TANF reported with other assistance counts as TANF.",
-    "Pensions and Roth 401(k) withdrawals count as taxable income.",
+    "Roth 401(k) withdrawals count as taxable income: CPS has no code for them.",
     "Retirement contributions do not reduce taxable income.",
-    "Survivor benefits are untaxed.",
-    "Every year uses the interest and dividend shares from 2020.",
+    "Interest, dividend and capital gain shares follow IRS totals through 2023; later years use 2023's.",
+    "Both TAXSIM and PolicyEngine leave other income under OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed at the federal level.",
+    "PolicyEngine counts OI_OFF 5 and 6 as interest. This can change state tax in AL, AR, GA, MI, MS, NH, NM, OH and OK. CPS shows no weighted dollars in AL, AR or MS in 2018–2025 and about $0.17 million in NH in 2022.",
+    "In 2021–2023, OI_OFF 5 and 6 can change modeled childcare subsidies and thus the federal child and dependent care credit.",
+    "Missouri and Wyoming TANF miss dividends under OI_OFF 6.",
+    "Ohio SNAP counts savings interest that the state excludes (policyengine-us#12523).",
+    "SSI and WIC net estates and trusts against rental losses (policyengine-us#10063).",
+    "SNAP and school meals do not net rent under OI_OFF 7 against losses in RNT_VAL because the code also covers royalties.",
+    "Illinois TANF treats estates and trusts as earnings. CPS shows no weighted overlap between SUR 8 and Illinois TANF in 2018–2025.",
+    "WIC omits military survivor annuities from countable income (policyengine-us#10890).",
     "Everyone eligible gets the EITC.",
+    "Dependent relatives other than parents and grandparents may count as EITC qualifying children even when the relationship does not qualify.",
     "The model has no variable for dependents' own state income tax.",
     "Homes without a county code use the state's first county.",
     "The model excludes Minnesota's SSI supplement.",
@@ -240,7 +249,7 @@ def overlay_frames(persons, results, year):
     meals = s[MEALS].astype(float).sum(axis=1, skipna=False)
     transfer = p[KEYS].assign(
         ssi=ssi.where(p.SSI_VAL > 0, 0).mask(pe._child_ssi(p), p.SSI_VAL),
-        tanf=_first(p.SPM_ID, s.tanf) + q.general_assistance,
+        tanf=_first(p.SPM_ID, s.tanf) + p.PAW_VAL.where(p.PAW_TYP == 2, 0),
         snap=_first(p.SPM_ID, s.snap),
         housing=p.SPM_CAPHOUSESUB.where(first, 0),
         school_lunch=_first(p.SPM_ID, meals),
@@ -335,7 +344,7 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
     )
     report("Unknown county_fips", missing, len(coded) * 0.05)
     try:
-        pe.check_income_conserved(p, tables)
+        pe.check_income_conserved(p, tables, policy)
     except pe.IncomeMismatch as error:
         problems.append(f"Input income mismatch: {error.count}")
 

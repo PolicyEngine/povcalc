@@ -1,6 +1,7 @@
 """Check the PolicyEngine inputs on synthetic CPS households."""
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
@@ -10,10 +11,13 @@ from test_povcalc import _make_person
 
 from povcalc import pe_inputs as pe
 from povcalc.asec import PERSON_INCOME_COLUMNS
+from scripts.build_taxsim_overlays import build_taxsim_inputs
 
 POLICY = {
     "aged": 57,
     "retirement_age": 56,
+    "dependent_age": 19,
+    "student_age": 24,
     "wic_child_age": 4,
     "shares": {"interest": 0.8, "dividends": 0.7, "capital_gains": 0.6},
     "grants_off": {"person_grant": "person", "unit_grant": "spm_unit"},
@@ -35,10 +39,18 @@ WITHDRAWALS = """taxable_401k_distributions taxable_403b_distributions tax_exemp
 taxable_ira_distributions keogh_distributions taxable_sep_distributions""".split()
 SS = """social_security_retirement social_security_disability social_security_survivors
 social_security_dependents""".split()
-OTHER = "alimony_income strike_benefits miscellaneous_income".split()
+OTHER = "alimony_income strike_benefits".split()
 BENEFITS = """taxable_public_pension_income taxable_private_pension_income
+tax_exempt_private_pension_income military_retirement_pay_survivors
 military_retirement_pay general_assistance workers_compensation disability_benefits""".split()
 INCOMES = DIRECT + SPLITS + WITHDRAWALS + SS + OTHER + BENEFITS
+COMPONENTS = [
+    "interest_income",
+    "snap_rental_income",
+    "school_meal_net_rental_income",
+    "tax_exempt_disability_benefits",
+    "disability_benefits_before_minimum_retirement_age",
+]
 EXPENSES = """health_insurance_premiums_without_medicare_part_b
 other_medical_expenses over_the_counter_health_expenses child_support_expense""".split()
 CASH = "snap_reported_unit_cash_assistance"
@@ -49,7 +61,11 @@ FLAGS = {
     "is_tax_unit_head": [0, 4, 6, 7, 9],
     "is_tax_unit_spouse": [1, 5, 8, 10],
     "is_tax_unit_dependent": [2, 3],
+    "is_parent_of_filer_or_spouse": [],
+    "is_grandparent_of_filer_or_spouse": [],
     "is_full_time_college_student": [3],
+    "is_full_time_student": [3],
+    "is_permanently_and_totally_disabled": [],
     "is_disabled": [0, 2, 3, 4, 5, 6, 8],
     "is_pregnant": [4],
     "is_snap_abawd_discretionary_exempt": [0, 1, 2, 3],
@@ -159,7 +175,9 @@ def test_schema_and_receipt(cps):
     )
     ints = [f"person_{key}_id" for key in LINKS]
     ints += ["weeks_worked", "parent_1_id", "parent_2_id"]
-    floats = INCOMES + EXPENSES + ["mn_msa_person", "person_grant"]
+    floats = (
+        INCOMES + COMPONENTS + EXPENSES + ["mn_msa_person", "person_grant"]
+    )
     floats += ["age", "weekly_hours_worked_before_lsr"]
     schema("person", ints, floats, "school_meal_child_breakfast_tier", FLAGS)
     person, unit = tables["person"], tables["spm_unit"]
@@ -170,6 +188,83 @@ def test_schema_and_receipt(cps):
     assert unit[CARE].tolist() == [456, 0, 0, 0]
     assert unit[CASH].tolist() == [0, 0, 990, 0]
     assert person.general_assistance.tolist() == [0] * 4 + [200] + [0] * 7
+
+
+@pytest.mark.parametrize(
+    "school, load, expected",
+    [
+        (0, 0, [False, True, True, True]),
+        (1, 1, [False, False, False, True]),
+        (2, 1, [False, False, False, True]),
+        (1, 2, [False, False, False, True]),
+        (2, 2, [False, False, False, True]),
+    ],
+)
+def test_disabled_dependents(cps, school, load, expected):
+    p, h = cps
+    p["A_AGE"] = [18, 19, 23, 24] * 3
+    p["DEP_STAT"] = [1] * 4 + [2] * 4 + [0] * 4
+    p[["A_HSCOL", "A_FTPT"]] = [school, load]
+    out = pe.build_tables(p, h, POLICY)["person"]
+    disabled = out.is_permanently_and_totally_disabled.tolist()
+    assert disabled == expected * 2 + [False] * 4
+    college = school == 2 and load == 1
+    assert out.is_full_time_college_student.eq(college).all()
+    students = [1, 2, 5, 6] if (school, load) == (1, 1) else []
+    if college:
+        students = list(range(len(p)))
+    assert np.flatnonzero(out.is_full_time_student).tolist() == students
+
+
+def test_school_age_imputation(cps):
+    p, h = cps
+    p["A_AGE"] = [4, 5, 17, 18] * 3
+    p["A_FTPT"] = 0
+    out = pe.build_tables(p, h, POLICY)["person"]
+    assert out.is_full_time_student.tolist() == [False, True, True, False] * 3
+
+
+def test_dependent_ancestors(cps):
+    p, h = cps
+    p = p[p.PH_SEQ.isin([8, 2])].copy()
+    # The spouse's parent files separately. Only the grandparent is on
+    # the couple's return, along with the first filer's parent.
+    p[["PEPAR1", "PEPAR2"]] = 0
+    p.loc[10, "PEPAR1"] = 6
+    p.loc[11, "PEPAR2"] = 9
+    p.loc[14, "PEPAR1"] = 8
+    p.loc[12:13, "A_AGE"] = [55, 80]
+    # The same line in another household must not supply a grandparent.
+    p.loc[16, ["A_LINENO", "PEPAR2"]] = [9, 6]
+    p.loc[17, "A_LINENO"] = 6
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    person = tables["person"]
+    for relation, row in (("parent", 2), ("grandparent", 3)):
+        name = f"is_{relation}_of_filer_or_spouse"
+        assert np.flatnonzero(person[name]).tolist() == [row]
+        altered = person.assign(**{name: False})
+        with pytest.raises(pe.IncomeMismatch):
+            pe.check_income_conserved(p, dict(tables, person=altered), POLICY)
+    sent = build_taxsim_inputs(p.assign(GESTFIPS=39), 2025)
+    assert sent.loc[0, ["depx", "age1", "age2"]].tolist() == [2, 55, 80]
+
+
+def test_disabled_parent_eitc_inputs(cps):
+    p, h = cps
+    p = p.iloc[:2].copy()
+    p["A_LINENO"] = [1, 2]
+    p[["A_SPOUSE", "PAW_TYP", "PAW_VAL", "SSI_VAL"]] = 0
+    h["GESTFIPS"] = 39
+    p["A_AGE"], p["DEP_STAT"] = [30, 55], [0, 1]
+    p["PEPAR1"], p["WSAL_VAL"] = [2, 0], [20_000, 0]
+    p["PEDISPHY"] = [0, 1]
+    person = pe.build_tables(p, h, POLICY)["person"]
+    assert person.is_parent_of_filer_or_spouse.tolist() == [False, True]
+    assert not person.is_grandparent_of_filer_or_spouse.any()
+    assert person.is_permanently_and_totally_disabled[1]
+    sent = build_taxsim_inputs(p.assign(GESTFIPS=39), 2025)
+    assert sent.loc[0, ["depx", "age1"]].tolist() == [1, 55]
 
 
 def test_income_and_expenses(cps):
@@ -185,21 +280,27 @@ def test_income_and_expenses(cps):
     p["OI_VAL"] = 123
     p.loc[10:12, "OI_OFF"] = [20, 12, 99]
     tables = pe.build_tables(p, h, POLICY)
-    pe.check_income_conserved(p, tables)
+    pe.check_income_conserved(p, tables, POLICY)
     out = tables["person"]
     assert out[DIRECT].iloc[0].tolist() == amounts
     assert out[EXPENSES].iloc[0].tolist() == [80, 70, 60, 50]
     assert out[SPLITS].iloc[0].tolist() == [80, 20, 140, 60, -180, -120]
     assert out.workers_compensation.tolist()[:4] == [110, 130, 150, 90]
     assert out.disability_benefits.tolist()[:4] == [40, 20, 0, 60]
-    np.testing.assert_array_equal(out[OTHER].iloc[:3], np.eye(3) * 123)
+    np.testing.assert_array_equal(out[OTHER].iloc[:3], np.eye(3, 2) * 123)
+    assert out.financial_assistance.tolist()[:3] == [88, 88, 211]
 
 
-def test_pensions_and_withdrawals(cps):
+@pytest.mark.parametrize("slot, other", [(1, 2), (2, 1)])
+def test_pensions_and_withdrawals(cps, slot, other):
     p, h = cps
-    p["PEN_SC1"] = p["DST_SC1"] = range(1, 13)
-    p[["PEN_VAL1", "DST_VAL1", "ANN_VAL"]] = [100, 10, 5]
-    p.loc[10:12, ["PEN_SC2", "DST_SC2", "PEN_VAL2", "DST_VAL2"]] = [
+    p[f"PEN_SC{slot}"] = p[f"DST_SC{slot}"] = [*range(1, 12), 0]
+    p[[f"PEN_VAL{slot}", f"DST_VAL{slot}", "ANN_VAL"]] = [100, 10, 5]
+    p[["SS_VAL", "RESNSS1"]] = [40, 1]
+    fields = [
+        f"{col}{other}" for col in ("PEN_SC", "DST_SC", "PEN_VAL", "DST_VAL")
+    ]
+    p.loc[10:12, fields] = [
         [3, 1, 20, 2],
         [6, 4, 20, 2],
         [8, 7, 20, 2],
@@ -207,12 +308,16 @@ def test_pensions_and_withdrawals(cps):
     p["PNSN_VAL"] = p.PEN_VAL1 + p.PEN_VAL2
     p["DBTN_VAL"] = p.DST_VAL1 + p.DST_VAL2
     tables = pe.build_tables(p, h, POLICY)
-    pe.check_income_conserved(p, tables)
+    pe.check_income_conserved(p, tables, POLICY)
     out = tables["person"]
-    private = [105, 105, 27, 5, 5, 5, 15] + [115] * 5
-    public = [20, 0, 100, 100, 100, 0, 100] + [0] * 5
+    private = [105, 105, 27, 5, 5, 5, 15, 105] + [5] * 4
+    public = [20, 0, 100, 100, 100] + [0] * 7
+    exempt = [0] * 7 + [10] + [110] * 4
     assert out.taxable_private_pension_income.tolist() == private
     assert out.taxable_public_pension_income.tolist() == public
+    assert out.tax_exempt_private_pension_income.tolist() == exempt
+    retirement = [40] * 6 + [140] + [40] * 5
+    assert out.social_security_retirement.tolist() == retirement
     military = [0, 20, 0, 0, 0, 100] + [0] * 6
     assert out.military_retirement_pay.tolist() == military
     expected = np.eye(12, 6) * 10
@@ -221,32 +326,129 @@ def test_pensions_and_withdrawals(cps):
     np.testing.assert_array_equal(out[WITHDRAWALS], expected)
 
 
+@pytest.mark.parametrize("slot, other", [(1, 2), (2, 1)])
+@pytest.mark.parametrize("rent, pooled, snap", [(30, 50, 50), (-30, -10, 20)])
+def test_survivor_benefits(cps, slot, other, rent, pooled, snap):
+    p, h = cps
+    p[f"SUR_SC{slot}"] = range(12)
+    p[[f"SUR_VAL{slot}", "SRVS_VAL"]] = [100, 125]
+    p[[f"SUR_SC{other}", f"SUR_VAL{other}"]] = [8, 20]
+    p[["RNT_VAL", "SS_VAL", "RESNSS1"]] = [rent, 40, 3]
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    out = tables["person"]
+    for name, base, codes in (
+        ("taxable_private_pension_income", 0, [1, 9, 10]),
+        ("taxable_public_pension_income", 0, [2, 4]),
+        ("military_retirement_pay_survivors", 0, [3]),
+        ("social_security_survivors", 40, [5]),
+        ("rental_income", pooled, [8]),
+        ("snap_rental_income", snap, [8]),
+        ("school_meal_net_rental_income", snap, [8]),
+        ("survivor_benefits", 5, [0, 6, 7, 11]),
+    ):
+        expected = base + 100 * np.isin(range(12), codes)
+        np.testing.assert_array_equal(out[name], expected, err_msg=name)
+
+
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+@pytest.mark.parametrize("slot, other", [(1, 2), (2, 1)])
+def test_disability_benefits(cps, offset, slot, other):
+    p, h = cps
+    codes = np.arange(12)
+    p["A_AGE"] = POLICY["retirement_age"] + offset
+    p[f"DIS_SC{slot}"] = codes
+    p[[f"DIS_VAL{slot}", "DSAB_VAL"]] = [100, 125]
+    p[[f"DIS_SC{other}", f"DIS_VAL{other}"]] = [2, 20]
+    p[["WC_VAL", "SS_VAL", "RESNSS1"]] = [30, 40, 2]
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    out = tables["person"]
+    assert (out.workers_compensation == 30 + 100 * (codes == 1)).all()
+    assert (out.social_security_disability == 40 + 100 * (codes == 6)).all()
+    benefits = 125 - 100 * np.isin(codes, [1, 6])
+    exempt = 5 + 100 * np.isin(codes, [0, 7, 8, 11])
+    earned = 20 + 100 * np.isin(codes, [2, 3, 5]) if offset < 0 else 0
+    assert (out.disability_benefits == benefits).all()
+    assert (out.tax_exempt_disability_benefits == exempt).all()
+    assert (
+        out.disability_benefits_before_minimum_retirement_age == earned
+    ).all()
+
+
 def test_social_security(cps):
     p, h = cps
     p["SS_VAL"] = 123
     p["RESNSS1"] = [1, 2, 3, 4, 5, 6, 7, 9, 0, 0, 9, 0]
     p["RESNSS2"] = [2, 1, 0, 0, 0, 0, 0, 5, 1, 9, 0, 0]
     out = pe.build_tables(p, h, POLICY)["person"]
-    codes = [0, 1, 2, 3, 2, 3, 3, 2, 0, 1, 0, 1]
-    np.testing.assert_array_equal(out[SS], np.eye(4)[codes] * 123)
+    codes = [0, 1, 2, 3, 2, 3, 4, 2, 0, 1, 0, 1]
+    fields = SS + ["financial_assistance"]
+    np.testing.assert_array_equal(out[fields], np.eye(5)[codes] * 123)
+
+
+def test_social_security_only_for_children(cps):
+    p, h = cps
+    p["RESNSS1"] = [7, 0, 7, 0, 7, 1, 7, 8, 2, 3, 4, 6]
+    p["RESNSS2"] = [0, 7, 7, 0, 1, 7, 8, 7, 7, 7, 7, 7]
+    p[["SS_VAL", "FIN_VAL", "OI_VAL", "OI_OFF"]] = [100, 20, 10, 19]
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    out = tables["person"]
+    assert out.financial_assistance.tolist() == [130] * 3 + [30] * 9
+    assert out[SS].sum(axis=1).tolist() == [0] * 3 + [100] * 9
+
+
+@pytest.mark.parametrize("start", [0, 12])
+def test_other_income(cps, start):
+    p, h = cps
+    codes = np.arange(len(p)) + start
+    p["OI_OFF"] = codes
+    p[["OI_VAL", "FIN_VAL", "PAW_TYP", "PAW_VAL"]] = [100, 30, 2, 40]
+    p[["TRDINT_VAL", "INT_VAL"]] = [50, 60]
+    p["RNT_VAL"] = np.where(np.isin(codes, [7, 8, 12]), -100, 20)
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    out = tables["person"]
+    assert "miscellaneous_income" not in out
+    assert (out.alimony_income == 100 * (codes == 20)).all()
+    assert (out.strike_benefits == 100 * (codes == 12)).all()
+    rent = p.RNT_VAL.to_numpy()
+    other = 100 * np.isin(codes, [7, 8])
+    assert (out.rental_income == rent + other).all()
+    for name in ("snap_rental_income", "school_meal_net_rental_income"):
+        assert (out[name] == rent.clip(min=0) + other).all()
+    assert (out.interest_income == 50 + 100 * np.isin(codes, [5, 6])).all()
+    assert out.taxable_interest_income.eq(40).all()
+    assert out.tax_exempt_interest_income.eq(10).all()
+    assert out.general_assistance.eq(40).all()
+    remaining = ~np.isin(codes, [5, 6, 7, 8, 12, 20])
+    assert (out.financial_assistance == 30 + 100 * remaining).all()
 
 
 def test_conservation(cps):
     p, h = cps
+    p = pd.concat(
+        [p, p.assign(A_LINENO=p.A_LINENO + 10, P_SEQ=p.P_SEQ + 10)],
+        ignore_index=True,
+    )
     rng = np.random.default_rng(84)
     cols = list(PERSON_INCOME_COLUMNS) + "CAP_VAL TRDINT_VAL".split()
-    cols += "PEN_VAL1 PEN_VAL2 DST_VAL1 DST_VAL2 DIS_VAL1 DIS_VAL2".split()
+    totals = dict(
+        PEN="PNSN_VAL", DST="DBTN_VAL", SUR="SRVS_VAL", DIS="DSAB_VAL"
+    )
+    cols += [f"{kind}_VAL{i}" for kind in totals for i in (1, 2)]
     p[cols] = rng.integers(100, 100000, (len(p), len(cols)))
-    p["PNSN_VAL"] = p.PEN_VAL1 + p.PEN_VAL2
-    p["DBTN_VAL"] = p.DST_VAL1 + p.DST_VAL2
-    p["DSAB_VAL"] = p.DIS_VAL1 + p.DIS_VAL2
+    for kind, total in totals.items():
+        p[total] = p[f"{kind}_VAL1"] + p[f"{kind}_VAL2"]
+        p[f"{kind}_SC1"] = range(len(p))
+        p[f"{kind}_SC2"] = range(len(p))[::-1]
     p["INT_VAL"] += p.TRDINT_VAL
-    p["PAW_TYP"] = [1, 2, 3] * 4
-    p["DST_SC1"] = p["PEN_SC1"] = p["RESNSS1"] = range(1, 13)
-    p["OI_OFF"] = [20, 12, 0] * 4
+    p["PAW_TYP"] = [1, 2, 3] * 8
+    p["RESNSS1"] = p["OI_OFF"] = range(len(p))
     tables = pe.build_tables(p, h, POLICY)
-    pe.check_income_conserved(p, tables)
-    for key, cols in [("person", INCOMES), ("spm_unit", [CASH])]:
+    pe.check_income_conserved(p, tables, POLICY)
+    for key, cols in [("person", INCOMES + COMPONENTS), ("spm_unit", [CASH])]:
         table = tables[key]
         for name in cols:
             for altered in (
@@ -255,7 +457,65 @@ def test_conservation(cps):
                 table.rename(columns={name: "farm_income"}),
             ):
                 with pytest.raises(ValueError, match="PH_SEQ.*P_SEQ"):
-                    pe.check_income_conserved(p, {**tables, key: altered})
+                    pe.check_income_conserved(
+                        p, {**tables, key: altered}, POLICY
+                    )
+
+
+def test_disability_component_mismatches(cps):
+    p, h = cps
+    p[["A_AGE", "DIS_SC1", "DIS_VAL1", "DSAB_VAL"]] = [40, 2, 100, 100]
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    person = tables["person"]
+    for altered in (
+        person.drop(
+            columns="disability_benefits_before_minimum_retirement_age"
+        ),
+        person.assign(tax_exempt_disability_benefits=100),
+    ):
+        with pytest.raises(pe.IncomeMismatch):
+            pe.check_income_conserved(p, dict(tables, person=altered), POLICY)
+
+
+def test_strike_pay_mismatches(cps):
+    p, h = cps
+    p[["OI_OFF", "OI_VAL", "RNT_VAL"]] = [12, 100, -100]
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    person = tables["person"]
+    for altered in (
+        person.assign(strike_benefits=0, financial_assistance=100),
+        person.assign(miscellaneous_income=100),
+        person.assign(strike_benefits=0, rental_income=0),
+    ):
+        with pytest.raises(pe.IncomeMismatch):
+            pe.check_income_conserved(p, dict(tables, person=altered), POLICY)
+
+
+def test_investment_income_mismatches(cps):
+    p, h = cps
+    p.loc[10:12, ["OI_OFF", "OI_VAL"]] = [[5, 100], [6, 100], [7, 100]]
+    p.loc[12:13, "RNT_VAL"] = -100
+    p.loc[13:14, ["SUR_SC2", "SUR_VAL2", "SRVS_VAL"]] = [8, 100, 100]
+    tables = pe.build_tables(p, h, POLICY)
+    pe.check_income_conserved(p, tables, POLICY)
+    person = tables["person"]
+    for row, changes in (
+        (0, dict(interest_income=0, financial_assistance=100)),
+        (0, dict(interest_income=0, general_assistance=100)),
+        (1, dict(interest_income=0, financial_assistance=100)),
+        (1, dict(interest_income=0, general_assistance=100)),
+        (2, dict(snap_rental_income=0)),
+        (2, dict(school_meal_net_rental_income=0)),
+        (3, dict(rental_income=-100, survivor_benefits=100)),
+        (4, dict(rental_income=0, survivor_benefits=100)),
+        (4, dict(general_assistance=0, financial_assistance=200)),
+    ):
+        altered = person.copy()
+        altered.loc[row, list(changes)] = list(changes.values())
+        with pytest.raises(pe.IncomeMismatch):
+            pe.check_income_conserved(p, dict(tables, person=altered), POLICY)
 
 
 def test_tolerance_and_diagnostics(cps):
@@ -264,10 +524,10 @@ def test_tolerance_and_diagnostics(cps):
     tables = pe.build_tables(p, h, POLICY)
     income = tables["person"]
     income.loc[0, "employment_income"] += 1
-    pe.check_income_conserved(p, tables)
+    pe.check_income_conserved(p, tables, POLICY)
     income.loc[[0, 1], "employment_income"] += [2, -3]
     with pytest.raises(ValueError) as exc:
-        pe.check_income_conserved(p, tables)
+        pe.check_income_conserved(p, tables, POLICY)
     assert (
         str(exc.value) == "Income mismatch (PH_SEQ, P_SEQ): [(8, 1), (8, 2)]"
     )
@@ -286,6 +546,27 @@ def test_required_columns_and_assistance(cps):
     p.loc[11, "PAW_TYP"] = 9
     with pytest.raises(ValueError, match="PAW_TYP"):
         pe.build_tables(p, h, POLICY)
+
+
+@pytest.mark.parametrize(
+    "year, as_of", [(2021, 2021), (2023, 2023), (2025, 2023)]
+)
+def test_irs_shares(year, as_of):
+    totals = dict(zip(SPLITS, [8, 2, 7, 3, 6, 4]))
+
+    def get_child(path):
+        def at(date):
+            if path.startswith("calibration.gov.irs.soi."):
+                assert date == f"{as_of}-01-01"
+                return totals[path.split(".")[-1]]
+            assert date == f"{year}-01-01"
+            return []
+
+        return at
+
+    system = Mock()
+    system.parameters.get_child.side_effect = get_child
+    assert pe.read_policy(system, year)["shares"] == POLICY["shares"]
 
 
 def test_no_decimal_shares():

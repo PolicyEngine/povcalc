@@ -10,6 +10,7 @@ import pytest
 
 from povcalc import pe_inputs as pe
 from scripts import build_policyengine_overlays as build
+from scripts.build_taxsim_overlays import _taxable_income
 
 PINS = Path(__file__).parents[1] / "scripts/requirements-policyengine.txt"
 INSTALLED = {f"{d.name}=={d.version}" for d in distributions()}
@@ -36,6 +37,39 @@ FILER = dict(
     PEN_VAL2=1_500,
     CAP_VAL=1_000,
 )
+
+
+def _single_source_filers(policy, year):
+    # Give each single filer enough income to make Social Security taxable
+    # even when it's their only income.
+    ss = system.parameters.get_child("gov.irs.social_security.taxability")(
+        f"{year}-01-01"
+    )
+    amount = int(
+        ss.threshold.adjusted_base.main.SINGLE / ss.combined_income_ss_fraction
+    )
+    sources = {
+        "own-ss": dict(SS_VAL=amount, RESNSS1=1),
+        "child-ss": dict(SS_VAL=amount, RESNSS1=7),
+    }
+    totals = dict(
+        PEN="PNSN_VAL", DST="DBTN_VAL", SUR="SRVS_VAL", DIS="DSAB_VAL"
+    )
+    for kind, total in totals.items():
+        for code in range(11):
+            sources[f"{kind}-{code}"] = {
+                f"{kind}_SC1": code,
+                f"{kind}_VAL1": amount,
+                total: amount,
+            }
+    for code in range(21):
+        sources[f"OI-{code}"] = dict(OI_VAL=amount, OI_OFF=code)
+    age = policy["retirement_age"]
+    return {
+        f"{name}-{years}": dict(fields, A_AGE=years)
+        for years in (age - 1, age + 1)
+        for name, fields in sources.items()
+    }
 
 
 def _population(policy, year):
@@ -104,6 +138,49 @@ def _population(policy, year):
 
     home("younger", ssi | dict(PEDISEYE=2))
     home("single", older | ssi)
+    for code in (5, 6):
+        home(f"ssi-oi-{code}", older | ssi | dict(OI_OFF=code, OI_VAL=1_200))
+    for state, age, amount in ((26, 40, 1_200), (29, older["A_AGE"], 60)):
+        home(
+            f"dependent-oi-{state}",
+            dict(A_AGE=age, WSAL_VAL=4_000),
+            child(16, OI_OFF=5, OI_VAL=amount),
+            state=state,
+        )
+    home("tanf-oi", parent | dict(OI_OFF=6, OI_VAL=1_200), child(0))
+    home(
+        "tanf-interest",
+        parent | dict(INT_VAL=1_200, TRDINT_VAL=1_200),
+        child(0),
+    )
+    retired = older | dict(SS_VAL=12_000, RESNSS1=1)
+    home("snap-oi", retired | dict(OI_OFF=5, OI_VAL=1_200), SPM_SNAPSUB=500)
+    for code in (7, 8):
+        home(
+            f"rent-loss-{code}",
+            retired | dict(OI_OFF=code, OI_VAL=1_200, RNT_VAL=-1_200),
+            SPM_SNAPSUB=500,
+        )
+    for state in (39, 48):
+        home(
+            f"trust-loss-{state}",
+            dict(
+                WSAL_VAL=35_000,
+                RNT_VAL=-8_000,
+                SUR_SC1=8,
+                SUR_VAL1=8_000,
+                SRVS_VAL=8_000,
+            ),
+            schoolchild,
+            state=state,
+            SPM_SCHLUNCH=500,
+        )
+    trust = dict(SUR_SC1=8, SUR_VAL1=1_200, SRVS_VAL=1_200)
+    home("il-trust", parent | trust, schoolchild, state=17)
+    home("il-rent", parent | dict(RNT_VAL=1_200), schoolchild, state=17)
+    estate = retired | trust
+    home("estate", estate, SPM_SNAPSUB=500)
+    home("estate-loss", estate | dict(RNT_VAL=-1_200), SPM_SNAPSUB=500)
     home(
         "couple",
         older | ssi | dict(A_SPOUSE=2),
@@ -127,6 +204,28 @@ def _population(policy, year):
     for age in range(ages.non_student, ages.student):
         home(f"college-{age}", earner, child(age, **student))
         home(f"nonstudent-{age}", earner, child(age))
+    for school in (1, 2):
+        home(
+            f"mi-student-{school}",
+            dict(A_AGE=45, WSAL_VAL=50_000),
+            child(ages.non_student, A_HSCOL=school, A_FTPT=1),
+            state=26,
+        )
+
+    # The one-child phaseout starts above the childless credit's income limit.
+    start = system.parameters.get_child(
+        "gov.irs.credits.eitc.phase_out.start"
+    )(f"{year}-01-01")
+    worker = dict(A_AGE=50, WSAL_VAL=start.amounts[1])
+    home("adult-dependent", worker, child(30))
+    home("part-time", worker, child(21, A_HSCOL=2, A_FTPT=2))
+    home(
+        "disabled-parent",
+        dict(A_AGE=30, WSAL_VAL=20_000, PEPAR1=2),
+        dict(A_AGE=55, DEP_STAT=1, PEDISPHY=1),
+    )
+    for name, filer in _single_source_filers(policy, year).items():
+        home(name, filer)
 
     # Exercise income and expense inputs that otherwise only carry zeros.
     income = {c: i * 100 for i, c in enumerate(pe.PERSON_INCOME_COLUMNS, 1)}
@@ -153,7 +252,7 @@ def _population(policy, year):
         homes, orient="index", columns=pe.CPS_HOUSEHOLD_COLUMNS
     )
     tables = pe.build_tables(persons, households, policy)
-    pe.check_income_conserved(persons, tables)
+    pe.check_income_conserved(persons, tables, policy)
     return tables, households.index
 
 
@@ -252,6 +351,66 @@ def test_ssi_status(model):
     assert ssi["couple"].tolist() == [ssi["single"], 0]
 
 
+def test_other_interest_and_dividends(model):
+    homes = ["ssi-oi-5", "ssi-oi-6"]
+    ssi = model.amounts("ssi")
+    assert (ssi.loc[homes] == ssi["single"]).all() and ssi["single"] > 0
+    for name in (
+        "irs_gross_income",
+        "eitc_relevant_investment_income",
+        "taxable_ss_magi",
+        "medicaid_magi",
+        "medicare_irmaa_tax_year_magi",
+        "ssi_unearned_income",
+    ):
+        _assert_zero(model.amounts(name).loc[homes])
+    # Pin the model's uniform interest treatment. Ohio excludes savings
+    # interest from SNAP (OAC 5101:4-4-13), a distinction the model does
+    # not make (policyengine-us#12523): this pins the model, not the law.
+    for name in ("snap_unearned_income", "wic_countable_income"):
+        income = model.amounts(name)
+        assert (income.loc[homes] - income["single"] == 1_200).all()
+    snap = model.amounts("snap")
+    assert snap["snap-oi"] == snap["estate"] > 0
+    tanf = model.amounts("tanf")
+    assert tanf["tanf-oi"] == tanf["tanf-interest"] > 0
+
+
+def test_dependent_interest_credit_income(model):
+    assert model.amounts("mi_household_resources")["dependent-oi-26"] == 4_000
+    assert model.amounts("mo_ptc_gross_income")["dependent-oi-29"] == 4_000
+
+
+def test_snap_estate_with_rental_loss(model):
+    homes = ["estate", "estate-loss", "rent-loss-7", "rent-loss-8"]
+    for month in model.months:
+        income = model.amounts("snap_unearned_income", month)
+        assert (income.loc[homes] == (12_000 + 1_200) / 12).all()
+    snap = model.amounts("snap").loc[homes]
+    assert snap.eq(snap["estate"]).all() and snap["estate"] > 0
+    for name in (
+        "irs_gross_income",
+        "eitc_relevant_investment_income",
+        "taxable_ss_magi",
+    ):
+        assert model.amounts(name).loc[homes].tolist() == [1_200, 0, 0, 0]
+    for name in ("ssi_unearned_income", "wic_countable_income"):
+        assert (
+            model.amounts(name).loc[homes].tolist() == [13_200] + [12_000] * 3
+        )
+    # Illinois TANF treats pooled trust income as rental earnings.
+    tanf = model.amounts("tanf")
+    assert tanf["il-trust"] == tanf["il-rent"] > 0
+
+
+def test_school_meals_with_rental_loss(model):
+    homes = ["trust-loss-39", "trust-loss-48"]
+    income = model.amounts("school_meal_countable_income")
+    assert income.loc[homes].eq(43_000).all()
+    for name in build.MEALS:
+        _assert_zero(model.amounts(name).loc[homes])
+
+
 def test_child_ssi_counts_for_snap_only(model):
     without, with_ssi = "child-ssi-0", f"child-ssi-{CHILD_SSI}"
     income = sum(
@@ -310,7 +469,41 @@ def test_adjusted_gross_income(model):
 def test_college_dependents_count_for_eitc(model):
     counts = model.amounts("eitc_child_count")
     assert (counts[counts.index.str.startswith("college-")] == 1).all()
-    assert (counts[counts.index.str.startswith("nonstudent-")] == 0).all()
+    assert (counts[counts.index.str.startswith("nonstudent-")] == 1).all()
+
+
+def test_disabled_dependent_eitc(model):
+    homes = ["adult-dependent", "part-time", "disabled-parent"]
+    assert model.amounts("eitc_child_count").loc[homes].tolist() == [1, 0, 0]
+    adult, student, parent = model.amounts("eitc").loc[homes]
+    assert adult > 0
+    assert student == parent == 0
+
+
+def test_michigan_student_eitc(model):
+    homes = ["mi-student-1", "mi-student-2"]
+    assert model.amounts("eitc_child_count").loc[homes].tolist() == [1, 1]
+    _assert_zero(
+        model.amounts("mi_disabled_exemption_eligible_person").loc[homes]
+    )
+    school, college = model.amounts("mi_income_tax").loc[homes]
+    assert school == college > 0
+
+
+def test_taxsim_income_by_source(model):
+    people = pd.DataFrame.from_dict(
+        _single_source_filers(model.policy, model.year),
+        orient="index",
+        columns=pe.CPS_PERSON_COLUMNS,
+    ).fillna(0)
+    taxsim = _taxable_income(people, model.year)
+    gross = model.amounts("irs_gross_income").loc[people.index]
+    wrong = people.index[(gross > 0) != taxsim.gt(0).any(axis=1)]
+    assert wrong.empty, wrong.tolist()
+    for name in ("adjusted_earnings", "eitc_earned_income"):
+        actual = model.amounts(name).loc[people.index]
+        wrong = people.index[actual != taxsim.nonprop]
+        assert wrong.empty, (name, wrong.tolist())
 
 
 @pytest.mark.parametrize(
@@ -368,6 +561,86 @@ def _cps(homes, interleave=False):
         dict(H_SEQ=ids, GESTFIPS=39, GTCO=0, HSUP_WGT=100 * ids + 50)
     )
     return persons, households
+
+
+def test_other_interest_state_tax():
+    year = 2022
+    policy = pe.read_policy(system, year)
+    # The couple has enough ordinary investment income to owe tax in NH
+    # and qualifies for Georgia's retirement exclusion.
+    filer = dict(
+        A_AGE=policy["aged"],
+        A_SPOUSE=2,
+        WSAL_VAL=80_000,
+        TRDINT_VAL=6_000,
+        INT_VAL=6_000,
+        DIV_VAL=1_000,
+    )
+    spouse = dict(
+        A_AGE=policy["aged"] + 3, A_SPOUSE=1, A_SEX=2, WSAL_VAL=15_000
+    )
+    persons, households = _cps(
+        [
+            [filer | dict(OI_OFF=code, OI_VAL=1_200 if code else 0), spouse]
+            for _ in STATES
+            for code in (0, 5, 6)
+        ]
+    )
+    households["GESTFIPS"] = np.repeat(STATES, 3)
+    tables = pe.build_tables(persons, households, policy)
+    variables = [
+        "taxable_income",
+        "income_tax",
+        "taxsim_state_taxable_income",
+        "state_income_tax",
+    ]
+    results = build.run_year(tables, year, dict(tax=variables), 1)
+    tax = results.entities["tax_unit"]
+
+    def changed(name):
+        base, interest, dividends = (
+            tax[name].astype(float).round(2).to_numpy().reshape(-1, 3).T
+        )
+        np.testing.assert_array_equal(interest, dividends)
+        return set(np.array(STATES)[interest != base])
+
+    assert not changed("taxable_income")
+    assert not changed("income_tax")
+    # AL, AR, GA, MS and NH
+    states = {1, 5, 13, 28, 33}
+    assert changed("taxsim_state_taxable_income") <= states
+    assert changed("state_income_tax") == states
+
+
+def test_other_interest_childcare():
+    year = 2022
+    worker = dict(
+        WSAL_VAL=35_000, HRSWK=40, WKSWORK=52, SPM_CHILDCAREXPNS=3_600
+    )
+    child = dict(A_AGE=3, DEP_STAT=1, PEPAR1=1)
+    persons, households = _cps(
+        [
+            [worker | dict(OI_OFF=code, OI_VAL=1_200 if code else 0), child]
+            for code in (0, 5, 6)
+        ]
+    )
+    households["GESTFIPS"] = 2
+    tables = pe.build_tables(persons, households, pe.read_policy(system, year))
+    variables = [
+        "child_care_subsidies",
+        "childcare_expenses",
+        "cdcc",
+        "taxable_income",
+        "income_tax",
+    ]
+    results = build.run_year(tables, year, dict(tax=variables), 1)
+    spm = results.entities["spm_unit"]
+    tax = results.entities["tax_unit"]
+    assert spm.child_care_subsidies[0] > spm.child_care_subsidies[1] > 0
+    assert spm.childcare_expenses[0] < spm.childcare_expenses[1]
+    assert tax.taxable_income.nunique() == 1
+    assert tax.cdcc[0] < tax.cdcc[1] == tax.cdcc[2]
+    assert tax.income_tax[0] > tax.income_tax[1] == tax.income_tax[2]
 
 
 def _assert_net_federal_tax(tax, persons, results):
