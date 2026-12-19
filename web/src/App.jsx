@@ -54,7 +54,9 @@ import {
   withCeShare,
 } from "./lib/variantPresets.js";
 
-const DATA_VERSION = "2026-12-16-v2";
+// A paper-only revision changes the paper links without redating the figures
+// or expiring the browser's cached microdata.
+const DATA_VERSION = { figures: "2026-12-16-v2", paperRevision: 1 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -210,14 +212,14 @@ export default function App() {
     const base = import.meta.env.BASE_URL || "/";
     // Load summary and reference tables before the detailed data bundles.
     Promise.all([
-      fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
-      fetch(`${base}data/reference.json?v=${DATA_VERSION}`).then(
+      fetch(`${base}data/summary.json?v=${DATA_VERSION.figures}`).then((r) => r.json()),
+      fetch(`${base}data/reference.json?v=${DATA_VERSION.figures}`).then(
         (r) => r.json(),
       ),
       // A failed or malformed ratio fetch leaves the page up: CE choices
       // then say the ratios have not loaded, and links open with BLS's.
       CE_CHOICES_LIVE
-        ? fetch(`${base}data/ce_choice_ratios.json?v=${DATA_VERSION}`)
+        ? fetch(`${base}data/ce_choice_ratios.json?v=${DATA_VERSION.figures}`)
             .then((r) => (r.ok ? r.json() : null))
             .then((doc) => (isCeRatioDocument(doc) ? doc : null))
             .catch(() => null)
@@ -260,7 +262,7 @@ export default function App() {
         if (!cancelled) setError(String(err));
       });
     // Table 7 benchmarks: built from pinned sources by scripts/build_admin_benchmarks.py.
-    loadBenchmarks(`${base}data/admin_benchmarks_2024.json?v=${DATA_VERSION}`).then((b) => {
+    loadBenchmarks(`${base}data/admin_benchmarks_2024.json?v=${DATA_VERSION.figures}`).then((b) => {
       if (!cancelled) setAdminBench(b);
     });
     return () => {
@@ -294,7 +296,7 @@ export default function App() {
         order,
         (yr, signal) =>
           fetchGzipJson(
-            bundleUrl(base, "cps", yr, DATA_VERSION),
+            bundleUrl(base, "cps", yr, DATA_VERSION.figures),
             (p) => {
               if (!signal.aborted) {
                 setLoadProgress({ activeYear: yr, ...p });
@@ -351,7 +353,7 @@ export default function App() {
         order,
         (yr, signal) =>
           fetchGzipJson(
-            bundleUrl(base, "microcosm", yr, DATA_VERSION),
+            bundleUrl(base, "microcosm", yr, DATA_VERSION.figures),
             (p) => {
               if (!signal.aborted) {
                 setMcLoadProgress({ activeYear: yr, ...p });
@@ -2299,7 +2301,7 @@ export default function App() {
             {auditTotals(summary.microdata_audits, YEARS).arithmetic.toLocaleString()} arithmetic mismatches)
           </h2>
           <p className="chart-sub">
-            {figuresAsOf(versions, DATA_VERSION)}
+            {figuresAsOf(versions, DATA_VERSION.figures)}
           </p>
           <p className="chart-sub">
             We reconstructed the results from
@@ -2566,8 +2568,9 @@ export default function App() {
       {/* ==================== TAB 5: WORKING PAPER ==================== */}
       {tab === "paper" && (() => {
         const base = import.meta.env.BASE_URL || "/";
-        const paperWebHref = `${base}papers/web/index.html?v=${DATA_VERSION}`;
-        const paperPdfHref = `${base}papers/us-poverty-measurement.pdf?v=${DATA_VERSION}`;
+        const paperVersion = `${DATA_VERSION.figures}-paper${DATA_VERSION.paperRevision}`;
+        const paperWebHref = `${base}papers/web/index.html?v=${paperVersion}`;
+        const paperPdfHref = `${base}papers/us-poverty-measurement.pdf?v=${paperVersion}`;
         return (
           <div>
             <div className="action-bar" style={{ marginBottom: 16 }}>
