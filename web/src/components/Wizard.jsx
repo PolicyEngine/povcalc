@@ -19,6 +19,7 @@ import {
   shownValue,
 } from "../lib/ceChoices.js";
 import { ANCHOR_INFO, ANCHORED_SUBSIDIES, CE_SHARE_INFO, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
+import { modelOptions, taxsimMethod } from "../lib/modelVersions.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -174,18 +175,6 @@ const CASH_ITEMS = [
   ["include_workers_comp", "Workers' Comp"],
   ["include_child_support_received", "Child support received"],
 ];
-
-const TAX_MODEL_LABELS = {
-  census_tax_model: "Census Tax Model",
-  taxsim: "NBER TAXSIM 35",
-  policyengine: "PolicyEngine US",
-};
-
-const TRANSFER_SOURCE_LABELS = {
-  reported_receipt: "Reported receipt (CPS ASEC)",
-  reported_dollars_only: "Reported dollars only",
-  policyengine: "PolicyEngine US (full take-up)",
-};
 
 const STRUCTURE_LABELS = {
   component_basket: "Component basket",
@@ -382,6 +371,7 @@ function linkFieldValues(refData, variantPresets) {
     ([, field, options]) => [field, options.map(String)],
   );
   const removed = REMOVED_FIELDS.map((field) => [field, []]);
+  const { taxModels, transferSources } = modelOptions();
   return {
     dataset: ["cps", "microcosm"],
     year: YEARS.map(String),
@@ -392,8 +382,8 @@ function linkFieldValues(refData, variantPresets) {
     geographic_adjustment: Object.keys(GEO_LABELS),
     equivalence_scale: Object.keys(SCALE_LABELS),
     inflation_index: Object.keys(refData.inflation_indices),
-    tax_model: Object.keys(TAX_MODEL_LABELS),
-    transfer_source: Object.keys(TRANSFER_SOURCE_LABELS),
+    tax_model: taxModels.map((o) => o.value),
+    transfer_source: transferSources.map((o) => o.value),
     ...Object.fromEntries([...flags, ...tabControls, ...removed]),
   };
 }
@@ -645,7 +635,7 @@ export function Wizard({
   years,
   year,
   refData,
-  versions,
+  versions = {},
   selectTopPreset,
   selectVariantPreset,
   updateToggle,
@@ -654,9 +644,10 @@ export function Wizard({
   canReset = false,
   onDone,
 }) {
-  const peVer = versions?.policyengine_us || "1.822.5 + 2 MD CCS commits (a03e82e)";
-  const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
-  const mcBuild = versions?.microcosm_build || "populace-us-2024-spm-20260915";
+  const { taxModels, transferSources } = modelOptions(versions);
+  const peVer = versions.policyengine_us || "not recorded";
+  const mcRelease = versions.microcosm_release || "not recorded";
+  const mcBuild = versions.microcosm_build || "not recorded";
   const [showCashDetails, setShowCashDetails] = useState(false);
   const savedCohabFlagsRef = useRef(null);
   const savedMoopBeforeHipmRef = useRef(true);
@@ -1110,24 +1101,24 @@ export function Wizard({
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Because CPS ASEC does not ask respondents for their tax returns, taxes and refundable credits (EITC, ACTC) are simulated by a tax model."
-                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). NBER TAXSIM 35 (PolicyEngine/taxsim@550e194, federal & state law through 2025) covers 2018–2025 on TAX_ID units. PolicyEngine US (v${peVer}) covers 2021–2025 on TAX_ID units (50-state tax rules validated against TAXSIM; splits CPS interest 90/10 taxable/exempt, dividends 75/25 qualified, pensions 85/15 taxable).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). ${taxsimMethod(versions)} covers 2018–2025 on TAX_ID units. PolicyEngine US (${peVer}) covers 2021–2025 on TAX_ID units (50-state tax rules validated against TAXSIM; splits CPS interest 90/10 taxable/exempt, dividends 75/25 qualified, pensions 85/15 taxable).`}
                     />
                   </span>
                   <div className="wiz-chip-group">
-                    {Object.entries(TAX_MODEL_LABELS).map(([k, lbl]) => (
+                    {taxModels.map(({ value, label }) => (
                       <ToggleChip
-                        key={k}
-                        selected={spec.tax_model === k}
-                        onClick={() => updateToggle("tax_model", k)}
+                        key={value}
+                        selected={spec.tax_model === value}
+                        onClick={() => updateToggle("tax_model", value)}
                       >
-                        {lbl}
+                        {label}
                       </ToggleChip>
                     ))}
                   </div>
                   {spec.tax_model === "policyengine" && (
                     <p className="wiz-note">
                       Federal, state, and payroll taxes calculated on CPS ASEC
-                      units with <code>policyengine-us v{peVer}</code> (2021–2025).
+                      units with <code>policyengine-us {peVer}</code> (2021–2025).
                     </p>
                   )}
                 </div>
@@ -1138,17 +1129,17 @@ export function Wizard({
                     <InfoTip
                       title="Transfer valuation & take-up source"
                       concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or full take-up among units PolicyEngine US models as eligible."
-                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
+                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (${peVer}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
                     />
                   </span>
                   <div className="wiz-chip-group">
-                    {Object.entries(TRANSFER_SOURCE_LABELS).map(([k, lbl]) => (
+                    {transferSources.map(({ value, label }) => (
                       <ToggleChip
-                        key={k}
-                        selected={spec.transfer_source === k}
-                        onClick={() => updateToggle("transfer_source", k)}
+                        key={value}
+                        selected={spec.transfer_source === value}
+                        onClick={() => updateToggle("transfer_source", value)}
                       >
-                        {lbl}
+                        {label}
                       </ToggleChip>
                     ))}
                   </div>
@@ -1162,7 +1153,7 @@ export function Wizard({
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
                       Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
-                      <code>policyengine-us v{peVer}</code> (2024–2025, full
+                      <code>policyengine-us {peVer}</code> (2024–2025, full
                       take-up among units PolicyEngine US models as eligible;
                       CPS ASEC omits rent &amp; assets, so the SNAP shelter
                       deduction counts only the utility allowance in always-SUA
@@ -1627,15 +1618,16 @@ export function WizardSummary({
   variantSelect,
   variantPresets,
   refData,
-  versions,
+  versions = {},
   copyLinkStatus,
   onCopyLink,
   onReset,
   onEditStep,
   onSwitchAllControls,
 }) {
-  const peVer = versions?.policyengine_us || "1.822.5 + 2 MD CCS commits (a03e82e)";
-  const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
+  const { taxModels, transferSources } = modelOptions(versions);
+  const peVer = versions.policyengine_us || "not recorded";
+  const mcRelease = versions.microcosm_release || "not recorded";
   const presetLabel = variantSelect
     ? variantPresets[variantSelect]?.label || variantSelect
     : activePreset
@@ -1770,8 +1762,8 @@ export function WizardSummary({
               {dataset === "microcosm"
                 ? "PolicyEngine US"
                 : spec.tax_model === "policyengine"
-                  ? `policyengine-us v${peVer}`
-                  : TAX_MODEL_LABELS[spec.tax_model] || spec.tax_model}
+                  ? `policyengine-us ${peVer}`
+                  : taxModels.find((o) => o.value === spec.tax_model)?.label || spec.tax_model}
             </strong>
           </div>
           <div className="wiz-summary-row">
@@ -1780,8 +1772,8 @@ export function WizardSummary({
               {dataset === "microcosm"
                 ? "PolicyEngine US (calibrated)"
                 : spec.transfer_source === "policyengine"
-                  ? `policyengine-us v${peVer} (modeled, full take-up)`
-                  : TRANSFER_SOURCE_LABELS[spec.transfer_source] ||
+                  ? `policyengine-us ${peVer} (modeled, full take-up)`
+                  : transferSources.find((o) => o.value === spec.transfer_source)?.label ||
                     spec.transfer_source}
             </strong>
           </div>
