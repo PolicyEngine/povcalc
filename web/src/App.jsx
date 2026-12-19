@@ -37,6 +37,7 @@ import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
 import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
+import { figuresAsOf, modelOptions, summaryVersions, taxsimMethod } from "./lib/modelVersions.js";
 import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
 import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
 import {
@@ -53,7 +54,9 @@ import {
   withCeShare,
 } from "./lib/variantPresets.js";
 
-const DATA_VERSION = "2026-12-16-v2";
+// A paper-only revision changes the paper links without redating the figures
+// or expiring the browser's cached microdata.
+const DATA_VERSION = { figures: "2026-12-16-v2", paperRevision: 1 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -209,14 +212,14 @@ export default function App() {
     const base = import.meta.env.BASE_URL || "/";
     // Load summary and reference tables before the detailed data bundles.
     Promise.all([
-      fetch(`${base}data/summary.json?v=${DATA_VERSION}`).then((r) => r.json()),
-      fetch(`${base}data/reference.json?v=${DATA_VERSION}`).then(
+      fetch(`${base}data/summary.json?v=${DATA_VERSION.figures}`).then((r) => r.json()),
+      fetch(`${base}data/reference.json?v=${DATA_VERSION.figures}`).then(
         (r) => r.json(),
       ),
       // A failed or malformed ratio fetch leaves the page up: CE choices
       // then say the ratios have not loaded, and links open with BLS's.
       CE_CHOICES_LIVE
-        ? fetch(`${base}data/ce_choice_ratios.json?v=${DATA_VERSION}`)
+        ? fetch(`${base}data/ce_choice_ratios.json?v=${DATA_VERSION.figures}`)
             .then((r) => (r.ok ? r.json() : null))
             .then((doc) => (isCeRatioDocument(doc) ? doc : null))
             .catch(() => null)
@@ -259,7 +262,7 @@ export default function App() {
         if (!cancelled) setError(String(err));
       });
     // Table 7 benchmarks: built from pinned sources by scripts/build_admin_benchmarks.py.
-    loadBenchmarks(`${base}data/admin_benchmarks_2024.json?v=${DATA_VERSION}`).then((b) => {
+    loadBenchmarks(`${base}data/admin_benchmarks_2024.json?v=${DATA_VERSION.figures}`).then((b) => {
       if (!cancelled) setAdminBench(b);
     });
     return () => {
@@ -293,7 +296,7 @@ export default function App() {
         order,
         (yr, signal) =>
           fetchGzipJson(
-            bundleUrl(base, "cps", yr, DATA_VERSION),
+            bundleUrl(base, "cps", yr, DATA_VERSION.figures),
             (p) => {
               if (!signal.aborted) {
                 setLoadProgress({ activeYear: yr, ...p });
@@ -350,7 +353,7 @@ export default function App() {
         order,
         (yr, signal) =>
           fetchGzipJson(
-            bundleUrl(base, "microcosm", yr, DATA_VERSION),
+            bundleUrl(base, "microcosm", yr, DATA_VERSION.figures),
             (p) => {
               if (!signal.aborted) {
                 setMcLoadProgress({ activeYear: yr, ...p });
@@ -654,21 +657,8 @@ export default function App() {
   const allIndices = Object.entries(refData.inflation_indices);
   const ceOtherNeedsMultiplier = refData.methods.ce_other_needs_multiplier.value;
   const fplOptions = fplIncomeLimitOptions(refData, year);
-  const versions = {
-    povcalc: summary.versions?.povcalc || "0.1.0",
-    policyengine_us:
-      summary.versions?.policyengine_us ||
-      summary.microcosm?.policyengine_us_version ||
-      "1.822.5 + 2 MD CCS commits (a03e82e)",
-    microcosm_release:
-      summary.versions?.microcosm_release ||
-      summary.microcosm?.release ||
-      "microcosm-us-2024-national",
-    microcosm_build:
-      summary.versions?.microcosm_build ||
-      summary.microcosm?.build ||
-      "populace-us-2024-spm-20260915",
-  };
+  const versions = summaryVersions(summary);
+  const { taxModels, transferSources } = modelOptions(versions);
   // The tax model counts only when the measure uses a tax.
   const peOverlays =
     dataset === "cps"
@@ -1320,20 +1310,16 @@ export default function App() {
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Simulates federal, state, and payroll taxes plus EITC and ACTC on CPS ASEC tax units."
-                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). NBER TAXSIM 35 (PolicyEngine/taxsim@${versions.taxsim_commit || "550e194"}, law through 2025) covers 2018–2025. PolicyEngine US v${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (50-state tax rules validated against TAXSIM; PE US splits CPS interest 90/10, dividends 75/25, pensions 85/15).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). ${taxsimMethod(versions)} covers 2018–2025. PolicyEngine US ${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (50-state tax rules validated against TAXSIM; PE US splits CPS interest 90/10, dividends 75/25, pensions 85/15).`}
                     />
                   </label>
                   <PeSelect
                     ariaLabel="Tax model"
                     size="sm"
-                    className="w-full"
+                    wrap
                     value={spec.tax_model}
                     onValueChange={(v) => updateToggle("tax_model", v)}
-                    options={[
-                      { value: "census_tax_model", label: "Census Tax Model" },
-                      { value: "taxsim", label: "NBER TAXSIM 35" },
-                      { value: "policyengine", label: "PolicyEngine US (2021–2025)" },
-                    ]}
+                    options={taxModels}
                   />
                 </div>
                 <div className="field">
@@ -1342,20 +1328,16 @@ export default function App() {
                     <InfoTip
                       title="Transfer valuation & take-up source"
                       concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US modeled eligibility with full take-up."
-                      method={`Reported receipt starts with CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (v${versions.policyengine_us}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC & school meals among units PolicyEngine US models as eligible while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
+                      method={`Reported receipt starts with CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (${versions.policyengine_us}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC & school meals among units PolicyEngine US models as eligible while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
                     />
                   </label>
                   <PeSelect
                     ariaLabel="Transfer source"
                     size="sm"
-                    className="w-full"
+                    wrap
                     value={spec.transfer_source}
                     onValueChange={(v) => updateToggle("transfer_source", v)}
-                    options={[
-                      { value: "reported_receipt", label: "Reported receipt (CPS ASEC)" },
-                      { value: "reported_dollars_only", label: "Reported dollars only" },
-                      { value: "policyengine", label: "PolicyEngine US (2024–2025, full take-up)" },
-                    ]}
+                    options={transferSources}
                   />
                 </div>
                 {spec.transfer_source === "reported_dollars_only" && (
@@ -1367,13 +1349,13 @@ export default function App() {
                 {spec.tax_model === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     Federal, state &amp; FICA taxes calculated via{" "}
-                    <code>policyengine-us v{versions.policyengine_us}</code> (2021–2025).
+                    <code>policyengine-us {versions.policyengine_us}</code> (2021–2025).
                   </p>
                 )}
                 {spec.transfer_source === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
-                    <code>policyengine-us v{versions.policyengine_us}</code>{" "}
+                    <code>policyengine-us {versions.policyengine_us}</code>{" "}
                     (2024–2025, full take-up among units PolicyEngine US models as eligible; CPS
                     ASEC omits rent &amp; assets, so the SNAP shelter deduction counts only the
                     utility allowance in always-SUA states, and every unit passes the SSI resource
@@ -2037,7 +2019,7 @@ export default function App() {
               <p className="pov-pumf-note">
                 {dataset === "microcosm" ? (
                   <>
-                    Computed with <code>povcalc v{versions.povcalc}</code> on{" "}
+                    Computed with <code>povcalc {versions.povcalc}</code> on{" "}
                     <strong>Microcosm US</strong> (<code>{versions.microcosm_release}</code> ·{" "}
                     <code>{versions.microcosm_build}</code>) via PolicyEngine US (calculated taxes
                     and transfers with calibrated administrative take-up). Survey-reported values
@@ -2045,14 +2027,14 @@ export default function App() {
                   </>
                 ) : (
                   <>
-                    Computed with <code>povcalc v{versions.povcalc}</code> from CPS ASEC
+                    Computed with <code>povcalc {versions.povcalc}</code> from CPS ASEC
                     public-use microdata (2018–2025; 0 row-level arithmetic mismatches).
                     {peOverlays.length > 0 && (
                       <>
                         {" "}
                         Active PolicyEngine US {peOverlays.join(" and ")} overlay
                         built with{" "}
-                        <code>policyengine-us v{versions.policyengine_us}</code>.
+                        <code>policyengine-us {versions.policyengine_us}</code>.
                       </>
                     )}{" "}
                     Rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census
@@ -2319,10 +2301,10 @@ export default function App() {
             {auditTotals(summary.microdata_audits, YEARS).arithmetic.toLocaleString()} arithmetic mismatches)
           </h2>
           <p className="chart-sub">
-            Built with <code>povcalc v{versions.povcalc}</code> (PolicyEngine US overlays:{" "}
-            <code>policyengine-us v{versions.policyengine_us}</code>; TAXSIM 35:{" "}
-            <code>{versions.taxsim_repo || "PolicyEngine/taxsim"}@{versions.taxsim_commit || "550e194"}</code>,
-            law through {versions.taxsim_law_through || 2025}). Reconstructed from
+            {figuresAsOf(versions, DATA_VERSION.figures)}
+          </p>
+          <p className="chart-sub">
+            We reconstructed the results from
             public-use CPS ASEC microdata (person-level income columns, FTYPE 3→1 pooling,
             official 48-cell OPM tables, and SPM resource identities across 2018–2025).
             {perlisSentence(auditTotals(summary.microdata_audits, YEARS).perlis)} Aggregate
@@ -2586,8 +2568,9 @@ export default function App() {
       {/* ==================== TAB 5: WORKING PAPER ==================== */}
       {tab === "paper" && (() => {
         const base = import.meta.env.BASE_URL || "/";
-        const paperWebHref = `${base}papers/web/index.html?v=${DATA_VERSION}`;
-        const paperPdfHref = `${base}papers/us-poverty-measurement.pdf?v=${DATA_VERSION}`;
+        const paperVersion = `${DATA_VERSION.figures}-paper${DATA_VERSION.paperRevision}`;
+        const paperWebHref = `${base}papers/web/index.html?v=${paperVersion}`;
+        const paperPdfHref = `${base}papers/us-poverty-measurement.pdf?v=${paperVersion}`;
         return (
           <div>
             <div className="action-bar" style={{ marginBottom: 16 }}>

@@ -215,13 +215,13 @@ const buttons = (node, label) =>
 
 // Opens App at ``search``. ``bundle(year, attempt)`` answers each microdata
 // request: a JSON bundle to serve gzipped, or null for an HTTP 500.
-function open(search, bundle = () => null, harness = standard) {
+function open(search, bundle = () => null, harness = standard, files = DATA) {
   const requests = [];
   globalThis.fetch = async (url) => {
     const path = String(url).split("?")[0];
     requests.push(path);
     const name = path.split("/").pop();
-    if (DATA[name]) return new Response(DATA[name], { status: 200 });
+    if (files[name]) return new Response(files[name], { status: 200 });
     const unit = name.match(/^units_(\d{4})\.json\.gz$/);
     if (unit) {
       const year = Number(unit[1]);
@@ -305,6 +305,88 @@ const ageGroup = (value) => (tree) =>
   find(tree, (n) => n.props?.ariaLabel === "Age group")[0]
     .props.onValueChange(value);
 const click = (label) => (tree) => buttons(tree, label)[0].props.onClick();
+
+async function modelText(versions) {
+  const summary = { ...JSON.parse(DATA["summary.json"]), versions };
+  const { page, until } = open("", undefined, standard, {
+    ...DATA,
+    "summary.json": JSON.stringify(summary),
+  });
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const select = (tree, label) => find(tree, (n) => n.props?.ariaLabel === label)[0];
+  const tree = await until((t) => select(t, "Tax model"), "model controls");
+  const labels = (label) => select(tree, label).props.options.map((o) => o.label);
+  const [tip] = find(tree, (n) => n.props?.title === "Tax microsimulation model");
+  click(/^Verification$/)(tree);
+  const audit = await until((t) => text(t).includes("Figures as of"), "figure date");
+  const lines = find(audit, (n) => n.type === "p" && text(n).includes("Figures as of"));
+  assert.equal(lines.length, 1);
+  page.unmount();
+  return {
+    tax: labels("Tax model"),
+    transfer: labels("Transfer source"),
+    method: tip.props.method,
+    line: text(lines[0]),
+  };
+}
+
+test("model labels, help and figure date use the summary's recorded builds", async () => {
+  const { tax, transfer, method, line } = await modelText({
+    povcalc: "test-package",
+    taxsim_repo: "example/taxsim",
+    taxsim_commit: "550e194",
+    taxsim_compile_date: "test-build",
+    taxsim_law_through: 2023,
+    policyengine_us_build: {
+      version: "test-release",
+      published_to_pypi_on: "2026-09-04",
+      upstream_commit: "a03e82e",
+      extra_commits: { count: 2, short_label: "MD CCS" },
+    },
+  });
+  assert.deepEqual(tax, [
+    "Census Tax Model",
+    "NBER TAXSIM 35 (550e194, 6 Dec 2026)",
+    "PolicyEngine US test-release+ (4 Sep 2026, 2021–2025)",
+  ]);
+  assert.equal(transfer[2], "PolicyEngine US test-release+ (4 Sep 2026, 2024–2025, full take-up)");
+  assert.match(method, /example\/taxsim commit 550e194, federal and state law through 2023/);
+  assert.match(line, /^Figures as of 16 December 2026 \(data version 2026-12-16-v2\)/);
+  assert.match(line, /povcalc test-package, NBER TAXSIM 35 version test-build/);
+  assert.match(line, /example\/taxsim commit 550e194, committed 6 December 2026/);
+  assert.match(line, /policyengine-us test-release \(PyPI release on 4 September 2026\)/);
+  assert.match(line, /two Maryland child-care-subsidy commits through a03e82e \(7 September 2026\)/);
+});
+
+test("missing builds and unfamiliar commits never inherit a version or date", async () => {
+  const { tax, transfer, method, line } = await modelText(undefined);
+  assert.match(tax[1], /not recorded, date not recorded/);
+  for (const label of [tax[2], transfer[2]]) {
+    assert.match(label, /PolicyEngine US not recorded \(date not recorded,/);
+  }
+  assert.match(method, /law year not recorded/);
+  assert.match(line, /povcalc not recorded, NBER TAXSIM 35 version not recorded/);
+  assert.match(line, /policyengine-us not recorded \(PyPI release date not recorded\)/);
+  assert.doesNotMatch(method + line, /550e194|1\.822\.5|a03e82e/);
+
+  const changed = await modelText({
+    taxsim_commit: "abc1234",
+    policyengine_us_build: {
+      version: "new-release",
+      published_to_pypi_on: "2026-12-01",
+      upstream_commit: "abc5678",
+      extra_commits: { count: 1 },
+    },
+  });
+  assert.match(changed.tax[1], /abc1234, date not recorded/);
+  assert.match(changed.tax[2], /new-release\+ \(1 Dec 2026,/);
+  assert.match(changed.line, /abc1234, date not recorded/);
+  assert.match(changed.line, /abc5678 \(date not recorded\)/);
+
+  const legacy = await modelText({ policyengine_us: "earlier-release" });
+  assert.match(legacy.tax[2], /earlier-release \(date not recorded,/);
+  assert.match(legacy.line, /policyengine-us earlier-release \(PyPI release date not recorded\)/);
+});
 
 test("every age group the Decompose tab offers has numbers in each view", async () => {
   const { page, until } = open("?tab=decompose");

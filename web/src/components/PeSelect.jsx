@@ -19,6 +19,7 @@ export function PeSelect({
   id,
   size = "default",
   className = "",
+  wrap = false,
 }) {
   return (
     <Select
@@ -29,11 +30,14 @@ export function PeSelect({
         id={id}
         size={size}
         aria-label={ariaLabel}
-        className={`bg-background text-foreground border-border ${className}`.trim()}
+        className={`bg-background text-foreground border-border ${wrap ? "whitespace-normal text-left data-[size=sm]:h-auto *:data-[slot=select-value]:line-clamp-none" : ""} ${className}`.trim()}
       >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent position="popper" className="max-h-72">
+      <SelectContent
+        position="popper"
+        className={wrap ? "max-h-72 w-[var(--radix-select-trigger-width)]" : "max-h-72"}
+      >
         {options.map((opt) => (
           <SelectItem key={String(opt.value)} value={String(opt.value)}>
             {opt.label}

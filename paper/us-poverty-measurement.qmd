@@ -58,6 +58,12 @@ abstract: |
   full-take-up simulation of five means-tested programs.
 ---
 
+**Figures as of 16 December 2026** (data version `2026-12-16-v2`). We used
+`povcalc` 0.1.0, NBER TAXSIM 35 version `2026120313` (`PolicyEngine/taxsim`
+commit `550e194`, 6 December 2026) and `policyengine-us` 1.822.5 (PyPI release
+on 4 September 2026) plus two Maryland child-care-subsidy commits through
+`a03e82e` (7 September 2026).
+
 # Introduction
 
 Between 2018 and 2025—spanning the pre-pandemic expansion, the 2020–2021
