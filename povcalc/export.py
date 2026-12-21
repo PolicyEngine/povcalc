@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from copy import deepcopy
 from dataclasses import fields
 from pathlib import Path
 from typing import Dict, Mapping, Optional
@@ -21,8 +22,10 @@ from .asec import (
 from .engine import (
     TAX_OVERLAY_COLUMNS,
     TRANSFER_OVERLAY_COLUMNS,
+    _adjusts_housing_subsidy,
     _align_and_sum_overlay,
     _custom_unit_head_inputs,
+    _is_default_bls_ce_basket,
     _validate_transfer_overlay,
     check_spec,
     load_cached_overlays,
@@ -30,9 +33,8 @@ from .engine import (
 from .household import HOUSEHOLD_MEMBERSHIP_COLUMNS, household_membership
 from .reference import (
     CE_CHOICE_FIELDS,
-    CE_OTHER_NEEDS_MULTIPLIER,
-    CE_REFERENCE_SHARE,
     REFERENCE_YEARS,
+    census_geoadj_housing_shares,
     inflation_factor,
     load_ce_components,
     load_fpl_guidelines,
@@ -53,6 +55,12 @@ def build_web_reference() -> dict:
         str(yr): {f"{n}|{k}|{int(e)}": v for (n, k, e), v in mat.items()}
         for yr, mat in load_opm_threshold_matrices().items()
     }
+    # Export the shares behind SPM_GEOADJ alongside the basket shares.
+    components = deepcopy(load_ce_components())
+    for year, row in components["years"].items():
+        row["census_geoadj_housing_shares"] = dict(
+            census_geoadj_housing_shares(int(year))
+        )
     return {
         "reference_years": list(REFERENCE_YEARS),
         "inflation_indices": load_inflation_indices(),
@@ -65,7 +73,7 @@ def build_web_reference() -> dict:
             for yr, d in load_spm_base_thresholds().items()
         },
         "hipm_benchmarks": load_hipm_benchmarks(),
-        "ce_components": load_ce_components(),
+        "ce_components": components,
         "pe_parameters": load_pe_parameters(),
         "methods": load_methods(),
     }
@@ -79,6 +87,7 @@ def _spec_literal(spec: PovertyMeasure) -> str:
     ce_fields = {name for name, _ in CE_CHOICE_FIELDS}
     parts = []
     for field in fields(spec):
+        # Retired constructor fields have repr=False.
         if not field.repr:
             continue
         value = getattr(spec, field.name)
@@ -205,18 +214,14 @@ def generate_stata_do(
         unsupported.append(
             "health-inclusive accounting (povcalc's public-use HIPM approximation: ACA SLCSP + CMS Medicare benchmarks)"
         )
+    adjusts_subsidy = _adjusts_housing_subsidy(spec, reference_year)
+    recovers_rent = False
     if spec.threshold_structure == "component_basket":
-        if (
-            spec.harmonize_ce_methodology
-            or not spec.ce_include_clothing
-            or not spec.ce_include_telephone
-            or not spec.ce_include_internet
-            or not spec.ce_include_inkind
-            or abs(spec.ce_reference_share - CE_REFERENCE_SHARE) > 1e-9
-            or abs(spec.other_needs_multiplier - CE_OTHER_NEEDS_MULTIPLIER)
-            > 1e-9
+        if spec.harmonize_ce_methodology or not _is_default_bls_ce_basket(
+            spec
         ):
             unsupported.append("custom BLS CE component shares/toggles")
+            recovers_rent = spec.geographic_adjustment == "acs_rent_index"
         if spec.uses_ce_choices:
             unsupported.append(
                 f"CE threshold choices {spec.ce_choice_key} "
@@ -263,20 +268,13 @@ def generate_stata_do(
             "alaska_hawaii geographic adjustment on non-FPL threshold"
         )
 
+    if adjusts_subsidy:
+        unsupported.append("recomputing the housing subsidy cap")
+    if recovers_rent:
+        unsupported.append("recovering the ACS rent index for a custom basket")
     lines = [
         f"* Native Stata replication: {spec.label}",
         f"* Reference year: {reference_year} (CPS ASEC survey year {sy})",
-        f"* Prerequisite: unzip asecpub{yy}csv.zip into the working directory.",
-        *(
-            [
-                "*   This zip stores its CSVs in cpspb/asec/prod/data/2019/; "
-                "move them up."
-            ]
-            if yy == "19"
-            else []
-        ),
-        "* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT,",
-        "*   SPM_POVTHRESHOLD -> SPMTHRESH, SPM_RESOURCES -> SPMTOTRES, PERLIS==1 -> OFFPOV==1.",
     ]
     if unsupported:
         lines.extend(
@@ -289,8 +287,27 @@ def generate_stata_do(
                 "* for exact replication of these options.",
             ]
         )
+    if adjusts_subsidy or recovers_rent:
+        lines.extend(
+            [
+                'display as error "Use the Stata Python bridge for this housing adjustment."',
+                "exit 198",
+            ]
+        )
+        return "\n".join(lines) + "\n"
     lines.extend(
         [
+            f"* Prerequisite: unzip asecpub{yy}csv.zip into the working directory.",
+            *(
+                [
+                    "*   This zip stores its CSVs in cpspb/asec/prod/data/2019/; "
+                    "move them up."
+                ]
+                if yy == "19"
+                else []
+            ),
+            "* IPUMS-CPS crosswalk: MARSUPWT/100 -> ASECWT, SPM_ID -> SPMFAMUNIT,",
+            "*   SPM_POVTHRESHOLD -> SPMTHRESH, SPM_RESOURCES -> SPMTOTRES, PERLIS==1 -> OFFPOV==1.",
             "version 16.0",
             "clear all",
             "set more off",
@@ -877,6 +894,7 @@ def build_web_unit_bundle(
     rel_kids = rel_u["rec_opm_relu18_raw"].to_numpy(dtype=int)
     rel_adults = np.maximum(rel_nper - rel_kids, 1)
     rel_cols = {
+        "spm_index": cohab_u.index.get_indexer(rel_u["SPM_ID"]).tolist(),
         "w_all": np.round(rel_w["w_all"].to_numpy() * 100)
         .astype(int)
         .tolist(),
@@ -999,6 +1017,7 @@ def build_web_unit_bundle(
         split_nper, split_kids, s_hage, ref_year
     ).astype(int)
     split_cols = {
+        "spm_index": cohab_u.index.get_indexer(split_u["SPM_ID"]).tolist(),
         "w_all": np.round(split_w["w_all"].to_numpy() * 100)
         .astype(int)
         .tolist(),

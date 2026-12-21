@@ -250,7 +250,11 @@ def evaluate_microcosm_measure(
     ce_comp = load_ce_components()
     ce_bases = load_spm_base_thresholds()
 
-    mgi = recover_acs_rent_index(geo, ten, yr)
+    # Historical bundles predate the metadata and use fixed district shares.
+    shares = b.get(
+        "geoadj_housing_share", ce_comp["microcosm_geoadj_housing_share"]
+    )
+    mgi = recover_acs_rent_index(geo, ten, yr, factor_shares=shares)
     if spec.geographic_adjustment == "none":
         geo_mult = np.ones_like(geo)
     elif spec.geographic_adjustment == "acs_rent_index":
@@ -353,8 +357,8 @@ def evaluate_microcosm_measure(
         food4p = share * (
             p["food"] + (p["nslp"] + p["wic"] if inc_ik else 0.0)
         )
-        cloth4p = share * p["clothing"] if spec.ce_include_clothing else 0.0
-        tel4p = share * p["telephone"] if spec.ce_include_telephone else 0.0
+        cloth4p = share * p["clothing"]
+        tel4p = share * p["telephone"]
         net4p = (
             share * (p["internet"] + (p["broadband"] if inc_ik else 0.0))
             if spec.ce_include_internet

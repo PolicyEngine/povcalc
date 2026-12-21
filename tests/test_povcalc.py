@@ -69,6 +69,7 @@ from povcalc.reference import (
     DATA_DIR,
     MEDICARE_ELIGIBILITY_AGE,
     alaska_hawaii_factors,
+    census_geoadj_housing_shares,
     linear_per_person_scale,
     load_methods,
     load_pe_parameters,
@@ -462,6 +463,30 @@ def test_spec_schema_is_measure_agnostic_and_excludes_relative_poverty():
         assert "median" not in spec.label.lower()
 
 
+def test_web_reference_exports_census_geoadj_housing_shares():
+    source = DATA_DIR / "census_geoadj_housing_shares.json"
+    expected = json.loads(source.read_text(encoding="utf-8"))["years"]
+    exported = build_web_reference()["ce_components"]["years"]
+    components = load_ce_components()["years"]
+    assert set(expected) == set(exported) == {str(y) for y in REFERENCE_YEARS}
+    for year, row in exported.items():
+        shares = row["census_geoadj_housing_shares"]
+        assert "census_geoadj_housing_shares" not in components[year]
+        assert shares == expected[year]
+        assert shares.keys() == row["housing_share_of_threshold"].keys()
+        if year in ("2018", "2025"):
+            assert shares == row["housing_share_of_threshold"]
+        else:
+            assert all(round(v, 3) == v for v in shares.values())
+
+
+def test_dc_rent_index_uses_census_shares():
+    # D.C. in 2019, in tenure code order.
+    geo = np.array([1.3111, 1.2575, 1.3073])
+    recovered = recover_acs_rent_index(geo, np.array([1, 2, 3]), 2019)
+    assert recovered.round(3).tolist() == [1.623, 1.623, 1.623]
+
+
 def test_packaged_tables_and_five_year_receipt():
     assert len(load_inflation_indices()) == 25
     assert set(load_opm_threshold_matrices()) == set(REFERENCE_YEARS)
@@ -511,7 +536,7 @@ def test_packaged_tables_and_five_year_receipt():
             td["divergence_pp"]["all"], abs=1e-2
         )
 
-    # State-level ACA SLCSP: 51 jurisdictions, NY/VT pure community rating, & tenure-invariant MGI recovery
+    # State-level ACA SLCSP: 51 jurisdictions and NY/VT pure community rating.
     hipm_cfg = load_hipm_benchmarks()
     assert len(hipm_cfg["state_aca_silver_40_monthly"]["2025"]) == 51
     ny_25_60 = lookup_state_aca_silver_annual(
@@ -526,10 +551,11 @@ def test_packaged_tables_and_five_year_receipt():
         np.array([6, 6]), np.array([25, 60]), 2025
     )
     assert ca_25_60[1] > ca_25_60[0] * 2.5
+    # California in 2025 agrees across tenures up to rounding.
     mgi_ca = recover_acs_rent_index(
         np.array([1.4659, 1.3388, 1.4713]), np.array([1, 2, 3]), 2025
     )
-    assert np.max(mgi_ca) - np.min(mgi_ca) < 0.01
+    assert np.ptp(mgi_ca) < 0.0005
     # 3-year state table covers all 51 jurisdictions
     assert len(receipt["state_3yr_2023_2025"]) == 51
 
@@ -1176,10 +1202,13 @@ def test_exports_and_web_bundle():
         native = generate_stata_do(spec, 2025, mode="native")
         bridge = generate_stata_do(spec, 2025, mode="python_bridge")
         py = generate_python_snippet(spec, 2025)
-        assert (
-            "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1"
-            in native
-        )
+        if preset_name == "spm_no_geoadj":
+            assert native.endswith("exit 198\n")
+        else:
+            assert (
+                "assert rec_rel_raw21_sum == rel_ftotval if POV_UNIV == 1"
+                in native
+            )
         assert "from povcalc import" in bridge
         assert "evaluate_measure" in py
     # Native Stata must fail loud (emit WARNING) on HIPM/TAXSIM instead of silently dropping
@@ -1590,6 +1619,16 @@ _NATIVE_WARNING_PRESETS = {
     "spm_ce_no_internet": "custom BLS CE component shares/toggles",
     "hipm": "health-inclusive accounting",
 }
+_RENT_INDEX_PRESETS = {
+    "spm_consistent_2026",
+    "spm_ce_cash_only",
+    "spm_ce_no_internet",
+}
+_HOUSING_CAP_PRESETS = _RENT_INDEX_PRESETS | {
+    "spm_no_geoadj",
+    "spm_no_tenure",
+    "spm_nas_scale",
+}
 
 
 @pytest.mark.parametrize("year", REFERENCE_YEARS)
@@ -1597,6 +1636,16 @@ def test_native_stata_presets_reproduce_engine_or_warn(year):
     frames = _do_file_frames(year)
     for preset, spec in PRESETS.items():
         native = generate_stata_do(spec, year, mode="native")
+        recovers_rent = preset in _RENT_INDEX_PRESETS
+        adjusts_subsidy = preset in _HOUSING_CAP_PRESETS
+        assert ("recovering the ACS rent index" in native) == recovers_rent
+        assert ("housing subsidy cap" in native) == adjusts_subsidy
+        needs_bridge = recovers_rent or adjusts_subsidy
+        assert native.endswith("exit 198\n") == needs_bridge
+        if needs_bridge:
+            assert "* WARNING:" in native and "mode='python_bridge'" in native
+            assert "import delimited" not in native
+            assert "alt_poor" not in native
         # An anchored preset in its own base year is the published measure.
         if preset in _NATIVE_WARNING_PRESETS and spec.anchor_year != year:
             assert "* WARNING:" in native, preset
@@ -1739,6 +1788,9 @@ def test_native_stata_merges_keep_households_without_people():
     for year in REFERENCE_YEARS:
         for spec in PRESETS.values():
             native = generate_stata_do(spec, year, mode="native")
+            if native.endswith("exit 198\n"):
+                assert "import delimited" not in native
+                continue
             merges = [
                 ln for ln in native.splitlines() if ln.startswith("merge ")
             ]
@@ -1884,6 +1936,10 @@ def test_browser_native_stata_closing_commands_run():
         with contextlib.redirect_stdout(printed):
             exec(command, {})
         do_file = printed.getvalue()
+        if "exit 198" in item["snippet"]:
+            assert do_file.startswith("* Reproducible Stata 16+ bridge")
+            assert "evaluate_measure(df, spec)" in do_file
+            continue
         assert do_file.startswith("* Native Stata replication"), item["name"]
         if "WARNING" not in item["snippet"]:
             assert "* WARNING:" not in do_file, item["name"]
@@ -2248,14 +2304,15 @@ def test_households_pool_resources_and_use_reference_attributes():
     roommates_threshold = round(base[1] * (1.41 / 3**0.7) * 1.1234)
     family_threshold = round(base[2] * ((2 + 0.5) / 3) ** 0.7 * 0.95)
     # Roommates: (10000 + 1000 - 500 - 100) + (11000 + 400 - 100 - 200).
-    # Family and roomer: (22000 + 2500 + 1800 - 900 - 300 - 200)
-    # plus (40000 - 700 - 2000 - 1000).
+    # The family and roomer's combined payment exceeds the household
+    # allowance, removing all $1,800 in housing assistance.
+    # (22000 + 2500 - 900 - 300 - 200) + (40000 - 700 - 2000 - 1000).
     assert resources.tolist() == [
         21500,
         21500,
-        61200,
-        61200,
-        61200,
+        59400,
+        59400,
+        59400,
         4000,
         26000,
         19999,
@@ -2491,7 +2548,19 @@ def _household_ref_data():
         },
         "fpl_guidelines": {y: load_fpl_guidelines()[y] for y in years},
         "ce_components": {
-            "years": {y: load_ce_components()["years"][str(y)] for y in years}
+            "census_housing_cap": load_ce_components()["census_housing_cap"],
+            "microcosm_geoadj_housing_share": load_ce_components()[
+                "microcosm_geoadj_housing_share"
+            ],
+            "years": {
+                y: {
+                    **load_ce_components()["years"][str(y)],
+                    "census_geoadj_housing_shares": census_geoadj_housing_shares(
+                        y
+                    ),
+                }
+                for y in years
+            },
         },
         "hipm_benchmarks": {
             "years": {
@@ -2793,22 +2862,38 @@ def test_fcsuti_prose_repeats_table4_and_the_index_growth():
         f"a 2021 base, against {comp[1]}% and {comp[3]}% under the composite."
     ) in text
 
-    # BLS's stated 2025 averaging, the CPI-U gap it opens, and the share
+    # The 2025 CPI-U gap between the two averages and the share
     # of the BLS series' lead over the composite it would explain if
     # interpolating October moves FCSUti as much as CPI-U.
     rebased = cpi_u["2025"] / cpi_u[str(base_year)] * 100
+    # BLS CPI-U, U.S. city average, all items, January–December 2025.
+    # https://www.bls.gov/regions/mid-atlantic/data/consumerpriceindexhistorical_us_table.htm
+    monthly = [
+        317.671,
+        319.082,
+        319.799,
+        320.795,
+        321.465,
+        322.561,
+        323.048,
+        323.976,
+        324.800,
+        (324.800 * 324.122) ** 0.5,
+        324.122,
+        324.054,
+    ]
+    annual_base = 232.957  # Published annual base, rounded to three decimals.
+    assert f"published 2013 annual average of {annual_base:.3f}" in text
+    assert round(sum(monthly) / 12 / annual_base * 100, 3) == posted["2025"]
     ratio = posted["2025"] / rebased
     assert (
-        "averages FCSUti over 12 months, and builds the CPI-U in its table "
-        "the same way [@bls2026spm2025]. That CPI-U "
+        "The table's 2025 CPI-U "
         f"({posted['2025']:.3f}, {base_year}=100) sits "
         f"{(ratio - 1) * 100:.2f}% above the official 11-month average "
         f"({rebased:.3f})"
     ) in text
-    assert "not a BLS statement" not in text
-    assert (
-        "BLS publishes no 11-month FCSUti, so the effect on FCSUti is" in text
-    )
+    assert "The table gives no 11-month FCSUti value." in text
+    assert "If interpolating October moves FCSUti" in text
     shares = []
     for base in (2019, 2021):
         bls_factor = inflation_factor("bls_fcsuti", base, 2025)
@@ -2893,3 +2978,173 @@ def test_browser_export_gates_overlay_years_like_python(name, years):
     match = re.search(rf"export const {name} = \[([^\]]*)\];", source)
     assert match is not None, name
     assert tuple(int(y) for y in match.group(1).split(",")) == years
+
+
+def test_retired_basket_fields_preserve_exported_constructors():
+    from povcalc.export import _spec_literal
+
+    # Python and Stata bridge literals exported by 6da3c92.
+    assert (
+        PovertyMeasure(
+            name="opm",
+            label="Official Poverty Measure (OPM)",
+            pool_related_subfamilies=True,
+            pool_cohabiting_partners=False,
+            pool_foster_children=False,
+            pool_unrelated_children_under_15=False,
+            pool_household=False,
+            exclude_unrelated_children_under_15=True,
+            include_social_security=True,
+            include_ssi=True,
+            include_tanf=True,
+            include_unemployment_insurance=True,
+            include_workers_comp=True,
+            include_child_support_received=True,
+            include_snap=False,
+            include_housing_subsidies=False,
+            include_school_lunch=False,
+            include_liheap=False,
+            include_wic=False,
+            include_broadband_subsidies=False,
+            include_federal_income_tax=False,
+            include_eitc=False,
+            include_refundable_ctc=False,
+            include_other_refundable_credits=False,
+            include_state_income_tax=False,
+            include_payroll_tax=False,
+            deduct_work_and_childcare=False,
+            cap_work_and_childcare=True,
+            deduct_medical_oop=False,
+            deduct_child_support_paid=False,
+            include_health_insurance_benefit=False,
+            tax_model="census_tax_model",
+            transfer_source="reported_receipt",
+            threshold_structure="orshansky_food_multiplier",
+            ce_include_clothing=True,
+            ce_include_telephone=True,
+            ce_include_internet=True,
+            ce_include_inkind=True,
+            ce_reference_share=0.82,
+            harmonize_ce_methodology=False,
+            other_needs_multiplier=1.2,
+            include_health_insurance_need=False,
+            geographic_adjustment="none",
+            housing_tenure_split=False,
+            equivalence_scale="orshansky_48cell",
+            nas_child_weight=0.7,
+            nas_economy_scale=0.7,
+            anchor_year=None,
+            inflation_index="cpi_u",
+            threshold_multiplier=1.0,
+        )
+        == PRESETS["opm"]
+    )
+    assert (
+        PovertyMeasure(
+            name="spm",
+            label="Supplemental Poverty Measure (SPM)",
+            pool_related_subfamilies=True,
+            pool_cohabiting_partners=True,
+            pool_foster_children=True,
+            pool_unrelated_children_under_15=True,
+            pool_household=False,
+            exclude_unrelated_children_under_15=False,
+            include_social_security=True,
+            include_ssi=True,
+            include_tanf=True,
+            include_unemployment_insurance=True,
+            include_workers_comp=True,
+            include_child_support_received=True,
+            include_snap=True,
+            include_housing_subsidies=True,
+            include_school_lunch=True,
+            include_liheap=True,
+            include_wic=True,
+            include_broadband_subsidies=True,
+            include_federal_income_tax=True,
+            include_eitc=True,
+            include_refundable_ctc=True,
+            include_other_refundable_credits=True,
+            include_state_income_tax=True,
+            include_payroll_tax=True,
+            deduct_work_and_childcare=True,
+            cap_work_and_childcare=True,
+            deduct_medical_oop=True,
+            deduct_child_support_paid=True,
+            include_health_insurance_benefit=False,
+            tax_model="census_tax_model",
+            transfer_source="reported_receipt",
+            threshold_structure="component_basket",
+            ce_include_clothing=True,
+            ce_include_telephone=True,
+            ce_include_internet=True,
+            ce_include_inkind=True,
+            ce_reference_share=0.82,
+            harmonize_ce_methodology=False,
+            other_needs_multiplier=1.2,
+            include_health_insurance_need=False,
+            geographic_adjustment="acs_rent_index",
+            housing_tenure_split=True,
+            equivalence_scale="three_parameter",
+            nas_child_weight=0.7,
+            nas_economy_scale=0.7,
+            anchor_year=None,
+            inflation_index="cpi_u",
+            threshold_multiplier=1.0,
+        )
+        == PRESETS["spm"]
+    )
+    positional = (
+        "spm",
+        "Supplemental Poverty Measure (SPM)",
+        True,
+        True,
+        True,
+        True,
+        False,
+        False,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        False,
+        "census_tax_model",
+        "reported_receipt",
+        "component_basket",
+        True,
+        True,
+        True,
+        True,
+    )
+    # The original positional prefix leaves the later fields at their defaults.
+    assert PovertyMeasure(*positional) == replace(
+        PRESETS["spm"],
+        geographic_adjustment="none",
+        housing_tenure_split=False,
+        equivalence_scale="orshansky_48cell",
+    )
+    for name in ("ce_include_clothing", "ce_include_telephone"):
+        for preset in ("spm", "opm"):
+            assert name not in _spec_literal(PRESETS[preset])
+        with pytest.raises(
+            ValueError, match="changes which consumer units BLS's band covers"
+        ):
+            replace(PRESETS["spm"], **{name: False})

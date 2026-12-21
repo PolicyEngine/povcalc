@@ -1,0 +1,50 @@
+{
+ "source": "BLS threshold component shares, archived before the July 2026 correction.",
+ "url": "https://www.bls.gov/pir/spm/spm_shares_200524.xlsx",
+ "archive_url": "https://web.archive.org/web/20251122064543/https://www.bls.gov/pir/spm/spm_shares_200524.xlsx",
+ "archive_date": "2025-11-22",
+ "workbook_sha256": "9f3105b1b8eb5548d2eb64d4aacf873d98baf38e4d425f2b3c7b018c9e33ea13",
+ "method": "For 2019 to 2024, sum Total Shelter Share and Total Utilities Share by tenure on the first worksheet, then round to three decimals for Census's SPM_GEOADJ. Use the 2019 Published column. For 2018 and 2025, store housing_share_of_threshold from ce_components.json as given. Round those shares to three decimals only when inverting SPM_GEOADJ, as confirmed by matching the public-use factors across tenures.",
+ "years": {
+  "2018": {
+   "owner_with_mortgage": 0.500045,
+   "owner_without_mortgage": 0.413824,
+   "renter": 0.496925
+  },
+  "2019": {
+   "owner_with_mortgage": 0.499,
+   "owner_without_mortgage": 0.413,
+   "renter": 0.493
+  },
+  "2020": {
+   "owner_with_mortgage": 0.44,
+   "owner_without_mortgage": 0.335,
+   "renter": 0.443
+  },
+  "2021": {
+   "owner_with_mortgage": 0.442,
+   "owner_without_mortgage": 0.34,
+   "renter": 0.448
+  },
+  "2022": {
+   "owner_with_mortgage": 0.438,
+   "owner_without_mortgage": 0.334,
+   "renter": 0.443
+  },
+  "2023": {
+   "owner_with_mortgage": 0.434,
+   "owner_without_mortgage": 0.323,
+   "renter": 0.443
+  },
+  "2024": {
+   "owner_with_mortgage": 0.434,
+   "owner_without_mortgage": 0.321,
+   "renter": 0.439
+  },
+  "2025": {
+   "owner_with_mortgage": 0.428507,
+   "owner_without_mortgage": 0.312019,
+   "renter": 0.433686
+  }
+ }
+}

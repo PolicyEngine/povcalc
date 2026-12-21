@@ -69,25 +69,27 @@ export function supportedAnchorYear(refData, raw) {
   return supportedAnchorYears(refData).includes(year) ? year : null;
 }
 
-/**
- * Say which base years povcalc can anchor thresholds to and ``outcome`` for
- * a base year outside them.
- */
-export function unsupportedAnchorNotice(refData, outcome) {
+export function formatYearRanges(years) {
   const runs = [];
-  for (const year of supportedAnchorYears(refData)) {
+  for (const year of years) {
     const run = runs.at(-1);
     if (run && year === run[1] + 1) run[1] = year;
     else runs.push([year, year]);
   }
   const labels = runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`));
-  if (labels.length === 0) {
+  if (labels.length < 2) return labels[0] ?? "";
+  return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+}
+
+/**
+ * Say which base years povcalc can anchor thresholds to and ``outcome`` for
+ * a base year outside them.
+ */
+export function unsupportedAnchorNotice(refData, outcome) {
+  const coverage = formatYearRanges(supportedAnchorYears(refData));
+  if (!coverage) {
     return `povcalc has no threshold tables for a base year, so ${outcome}.`;
   }
-  const coverage =
-    labels.length === 1
-      ? labels[0]
-      : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
   return `povcalc has threshold tables for base years ${coverage} only, so ${outcome}.`;
 }
 
@@ -342,8 +344,7 @@ export function defaultSpecForPreset(preset, refData) {
     tax_model: "census_tax_model",
     transfer_source: "reported_receipt",
     threshold_structure: "component_basket",
-    ce_include_clothing: true,
-    ce_include_telephone: true,
+    // Preserve the published variants that subtract original band means.
     ce_include_internet: true,
     ce_include_inkind: true,
     ce_reference_share: refData.methods.ce_reference_share.value,
@@ -489,8 +490,6 @@ export function normalizeEquivalenceScale(spec) {
 
 export function isDefaultBlsCeBasket(spec, methods) {
   return (
-    spec.ce_include_clothing &&
-    spec.ce_include_telephone &&
     spec.ce_include_internet &&
     spec.ce_include_inkind &&
     Math.abs(Number(spec.ce_reference_share) - methods.ce_reference_share.value) <
@@ -499,6 +498,35 @@ export function isDefaultBlsCeBasket(spec, methods) {
       Number(spec.other_needs_multiplier) - methods.ce_other_needs_multiplier.value,
     ) < 1e-9
   );
+}
+
+export function usesHarmonizedCe(spec, methods) {
+  return spec.threshold_structure === "component_basket" &&
+    (Boolean(spec.harmonize_ce_methodology) || !isDefaultBlsCeBasket(spec, methods));
+}
+
+export function rentIndexMethod() {
+  return "For custom CE thresholds, povcalc recovers the ACS rent index with the housing shares Census used to build SPM_GEOADJ. " +
+    "It calculates MGI = 1 + (SPM_GEOADJ − 1)/s_h, where s_h is the housing share for the unit's tenure and income reference year.";
+}
+
+// Price anchors, health need and cutoff multiples leave subsidies fixed.
+// Partial cohabiting pooling resolves to the full SPM unit here, so the cap follows that unit.
+export function adjustsHousingSubsidy(spec, methods) {
+  return !spec.anchor_year && spec.threshold_structure === "component_basket" &&
+    spec.include_housing_subsidies && spec.transfer_source !== "reported_dollars_only" &&
+    (spec.pool_household || !usesCohabitingUnit(spec) ||
+      usesHarmonizedCe(spec, methods) || usesCeChoices(spec) ||
+      !spec.housing_tenure_split || spec.geographic_adjustment !== "acs_rent_index" ||
+      ["nas_two_parameter", "linear_per_person"].includes(effectiveEquivalenceScale(spec)));
+}
+
+function tenantPayment(u, i, cap) {
+  const gross = Math.max(u.cash[i], 0);
+  const excess = Math.max(0, u.moop[i] - cap.medical_floor * gross);
+  const adjusted = gross - u.kids[i] * cap.child_deduction -
+    (u.hage[i] >= cap.older_head_age ? cap.older_deduction + excess : 0);
+  return Math.max(gross * cap.gross_fraction, adjusted * cap.adjusted_fraction);
 }
 
 function componentBasket2a2c(refData, yearStr, spec) {
@@ -511,8 +539,8 @@ function componentBasket2a2c(refData, yearStr, spec) {
   const incIk = Boolean(spec.ce_include_inkind);
 
   const food4p = share * (p.food + (incIk ? p.nslp + p.wic : 0.0));
-  const clothing4p = spec.ce_include_clothing ? share * p.clothing : 0.0;
-  const telephone4p = spec.ce_include_telephone ? share * p.telephone : 0.0;
+  const clothing4p = share * p.clothing;
+  const telephone4p = share * p.telephone;
   const internet4p = spec.ce_include_internet
     ? share * (p.internet + (incIk ? p.broadband : 0.0))
     : 0.0;
@@ -578,15 +606,12 @@ function componentBasket2a2c(refData, yearStr, spec) {
   };
 }
 
-function recoverMgiAt(geoVal, ten, ceCurShares) {
-  const s =
-    ten === 1
-      ? ceCurShares.owner_with_mortgage
-      : ten === 2
-        ? ceCurShares.owner_without_mortgage
-        : ceCurShares.renter;
-  const mgi = 1.0 + (geoVal - 1.0) / (s > 0 ? s : 0.43);
-  return Math.min(Math.max(mgi, 0.4), 3.0);
+export function recoverMgiAt(geoVal, ten, factorShares, calculatedOnly = false) {
+  // Census uses thousandths for the factor even where the threshold
+  // share has more precision. Microcosm uses its model's own shares.
+  const raw = factorShares[TENURE_CODE_TO_KEY[ten]];
+  const share = calculatedOnly ? raw : Math.round(raw * 1000) / 1000;
+  return Math.min(Math.max(1 + (geoVal - 1) / share, 0.4), 3);
 }
 
 function roundHalfEven(value) {
@@ -621,6 +646,15 @@ function aggregateHouseholdUnitData(cohabiting, baseThresholds) {
     }
   }
 
+  // Keep all sources of a subsidized household, including units with no benefit.
+  const subsidySources = [];
+  for (let i = 0; i < hh.length; i++) {
+    const h = hh[i];
+    if (units.house?.[h] > 0 || units.pe_house?.[h] > 0) {
+      (subsidySources[h] ??= []).push(i);
+    }
+  }
+
   const pooledScales = [];
   for (let h = 0; h < counts.length; h++) {
     if (counts[h] === 1) continue;
@@ -632,7 +666,7 @@ function aggregateHouseholdUnitData(cohabiting, baseThresholds) {
       baseThresholds[units.ten[h]] * scale * geo,
     );
   }
-  return { units, pooledScales };
+  return { units, pooledScales, subsidySources };
 }
 
 /** Sum unit columns by household and keep the reference unit's attributes. */
@@ -780,12 +814,10 @@ export function evaluateBundle(
   const hhsHiInc = hhsInfo.hawaii.increment;
 
   const ceBaseTarget = refData.spm_base_thresholds[targetYrStr];
-  const ceCurShares =
-    refData.ce_components.years[yrStr]?.housing_share_of_threshold || {
-      owner_with_mortgage: 0.43,
-      owner_without_mortgage: 0.31,
-      renter: 0.43,
-    };
+  // Undo the factor the dataset supplies, even for a different base year.
+  const factorShares = isCalculatedOnly
+    ? bundle.geoadj_housing_share ?? refData.ce_components.microcosm_geoadj_housing_share
+    : refData.ce_components.years[yrStr].census_geoadj_housing_shares;
 
   const hipmRef = refData.hipm_benchmarks || refData.ppm_benchmarks;
   const polYr = hipmRef.years[yrStr];
@@ -799,10 +831,8 @@ export function evaluateBundle(
       ? componentBasket2a2c(refData, targetYrStr, spec)
       : null;
 
-  const defaultBlsCeBasket = isDefaultBlsCeBasket(spec, methods);
-  const useHarmonizedCe =
-    spec.threshold_structure === "component_basket" &&
-    (Boolean(spec.harmonize_ce_methodology) || !defaultBlsCeBasket);
+  const useHarmonizedCe = usesHarmonizedCe(spec, methods);
+  const recoverRentIndex = useHarmonizedCe && spec.geographic_adjustment === "acs_rent_index";
 
   let asecPooledTarget = 0.0;
   const ceRefBaseByTen = { 1: 0, 2: 0, 3: 0 };
@@ -832,7 +862,6 @@ export function evaluateBundle(
   const isExactCensusCe =
     spec.threshold_structure === "component_basket" &&
     !useHarmonizedCe &&
-    defaultBlsCeBasket &&
     ceRatios === null &&
     useCohab &&
     spec.geographic_adjustment === "acs_rent_index" &&
@@ -846,6 +875,9 @@ export function evaluateBundle(
     !isCalculatedOnly &&
     spec.transfer_source === "policyengine" &&
     Boolean(u.pe_snap);
+
+  // CPS PolicyEngine transfers retain Census caps. Microcosm computes its own.
+  const recap = !isCalculatedOnly && adjustsHousingSubsidy(spec, methods);
 
   // Select tax model arrays (Census Tax Model, NBER TAXSIM 35, or PolicyEngine US).
   // For calculated-only datasets (Microcosm), base arrays are already PolicyEngine US calculated.
@@ -905,7 +937,7 @@ export function evaluateBundle(
   const mgiMultAt = (i) => {
     if (spec.geographic_adjustment === "none") return 1.0;
     if (spec.geographic_adjustment === "acs_rent_index") {
-      return recoverMgiAt(geo10k[i] / 10000.0, tenArr[i], ceCurShares);
+      return recoverMgiAt(geo10k[i] / 10000.0, tenArr[i], factorShares, isCalculatedOnly);
     }
     return akHiMultAt(i);
   };
@@ -933,6 +965,37 @@ export function evaluateBundle(
     return useCohab
       ? spmEqAt(i)
       : betsonThreeParam(adultsArr[i], kidsArr[i]);
+  };
+
+  const source = bundle.cohabiting;
+  const housingAt = (i, benefit) => {
+    if (!(benefit > 0) || !recap) return benefit;
+    if (!isCalculatedOnly && !useCohab && !u.spm_index) {
+      throw new Error("Missing spm_index column for legal-family housing subsidies.");
+    }
+    const ten = tenArr[i];
+    const target = useHarmonizedCe
+      ? ceScaled(comp.housingByTenure[ten], ten)
+      : ceRefBaseByTen[ten] * factorShares[TENURE_CODE_TO_KEY[ten]];
+    const selected = target * (eqScaleAt(i) * mgiMultAt(i));
+    const indices = household
+      ? household.subsidySources[i]
+      : [useCohab ? i : u.spm_index[i]];
+    let original = 0;
+    let payment = 0;
+    for (const j of indices) {
+      if (!Number.isInteger(j) || j < 0 || j >= source.ten.length) {
+        throw new Error("Invalid spm_index for housing subsidy.");
+      }
+      const t = source.ten[j];
+      const share = factorShares[TENURE_CODE_TO_KEY[t]];
+      const rent = recoverMgiAt(source.geo10k[j] / 10000, t, factorShares);
+      original += ceBaseCur[t] * share * (source.eq10k[j] / 10000 * rent);
+      payment += tenantPayment(source, j, refData.ce_components.census_housing_cap);
+    }
+    // Apply the selected allowance once, bounded by the fall in housing need.
+    return benefit - Math.min(benefit, Math.max(0, original - selected),
+      Math.max(0, benefit + payment - selected));
   };
 
   let totAll = 0,
@@ -1002,7 +1065,7 @@ export function evaluateBundle(
     // In-kind transfers: PolicyEngine US, reported-dollars-only, or CPS ASEC reported receipt
     if (isPeTransfers) {
       if (spec.include_snap) res += u.pe_snap[i];
-      if (spec.include_housing_subsidies) res += u.pe_house[i];
+      if (spec.include_housing_subsidies) res += housingAt(i, u.pe_house?.[i] ?? 0);
       if (spec.include_school_lunch) res += u.pe_lunch[i];
       if (spec.include_liheap) res += u.pe_liheap[i];
       if (spec.include_wic) res += u.pe_wic[i];
@@ -1013,7 +1076,7 @@ export function evaluateBundle(
       // Housing, school lunch, WIC, broadband are yes/no-only in ASEC ($0 here)
     } else if (useCohab) {
       if (spec.include_snap) res += u.snap[i];
-      if (spec.include_housing_subsidies) res += u.house[i];
+      if (spec.include_housing_subsidies) res += housingAt(i, u.house[i]);
       if (spec.include_school_lunch) res += u.lunch[i];
       if (spec.include_liheap) res += u.liheap[i];
       if (spec.include_wic) res += u.wic[i];
@@ -1081,7 +1144,7 @@ export function evaluateBundle(
       } else if (useHarmonizedCe) {
         const targetB = ceRefBaseByTen[ten];
         let gCustom = geoMultAt(i);
-        if (spec.geographic_adjustment === "acs_rent_index") {
+        if (recoverRentIndex) {
           const sh = comp.housingShareByTenure[ten];
           gCustom = sh * mgiMultAt(i) + (1.0 - sh);
         }
@@ -1418,8 +1481,6 @@ print(evaluate_measure(df, spec))`;
 }
 
 const BLS_CE_BASKET_FIELDS = [
-  "ce_include_clothing",
-  "ce_include_telephone",
   "ce_include_internet",
   "ce_include_inkind",
   "ce_reference_share",
@@ -1535,6 +1596,12 @@ end`;
     );
   }
   if (isHhs) unsupported.push("HHS poverty guideline thresholds");
+  const adjustsSubsidy = adjustsHousingSubsidy(spec, refData.methods);
+  const recoversRent = usesHarmonizedCe(spec, refData.methods) &&
+    spec.geographic_adjustment === "acs_rent_index";
+  if (adjustsSubsidy) unsupported.push("recomputing the housing subsidy cap");
+  if (recoversRent) unsupported.push("recovering the ACS rent index for a custom basket");
+  const needsBridge = adjustsSubsidy || recoversRent;
   const warnBlock =
     unsupported.length > 0
       ? `*\n* WARNING: Native Stata cannot replicate these options in this template:\n${unsupported.map((u) => `*   - ${u}`).join("\n")}\n* Switch to "Stata 16+ bridge" or Python povcalc for exact replication.\n`
@@ -1544,10 +1611,17 @@ end`;
     activePreset,
     refData,
   ).replace(/\n\s*/g, " ");
-  const command = `from povcalc import PovertyMeasure, generate_stata_do; print(generate_stata_do(${literal}, ${year}, mode="native"))`;
-  const footer = `* For the full native .do file from povcalc:
+  const mode = needsBridge ? "python_bridge" : "native";
+  const command = `from povcalc import PovertyMeasure, generate_stata_do; print(generate_stata_do(${literal}, ${year}, mode="${mode}"))`;
+  const footer = `* For the full ${needsBridge ? "Python bridge" : "native"} .do file from povcalc:
 *   python -c '${command.replaceAll("'", "'\\''")}'`;
   const header = `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})`;
+  if (needsBridge) {
+    return `${header}
+${warnBlock}display as error "Use the Stata Python bridge for this housing adjustment."
+exit 198
+${footer}`;
+  }
   if (isHhs) {
     return `${header}\n${warnBlock}${footer}`;
   }

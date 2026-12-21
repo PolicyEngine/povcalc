@@ -97,6 +97,7 @@ export function useEffect(effect, deps) {
 }
 export const Fragment = "Fragment";
 export function createElement(type, props, ...children) {
+  if (props?.ref && typeof type === "string") props.ref.current = {};
   return { type, props: { ...props, children } };
 }
 export function mount(Component) {
@@ -214,13 +215,13 @@ const buttons = (node, label) =>
 
 // Opens App at ``search``. ``bundle(year, attempt)`` answers each microdata
 // request: a JSON bundle to serve gzipped, or null for an HTTP 500.
-function open(search, bundle = () => null, harness = standard) {
+function open(search, bundle = () => null, harness = standard, files = DATA) {
   const requests = [];
   globalThis.fetch = async (url) => {
     const path = String(url).split("?")[0];
     requests.push(path);
     const name = path.split("/").pop();
-    if (DATA[name]) return new Response(DATA[name], { status: 200 });
+    if (files[name]) return new Response(files[name], { status: 200 });
     const unit = name.match(/^units_(\d{4})\.json\.gz$/);
     if (unit) {
       const year = Number(unit[1]);
@@ -304,6 +305,88 @@ const ageGroup = (value) => (tree) =>
   find(tree, (n) => n.props?.ariaLabel === "Age group")[0]
     .props.onValueChange(value);
 const click = (label) => (tree) => buttons(tree, label)[0].props.onClick();
+
+async function modelText(versions) {
+  const summary = { ...JSON.parse(DATA["summary.json"]), versions };
+  const { page, until } = open("", undefined, standard, {
+    ...DATA,
+    "summary.json": JSON.stringify(summary),
+  });
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const select = (tree, label) => find(tree, (n) => n.props?.ariaLabel === label)[0];
+  const tree = await until((t) => select(t, "Tax model"), "model controls");
+  const labels = (label) => select(tree, label).props.options.map((o) => o.label);
+  const [tip] = find(tree, (n) => n.props?.title === "Tax microsimulation model");
+  click(/^Verification$/)(tree);
+  const audit = await until((t) => text(t).includes("Figures as of"), "figure date");
+  const lines = find(audit, (n) => n.type === "p" && text(n).includes("Figures as of"));
+  assert.equal(lines.length, 1);
+  page.unmount();
+  return {
+    tax: labels("Tax model"),
+    transfer: labels("Transfer source"),
+    method: tip.props.method,
+    line: text(lines[0]),
+  };
+}
+
+test("model labels, help and figure date use the summary's recorded builds", async () => {
+  const { tax, transfer, method, line } = await modelText({
+    povcalc: "test-package",
+    taxsim_repo: "example/taxsim",
+    taxsim_commit: "550e194",
+    taxsim_compile_date: "test-build",
+    taxsim_law_through: 2023,
+    policyengine_us_build: {
+      version: "test-release",
+      published_to_pypi_on: "2026-09-04",
+      upstream_commit: "a03e82e",
+      extra_commits: { count: 2, short_label: "MD CCS" },
+    },
+  });
+  assert.deepEqual(tax, [
+    "Census Tax Model",
+    "NBER TAXSIM 35 (550e194, 6 Dec 2026)",
+    "PolicyEngine US test-release+ (4 Sep 2026, 2021–2025)",
+  ]);
+  assert.equal(transfer[2], "PolicyEngine US test-release+ (4 Sep 2026, 2024–2025, full take-up)");
+  assert.match(method, /example\/taxsim commit 550e194, federal and state law through 2023/);
+  assert.match(line, /^Figures as of 16 December 2026 \(data version 2026-12-16-v2\)/);
+  assert.match(line, /povcalc test-package, NBER TAXSIM 35 version test-build/);
+  assert.match(line, /example\/taxsim commit 550e194, committed 6 December 2026/);
+  assert.match(line, /policyengine-us test-release \(PyPI release on 4 September 2026\)/);
+  assert.match(line, /two Maryland child-care-subsidy commits through a03e82e \(7 September 2026\)/);
+});
+
+test("missing builds and unfamiliar commits never inherit a version or date", async () => {
+  const { tax, transfer, method, line } = await modelText(undefined);
+  assert.match(tax[1], /not recorded, date not recorded/);
+  for (const label of [tax[2], transfer[2]]) {
+    assert.match(label, /PolicyEngine US not recorded \(date not recorded,/);
+  }
+  assert.match(method, /law year not recorded/);
+  assert.match(line, /povcalc not recorded, NBER TAXSIM 35 version not recorded/);
+  assert.match(line, /policyengine-us not recorded \(PyPI release date not recorded\)/);
+  assert.doesNotMatch(method + line, /550e194|1\.822\.5|a03e82e/);
+
+  const changed = await modelText({
+    taxsim_commit: "abc1234",
+    policyengine_us_build: {
+      version: "new-release",
+      published_to_pypi_on: "2026-12-01",
+      upstream_commit: "abc5678",
+      extra_commits: { count: 1 },
+    },
+  });
+  assert.match(changed.tax[1], /abc1234, date not recorded/);
+  assert.match(changed.tax[2], /new-release\+ \(1 Dec 2026,/);
+  assert.match(changed.line, /abc1234, date not recorded/);
+  assert.match(changed.line, /abc5678 \(date not recorded\)/);
+
+  const legacy = await modelText({ policyengine_us: "earlier-release" });
+  assert.match(legacy.tax[2], /earlier-release \(date not recorded,/);
+  assert.match(legacy.line, /policyengine-us earlier-release \(PyPI release date not recorded\)/);
+});
 
 test("every age group the Decompose tab offers has numbers in each view", async () => {
   const { page, until } = open("?tab=decompose");
@@ -573,6 +656,36 @@ test("with the CE option live, a link's CE choices load the ratios and apply", a
   page.unmount();
 });
 
+const retiredWarnings = /povcalc#60|Local rent adjustments for|Housing subsidies for \d{4}|recovered index differs by tenure/;
+const anchoredDisclosure = "Anchored rates keep housing subsidies at the values Census capped at its own thresholds.";
+
+test("live and cached results explain rents and subsidies in help without warnings", async () => {
+  for (const [query, bundle] of [
+    ["?year=2019&variant=spm_consistent_2026", () => null],
+    ["?year=2019&ce_reference_share=0.78", (year) => ({ ...fixture.bundle, reference_year: year })],
+  ]) {
+    const { page, until } = open(query, bundle);
+    const tree = await until(
+      (t) => find(t, (n) => n.props?.className === "hero-number").length,
+      query,
+    );
+    assert.doesNotMatch(text(tree), retiredWarnings);
+    const [summary] = find(tree, (n) => n.type?.name === "WizardSummary");
+    assert.doesNotMatch(text(summary.type(summary.props)), retiredWarnings);
+    click(/^Export Python \/ Stata code/)(tree);
+    const drawer = (t) => find(t, (n) => n.props?.className === "drawer")[0];
+    const expanded = await until((t) => find(drawer(t), (n) => n.type === "pre").length, "code");
+    assert.doesNotMatch(text(drawer(expanded)), retiredWarnings);
+    click(/^All controls$/)(expanded);
+    const all = await until((t) => find(t, (n) => n.props?.ariaLabel === "Geography").length, "all controls");
+    const tip = (title) => find(all, (n) => n.props?.title === title)[0].props.method;
+    assert.match(tip("Geographic cost-of-living adjustment"), /housing shares Census used/);
+    assert.match(tip("Housing subsidies"), /estimates the tenant's payment/);
+    assert.ok(tip("Housing subsidies").includes(anchoredDisclosure));
+    page.unmount();
+  }
+});
+
 test("with the CE option live, a named link's CE choices keep its base year", async () => {
   // CE choices make the SPM preset a custom measure, so the page keeps the
   // link's 2019 base year and refuses the choices there instead of showing
@@ -836,4 +949,132 @@ test("a deduction after splitting subfamilies stores the whole SPM unit", async 
   assert.equal(spec.deduct_work_and_childcare, true);
   assert.equal(exportRefusalNotice(spec, year, JSON.parse(DATA["reference.json"])), null);
   page.unmount();
+});
+
+test("All controls offers the NAS shares and keeps the CE basket fixed", async () => {
+  const { page, until } = open("");
+  await until(wizardIn, "the wizard");
+  buttons(page.tree, /^All controls$/)[0].props.onClick();
+  const tree = await until(subfamilyBox, "All controls");
+  const [share] = find(tree, (n) => n.props?.ariaLabel === "Share of median spending");
+  assert.equal(share.props.value, "census");
+  assert.deepEqual(share.props.options.slice(1).map((o) => Number(o.value)), [
+    0.78, 0.79, 0.80, 0.81, 0.82, 0.83,
+  ]);
+  assert.doesNotMatch(text(tree), /CE (clothing|telephone|internet|in-kind benefits)/i);
+  page.unmount();
+});
+
+test("the inflation chart identifies the FCSUti approximation", async () => {
+  const { page, until } = open("?tab=inflation");
+  const tree = await until(
+    (t) => find(t, (n) => n.props?.title === "FCSUti approximation").length,
+    "the FCSUti note",
+  );
+  const [tip] = find(tree, (n) => n.props?.title === "FCSUti approximation");
+  for (const term of ["primary", "hand-set", "no published source", "fixed every year", "largest", "omits internet"]) {
+    assert.ok(tip.props.method.includes(term), term);
+  }
+  const [chart] = find(tree, (n) => n.props?.highlightKey === "cpi_u");
+  const composite = chart.props.items.find((item) => item.key === "fcsuti_cpi");
+  assert.equal(composite.label, "FCSUti approximation (fixed weights)");
+  page.unmount();
+});
+
+test("retained basket links display the named estimates and explain the base year", async () => {
+  const summary = JSON.parse(DATA["summary.json"]);
+  const summaryIn = (tree) => find(tree, (n) => n.type?.name === "WizardSummary")[0];
+  for (const variant of ["spm_ce_cash_only", "spm_ce_no_internet"]) {
+    for (const year of [2018, 2024, 2025]) {
+      const { page, until } = open(`?variant=${variant}&custom=true${year === 2025 ? "" : "&year=" + year}`);
+      const tree = await until(summaryIn, "the selected variant");
+      assert.equal(summaryIn(tree).props.variantSelect, variant);
+      const [hero] = find(tree, (n) => n.props?.className === "hero-number");
+      assert.equal(text(hero), summary.presets[year][variant].all_pct.toFixed(2) + "%");
+      assert.match(text(tree), year === 2018 ? /same result as that reconstruction/ : /original ranking/);
+      if (variant === "spm_ce_cash_only") {
+        assert.match(text(tree), /purchases made with SNAP/);
+        assert.equal(summaryIn(tree).props.variantPresets[variant].label,
+          "SPM without imputed in-kind benefits in the CE threshold (fixed band)");
+      }
+      page.unmount();
+    }
+    const { page, until } = open(`?variant=${variant}&custom=true&anchor_year=2018`);
+    const anchored = await until(summaryIn, "the anchored variant");
+    assert.match(text(anchored), /same result as that reconstruction/);
+    page.unmount();
+  }
+});
+
+test("Harmonized SPM history and CSV keep the basket without notice rows", async (t) => {
+  const { page, until } = open("?year=2025&variant=spm_consistent_2026");
+  t.after(() => page.unmount());
+  const tree = await until(loaded, "the page");
+  assert.doesNotMatch(text(tree), retiredWarnings);
+  click(/^View data table/)(tree);
+  const dataTable = (node) => find(node, (n) => n.type === "table" && text(n).startsWith("Series"))[0];
+  const opened = await until(dataTable, "expanded history table");
+  assert.equal(dataTable(opened).props["aria-describedby"], undefined);
+
+  let csv;
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    csv = blob.text();
+    return "blob:test";
+  });
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  t.after(() => { delete globalThis.document; });
+  click(/^Download CSV/)(opened);
+  assert.match(await csv, /^CE basket,.*BLS corrected tables/m);
+  assert.doesNotMatch(await csv, /notice,|povcalc#60/);
+});
+
+test("the mobile rate omits the approximation cue", async (t) => {
+  globalThis.IntersectionObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: false }]); }
+    disconnect() {}
+  };
+  t.after(() => { delete globalThis.IntersectionObserver; });
+  for (const query of [
+    "?year=2019&variant=spm_consistent_2026",
+    "?year=2025&variant=spm_anchored_2019_cpi_u",
+  ]) {
+    const { page, until } = open(query);
+    const sticky = (node) => find(node, (n) => n.props?.className === "pov-mobile-sticky")[0];
+    const tree = await until(sticky, "sticky rate");
+    assert.doesNotMatch(text(sticky(tree)), /Approximate/);
+    page.unmount();
+  }
+});
+
+test("all four anchored SPM presets explain Census caps in the result's help", async () => {
+  for (const variant of [
+    "spm_anchored_2019_cpi_u", "spm_anchored_2019_pce",
+    "spm_anchored_cpi_u", "spm_anchored_pce",
+  ]) {
+    const { page, until } = open(`?variant=${variant}`);
+    const tree = await until(loaded, variant);
+    const [hero] = find(tree, (n) => n.props?.className === "hero-row");
+    const [tip] = find(hero, (n) => n.props?.title?.startsWith("Anchored SPM"));
+    assert.ok(tip.props.method.includes(anchoredDisclosure));
+    assert.doesNotMatch(text(tree), retiredWarnings);
+    page.unmount();
+  }
+});
+
+test("Inflation discloses Census caps once on every SPM sweep", async () => {
+  for (const measure of ["spm", "opm"]) {
+    for (const base of [2019, 2021]) {
+      for (let year = base + 1; year <= 2025; year++) {
+        const { page, until } = open(
+          `?tab=inflation&inflation_measure=${measure}&inflation_base=${base}&year=${year}`,
+        );
+        const tree = await until(loaded, "inflation sweep");
+        assert.ok(text(tree).includes(`${year} ${measure === "spm" ? "Anchored SPM" : "OPM"} Uprated from ${base}`));
+        assert.equal(text(tree).split(anchoredDisclosure).length - 1, measure === "spm" ? 1 : 0);
+        assert.doesNotMatch(text(tree), retiredWarnings);
+        page.unmount();
+      }
+    }
+  }
 });

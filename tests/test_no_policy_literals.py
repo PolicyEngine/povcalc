@@ -116,7 +116,34 @@ class ExceptionSite(NamedTuple):
         ] and self.source_fragment in literal.source
 
 
+CENSUS_RENT = (
+    "Census's historical tenant payment imputation uses the age of the "
+    "unit head. Its cutoff happens to equal Social Security's minimum age."
+)
+
 ALLOWLIST = [
+    ExceptionSite(
+        "povcalc/data/ce_components.json",
+        "census_housing_cap.older_head_age",
+        62,
+        "62",
+        CENSUS_RENT,
+    ),
+    ExceptionSite(
+        PAPER,
+        "Atomic specification (`PovertyMeasure`)",
+        62,
+        "for a unit head aged",
+        CENSUS_RENT,
+    ),
+    ExceptionSite(
+        "scripts/compare_spm_housing.py",
+        "table_2",
+        65,
+        "df.A_AGE >=",
+        REPORTING_AGE,
+        count=2,
+    ),
     ExceptionSite(
         "povcalc/reference.py",
         "lookup_opm_thresholds",
@@ -206,6 +233,17 @@ ALLOWLIST = [
         )
         for file, component in ((APP, "App"), (WIZARD, "Wizard"))
         for value, label in ((1.15, "(NAS low)"), (1.25, "(NAS high)"))
+    ],
+    *[
+        ExceptionSite(
+            "web/src/components/Wizard.test.js",
+            MODULE,
+            value,
+            f"other_needs_multiplier={value}",
+            "NAS other-needs option in an old Explorer link.",
+            count=8,
+        )
+        for value in (1.15, 1.25)
     ],
     *[
         ExceptionSite(APP, "App", 65, fragment, REPORTING_AGE)

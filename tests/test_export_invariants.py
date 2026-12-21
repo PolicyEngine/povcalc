@@ -135,16 +135,7 @@ def _native_cases():
             threshold_multiplier=rng.choice((0, 0.5, 1, 1.38, 2, 3.25)),
         )
         if kind == 8:
-            changes[
-                rng.choice(
-                    (
-                        "ce_include_clothing",
-                        "ce_include_telephone",
-                        "ce_include_internet",
-                        "ce_include_inkind",
-                    )
-                )
-            ] = False
+            # A nondefault share always requires a native export warning.
             changes.update(
                 equivalence_scale=rng.choice(
                     (
@@ -156,7 +147,7 @@ def _native_cases():
                 harmonize_ce_methodology=bool(rng.getrandbits(1)),
                 nas_child_weight=rng.choice((0.5, 0.7, 0.9)),
                 nas_economy_scale=rng.choice((0.6, 0.7, 0.8)),
-                ce_reference_share=rng.choice((0.81, 0.82, 0.83)),
+                ce_reference_share=rng.choice((0.78, 0.79, 0.80, 0.81, 0.83)),
                 other_needs_multiplier=rng.choice((1.15, 1.2, 1.25)),
             )
         if kind == 10:
@@ -309,14 +300,30 @@ def test_seeded_native_stata_matches_engine_or_warns():
         year: [*_do_file_frames(year), _random_native_frame(year, rng)]
         for year in REFERENCE_YEARS
     }
-    runs = 0
+    runs = refusals = 0
     warnings = warned_value_differences = warned_status_differences = 0
     for number, (year, spec) in enumerate(_native_cases()):
         label = f"seed={NATIVE_SEED} case={number} year={year} spec={spec!r}"
         native = generate_stata_do(spec, year)
         assert generate_stata_do(spec, year) == native, label
         warns = "* WARNING:" in native
-        assert warns == (number % 12 >= 8), label
+        kind = number % 12
+        assert warns == (kind >= 8), label
+        # Only case 8 changes the basket. Varying the poverty-line
+        # multiple in cases 0 and 1 leaves housing need unchanged.
+        needs_bridge = kind == 8 and (
+            spec.geographic_adjustment == "acs_rent_index"
+            or (
+                spec.anchor_year is None
+                and spec.include_housing_subsidies
+                and spec.transfer_source == "reported_receipt"
+            )
+        )
+        assert native.endswith("exit 198\n") == needs_bridge, label
+        if needs_bridge:
+            assert "alt_resources" not in native, label
+            refusals += 1
+            continue
         if warns:
             warnings += 1
             _, frame, person_columns = frames[year][-1]
@@ -332,16 +339,64 @@ def test_seeded_native_stata_matches_engine_or_warns():
             )
             runs += 1
     assert runs == 2 * NATIVE_CASE_COUNT
-    assert warnings == NATIVE_CASE_COUNT // 3
+    assert warnings + refusals == NATIVE_CASE_COUNT // 3
+    assert refusals > 0
     assert (
         0 < warned_status_differences <= warned_value_differences <= warnings
     )
     print(
         f"Native Stata seed={NATIVE_SEED} amount seed={NATIVE_SEED + 1} "
         f"specs={NATIVE_CASE_COUNT} parity runs={runs} warned runs={warnings} "
+        f"refusals={refusals} "
         f"warned dollar differences={warned_value_differences} "
         f"warned status differences={warned_status_differences}"
     )
+
+
+@pytest.mark.parametrize("year", [2018, 2019, 2025])
+@pytest.mark.parametrize(
+    "spec",
+    [
+        PRESETS["spm_no_geoadj"],
+        replace(
+            PRESETS["spm_consistent_2026"], include_housing_subsidies=False
+        ),
+    ],
+)
+def test_stata_bridge_runs_housing_adjustments(monkeypatch, spec, year):
+    people, families, households = _synthetic_tables(year)
+    people.loc[people["SPM_ID"] == 1001, "SPM_CAPHOUSESUB"] = 12000
+    _add_spm_aggregates(people)
+    frame = assemble_asec_microdata(people, families, households, year)
+    if spec.include_housing_subsidies:
+        resources = compute_resources(frame, spec)
+        assert resources[0] < frame["SPM_RESOURCES"].iat[0]
+    monkeypatch.setattr(povcalc, "load_asec_microdata", lambda _: frame)
+    native = generate_stata_do(spec, year)
+    assert native.endswith("exit 198\n")
+    assert "alt_poor" not in native
+    bridge = generate_stata_do(spec, year, mode="python_bridge")
+    python = bridge.split("\npython:\n", 1)[1].rsplit("\nend\n", 1)[0]
+    namespace = {}
+    exec(compile(python, "<Stata bridge>", "exec"), namespace)
+    assert namespace["spec"] == spec
+    assert namespace["res"] == evaluate_measure(frame, spec)
+
+
+def test_stata_bridge_for_policyengine_housing_subsidy():
+    spec = replace(PRESETS["spm_no_tenure"], transfer_source="policyengine")
+    native = generate_stata_do(spec, 2025)
+    assert "recomputing the housing subsidy cap" in native
+    assert native.endswith("exit 198\n")
+    for changes in (
+        {"anchor_year": 2019},
+        {"anchor_year": 2025},
+        {"include_housing_subsidies": False},
+        {"transfer_source": "reported_dollars_only"},
+    ):
+        native = generate_stata_do(replace(spec, **changes), 2025)
+        assert "housing subsidy cap" not in native
+        assert "exit 198" not in native
 
 
 def _single_adult_tables(year, cash):

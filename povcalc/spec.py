@@ -13,8 +13,8 @@ zero measure-named fields:
    PolicyEngine US; CPS ASEC reported receipt, reported dollars only, or
    PolicyEngine US)
 3. Modular thresholds (Orshansky 48-cell matrix, BLS CE FCSUti component
-   basket with clothing/telephone/internet/in-kind toggles, CE expenditure-band
-   share, other-needs multiplier, or HHS linear guideline; health-insurance
+   basket with a configurable share of median spending and other-needs
+   multiplier, or HHS linear guideline; health-insurance
    need, geographic adjustment, housing tenure split, equivalence scale,
    anchoring + 23 BLS/BEA inflation indices plus BLS's posted FCSUti price
    index and an approximate FCSUti composite, and threshold multiplier)
@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 import numbers
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from typing import Dict, Optional
 
 from .reference import (
@@ -133,14 +134,18 @@ class PovertyMeasure:
     # Axis 3: Modular threshold construction
     threshold_structure: str = "orshansky_food_multiplier"
     # "orshansky_food_multiplier" | "component_basket" | "administrative_guideline"
-    ce_include_clothing: bool = True
-    ce_include_telephone: bool = True
+    # Retain the original constructor slots for previously exported scripts.
+    ce_include_clothing: bool = dataclass_field(default=True, repr=False)
+    ce_include_telephone: bool = dataclass_field(default=True, repr=False)
+    # The published variants subtract components from the original band
+    # means without reranking consumer units.
     ce_include_internet: bool = True
     ce_include_inkind: bool = True
+    # BLS uses 82%. Other shares test the 1995 NAS Panel's 78%–83% range.
     ce_reference_share: float = CE_REFERENCE_SHARE
-    # Share of BLS CE 47th-53rd pct band (0.82 current BLS; 0.83 pre-2026)
+    # Use BLS's 0.82-share tables for 2019 Revised–2025. For 2018, use
+    # components reconstructed to approximate the earlier thresholds.
     harmonize_ce_methodology: bool = False
-    # If True, use harmonized July 2026 BLS 0.82-share FCSUti CE thresholds directly across all years (2019R-2025)
     other_needs_multiplier: float = CE_OTHER_NEEDS_MULTIPLIER
     # Multiplier for non-basket necessities (1.20 = 20% allowance; 1.15-1.25 NAS range)
     include_health_insurance_need: bool = False
@@ -175,6 +180,12 @@ class PovertyMeasure:
     ce_tenure: str = "pooled_band"
 
     def __post_init__(self) -> None:
+        for option in ("ce_include_clothing", "ce_include_telephone"):
+            if not getattr(self, option):
+                raise ValueError(
+                    f"{option}=False is no longer available because dropping "
+                    "an item changes which consumer units BLS's band covers."
+                )
         multiplier = _validate_threshold_multiplier(self.threshold_multiplier)
         if type(self.threshold_multiplier) not in (int, float):
             # A numpy scalar or fraction would reach the Python export as
@@ -366,8 +377,6 @@ def _after_tax_inkind_kwargs(**overrides) -> Dict[str, object]:
         "tax_model": "census_tax_model",
         "transfer_source": "reported_receipt",
         "threshold_structure": "component_basket",
-        "ce_include_clothing": True,
-        "ce_include_telephone": True,
         "ce_include_internet": True,
         "ce_include_inkind": True,
         "geographic_adjustment": "acs_rent_index",
