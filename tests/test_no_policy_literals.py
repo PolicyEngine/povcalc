@@ -46,6 +46,14 @@ DATA_SKIPS = {
     "povcalc/data/receipt_2021_2025.json": (
         "Model output that scripts/build_all_artifacts.py writes; over 1 MB."
     ),
+    "povcalc/data/historical_receipt_2009_2017.json": (
+        "Historical 2009-2017 verification receipt that "
+        "scripts/build_historical_2009_2017.py writes."
+    ),
+    "povcalc/data/asec2010_layout.json": (
+        "Fixed-width byte-offset record layout extracted from Census "
+        "cpsmar10.pdf; field positions coincide with policy ages by chance."
+    ),
     "povcalc/data/ce_choice_ratios.json": (
         "spm-calculator model output (CE replication threshold ratios) that "
         "scripts/import_ce_choice_ratios.py copies from a pinned receipt; "
@@ -122,6 +130,20 @@ CENSUS_RENT = (
 )
 
 ALLOWLIST = [
+    ExceptionSite(
+        "scripts/build_historical_2009_2017.py",
+        "_rates",
+        65,
+        "ages < 65",
+        REPORTING_AGE,
+    ),
+    ExceptionSite(
+        "scripts/build_historical_2009_2017.py",
+        "_rates",
+        65,
+        "ages >= 65",
+        REPORTING_AGE,
+    ),
     ExceptionSite(
         "povcalc/data/policyengine_us_build.json",
         "checks.2025.programs.tanf.paid_units",

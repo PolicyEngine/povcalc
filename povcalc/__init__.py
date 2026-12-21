@@ -25,6 +25,13 @@ from .export import (
     generate_stata_do,
     write_web_unit_bundle,
 )
+from .historical import (
+    HISTORICAL_RELEASES,
+    HISTORICAL_YEARS,
+    HistoricalAudit,
+    load_historical_asec_microdata,
+    verify_historical_identities,
+)
 from .microcosm import (
     MICROCOSM_BUILD,
     MICROCOSM_RELEASE,
@@ -48,6 +55,9 @@ from .spec import PRESETS, PovertyMeasure
 
 __all__ = [
     "ASEC_RELEASES",
+    "HISTORICAL_RELEASES",
+    "HISTORICAL_YEARS",
+    "HistoricalAudit",
     "MICROCOSM_BUILD",
     "MICROCOSM_RELEASE",
     "MICROCOSM_YEARS",
@@ -73,12 +83,14 @@ __all__ = [
     "load_ce_components",
     "load_fpl_guidelines",
     "load_hipm_benchmarks",
+    "load_historical_asec_microdata",
     "load_inflation_indices",
     "load_microcosm_bundle",
     "load_opm_threshold_matrices",
     "load_spm_base_thresholds",
     "lookup_fpl_guidelines",
     "lookup_opm_thresholds",
+    "verify_historical_identities",
     "verify_microdata_identities",
     "write_web_unit_bundle",
 ]
