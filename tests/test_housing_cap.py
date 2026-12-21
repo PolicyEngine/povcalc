@@ -324,7 +324,7 @@ def test_legal_family_housing_with_age_sorted_cps_and_keyed_overlay():
     ]
     results = browser(build_web_reference(), [(bundle, s) for s in specs])
     for spec, result, expected in zip(
-        specs, results, (12.0494, 13.0850), strict=True
+        specs, results, (12.3294, 13.3632), strict=True
     ):
         assert evaluate_measure(frame, spec, overlays)["all_pct"] == expected
         assert round(result["all_pct"], 4) == expected

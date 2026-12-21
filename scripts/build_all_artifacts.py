@@ -109,6 +109,7 @@ FIPS_TO_STATE = {
 REPO = Path(__file__).resolve().parent.parent
 RECEIPT_OUT = REPO / "povcalc" / "data" / "receipt_2021_2025.json"
 PE_BUILD_IN = REPO / "povcalc" / "data" / "policyengine_us_build.json"
+TAXSIM_BUILD_IN = REPO / "povcalc" / "data" / "taxsim_build.json"
 
 
 def policyengine_us_label(build: dict) -> str:
@@ -136,9 +137,12 @@ def policyengine_us_label(build: dict) -> str:
 WEB_DATA_DIR = REPO / "web" / "public" / "data"
 
 
-def check_overlays(folder: Path, build: dict) -> None:
-    """Require every published comparison and the recorded PolicyEngine files."""
-    hashes = build.get("overlays", {})
+def check_overlays(
+    folder: Path, build: dict, taxsim_build: dict | None = None
+) -> None:
+    """Require every published comparison and the recorded overlay files."""
+    pe_hashes = build.get("overlays", {})
+    ts_hashes = (taxsim_build or {}).get("overlays", {})
     problems = []
     if build.get("failed_checks"):
         problems.append("PolicyEngine overlay checks failed")
@@ -151,14 +155,17 @@ def check_overlays(folder: Path, build: dict) -> None:
             path = folder / f"{model}_{year}.csv.gz"
             if not path.is_file():
                 problems.append(f"Missing {path.name}")
-            elif model != "taxsim":
-                if path.name not in hashes:
-                    problems.append(f"No recorded SHA-256 for {path.name}")
-                    continue
-                with path.open("rb") as source:
-                    digest = hashlib.file_digest(source, "sha256").hexdigest()
-                if digest != hashes[path.name]:
-                    problems.append(f"SHA-256 mismatch for {path.name}")
+                continue
+            hashes = ts_hashes if model == "taxsim" else pe_hashes
+            if model == "taxsim" and taxsim_build is None:
+                continue
+            if path.name not in hashes:
+                problems.append(f"No recorded SHA-256 for {path.name}")
+                continue
+            with path.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+            if digest != hashes[path.name]:
+                problems.append(f"SHA-256 mismatch for {path.name}")
     if problems:
         raise ValueError("\n".join(problems))
 
@@ -218,8 +225,9 @@ def main() -> None:
         refresh_presets()
         return
     pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
+    taxsim_build = json.loads(TAXSIM_BUILD_IN.read_text(encoding="utf-8"))
     cache = default_overlay_cache_dir()
-    check_overlays(cache, pe_build)
+    check_overlays(cache, pe_build, taxsim_build)
     audits = {}
     bridges = {}
     shapleys = {}
@@ -409,10 +417,15 @@ def main() -> None:
             "povcalc": "0.1.0",
             "policyengine_us": policyengine_us_label(pe_build),
             "policyengine_us_build": pe_build,
-            "taxsim_repo": "PolicyEngine/taxsim",
-            "taxsim_commit": "550e194",
-            "taxsim_compile_date": "2026120313",
-            "taxsim_law_through": 2025,
+            "taxsim_repo": taxsim_build.get(
+                "taxsim_repo", "PolicyEngine/taxsim"
+            ),
+            "taxsim_commit": taxsim_build["taxsim_commit"][:7],
+            "taxsim_compile_date": taxsim_build.get(
+                "taxsim_compile_date", "2026120313"
+            ),
+            "taxsim_law_through": taxsim_build.get("taxsim_law_through", 2025),
+            "taxsim_build": taxsim_build,
         },
         "reference_years": list(REFERENCE_YEARS),
         "total_person_rows_verified": total_persons,

@@ -1264,8 +1264,8 @@ test("legal families follow spm_index when identical subsidies appear in reverse
 test("PolicyEngine housing on legal families retains OPM rates and uses the source SPM allowance for CE thresholds", () => {
   // Both legal-family arrays omit ce_thresh.
   for (const [year, related, split] of [
-    [2024, 9.86769235452516, 10.883639505559472],
-    [2025, 9.389977286115199, 10.336397417388985],
+    [2024, 10.079774771980729, 11.085513015822816],
+    [2025, 9.722259894458494, 10.61533026077849],
   ]) {
     const bundle = JSON.parse(gunzipSync(readFileSync(
       new URL(`../../public/data/units_${year}.json.gz`, import.meta.url),

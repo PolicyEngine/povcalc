@@ -1,6 +1,9 @@
 // The summary records the commit IDs but omits these dates.
 const COMMIT_DATES = {
-  taxsim: { "550e194": "2026-12-06" }, // git log -1 550e194 in PolicyEngine/taxsim
+  taxsim: {
+    "550e194": "2026-12-06", // git log -1 550e194 in PolicyEngine/taxsim
+    "1e9dc85": "2026-12-20", // git log -1 1e9dc850 in PolicyEngine/taxsim
+  },
   policyengine_us: { a03e82e: "2026-09-07" }, // Upstream, not the local checkout
 };
 
@@ -50,6 +53,7 @@ export function modelOptions(versions = {}) {
   const published = dateLabel(build.published_to_pypi_on, "short");
   const commit = versions.taxsim_commit || missing;
   const committed = dateLabel(COMMIT_DATES.taxsim[commit], "short");
+  const takeUp = build.take_up === "reported" ? "reported take-up" : "full take-up";
   return {
     taxModels: [
       { value: "census_tax_model", label: "Census Tax Model" },
@@ -59,7 +63,7 @@ export function modelOptions(versions = {}) {
     transferSources: [
       { value: "reported_receipt", label: "Reported receipt (CPS ASEC)" },
       { value: "reported_dollars_only", label: "Reported dollars only" },
-      { value: "policyengine", label: `${pe} (${published}, 2024–2025, full take-up)` },
+      { value: "policyengine", label: `${pe} (${published}, 2024–2025, ${takeUp})` },
     ],
   };
 }

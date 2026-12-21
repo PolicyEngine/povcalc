@@ -194,11 +194,11 @@ def test_paper_prose_uses_the_generated_figures():
     }
     found_pct = set(re.findall(r"\d+(?:\.\d+)?%", item3))
     assert found_pct == expected_pct, found_pct ^ expected_pct
-    assert pe["ssi"] < cps["ssi"] and pe["eitc"] < cps["eitc"]
+    assert pe["ssi"] < cps["ssi"] and pe["eitc"] > cps["eitc"]
     assert (
-        f"simulated SSI ({pe_money('ssi')}) and EITC ({pe_money('eitc')}) still "
-        f"fall below their CPS ASEC values ({cps_money('ssi')} and "
-        f"{cps_money('eitc')})" in item3
+        f"simulated SSI ({pe_money('ssi')}) falls below CPS ASEC "
+        f"({cps_money('ssi')}) while simulated EITC ({pe_money('eitc')}) "
+        f"exceeds the Census Tax Model estimate ({cps_money('eitc')})" in item3
     )
     words = {v: k for k, v in _builder().NUMBER_WORDS.items()}
     nations = words[lunch["summer_ebt_oklahoma_tribal_nations"]]

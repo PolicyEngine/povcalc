@@ -1101,7 +1101,7 @@ export function Wizard({
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Because CPS ASEC does not ask respondents for their tax returns, taxes and refundable credits (EITC, ACTC) are simulated by a tax model."
-                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). ${taxsimMethod(versions)} covers 2018–2025 on TAX_ID units. PolicyEngine US (${peVer}) covers 2021–2025 on TAX_ID units (50-state tax rules validated against TAXSIM; splits CPS interest 90/10 taxable/exempt, dividends 75/25 qualified, pensions 85/15 taxable).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). ${taxsimMethod(versions)} covers 2018–2025 on TAX_ID units. PolicyEngine US (${peVer}) covers 2021–2025 on TAX_ID units (50-state tax rules validated against TAXSIM; splits interest, dividends, and capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor, and disability pay by CPS source codes).`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -1128,8 +1128,8 @@ export function Wizard({
                     Transfer source
                     <InfoTip
                       title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or full take-up among units PolicyEngine US models as eligible."
-                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (${peVer}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
+                      concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or PolicyEngine US modeled amounts for CPS reporters."
+                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (${peVer}, 2024–2025) models SNAP, SSI, TANF, WIC, and school meals for CPS ASEC reporters (paying ineligible reporters $0 and valuing school lunch above the paid rate) while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction covers at most utilities and every unit passes asset tests.`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -1153,12 +1153,13 @@ export function Wizard({
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
                       Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
-                      <code>policyengine-us {peVer}</code> (2024–2025, full
-                      take-up among units PolicyEngine US models as eligible;
-                      CPS ASEC omits rent &amp; assets, so the SNAP shelter
-                      deduction counts only the utility allowance in always-SUA
-                      states, and every unit passes the SSI resource test; keeps
-                      CPS ASEC housing, LIHEAP &amp; broadband).
+                      <code>policyengine-us {peVer}</code> (2024–2025, reported
+                      take-up among CPS ASEC reporters PolicyEngine US models as
+                      eligible, paying ineligible reporters $0 and valuing
+                      school lunch above the paid rate; CPS ASEC omits rent
+                      &amp; assets, so the SNAP shelter deduction covers at most
+                      utilities and every unit passes asset tests; keeps CPS
+                      ASEC housing, LIHEAP &amp; broadband).
                     </p>
                   )}
                 </div>
@@ -1772,7 +1773,7 @@ export function WizardSummary({
               {dataset === "microcosm"
                 ? "PolicyEngine US (calibrated)"
                 : spec.transfer_source === "policyengine"
-                  ? `policyengine-us ${peVer} (modeled, full take-up)`
+                  ? `policyengine-us ${peVer} (modeled, reported take-up)`
                   : transferSources.find((o) => o.value === spec.transfer_source)?.label ||
                     spec.transfer_source}
             </strong>

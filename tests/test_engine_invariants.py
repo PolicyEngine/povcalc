@@ -52,7 +52,11 @@ from povcalc.household import (
 )
 from povcalc.microcosm import microcosm_uses_cohabiting_unit
 from povcalc.reference import census_geoadj_housing_shares
-from scripts.build_all_artifacts import PE_BUILD_IN, check_overlays
+from scripts.build_all_artifacts import (
+    PE_BUILD_IN,
+    TAXSIM_BUILD_IN,
+    check_overlays,
+)
 
 YEAR = 2025
 ROOT = Path(__file__).resolve().parents[1]
@@ -1278,24 +1282,40 @@ def test_artifact_overlays_match_record(tmp_path):
         f"policyengine_transfer_{year}.csv.gz"
         for year in PE_TRANSFER_OVERLAY_YEARS
     }
-    for year in REFERENCE_YEARS:
-        (tmp_path / f"taxsim_{year}.csv.gz").touch()
+    ts_hashes = json.loads(TAXSIM_BUILD_IN.read_text())["overlays"]
+    assert set(ts_hashes) == {
+        f"taxsim_{year}.csv.gz" for year in REFERENCE_YEARS
+    }
+    for name in ts_hashes:
+        data = name.encode()
+        (tmp_path / name).write_bytes(data)
+        ts_hashes[name] = hashlib.sha256(data).hexdigest()
     for name in hashes:
         data = name.encode()
         (tmp_path / name).write_bytes(data)
         hashes[name] = hashlib.sha256(data).hexdigest()
     record = {"overlays": hashes}
+    ts_record = {"overlays": ts_hashes}
     check_overlays(tmp_path, record)
+    check_overlays(tmp_path, record, ts_record)
+    with pytest.raises(
+        ValueError, match="No recorded SHA-256 for taxsim_2018"
+    ):
+        check_overlays(tmp_path, record, {})
 
     (tmp_path / "taxsim_2018.csv.gz").unlink()
+    (tmp_path / "taxsim_2019.csv.gz").write_bytes(b"changed")
+    del ts_hashes["taxsim_2020.csv.gz"]
     (tmp_path / "policyengine_tax_2021.csv.gz").unlink()
     (tmp_path / "policyengine_tax_2023.csv.gz").write_bytes(b"changed")
     (tmp_path / "policyengine_transfer_2024.csv.gz").write_bytes(b"changed")
     del hashes["policyengine_tax_2025.csv.gz"]
     with pytest.raises(ValueError) as error:
-        check_overlays(tmp_path, record)
+        check_overlays(tmp_path, record, ts_record)
     assert set(str(error.value).splitlines()) == {
         "Missing taxsim_2018.csv.gz",
+        "SHA-256 mismatch for taxsim_2019.csv.gz",
+        "No recorded SHA-256 for taxsim_2020.csv.gz",
         "Missing policyengine_tax_2021.csv.gz",
         "SHA-256 mismatch for policyengine_tax_2023.csv.gz",
         "SHA-256 mismatch for policyengine_transfer_2024.csv.gz",

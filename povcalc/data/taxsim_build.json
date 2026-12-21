@@ -1,0 +1,55 @@
+{
+ "generated_by": "scripts/build_taxsim_overlays.py",
+ "taxsim_repo": "PolicyEngine/taxsim",
+ "taxsim_commit": "1e9dc850fbc107ecbd0bddd179c735b852d4890e",
+ "taxsim_sha256": "eafdf331586bd694b1aaa3f6a37c464d516f9fb2a9971e9409624b528bcd5d88",
+ "povcalc_commit": "f9488155fad5a1e8ab3502b50d17ae344abc6fd8",
+ "inputs": {
+  "2018": {
+   "zip_name": "asecpub19csv.zip",
+   "sha256": "88d8688ac5e5a1d4d4bd9daf72946d8fd34edda9360b3bbfde602d6ca55fb604"
+  },
+  "2019": {
+   "zip_name": "asecpub20csv.zip",
+   "sha256": "f79430c5664745a2ae1c0f7fef615d93fa6b1933d0fe1dabb932ec52c73be591"
+  },
+  "2020": {
+   "zip_name": "asecpub21csv.zip",
+   "sha256": "7196ff49c52f833f65c537d66a0c8cc1540a8e31711a09c3730c218b4486c1f4"
+  },
+  "2021": {
+   "zip_name": "asecpub22csv.zip",
+   "sha256": "7338011adefca16dae30a4469ddaf0c01cef579b607b26b4bceec749376e4ac9"
+  },
+  "2022": {
+   "zip_name": "asecpub23csv.zip",
+   "sha256": "d2e000250782adfbdd7f29c82b66d866591a30f0d330496698ec19f9c784ce11"
+  },
+  "2023": {
+   "zip_name": "asecpub24csv.zip",
+   "sha256": "cdb39cdac34bef99dd0940ab28e306f692404c2eea44d85dfd634214872a0a09"
+  },
+  "2024": {
+   "zip_name": "asecpub25csv.zip",
+   "sha256": "318845a2b5e0034eb2973898de1738f4df0025727de38499e7669cb9c0deef0b"
+  },
+  "2025": {
+   "zip_name": "asecpub26csv.zip",
+   "sha256": "fe819d0d2fc4470c282e76c247b8aa8b6054811619730307e9f2fe6186707d93"
+  }
+ },
+ "overlays": {
+  "taxsim_2018.csv.gz": "7ad81a84d122b04947921089e4e99daf7f12ce88f4d53389e410858f47f855a1",
+  "taxsim_2019.csv.gz": "a9aa77a61b66d52d7c3f678854b6d7beb9ce02126a1bf0d08f9b839097ba77db",
+  "taxsim_2020.csv.gz": "ce8ec94b28071418691e262f363571515c8030b944544b1383340d0eef3c8a17",
+  "taxsim_2021.csv.gz": "dcebb49d12dfffc7e9907b83dbe90e7939f2d87a10720ed57c27b6a5261f8fe4",
+  "taxsim_2022.csv.gz": "2d27055fb8becc9d6a3dbf978bf82cea77700f8ddaad7211a42ef491f59d6f55",
+  "taxsim_2023.csv.gz": "ef950ef1121884e861431b61847a6603be35f6b176e4c7efa9eb03f12f81c80e",
+  "taxsim_2024.csv.gz": "9e640e20c86f6eb48a08c71aab3f756aba7e20954aaf68630effb80ee6ab24ef",
+  "taxsim_2025.csv.gz": "d1a461af970332ce30629238c44e2b24a2eaa2a539d5296c81e8fd2c552619e8"
+ },
+ "built_at": "2026-12-21T13:16:09.109875+00:00",
+ "taxsim_commit_date": "2026-12-20",
+ "taxsim_compile_date": "2026120313",
+ "taxsim_law_through": 2025
+}
