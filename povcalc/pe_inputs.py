@@ -146,22 +146,16 @@ def _income_and_expenses(p, shares, retirement_age, mode="tax"):
     oi_estates = p.OI_VAL.where(p.OI_OFF == 8, 0)
     oi_rent = p.OI_VAL.where(p.OI_OFF == 7, 0)
     oi_pension = p.OI_VAL.where(p.OI_OFF == 2, 0)
-    if mode == "tax":
-        # Route estates and trusts (SUR 8, OI 8) to estate_income so federal
-        # tax + NIIT apply without QBI, and Michigan floors Schedule E
-        # business/trust lines separately from rental losses.
-        income["survivor_benefits"] = p.SRVS_VAL - (
-            private + public + military + railroad + sur_estates
-        )
-        income["estate_income"] = sur_estates + oi_estates
-    else:
-        # Benefit pass: keep estates and trusts (SUR 8, OI 8) in
-        # survivor_benefits so SNAP, WIC, SSI, school meals and state TANF
-        # all count them without netting against rental losses.
-        income["survivor_benefits"] = (
-            p.SRVS_VAL - (private + public + military + railroad) + oi_estates
-        )
-        income["estate_income"] = pd.Series(0.0, index=p.index)
+    oi_strike = p.OI_VAL.where(p.OI_OFF == 12, 0)
+    oi_other = p.OI_VAL.where(~p.OI_OFF.isin([2, 5, 6, 7, 8, 12, 20]), 0)
+    untaxed_pen_dst = sum(
+        p[f"PEN_VAL{i}"].mask(p[f"PEN_SC{i}"].isin(range(1, 9)), 0)
+        + p[f"DST_VAL{i}"].mask(p[f"DST_SC{i}"].isin(range(1, 8)), 0)
+        for i in (1, 2)
+    )
+    income["survivor_benefits"] = p.SRVS_VAL - (
+        private + public + military + railroad + sur_estates
+    )
     income["taxable_private_pension_income"] = (
         paid("PEN", 1, 2, 8) + p.ANN_VAL + paid("DST", 7) + private
     )
@@ -170,17 +164,32 @@ def _income_and_expenses(p, shares, retirement_age, mode="tax"):
     income["military_retirement_pay_survivors"] = military
     for code, name in _WITHDRAWALS.items():
         income[name] = paid("DST", code)
-    # OI_OFF 2 (private pensions) is untaxed federally (matching TAXSIM)
-    # while counting as pension_income in state TANF and Michigan resources
-    # without triggering Michigan's $300 gift exclusion.
-    income["tax_exempt_private_pension_income"] = (
-        sum(
-            p[f"PEN_VAL{i}"].mask(p[f"PEN_SC{i}"].isin(range(1, 9)), 0)
-            + p[f"DST_VAL{i}"].mask(p[f"DST_SC{i}"].isin(range(1, 8)), 0)
-            for i in (1, 2)
+    if mode == "tax":
+        # Route estates and trusts (SUR 8, OI 8) to estate_income so federal
+        # tax + NIIT apply without QBI, and Michigan floors Schedule E
+        # business/trust lines separately from rental losses. OI_OFF 2
+        # (private pensions) goes to tax_exempt_private_pension_income so it
+        # stays untaxed federally while counting in Michigan resources without
+        # the $300 gift exclusion.
+        income["estate_income"] = sur_estates + oi_estates
+        income["tax_exempt_private_pension_income"] = (
+            untaxed_pen_dst + oi_pension
         )
-        + oi_pension
-    )
+    else:
+        # Benefit pass: route estates/trusts (SUR 8, OI 8), strike pay
+        # (OI 12) and remaining untaxed OI_OFF into
+        # tax_exempt_private_pension_income (which feeds pension_income) so
+        # SSI, SNAP, WIC, school meals and state TANF (including CO, DC, IL,
+        # MA, MT, NC and SC without rental-loss netting) all count them.
+        income["estate_income"] = pd.Series(0.0, index=p.index)
+        income["tax_exempt_private_pension_income"] = (
+            untaxed_pen_dst
+            + oi_pension
+            + sur_estates
+            + oi_estates
+            + oi_strike
+            + oi_other
+        )
 
     workers = paid("DIS", 1)
     rail_disability = paid("DIS", 6)
@@ -214,23 +223,18 @@ def _income_and_expenses(p, shares, retirement_age, mode="tax"):
     income["snap_rental_income"] = program_rent
     income["school_meal_net_rental_income"] = program_rent
     income["alimony_income"] = p.OI_VAL.where(p.OI_OFF == 20, 0)
-    income["strike_benefits"] = p.OI_VAL.where(p.OI_OFF == 12, 0)
+    income["financial_assistance"] = p.FIN_VAL
     if mode == "tax":
-        # Keep children's Social Security and untaxed other income off the
-        # parent's federal/state tax return.
-        income["financial_assistance"] = (
-            p.FIN_VAL
-            + p.OI_VAL.where(~p.OI_OFF.isin([2, 5, 6, 7, 8, 12, 20]), 0)
-            + p.SS_VAL.where(childrens, 0)
-        )
+        income["strike_benefits"] = oi_strike
+        # Keep children's Social Security and remaining untaxed other income
+        # off federal/state tax returns and state credits (PA SP, MI HHC,
+        # NM LICTR) while conserving census_money_income.
+        income["pfml_benefits"] = oi_other + p.SS_VAL.where(childrens, 0)
     else:
-        # Benefit pass: keep remaining untaxed other income in
-        # miscellaneous_income so state TANF lists that omit
-        # financial_assistance still count it.
-        income["financial_assistance"] = p.FIN_VAL
-        income["miscellaneous_income"] = p.OI_VAL.where(
-            ~p.OI_OFF.isin([2, 5, 6, 7, 8, 12, 20]), 0
-        )
+        # Strike pay is routed via tax_exempt_private_pension_income above so
+        # SNAP and state TANF count it alongside SSI, WIC and school meals.
+        income["strike_benefits"] = pd.Series(0.0, index=p.index)
+        income["pfml_benefits"] = pd.Series(0.0, index=p.index)
     income["general_assistance"] = p.PAW_VAL.where(p.PAW_TYP == 2, 0)
     return pd.DataFrame(income, dtype=float)
 
@@ -390,9 +394,9 @@ taxable_401k_distributions taxable_403b_distributions tax_exempt_ira_distributio
 taxable_ira_distributions keogh_distributions taxable_sep_distributions
 social_security_retirement social_security_disability social_security_survivors
 social_security_dependents general_assistance unemployment_compensation
-workers_compensation disability_benefits veterans_benefits survivor_benefits
-financial_assistance educational_assistance alimony_income strike_benefits
-child_support_received miscellaneous_income
+workers_compensation disability_benefits pfml_benefits veterans_benefits
+survivor_benefits financial_assistance educational_assistance alimony_income
+strike_benefits child_support_received miscellaneous_income
 """.split()
 _BENEFIT_INCOMES = [
     name
@@ -427,18 +431,26 @@ def check_income_conserved(persons, tables, policy, mode="tax"):
     bad = ~np.isclose(actual, expected, atol=1, rtol=0)
 
     # Totals alone miss equal-dollar swaps and overlapping program inputs.
-    earned = sur_estates = 0
+    earned = sur_estates = untaxed_pen_dst = 0
     exempt = p.DSAB_VAL.copy()
     for i in (1, 2):
         code, amount = p[f"DIS_SC{i}"], p[f"DIS_VAL{i}"]
         earned += amount.where(code.isin([2, 3, 5]), 0)
         exempt -= amount.where(code.isin([1, 2, 3, 4, 5, 6, 9, 10]), 0)
         sur_estates += p[f"SUR_VAL{i}"].where(p[f"SUR_SC{i}"] == 8, 0)
+        untaxed_pen_dst += p[f"PEN_VAL{i}"].mask(
+            p[f"PEN_SC{i}"].isin(range(1, 9)), 0
+        ) + p[f"DST_VAL{i}"].mask(p[f"DST_SC{i}"].isin(range(1, 8)), 0)
     earned = earned.where(p.A_AGE < policy["retirement_age"], 0)
     taxable = p.TRDINT_VAL * policy["shares"]["interest"]
     div_qual = p.DIV_VAL * policy["shares"]["dividends"]
+    oi_pension = p.OI_VAL.where(p.OI_OFF == 2, 0)
     oi_rent = p.OI_VAL.where(p.OI_OFF == 7, 0)
     oi_estates = p.OI_VAL.where(p.OI_OFF == 8, 0)
+    oi_strike = p.OI_VAL.where(p.OI_OFF == 12, 0)
+    oi_other = p.OI_VAL.where(~p.OI_OFF.isin([2, 5, 6, 7, 8, 12, 20]), 0)
+    reasons = p[["RESNSS1", "RESNSS2"]]
+    childrens = reasons.eq(7).any(axis=1) & reasons.isin([0, 7]).all(axis=1)
     program_rent = p.RNT_VAL.clip(lower=0) + oi_rent
     parent, grandparent = dependent_ancestors(p)
     checks = [
@@ -449,6 +461,7 @@ def check_income_conserved(persons, tables, policy, mode="tax"):
         ("qualified_dividend_income", div_qual),
         ("non_qualified_dividend_income", p.DIV_VAL - div_qual),
         ("general_assistance", p.PAW_VAL.where(p.PAW_TYP == 2, 0)),
+        ("financial_assistance", p.FIN_VAL),
         ("rental_income", p.RNT_VAL + oi_rent),
         ("snap_rental_income", program_rent),
         ("school_meal_net_rental_income", program_rent),
@@ -461,10 +474,16 @@ def check_income_conserved(persons, tables, policy, mode="tax"):
             [
                 ("interest_income", p.TRDINT_VAL + investment),
                 ("estate_income", sur_estates + oi_estates),
+                (
+                    "tax_exempt_private_pension_income",
+                    untaxed_pen_dst + oi_pension,
+                ),
+                ("strike_benefits", oi_strike),
+                ("pfml_benefits", oi_other + p.SS_VAL.where(childrens, 0)),
             ]
         )
-        bad |= person.get("miscellaneous_income", 0) != 0
     else:
+        zeros = pd.Series(0.0, index=p.index)
         checks.extend(
             [
                 (
@@ -475,19 +494,23 @@ def check_income_conserved(persons, tables, policy, mode="tax"):
                     "dividend_income",
                     p.DIV_VAL + p.OI_VAL.where(p.OI_OFF == 6, 0),
                 ),
-                ("estate_income", pd.Series(0.0, index=p.index)),
-                ("financial_assistance", p.FIN_VAL),
+                ("estate_income", zeros),
+                ("strike_benefits", zeros),
+                ("pfml_benefits", zeros),
                 (
-                    "miscellaneous_income",
-                    p.OI_VAL.where(~p.OI_OFF.isin([2, 5, 6, 7, 8, 12, 20]), 0),
+                    "tax_exempt_private_pension_income",
+                    untaxed_pen_dst
+                    + oi_pension
+                    + sur_estates
+                    + oi_estates
+                    + oi_strike
+                    + oi_other,
                 ),
             ]
         )
+    bad |= person.get("miscellaneous_income", 0) != 0
     for name, amount in checks:
         bad |= person.get(name, np.nan) != amount
-
-    # Dropping strike pay and an equal rental loss preserves the net total.
-    bad |= mapped.strike_benefits != p.OI_VAL.where(p.OI_OFF == 12, 0)
 
     child = p.SSI_VAL.where(_child_ssi(p), 0)
     totals = child.groupby(p.SPM_ID).sum()

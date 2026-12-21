@@ -120,6 +120,13 @@ def test_amounts_and_record(sample):
     _, tr = build.overlay_frames(p.drop(columns="SPM_BBSUBVAL"), r, 2025)
     assert not tr.broadband.any()
     assert build.overlay_frames(p, r, 2023)[1] is None
+    tax_only = build.Results(
+        {k: v for k, v in r.entities.items() if k != "spm_unit"},
+        {k: v for k, v in r.variables.items() if k != "ssi"},
+        [],
+    )
+    with pytest.raises(ValueError, match="transfer_results is required"):
+        build.overlay_frames(p, tax_only, 2025)
     checks = {}
     assert problems(sample, checks) == []
     assert checks["joint"] == {"filing": 2, "mismatches": 0}
@@ -434,6 +441,7 @@ def test_failed_years(tmp_path, fake_build, capsys):
     limits = " ".join(record["known_limits"])
     assert "OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed" in limits
     assert "AL, AR, GA, MI, MS, NH, NM, OH and OK" in limits
+    assert "OI_OFF 2, 5 and 6" in limits
     assert "childcare subsidies" in limits
     assert "separate PolicyEngine passes" in limits
     assert "Ohio SNAP" in limits

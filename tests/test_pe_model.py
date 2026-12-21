@@ -321,11 +321,13 @@ def _assert_zero(amounts):
     assert (amounts == 0).all(), amounts[amounts != 0]
 
 
-def test_no_report_no_benefit(model):
+def test_no_report_no_benefit(benefit_model):
     ssi = system.parameters.get_child(
         "gov.household.census_money_income_sources.supplemental_security_income"
-    )(f"{model.year}-01-01")
-    homes = model.homes[model.homes.str.startswith(("aged-", "disabled-"))]
+    )(f"{benefit_model.year}-01-01")
+    homes = benefit_model.homes[
+        benefit_model.homes.str.startswith(("aged-", "disabled-"))
+    ]
     for name in (
         "snap",
         "tanf",
@@ -334,32 +336,35 @@ def test_no_report_no_benefit(model):
         "reduced_price_school_meals",
         *ssi,
     ):
-        _assert_zero(model.amounts(name).loc[homes])
+        _assert_zero(benefit_model.amounts(name).loc[homes])
 
 
-def test_no_unreported_grants(model):
-    homes = model.homes[model.homes.str.startswith("grant-")]
-    for month in model.months:
-        _assert_zero(model.amounts("snap_unearned_income", month).loc[homes])
+def test_no_unreported_grants(benefit_model):
+    homes = benefit_model.homes[benefit_model.homes.str.startswith("grant-")]
+    for month in benefit_model.months:
+        _assert_zero(
+            benefit_model.amounts("snap_unearned_income", month).loc[homes]
+        )
 
 
-def test_reporters_are_paid(model, capsys):
+def test_reporters_are_paid(benefit_model, capsys):
     homes = [f"reports-{state}" for state in STATES]
-    states = model.amounts("state_code").loc[homes]
+    states = benefit_model.amounts("state_code").loc[homes]
     for name in ("snap", "ssi", "tanf", "wic", "free_school_meals"):
-        paid = model.amounts(name).groupby(level=0).sum().loc[homes]
+        paid = benefit_model.amounts(name).groupby(level=0).sum().loc[homes]
         if name in ("snap", "ssi"):
             assert (paid > 0).all(), states[paid <= 0]
         else:
             with capsys.disabled():
                 print(
-                    f"{model.year} {name} zero in {states[paid == 0].tolist()}"
+                    f"{benefit_model.year} {name} zero in "
+                    f"{states[paid == 0].tolist()}"
                 )
             assert (paid > 0).sum() > len(STATES) / 2
 
 
-def test_ssi_status(model):
-    ssi = model.amounts("ssi")
+def test_ssi_status(benefit_model):
+    ssi = benefit_model.amounts("ssi")
     assert ssi["younger"] > 0
     assert ssi["single"] > 0
     assert ssi["couple"].tolist() == [ssi["single"], 0]
@@ -508,12 +513,115 @@ def test_review_v3_regressions_fixed():
     ] == pytest.approx(1644.40, abs=0.05)
 
 
-def test_school_meals_with_rental_loss(model):
+def test_review_v4_regressions_fixed():
+    """Verify Carbon v4 findings: PA/MI/NM child SS, SSI OI 19, TANF trusts, SNAP strike."""
+    year = 2025
+    policy = pe.read_policy(system, year)
+
+    # 1. Tax pass: child SS (RESNSS1=7) stays off PA Tax Forgiveness, MI
+    #    Home Heating Credit (no $300 gift exclusion), and NM LICTR.
+    pa_p = dict(A_AGE=35, WSAL_VAL=15_000)
+    child8 = dict(A_AGE=8, DEP_STAT=1, PEPAR1=1)
+    mi_p = dict(A_AGE=40, WSAL_VAL=4_000)
+    mi_c = dict(A_AGE=16, DEP_STAT=1, PEPAR1=1)
+    tax_homes = [
+        [pa_p | dict(SS_VAL=10_000, RESNSS1=3), child8],
+        [pa_p | dict(SS_VAL=10_000, RESNSS1=7), child8],
+        [mi_p | dict(SS_VAL=1_200, RESNSS1=7), mi_c],
+        [pa_p | dict(SS_VAL=10_000, RESNSS1=7), child8],
+    ]
+    tp, th = _cps(tax_homes)
+    th["GESTFIPS"] = [42, 42, 26, 35]
+    ttables = pe.build_tables(tp, th, policy, mode="tax")
+    pe.check_income_conserved(tp, ttables, policy, mode="tax")
+    tres = build.run_year(
+        ttables,
+        year,
+        dict(
+            t=[
+                "pa_eligibility_income",
+                "mi_household_resources",
+                "mi_home_heating_credit",
+                "nm_modified_gross_income",
+                "state_income_tax",
+            ]
+        ),
+        1,
+    )
+    tu = tres.entities["tax_unit"]
+    assert tu["pa_eligibility_income"].iloc[:2].round(2).tolist() == [
+        15_000.0,
+        15_000.0,
+    ]
+    assert tu["state_income_tax"].iloc[1] == pytest.approx(
+        tu["state_income_tax"].iloc[0], abs=0.01
+    )
+    assert tu["mi_household_resources"].iloc[2] == pytest.approx(4_000.0)
+    assert tu["mi_home_heating_credit"].iloc[2] == pytest.approx(405.0)
+    assert tu["nm_modified_gross_income"].iloc[3] == pytest.approx(15_000.0)
+
+    # 2. Benefit pass: OI 19 and OI 12 (strike pay) count for both SSI and
+    #    SNAP; SUR 8 and OI 8 count for CO, DC, MA and NC TANF.
+    ssi_snap = dict(A_AGE=67, SSI_VAL=5_000, RESNSSI1=1, SPM_SNAPSUB=2_000)
+    tanf_p = dict(A_AGE=30, PAW_VAL=2_000, PAW_TYP=1)
+    infant = dict(A_AGE=0, DEP_STAT=1, PEPAR1=1)
+    sur8 = dict(SUR_SC1=8, SUR_VAL1=1_200, SRVS_VAL=1_200)
+    oi8 = dict(OI_OFF=8, OI_VAL=1_200)
+    ben_homes = [
+        [ssi_snap],
+        [ssi_snap | dict(OI_OFF=19, OI_VAL=2_400)],
+        [ssi_snap | dict(OI_OFF=12, OI_VAL=2_400)],
+    ]
+    ben_states = [39, 39, 39]
+    for st in (37, 8, 11, 25):
+        for extra in ({}, sur8, oi8):
+            ben_homes.append([tanf_p | extra, infant])
+            ben_states.append(st)
+    bp, bh = _cps(ben_homes)
+    bh["GESTFIPS"] = ben_states
+    btables = pe.build_tables(bp, bh, policy, mode="benefit")
+    pe.check_income_conserved(bp, btables, policy, mode="benefit")
+    bres = build.run_year(
+        btables,
+        year,
+        dict(b=["ssi_unearned_income", "ssi", "snap", "tanf"]),
+        1,
+    )
+    bq, bs = bres.entities["person"], bres.entities["spm_unit"]
+    assert bq["ssi_unearned_income"].iloc[:3].round(2).tolist() == [
+        0.0,
+        2_400.0,
+        2_400.0,
+    ]
+    # Both OI 19 and OI 12 reduce SSI identically and do not inflate SNAP.
+    assert bq["ssi"].iloc[1] == pytest.approx(bq["ssi"].iloc[2])
+    assert bq["ssi"].iloc[1] < bq["ssi"].iloc[0]
+    assert bs["snap"].iloc[2] == pytest.approx(bs["snap"].iloc[1])
+    assert bs["snap"].iloc[2] <= bs["snap"].iloc[0]
+    # NC, CO, DC, and MA TANF all count SUR 8 and OI 8 identically.
+    tanf = bs["tanf"].iloc[3:].astype(float).round(2).tolist()
+    assert tanf == [
+        2832.0,
+        2232.0,
+        2232.0,
+        5592.0,
+        4392.0,
+        4392.0,
+        7395.0,
+        6195.0,
+        6195.0,
+        9641.0,
+        8441.0,
+        8441.0,
+    ]
+
+
+def test_school_meals_with_rental_loss(benefit_model):
     homes = ["trust-loss-39", "trust-loss-48"]
-    income = model.amounts("school_meal_countable_income")
+    income = benefit_model.amounts("school_meal_countable_income")
     assert income.loc[homes].eq(43_000).all()
     for name in build.MEALS:
-        _assert_zero(model.amounts(name).loc[homes])
+        _assert_zero(benefit_model.amounts(name).loc[homes])
 
 
 def test_child_ssi_counts_for_snap_only(benefit_model):
@@ -529,27 +637,29 @@ def test_child_ssi_counts_for_snap_only(benefit_model):
     assert tanf[with_ssi] == tanf[without] > 0
 
 
-def test_snap_without_work(model):
-    snap = model.amounts("snap")
+def test_snap_without_work(benefit_model):
+    snap = benefit_model.amounts("snap")
     assert snap["student"] > 0
     assert snap["childless"] > 0
 
 
-def test_wic(model):
-    wic = model.amounts("wic")
+def test_wic(benefit_model):
+    wic = benefit_model.amounts("wic")
     assert wic["reports-39"].iloc[1] > 0
     assert wic["mother"].iloc[0] > 0
     assert wic["pregnant"] > 0
 
 
-def test_lunch_only(model):
+def test_lunch_only(benefit_model):
     meals = system.parameters.get_child("gov.usda.school_meals")(
-        f"{model.year}-01-01"
+        f"{benefit_model.year}-01-01"
     )
     rates = meals.amount.nslp.CONTIGUOUS_US
     lunch = (rates.FREE - rates.PAID) * meals.school_days
-    assert model.amounts("free_school_meals")["lunch"] == pytest.approx(lunch)
-    assert model.amounts("reduced_price_school_meals")["lunch"] == 0
+    assert benefit_model.amounts("free_school_meals")[
+        "lunch"
+    ] == pytest.approx(lunch)
+    assert benefit_model.amounts("reduced_price_school_meals")["lunch"] == 0
 
 
 def test_adjusted_gross_income(model):
@@ -623,7 +733,7 @@ def test_taxsim_income_by_source(model):
     ],
 )
 def test_removing_rule_breaks_zero_check(omit, name, group):
-    model = Model(2024, omit)
+    model = Model(2024, omit, mode="benefit")
     homes = model.homes[model.homes.str.startswith(group)]
     if omit == "grants":
         assert any(
