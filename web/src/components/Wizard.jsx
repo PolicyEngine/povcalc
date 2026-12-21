@@ -1128,8 +1128,8 @@ export function Wizard({
                     Transfer source
                     <InfoTip
                       title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or full take-up among units PolicyEngine US models as eligible."
-                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (${peVer}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
+                      concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or PolicyEngine US modeled amounts for CPS reporters."
+                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (${peVer}, 2024–2025) models SNAP, SSI, TANF, WIC, and school meals for CPS ASEC reporters (paying ineligible reporters $0 and valuing school lunch above the paid rate) while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction covers at most utilities and every unit passes asset tests.`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -1772,7 +1772,7 @@ export function WizardSummary({
               {dataset === "microcosm"
                 ? "PolicyEngine US (calibrated)"
                 : spec.transfer_source === "policyengine"
-                  ? `policyengine-us ${peVer} (modeled, full take-up)`
+                  ? `policyengine-us ${peVer} (modeled, reported take-up)`
                   : transferSources.find((o) => o.value === spec.transfer_source)?.label ||
                     spec.transfer_source}
             </strong>

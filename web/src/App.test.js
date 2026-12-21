@@ -351,7 +351,7 @@ test("model labels, help and figure date use the summary's recorded builds", asy
   ]);
   assert.equal(transfer[2], "PolicyEngine US test-release+ (4 Sep 2026, 2024–2025, full take-up)");
   assert.match(method, /example\/taxsim commit 550e194, federal and state law through 2023/);
-  assert.match(line, /^Figures as of 16 December 2026 \(data version 2026-12-16-v2\)/);
+  assert.match(line, /^Figures as of 21 December 2026 \(data version 2026-12-21-v1\)/);
   assert.match(line, /povcalc test-package, NBER TAXSIM 35 version test-build/);
   assert.match(line, /example\/taxsim commit 550e194, committed 6 December 2026/);
   assert.match(line, /policyengine-us test-release \(PyPI release on 4 September 2026\)/);
@@ -367,7 +367,21 @@ test("missing builds and unfamiliar commits never inherit a version or date", as
   assert.match(method, /law year not recorded/);
   assert.match(line, /povcalc not recorded, NBER TAXSIM 35 version not recorded/);
   assert.match(line, /policyengine-us not recorded \(PyPI release date not recorded\)/);
-  assert.doesNotMatch(method + line, /550e194|1\.822\.5|a03e82e/);
+  assert.doesNotMatch(method + line, /550e194|1e9dc85|1\.822\.5|2\.239\.12|a03e82e/);
+
+  const reported = await modelText({
+    taxsim_commit: "1e9dc85",
+    policyengine_us_build: {
+      version: "2.239.12",
+      published_to_pypi_on: "2026-12-20",
+      take_up: "reported",
+    },
+  });
+  assert.equal(reported.tax[1], "NBER TAXSIM 35 (1e9dc85, 20 Dec 2026)");
+  assert.equal(
+    reported.transfer[2],
+    "PolicyEngine US 2.239.12 (20 Dec 2026, 2024–2025, reported take-up)"
+  );
 
   const changed = await modelText({
     taxsim_commit: "abc1234",

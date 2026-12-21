@@ -56,7 +56,7 @@ import {
 
 // A paper-only revision changes the paper links without redating the figures
 // or expiring the browser's cached microdata.
-const DATA_VERSION = { figures: "2026-12-16-v2", paperRevision: 1 };
+const DATA_VERSION = { figures: "2026-12-21-v1", paperRevision: 1 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -1327,8 +1327,8 @@ export default function App() {
                     Transfer source
                     <InfoTip
                       title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US modeled eligibility with full take-up."
-                      method={`Reported receipt starts with CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (${versions.policyengine_us}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC & school meals among units PolicyEngine US models as eligible while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
+                      concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US modeled amounts for CPS reporters."
+                      method={`Reported receipt starts with CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (${versions.policyengine_us}, 2024–2025) models SNAP, SSI, TANF, WIC & school meals for CPS ASEC reporters (paying ineligible reporters $0 and valuing school lunch above the paid rate) while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction covers at most utilities and every unit passes asset tests.`}
                     />
                   </label>
                   <PeSelect
@@ -1356,7 +1356,7 @@ export default function App() {
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
                     <code>policyengine-us {versions.policyengine_us}</code>{" "}
-                    (2024–2025, full take-up among units PolicyEngine US models as eligible; CPS
+                    (2024–2025, reported take-up among CPS ASEC reporters PolicyEngine US models as eligible; CPS
                     ASEC omits rent &amp; assets, so the SNAP shelter deduction counts only the
                     utility allowance in always-SUA states, and every unit passes the SSI resource
                     test; keeps CPS housing, LIHEAP &amp; ACP).

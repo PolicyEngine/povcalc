@@ -123,6 +123,14 @@ CENSUS_RENT = (
 
 ALLOWLIST = [
     ExceptionSite(
+        "povcalc/data/policyengine_us_build.json",
+        "checks.2025.programs.tanf.paid_units",
+        115,
+        "115",
+        "Count of 2025 TANF units paid in overlay build diagnostics, "
+        "coinciding by chance with a policy literal.",
+    ),
+    ExceptionSite(
         "povcalc/data/ce_components.json",
         "census_housing_cap.older_head_age",
         62,
