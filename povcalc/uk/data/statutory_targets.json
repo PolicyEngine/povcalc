@@ -1,0 +1,168 @@
+{
+ "generated_by": "data/uk_benchmark_sources/build_uk_reference_data.py",
+ "description": "Statutory child poverty measures and targets, transcribed from the legislation.gov.uk XML. Shares are fractions; years are policyengine-uk periods (the financial year beginning 1 April of that year).",
+ "cpa2010": {
+  "relative": {
+   "line_median_share": 0.6,
+   "target_share": 0.1,
+   "source_title": "Child Poverty Act 2010 (c. 9), as enacted",
+   "source_url": "https://www.legislation.gov.uk/ukpga/2010/9/enacted",
+   "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2010_9_enacted.xml",
+   "sha256": "e9bad35d8250b0da557cafdd0429229b824f4a51bca6275d3bf428d2f8b0c1f2",
+   "retrieved_on": "2026-12-13",
+   "section": "3"
+  },
+  "combined_low_income_and_material_deprivation": {
+   "line_median_share": 0.7,
+   "target_share": 0.05,
+   "source_title": "Child Poverty Act 2010 (c. 9), as enacted",
+   "source_url": "https://www.legislation.gov.uk/ukpga/2010/9/enacted",
+   "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2010_9_enacted.xml",
+   "sha256": "e9bad35d8250b0da557cafdd0429229b824f4a51bca6275d3bf428d2f8b0c1f2",
+   "retrieved_on": "2026-12-13",
+   "section": "4"
+  },
+  "absolute": {
+   "line_median_share": 0.6,
+   "target_share": 0.05,
+   "base_year": 2010,
+   "source_title": "Child Poverty Act 2010 (c. 9), as enacted",
+   "source_url": "https://www.legislation.gov.uk/ukpga/2010/9/enacted",
+   "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2010_9_enacted.xml",
+   "sha256": "e9bad35d8250b0da557cafdd0429229b824f4a51bca6275d3bf428d2f8b0c1f2",
+   "retrieved_on": "2026-12-13",
+   "section": "5"
+  },
+  "persistent": {
+   "line_median_share": 0.6,
+   "target_share": null,
+   "note": "Target percentage left to regulations (s6(3)).",
+   "source_title": "Child Poverty Act 2010 (c. 9), as enacted",
+   "source_url": "https://www.legislation.gov.uk/ukpga/2010/9/enacted",
+   "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2010_9_enacted.xml",
+   "sha256": "e9bad35d8250b0da557cafdd0429229b824f4a51bca6275d3bf428d2f8b0c1f2",
+   "retrieved_on": "2026-12-13",
+   "section": "6"
+  },
+  "target_year": {
+   "value": 2020,
+   "source_title": "Child Poverty Act 2010 (c. 9), as enacted",
+   "source_url": "https://www.legislation.gov.uk/ukpga/2010/9/enacted",
+   "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2010_9_enacted.xml",
+   "sha256": "e9bad35d8250b0da557cafdd0429229b824f4a51bca6275d3bf428d2f8b0c1f2",
+   "retrieved_on": "2026-12-13",
+   "section": "2"
+  },
+  "housing_costs": {
+   "value": "bhc",
+   "evidence": "s7(2): the deductions prescribed in calculating net household income are not to include housing costs",
+   "source_title": "Child Poverty Act 2010 (c. 9), as enacted",
+   "source_url": "https://www.legislation.gov.uk/ukpga/2010/9/enacted",
+   "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2010_9_enacted.xml",
+   "sha256": "e9bad35d8250b0da557cafdd0429229b824f4a51bca6275d3bf428d2f8b0c1f2",
+   "retrieved_on": "2026-12-13",
+   "section": "7"
+  },
+  "repealed_targets": {
+   "value": true,
+   "evidence": "Welfare Reform and Work Act 2016 s7(1) repeals sections 1 to 11 of the Child Poverty Act 2010",
+   "source_title": "Welfare Reform and Work Act 2016 (c. 7), section 7",
+   "source_url": "https://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted",
+   "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2016_7_section_7_enacted.xml",
+   "sha256": "fb24101297dfdc4996f910f52c53d0635e26836edee37ef5455fc40877238fb4",
+   "retrieved_on": "2026-12-13",
+   "section": "7"
+  },
+  "renamed_life_chances_act_2010": {
+   "value": true,
+   "evidence": "The latest text's short title reads Life Chances Act 2010, by virtue of the Welfare Reform and Work Act 2016",
+   "source_title": "Life Chances Act 2010 (c. 9), latest available text",
+   "source_url": "https://www.legislation.gov.uk/ukpga/2010/9",
+   "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2010_9_current.xml",
+   "sha256": "28cae34a8cf4e59228f8f49991149d2fee73fe53df431877d2c10e0e617fb6f4",
+   "retrieved_on": "2026-12-13",
+   "section": "short title"
+  }
+ },
+ "scotland2017": {
+  "relative": {
+   "line_median_share": 0.6,
+   "source_title": "Child Poverty (Scotland) Act 2017 (asp 6), latest text",
+   "source_url": "https://www.legislation.gov.uk/asp/2017/6",
+   "pinned_file": "data/uk_benchmark_sources/legislation/asp_2017_6_current.xml",
+   "sha256": "3fc57bb6afd0ce4279115a627ad167cb7a7d0b105de7d3f55444c2c74e74a430",
+   "retrieved_on": "2026-12-13",
+   "section": "3"
+  },
+  "absolute": {
+   "line_median_share": 0.6,
+   "base_year": 2010,
+   "source_title": "Child Poverty (Scotland) Act 2017 (asp 6), latest text",
+   "source_url": "https://www.legislation.gov.uk/asp/2017/6",
+   "pinned_file": "data/uk_benchmark_sources/legislation/asp_2017_6_current.xml",
+   "sha256": "3fc57bb6afd0ce4279115a627ad167cb7a7d0b105de7d3f55444c2c74e74a430",
+   "retrieved_on": "2026-12-13",
+   "section": "4"
+  },
+  "combined_low_income_and_material_deprivation": {
+   "line_median_share": 0.7,
+   "source_title": "Child Poverty (Scotland) Act 2017 (asp 6), latest text",
+   "source_url": "https://www.legislation.gov.uk/asp/2017/6",
+   "pinned_file": "data/uk_benchmark_sources/legislation/asp_2017_6_current.xml",
+   "sha256": "3fc57bb6afd0ce4279115a627ad167cb7a7d0b105de7d3f55444c2c74e74a430",
+   "retrieved_on": "2026-12-13",
+   "section": "5"
+  },
+  "persistent": {
+   "line_median_share": 0.6,
+   "source_title": "Child Poverty (Scotland) Act 2017 (asp 6), latest text",
+   "source_url": "https://www.legislation.gov.uk/asp/2017/6",
+   "pinned_file": "data/uk_benchmark_sources/legislation/asp_2017_6_current.xml",
+   "sha256": "3fc57bb6afd0ce4279115a627ad167cb7a7d0b105de7d3f55444c2c74e74a430",
+   "retrieved_on": "2026-12-13",
+   "section": "6"
+  },
+  "targets": {
+   "final": {
+    "year": 2030,
+    "relative": 0.1,
+    "absolute": 0.05,
+    "combined_low_income_and_material_deprivation": 0.05,
+    "persistent": 0.05,
+    "source_title": "Child Poverty (Scotland) Act 2017 (asp 6), latest text",
+    "source_url": "https://www.legislation.gov.uk/asp/2017/6",
+    "pinned_file": "data/uk_benchmark_sources/legislation/asp_2017_6_current.xml",
+    "sha256": "3fc57bb6afd0ce4279115a627ad167cb7a7d0b105de7d3f55444c2c74e74a430",
+    "retrieved_on": "2026-12-13",
+    "section": "1"
+   },
+   "interim": {
+    "year": 2023,
+    "relative": 0.18,
+    "absolute": 0.14,
+    "combined_low_income_and_material_deprivation": 0.08,
+    "persistent": 0.08,
+    "source_title": "Child Poverty (Scotland) Act 2017 (asp 6), latest text",
+    "source_url": "https://www.legislation.gov.uk/asp/2017/6",
+    "pinned_file": "data/uk_benchmark_sources/legislation/asp_2017_6_current.xml",
+    "sha256": "3fc57bb6afd0ce4279115a627ad167cb7a7d0b105de7d3f55444c2c74e74a430",
+    "retrieved_on": "2026-12-13",
+    "section": "2"
+   }
+  },
+  "housing_costs": {
+   "value": "ahc",
+   "median_geography": "uk",
+   "source_title": "Child Poverty (Scotland) Act 2017 (asp 6), latest text",
+   "source_url": "https://www.legislation.gov.uk/asp/2017/6",
+   "pinned_file": "data/uk_benchmark_sources/legislation/asp_2017_6_current.xml",
+   "sha256": "3fc57bb6afd0ce4279115a627ad167cb7a7d0b105de7d3f55444c2c74e74a430",
+   "retrieved_on": "2026-12-13",
+   "section": "7"
+  },
+  "outturns": {
+   "status": "pending",
+   "source_url": "https://data.gov.scot/poverty/"
+  }
+ }
+}

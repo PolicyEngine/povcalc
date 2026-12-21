@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
+import { CountrySwitch } from "./components/CountrySwitch.jsx";
 import {
   SPM_POOLING,
   defaultSpecForPreset,
@@ -871,6 +872,7 @@ export default function App() {
       <div className="pov-tool-bar">
         <div className="pov-tool-bar-inner">
           <div className="pov-tool-title">Poverty Explorer</div>
+          <CountrySwitch country="us" />
           <nav className="pov-nav" aria-label="Poverty Explorer">
             {[
               ["explore", "Explore"],

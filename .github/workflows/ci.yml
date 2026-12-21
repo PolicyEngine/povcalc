@@ -32,9 +32,24 @@ jobs:
       - name: Changed web data has a new DATA_VERSION
         run: |
           version() { git show "$1:web/src/App.jsx" | grep '^const DATA_VERSION = '; }
-          if ! git diff --quiet HEAD^ HEAD -- public/data public/papers &&
+          if ! git diff --quiet HEAD^ HEAD -- public/data public/papers ':(exclude)public/data/uk' &&
             [ "$(version HEAD^)" = "$(version HEAD)" ]; then
             echo "::error::public/data or public/papers changed. Give DATA_VERSION in web/src/App.jsx a new value."
+            exit 1
+          fi
+      # The UK workbench caches its files by UK_DATA_VERSION instead.
+      - name: Changed UK web data has a new UK_DATA_VERSION
+        run: |
+          version() { git show "$1:web/src/uk/lib/ukDataVersion.js" 2>/dev/null | grep '^export const UK_DATA_VERSION = ' || true; }
+          if ! git diff --quiet HEAD^ HEAD -- public/data/uk &&
+            [ "$(version HEAD^)" = "$(version HEAD)" ]; then
+            echo "::error::public/data/uk changed. Give UK_DATA_VERSION in web/src/uk/lib/ukDataVersion.js a new value."
+            exit 1
+          fi
+      - name: No real UK data is tracked
+        run: |
+          if [ -n "$(git ls-files public/data/uk/local)" ]; then
+            echo "::error::web/public/data/uk/local holds private data and must not be tracked."
             exit 1
           fi
       - uses: actions/setup-node@v4
@@ -44,4 +59,16 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      # Vite copies public/ into dist; the build must drop the private
+      # data/uk/local folder (vite.config.js stripLocalUkData). A probe file
+      # stands in for the local real-data build.
+      - name: Build without the local UK data
+        run: |
+          mkdir -p public/data/uk/local
+          echo '{}' > public/data/uk/local/probe.json
+          npm run build
+          rm -rf public/data/uk/local
+          if [ -e dist/data/uk/local ]; then
+            echo "::error::dist/data/uk/local was deployed; it holds private data."
+            exit 1
+          fi
