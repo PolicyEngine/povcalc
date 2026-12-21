@@ -435,14 +435,15 @@ def test_failed_years(tmp_path, fake_build, capsys):
     assert "OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed" in limits
     assert "AL, AR, GA, MI, MS, NH, NM, OH and OK" in limits
     assert "childcare subsidies" in limits
-    assert "Missouri and Wyoming TANF" in limits
+    assert "separate PolicyEngine passes" in limits
     assert "Ohio SNAP" in limits
     assert "policyengine-us#12523" in limits
     assert "North Dakota" not in limits
-    assert "OI_OFF 7" in limits
-    assert "Illinois TANF" in limits
-    assert "parents and grandparents" in limits
+    assert "Missouri and Wyoming TANF" not in limits
+    assert "Illinois TANF" not in limits
     assert "policyengine-us#10063" in limits
+    assert "OI_OFF 7" in limits
+    assert "parents and grandparents" in limits
     assert "policyengine-us#10890" in limits
     assert set(record["overlays"]) == {
         "policyengine_tax_2023.csv.gz",

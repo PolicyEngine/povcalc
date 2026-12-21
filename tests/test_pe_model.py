@@ -72,7 +72,7 @@ def _single_source_filers(policy, year):
     }
 
 
-def _population(policy, year):
+def _population(policy, year, mode="tax"):
     rows, homes = [], {}
 
     def home(name, *members, state=39, county=0, **reports):
@@ -251,17 +251,18 @@ def _population(policy, year):
     households = pd.DataFrame.from_dict(
         homes, orient="index", columns=pe.CPS_HOUSEHOLD_COLUMNS
     )
-    tables = pe.build_tables(persons, households, policy)
-    pe.check_income_conserved(persons, tables, policy)
+    tables = pe.build_tables(persons, households, policy, mode=mode)
+    pe.check_income_conserved(persons, tables, policy, mode=mode)
     return tables, households.index
 
 
 class Model:
-    def __init__(self, year, omit=None):
+    def __init__(self, year, omit=None, mode="tax"):
         self.year = year
+        self.mode = mode
         self.months = [f"{year}-{month:02d}" for month in range(1, 13)]
         self.policy = pe.read_policy(system, year)
-        self.tables, self.homes = _population(self.policy, year)
+        self.tables, self.homes = _population(self.policy, year, mode=mode)
         self.people = self.homes[self.tables["person"].person_household_id - 1]
         drop = [omit] if omit else []
         if omit == "grants":
@@ -293,13 +294,26 @@ class Model:
 
 
 @pytest.fixture(scope="module", params=[2024, 2025])
-def model(request):
-    return Model(request.param)
+def model_pair(request):
+    return Model(request.param, mode="tax"), Model(
+        request.param, mode="benefit"
+    )
 
 
-def test_every_input_reaches_the_model(model):
-    build.validate_names(model.tables, system)
-    assert not build.check_inputs(model.sim, model.tables, model.year)
+@pytest.fixture(scope="module")
+def model(model_pair):
+    return model_pair[0]
+
+
+@pytest.fixture(scope="module")
+def benefit_model(model_pair):
+    return model_pair[1]
+
+
+def test_every_input_reaches_the_model(model, benefit_model):
+    for m in (model, benefit_model):
+        build.validate_names(m.tables, system)
+        assert not build.check_inputs(m.sim, m.tables, m.year)
 
 
 def _assert_zero(amounts):
@@ -351,9 +365,9 @@ def test_ssi_status(model):
     assert ssi["couple"].tolist() == [ssi["single"], 0]
 
 
-def test_other_interest_and_dividends(model):
+def test_other_interest_and_dividends(model, benefit_model):
     homes = ["ssi-oi-5", "ssi-oi-6"]
-    ssi = model.amounts("ssi")
+    ssi = benefit_model.amounts("ssi")
     assert (ssi.loc[homes] == ssi["single"]).all() and ssi["single"] > 0
     for name in (
         "irs_gross_income",
@@ -361,18 +375,18 @@ def test_other_interest_and_dividends(model):
         "taxable_ss_magi",
         "medicaid_magi",
         "medicare_irmaa_tax_year_magi",
-        "ssi_unearned_income",
     ):
         _assert_zero(model.amounts(name).loc[homes])
+    _assert_zero(benefit_model.amounts("ssi_unearned_income").loc[homes])
     # Pin the model's uniform interest treatment. Ohio excludes savings
     # interest from SNAP (OAC 5101:4-4-13), a distinction the model does
     # not make (policyengine-us#12523): this pins the model, not the law.
     for name in ("snap_unearned_income", "wic_countable_income"):
-        income = model.amounts(name)
+        income = benefit_model.amounts(name)
         assert (income.loc[homes] - income["single"] == 1_200).all()
-    snap = model.amounts("snap")
+    snap = benefit_model.amounts("snap")
     assert snap["snap-oi"] == snap["estate"] > 0
-    tanf = model.amounts("tanf")
+    tanf = benefit_model.amounts("tanf")
     assert tanf["tanf-oi"] == tanf["tanf-interest"] > 0
 
 
@@ -381,26 +395,117 @@ def test_dependent_interest_credit_income(model):
     assert model.amounts("mo_ptc_gross_income")["dependent-oi-29"] == 4_000
 
 
-def test_snap_estate_with_rental_loss(model):
+def test_snap_estate_with_rental_loss(model, benefit_model):
     homes = ["estate", "estate-loss", "rent-loss-7", "rent-loss-8"]
-    for month in model.months:
-        income = model.amounts("snap_unearned_income", month)
+    for month in benefit_model.months:
+        income = benefit_model.amounts("snap_unearned_income", month)
         assert (income.loc[homes] == (12_000 + 1_200) / 12).all()
-    snap = model.amounts("snap").loc[homes]
+    snap = benefit_model.amounts("snap").loc[homes]
     assert snap.eq(snap["estate"]).all() and snap["estate"] > 0
-    for name in (
-        "irs_gross_income",
-        "eitc_relevant_investment_income",
-        "taxable_ss_magi",
-    ):
-        assert model.amounts(name).loc[homes].tolist() == [1_200, 0, 0, 0]
+    # Tax pass: SUR 8 / OI 8 live in estate_income (separate from rental_income
+    # in irs_gross_income, while AGI nets the rental loss).
+    assert model.amounts("adjusted_gross_income").loc[homes].tolist() == [
+        1_200,
+        0,
+        0,
+        0,
+    ]
+    # Benefit pass: WIC and SSI still sum negative rental_income with other
+    # unearned income (policyengine-us#10063).
     for name in ("ssi_unearned_income", "wic_countable_income"):
         assert (
-            model.amounts(name).loc[homes].tolist() == [13_200] + [12_000] * 3
+            benefit_model.amounts(name).loc[homes].tolist()
+            == [13_200] + [12_000] * 3
         )
-    # Illinois TANF treats pooled trust income as rental earnings.
-    tanf = model.amounts("tanf")
-    assert tanf["il-trust"] == tanf["il-rent"] > 0
+    # Benefit pass: Illinois TANF treats SUR 8 as unearned, not rental earnings.
+    tanf = benefit_model.amounts("tanf")
+    assert tanf["il-trust"] < tanf["il-rent"]
+
+
+def test_review_v3_regressions_fixed():
+    """Verify all PR #56 review-v3 PolicyEngine regressions on 2025/2023 law."""
+    # 1. NC TANF: OI 2 (pension) and SS reason 7 (child SS) both count ($2,232).
+    # 2. SC TANF: SUR 8 and OI 8 are not offset by rental losses ($3,672).
+    # 3. MI heating credit: SUR 8 / OI 8 not offset by rental loss, and OI 2
+    #    does not trigger the $300 gift exclusion ($379.80).
+    year = 2025
+    policy = pe.read_policy(system, year)
+    tanf_p = dict(A_AGE=30, PAW_VAL=2_000, PAW_TYP=1)
+    infant = dict(A_AGE=0, DEP_STAT=1, PEPAR1=1)
+    mi_p = dict(A_AGE=40, WSAL_VAL=4_000)
+    mi_c = dict(A_AGE=16, DEP_STAT=1, PEPAR1=1)
+    homes = [
+        [tanf_p | dict(OI_OFF=2, OI_VAL=1_200), infant],
+        [tanf_p | dict(SS_VAL=1_200, RESNSS1=7), infant],
+        [
+            tanf_p
+            | dict(RNT_VAL=-1_200, SUR_SC1=8, SUR_VAL1=1_200, SRVS_VAL=1_200),
+            infant,
+        ],
+        [tanf_p | dict(RNT_VAL=-1_200, OI_OFF=8, OI_VAL=1_200), infant],
+        [
+            mi_p
+            | dict(RNT_VAL=-1_200, SUR_SC1=8, SUR_VAL1=1_200, SRVS_VAL=1_200),
+            mi_c,
+        ],
+        [mi_p | dict(RNT_VAL=-1_200, OI_OFF=8, OI_VAL=1_200), mi_c],
+        [mi_p | dict(OI_OFF=2, OI_VAL=1_200), mi_c],
+    ]
+    persons, households = _cps(homes)
+    households["GESTFIPS"] = [37, 37, 45, 45, 26, 26, 26]
+    # Benefit pass: NC and SC TANF
+    btables = pe.build_tables(persons, households, policy, mode="benefit")
+    pe.check_income_conserved(persons, btables, policy, mode="benefit")
+    bresults = build.run_year(btables, year, dict(b=["tanf"]), 1)
+    tanf = bresults.entities["spm_unit"]["tanf"].round(2).tolist()
+    assert tanf[:4] == [2232.0, 2232.0, 3672.0, 3672.0]
+    # Tax pass: MI home heating credit
+    ttables = pe.build_tables(persons, households, policy, mode="tax")
+    pe.check_income_conserved(persons, ttables, policy, mode="tax")
+    tresults = build.run_year(
+        ttables,
+        year,
+        dict(t=["mi_household_resources", "mi_home_heating_credit"]),
+        1,
+    )
+    tu = tresults.entities["tax_unit"]
+    assert tu["mi_household_resources"].iloc[4:7].round(2).tolist() == [
+        5200.0,
+        5200.0,
+        5200.0,
+    ]
+    assert tu["mi_home_heating_credit"].iloc[4:7].astype(float).round(
+        2
+    ).tolist() == [
+        379.8,
+        379.8,
+        379.8,
+    ]
+    # 4. MT 2023 disabled parent receives $2,960 (not $5,920) exemption.
+    mt_policy = pe.read_policy(system, 2023)
+    mt_p, mt_h = _cps(
+        [
+            [
+                dict(A_AGE=30, WSAL_VAL=50_000, PEPAR1=2),
+                dict(A_AGE=55, DEP_STAT=1, PEDISPHY=1),
+            ]
+        ]
+    )
+    mt_h["GESTFIPS"] = 30
+    mt_tables = pe.build_tables(mt_p, mt_h, mt_policy, mode="tax")
+    assert not mt_tables["person"]["is_permanently_and_totally_disabled"].any()
+    mt_res = build.run_year(
+        mt_tables,
+        2023,
+        dict(t=["mt_dependent_exemptions_person", "state_income_tax"]),
+        1,
+    )
+    assert mt_res.entities["person"]["mt_dependent_exemptions_person"].iloc[
+        1
+    ] == pytest.approx(2960.0)
+    assert mt_res.entities["tax_unit"]["state_income_tax"].iloc[
+        0
+    ] == pytest.approx(1644.40, abs=0.05)
 
 
 def test_school_meals_with_rental_loss(model):
@@ -411,14 +516,16 @@ def test_school_meals_with_rental_loss(model):
         _assert_zero(model.amounts(name).loc[homes])
 
 
-def test_child_ssi_counts_for_snap_only(model):
+def test_child_ssi_counts_for_snap_only(benefit_model):
     without, with_ssi = "child-ssi-0", f"child-ssi-{CHILD_SSI}"
     income = sum(
-        model.amounts("snap_unearned_income", m).astype(float)
-        for m in model.months
+        benefit_model.amounts("snap_unearned_income", m).astype(float)
+        for m in benefit_model.months
     )
-    assert income[with_ssi] - income[without] == CHILD_SSI
-    tanf = model.amounts("tanf")
+    assert income[with_ssi] - income[without] == pytest.approx(
+        CHILD_SSI, abs=0.01
+    )
+    tanf = benefit_model.amounts("tanf")
     assert tanf[with_ssi] == tanf[without] > 0
 
 
@@ -730,9 +837,13 @@ def test_chunked_overlays():
         [FILER | dict(FILESTAT=4), child],
     ]
     persons, households = _cps(homes, interleave=True)
-    tables = pe.build_tables(persons, households, policy)
-    variables = build.model_variables(system, year)
+    tables = pe.build_tables(persons, households, policy, mode="tax")
+    benefit_tables = pe.build_tables(
+        persons, households, policy, mode="benefit"
+    )
+    variables = build.model_variables(system, year, mode="tax")
     variables["test"] = ["spm_unit_federal_tax"]
+    bvariables = build.model_variables(system, year, mode="benefit")
     earlier = build.model_variables(system, 2021)
     assert "cdcc" in earlier["credits"]
     assert "general_assistance" in earlier["income"]
@@ -746,6 +857,7 @@ def test_chunked_overlays():
             wraps=calculate_chunked,
         ) as calculate:
             results = build.run_year(tables, year, variables, chunks)
+            bresults = build.run_year(benefit_tables, year, bvariables, chunks)
         np.testing.assert_array_equal(
             calculate.call_args.kwargs["household_chunks"],
             np.arange(len(homes)) % chunks,
@@ -759,10 +871,20 @@ def test_chunked_overlays():
                 frame.weight, expected, err_msg=entity
             )
 
-        frames = build.overlay_frames(persons, results, year)
+        frames = build.overlay_frames(
+            persons, results, year, transfer_results=bresults
+        )
         overlays.append(frames)
         problems = build.check_year(
-            persons, tables, results, frames, policy, [], {}
+            persons,
+            tables,
+            results,
+            frames,
+            policy,
+            [],
+            {},
+            benefit_tables=benefit_tables,
+            benefit_results=bresults,
         )
         assert not problems
         tax, transfer = frames

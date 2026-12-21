@@ -31,8 +31,9 @@ LINKS = {
 }
 AGES = [56, 57, 0, 20, 30, 4, 38, 40, 2, 55, 56, 32]
 DIRECT = """employment_income self_employment_income farm_operations_income
-rental_income unemployment_compensation veterans_benefits survivor_benefits
-financial_assistance educational_assistance child_support_received""".split()
+rental_income estate_income unemployment_compensation veterans_benefits
+survivor_benefits financial_assistance educational_assistance
+child_support_received""".split()
 SPLITS = """taxable_interest_income tax_exempt_interest_income qualified_dividend_income
 non_qualified_dividend_income long_term_capital_gains short_term_capital_gains""".split()
 WITHDRAWALS = """taxable_401k_distributions taxable_403b_distributions tax_exempt_ira_distributions
@@ -262,7 +263,7 @@ def test_disabled_parent_eitc_inputs(cps):
     person = pe.build_tables(p, h, POLICY)["person"]
     assert person.is_parent_of_filer_or_spouse.tolist() == [False, True]
     assert not person.is_grandparent_of_filer_or_spouse.any()
-    assert person.is_permanently_and_totally_disabled[1]
+    assert not person.is_permanently_and_totally_disabled[1]
     sent = build_taxsim_inputs(p.assign(GESTFIPS=39), 2025)
     assert sent.loc[0, ["depx", "age1"]].tolist() == [1, 55]
 
@@ -282,7 +283,19 @@ def test_income_and_expenses(cps):
     tables = pe.build_tables(p, h, POLICY)
     pe.check_income_conserved(p, tables, POLICY)
     out = tables["person"]
-    assert out[DIRECT].iloc[0].tolist() == amounts
+    assert out[DIRECT].iloc[0].tolist() == [
+        111,
+        -22,
+        -33,
+        -44,
+        0,
+        55,
+        66,
+        77,
+        88,
+        99,
+        12,
+    ]
     assert out[EXPENSES].iloc[0].tolist() == [80, 70, 60, 50]
     assert out[SPLITS].iloc[0].tolist() == [80, 20, 140, 60, -180, -120]
     assert out.workers_compensation.tolist()[:4] == [110, 130, 150, 90]
@@ -327,28 +340,35 @@ def test_pensions_and_withdrawals(cps, slot, other):
 
 
 @pytest.mark.parametrize("slot, other", [(1, 2), (2, 1)])
-@pytest.mark.parametrize("rent, pooled, snap", [(30, 50, 50), (-30, -10, 20)])
-def test_survivor_benefits(cps, slot, other, rent, pooled, snap):
+@pytest.mark.parametrize("rent, snap", [(30, 30), (-30, 0)])
+def test_survivor_benefits(cps, slot, other, rent, snap):
     p, h = cps
     p[f"SUR_SC{slot}"] = range(12)
     p[[f"SUR_VAL{slot}", "SRVS_VAL"]] = [100, 125]
     p[[f"SUR_SC{other}", f"SUR_VAL{other}"]] = [8, 20]
     p[["RNT_VAL", "SS_VAL", "RESNSS1"]] = [rent, 40, 3]
-    tables = pe.build_tables(p, h, POLICY)
-    pe.check_income_conserved(p, tables, POLICY)
+    tables = pe.build_tables(p, h, POLICY, mode="tax")
+    pe.check_income_conserved(p, tables, POLICY, mode="tax")
     out = tables["person"]
     for name, base, codes in (
         ("taxable_private_pension_income", 0, [1, 9, 10]),
         ("taxable_public_pension_income", 0, [2, 4]),
         ("military_retirement_pay_survivors", 0, [3]),
         ("social_security_survivors", 40, [5]),
-        ("rental_income", pooled, [8]),
-        ("snap_rental_income", snap, [8]),
-        ("school_meal_net_rental_income", snap, [8]),
+        ("estate_income", 20, [8]),
+        ("rental_income", rent, []),
+        ("snap_rental_income", snap, []),
+        ("school_meal_net_rental_income", snap, []),
         ("survivor_benefits", 5, [0, 6, 7, 11]),
     ):
         expected = base + 100 * np.isin(range(12), codes)
         np.testing.assert_array_equal(out[name], expected, err_msg=name)
+    btables = pe.build_tables(p, h, POLICY, mode="benefit")
+    pe.check_income_conserved(p, btables, POLICY, mode="benefit")
+    bout = btables["person"]
+    assert bout.estate_income.eq(0).all()
+    expected_sur = 25 + 100 * np.isin(range(12), [0, 6, 7, 8, 11])
+    np.testing.assert_array_equal(bout.survivor_benefits, expected_sur)
 
 
 @pytest.mark.parametrize("offset", [-1, 0, 1])
@@ -392,11 +412,18 @@ def test_social_security_only_for_children(cps):
     p["RESNSS1"] = [7, 0, 7, 0, 7, 1, 7, 8, 2, 3, 4, 6]
     p["RESNSS2"] = [0, 7, 7, 0, 1, 7, 8, 7, 7, 7, 7, 7]
     p[["SS_VAL", "FIN_VAL", "OI_VAL", "OI_OFF"]] = [100, 20, 10, 19]
-    tables = pe.build_tables(p, h, POLICY)
-    pe.check_income_conserved(p, tables, POLICY)
+    tables = pe.build_tables(p, h, POLICY, mode="tax")
+    pe.check_income_conserved(p, tables, POLICY, mode="tax")
     out = tables["person"]
     assert out.financial_assistance.tolist() == [130] * 3 + [30] * 9
     assert out[SS].sum(axis=1).tolist() == [0] * 3 + [100] * 9
+    btables = pe.build_tables(p, h, POLICY, mode="benefit")
+    pe.check_income_conserved(p, btables, POLICY, mode="benefit")
+    bout = btables["person"]
+    assert bout.financial_assistance.eq(20).all()
+    assert bout.miscellaneous_income.eq(10).all()
+    assert bout[SS].sum(axis=1).eq(100).all()
+    assert bout.social_security_dependents.tolist()[:3] == [100] * 3
 
 
 @pytest.mark.parametrize("start", [0, 12])
@@ -405,25 +432,39 @@ def test_other_income(cps, start):
     codes = np.arange(len(p)) + start
     p["OI_OFF"] = codes
     p[["OI_VAL", "FIN_VAL", "PAW_TYP", "PAW_VAL"]] = [100, 30, 2, 40]
-    p[["TRDINT_VAL", "INT_VAL"]] = [50, 60]
+    p[["TRDINT_VAL", "INT_VAL", "DIV_VAL"]] = [50, 60, 70]
     p["RNT_VAL"] = np.where(np.isin(codes, [7, 8, 12]), -100, 20)
-    tables = pe.build_tables(p, h, POLICY)
-    pe.check_income_conserved(p, tables, POLICY)
+    tables = pe.build_tables(p, h, POLICY, mode="tax")
+    pe.check_income_conserved(p, tables, POLICY, mode="tax")
     out = tables["person"]
     assert "miscellaneous_income" not in out
     assert (out.alimony_income == 100 * (codes == 20)).all()
     assert (out.strike_benefits == 100 * (codes == 12)).all()
+    assert (out.tax_exempt_private_pension_income == 100 * (codes == 2)).all()
+    assert (out.estate_income == 100 * (codes == 8)).all()
     rent = p.RNT_VAL.to_numpy()
-    other = 100 * np.isin(codes, [7, 8])
-    assert (out.rental_income == rent + other).all()
+    oi_rent = 100 * (codes == 7)
+    assert (out.rental_income == rent + oi_rent).all()
     for name in ("snap_rental_income", "school_meal_net_rental_income"):
-        assert (out[name] == rent.clip(min=0) + other).all()
+        assert (out[name] == rent.clip(min=0) + oi_rent).all()
     assert (out.interest_income == 50 + 100 * np.isin(codes, [5, 6])).all()
     assert out.taxable_interest_income.eq(40).all()
     assert out.tax_exempt_interest_income.eq(10).all()
     assert out.general_assistance.eq(40).all()
-    remaining = ~np.isin(codes, [5, 6, 7, 8, 12, 20])
+    remaining = ~np.isin(codes, [2, 5, 6, 7, 8, 12, 20])
     assert (out.financial_assistance == 30 + 100 * remaining).all()
+
+    btables = pe.build_tables(p, h, POLICY, mode="benefit")
+    pe.check_income_conserved(p, btables, POLICY, mode="benefit")
+    bout = btables["person"]
+    assert (bout.interest_income == 50 + 100 * (codes == 5)).all()
+    assert (bout.dividend_income == 70 + 100 * (codes == 6)).all()
+    assert (bout.tax_exempt_private_pension_income == 100 * (codes == 2)).all()
+    assert bout.estate_income.eq(0).all()
+    assert bout.financial_assistance.eq(30).all()
+    b_misc = ~np.isin(codes, [2, 5, 6, 7, 8, 12, 20])
+    assert (bout.miscellaneous_income == 100 * b_misc).all()
+    assert (bout.survivor_benefits == 100 * (codes == 8)).all()
 
 
 def test_conservation(cps):
@@ -508,8 +549,8 @@ def test_investment_income_mismatches(cps):
         (1, dict(interest_income=0, general_assistance=100)),
         (2, dict(snap_rental_income=0)),
         (2, dict(school_meal_net_rental_income=0)),
-        (3, dict(rental_income=-100, survivor_benefits=100)),
-        (4, dict(rental_income=0, survivor_benefits=100)),
+        (3, dict(estate_income=0, survivor_benefits=100)),
+        (4, dict(estate_income=0, survivor_benefits=100)),
         (4, dict(general_assistance=0, financial_assistance=200)),
     ):
         altered = person.copy()
