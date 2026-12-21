@@ -30,6 +30,7 @@ import pandas as pd
 from povcalc.asec import (
     ASEC_RELEASES,
     _sha256_file,
+    dependent_ancestors,
     ensure_asec_zip,
     find_zip_member,
 )
@@ -121,8 +122,8 @@ TAXSIM_MAX_AGES = 10
 
 TAXSIM_PERSON_COLS = tuple(
     """
-    PH_SEQ P_SEQ TAX_ID DEP_STAT A_AGE A_HSCOL A_FTPT WSAL_VAL SEMP_VAL
-    FRSE_VAL TRDINT_VAL DIV_VAL RNT_VAL ANN_VAL UC_VAL OI_VAL OI_OFF
+    PH_SEQ P_SEQ A_LINENO PEPAR1 PEPAR2 TAX_ID DEP_STAT A_AGE A_HSCOL A_FTPT
+    WSAL_VAL SEMP_VAL FRSE_VAL TRDINT_VAL DIV_VAL RNT_VAL ANN_VAL UC_VAL OI_VAL OI_OFF
     SS_VAL RESNSS1 RESNSS2
     PEN_SC1 PEN_SC2 PEN_VAL1 PEN_VAL2 DST_SC1 DST_SC2 DST_VAL1 DST_VAL2
     SUR_SC1 SUR_SC2 SUR_VAL1 SUR_VAL2 DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2
@@ -244,12 +245,14 @@ def build_taxsim_inputs(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
 
     # TAXSIM knows dependents only by age. Census counts someone over 18 as a
     # dependent only if they study or have a disability. Full-time students
-    # under 24 and people with a permanent disability qualify for the EITC, as
-    # an 18-year-old does, so send everyone but part-time students as 18.
+    # under 24 and people with a permanent disability pass the EITC age test.
+    # Keep parents' and grandparents' ages so they don't count as children.
     # TAXSIM reads age 0 as no dependent, so infants count as 1.
+    parent, grandparent = dependent_ancestors(pp)
+    ancestor = (parent | grandparent)[is_dep]
     part_time = deps["A_AGE"].between(19, 23) & (deps["A_FTPT"] == 2)
     age = deps["A_AGE"].clip(lower=1)
-    age = age.where((age < 19) | part_time, 18)
+    age = age.where((age < 19) | part_time | ancestor, 18)
     ages = (
         deps.assign(age=age)
         .sort_values("age", kind="stable")

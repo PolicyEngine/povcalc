@@ -29,11 +29,19 @@ KNOWN_LIMITS = [
     "Reporters receive twelve months of benefits.",
     "School lunch counts the value above the paid rate. Census counts the full reimbursement.",
     "TANF reported with other assistance counts as TANF.",
-    "Pensions and Roth 401(k) withdrawals count as taxable income.",
+    "Roth 401(k) withdrawals count as taxable income: CPS has no code for them.",
     "Retirement contributions do not reduce taxable income.",
-    "Survivor benefits are untaxed.",
-    "Every year uses the interest and dividend shares from 2020.",
+    "Interest, dividend and capital gain shares follow IRS totals through 2023; later years use 2023's.",
+    "Both TAXSIM and PolicyEngine leave other income under OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed at the federal level.",
+    "In the tax pass, PolicyEngine counts OI_OFF 5 and 6 as interest_income. This can change state tax in AL, AR, GA, MI, MS, NH, NM, OH and OK. CPS shows no weighted dollars in AL, AR or MS in 2018–2025 and about $0.17 million in NH in 2022.",
+    "In 2021–2023, OI_OFF 2, 5 and 6 can change modeled childcare subsidies and thus the federal child and dependent care credit.",
+    "In 2024–2025, taxes and transfers run in separate PolicyEngine passes so untaxed other income, children's Social Security, estates/trusts and strike pay match each program's statutory treatment without cross-program routing conflicts.",
+    "Ohio SNAP counts savings interest that the state excludes (policyengine-us#12523).",
+    "WIC, SSI and federal-framework TANF let negative rental income offset other unearned income (policyengine-us#10063).",
+    "SNAP and school meals do not net rent under OI_OFF 7 against losses in RNT_VAL because the code also covers royalties.",
+    "WIC omits military survivor annuities from countable income (policyengine-us#10890).",
     "Everyone eligible gets the EITC.",
+    "Dependent relatives other than parents and grandparents may count as EITC qualifying children even when the relationship does not qualify.",
     "The model has no variable for dependents' own state income tax.",
     "Homes without a county code use the state's first county.",
     "The model excludes Minnesota's SSI supplement.",
@@ -44,8 +52,10 @@ MEALS = ["free_school_meals", "reduced_price_school_meals"]
 TRANSFER_COLUMNS = "SPM_HEAD SPM_NUMKIDS SPM_ENGVAL SPM_BBSUBVAL".split()
 
 
-def model_variables(system, year):
+def model_variables(system, year, mode=None):
     """Group the requested outputs by the sums we need to reconcile."""
+    if mode not in (None, "tax", "benefit"):
+        raise ValueError(f"Unknown model_variables mode: {mode!r}")
     date = f"{year}-01-01"
     parameter = system.parameters.get_child
     sources = parameter("gov.household.census_money_income_sources")
@@ -58,13 +68,20 @@ def model_variables(system, year):
     ]
     variables = dict(
         income=[*income, "miscellaneous_income", "general_assistance"],
-        credits=list(parameter("gov.irs.credits.refundable")(date)),
-        tax="""income_tax_before_refundable_credits income_tax state_income_tax
+    )
+    if mode in (None, "tax"):
+        variables["credits"] = list(
+            parameter("gov.irs.credits.refundable")(date)
+        )
+        variables[
+            "tax"
+        ] = """income_tax_before_refundable_credits income_tax state_income_tax
         employee_payroll_tax employee_social_security_tax employee_medicare_tax
         additional_medicare_tax employee_state_payroll_tax self_employment_tax
-        dependent_income_tax tax_unit_is_joint""".split(),
-    )
-    if year in engine.PE_TRANSFER_OVERLAY_YEARS:
+        dependent_income_tax tax_unit_is_joint""".split()
+    if mode == "benefit" or (
+        mode is None and year in engine.PE_TRANSFER_OVERLAY_YEARS
+    ):
         variables["benefits"] = ["snap", "tanf", "wic", *MEALS]
         variables["ssi"] = []
         for name in sources.children[ssi](date):
@@ -202,7 +219,7 @@ def _round_tax(p, tax, fica):
         tax[name] = (rows[name] + _on_filer(p, residual[name])).round(2)
 
 
-def overlay_frames(persons, results, year):
+def overlay_frames(persons, results, year, transfer_results=None):
     p = persons.reset_index(drop=True)
     q, t = results.entities["person"], results.entities["tax_unit"]
     before = t.income_tax_before_refundable_credits.astype(float)
@@ -234,18 +251,26 @@ def overlay_frames(persons, results, year):
     if year not in engine.PE_TRANSFER_OVERLAY_YEARS:
         return tax, None
 
-    s = results.entities["spm_unit"]
+    if transfer_results is None and (
+        "spm_unit" not in results.entities or "ssi" not in results.variables
+    ):
+        raise ValueError(
+            f"transfer_results is required for {year} when results omit "
+            "benefit variables"
+        )
+    tr = results if transfer_results is None else transfer_results
+    tq, s = tr.entities["person"], tr.entities["spm_unit"]
     first = ~p.SPM_ID.duplicated()
-    ssi = q[results.variables["ssi"]].astype(float).sum(axis=1, skipna=False)
+    ssi = tq[tr.variables["ssi"]].astype(float).sum(axis=1, skipna=False)
     meals = s[MEALS].astype(float).sum(axis=1, skipna=False)
     transfer = p[KEYS].assign(
         ssi=ssi.where(p.SSI_VAL > 0, 0).mask(pe._child_ssi(p), p.SSI_VAL),
-        tanf=_first(p.SPM_ID, s.tanf) + q.general_assistance,
+        tanf=_first(p.SPM_ID, s.tanf) + p.PAW_VAL.where(p.PAW_TYP == 2, 0),
         snap=_first(p.SPM_ID, s.snap),
         housing=p.SPM_CAPHOUSESUB.where(first, 0),
         school_lunch=_first(p.SPM_ID, meals),
         liheap=p.SPM_ENGVAL.where(first, 0),
-        wic=q.wic.astype(float),
+        wic=tq.wic.astype(float),
         broadband=np.where(first, p.get("SPM_BBSUBVAL", 0), 0),
     )
     return tax, transfer.round(2)
@@ -315,10 +340,22 @@ def _check_programs(p, results, policy, checks, report):
     report("Unpaid SSI without other income", own & ~paid & none)
 
 
-def check_year(persons, tables, results, frames, policy, counties, checks):
+def check_year(
+    persons,
+    tables,
+    results,
+    frames,
+    policy,
+    counties,
+    checks,
+    benefit_tables=None,
+    benefit_results=None,
+):
     """Record aggregate diagnostics and return all failures without person data."""
     p = persons.reset_index(drop=True)
     problems = list(results.input_problems)
+    if benefit_results is not None:
+        problems.extend(benefit_results.input_problems)
 
     def report(label, bad, allowance=0):
         count = int(np.count_nonzero(bad))
@@ -335,26 +372,40 @@ def check_year(persons, tables, results, frames, policy, counties, checks):
     )
     report("Unknown county_fips", missing, len(coded) * 0.05)
     try:
-        pe.check_income_conserved(p, tables)
+        pe.check_income_conserved(p, tables, policy, mode="tax")
     except pe.IncomeMismatch as error:
         problems.append(f"Input income mismatch: {error.count}")
+    if benefit_tables is not None:
+        try:
+            pe.check_income_conserved(
+                p, benefit_tables, policy, mode="benefit"
+            )
+        except pe.IncomeMismatch as error:
+            problems.append(f"Benefit input income mismatch: {error.count}")
 
     cps = p[list(asec.PERSON_INCOME_COLUMNS)].sum(axis=1)
     cps -= p.SSI_VAL + p.PAW_VAL.where(p.PAW_TYP != 2, 0)
     cps -= p.INT_VAL - p.TRDINT_VAL
-    actual = pd.Series(0.0, index=p.index)
     ids = dict(tax_unit=p.TAX_ID, household=p.PH_SEQ, spm_unit=p.SPM_ID)
-    for entity, table in results.entities.items():
-        names = table.columns.intersection(results.variables["income"])
-        if len(names):
-            amounts = table[names].sum(axis=1, skipna=False)
-            if entity != "person":
-                amounts = _first(ids[entity], amounts)
-            actual += amounts
-    report("Model money income", ~np.isclose(actual, cps, atol=1, rtol=0))
 
-    if "ssi" in results.variables:
-        _check_programs(p, results, policy, checks, report)
+    def check_money_income(res, label):
+        actual = pd.Series(0.0, index=p.index)
+        for entity, table in res.entities.items():
+            names = table.columns.intersection(res.variables["income"])
+            if len(names):
+                amounts = table[names].sum(axis=1, skipna=False)
+                if entity != "person":
+                    amounts = _first(ids[entity], amounts)
+                actual += amounts
+        report(label, ~np.isclose(actual, cps, atol=1, rtol=0))
+
+    check_money_income(results, "Model money income")
+    if benefit_results is not None:
+        check_money_income(benefit_results, "Benefit model money income")
+
+    tr = results if benefit_results is None else benefit_results
+    if "ssi" in tr.variables:
+        _check_programs(p, tr, policy, checks, report)
     for kind, frame in zip(("tax", "transfer"), frames):
         if frame is None:
             continue
@@ -423,12 +474,35 @@ def build_year(year, out, chunks):
         households = read("hh", pe.CPS_HOUSEHOLD_COLUMNS)
 
     policy = pe.read_policy(system, year)
-    tables = pe.build_tables(persons, households, policy)
-    results = run_year(tables, year, model_variables(system, year), chunks)
-    frames = overlay_frames(persons, results, year)
+    tables = pe.build_tables(persons, households, policy, mode="tax")
+    results = run_year(
+        tables, year, model_variables(system, year, mode="tax"), chunks
+    )
+    benefit_tables = benefit_results = None
+    if year in engine.PE_TRANSFER_OVERLAY_YEARS:
+        benefit_tables = pe.build_tables(
+            persons, households, policy, mode="benefit"
+        )
+        benefit_results = run_year(
+            benefit_tables,
+            year,
+            model_variables(system, year, mode="benefit"),
+            chunks,
+        )
+    frames = overlay_frames(
+        persons, results, year, transfer_results=benefit_results
+    )
     counties = county_helpers.load_county_fips_dataset().county_fips
     part["failed_checks"] = check_year(
-        persons, tables, results, frames, policy, counties, part["checks"]
+        persons,
+        tables,
+        results,
+        frames,
+        policy,
+        counties,
+        part["checks"],
+        benefit_tables=benefit_tables,
+        benefit_results=benefit_results,
     )
     part["income_shares"] = policy["shares"]
     part["grants_set_to_zero"] = policy["grants_off"]
