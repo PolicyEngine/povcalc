@@ -1310,7 +1310,7 @@ export default function App() {
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Simulates federal, state, and payroll taxes plus EITC and ACTC on CPS ASEC tax units."
-                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). ${taxsimMethod(versions)} covers 2018–2025. PolicyEngine US ${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (50-state tax rules validated against TAXSIM; PE US splits CPS interest 90/10, dividends 75/25, pensions 85/15).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). ${taxsimMethod(versions)} covers 2018–2025. PolicyEngine US ${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (50-state tax rules validated against TAXSIM; PE US splits interest, dividends & capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor & disability pay by CPS source codes).`}
                     />
                   </label>
                   <PeSelect
@@ -1357,9 +1357,8 @@ export default function App() {
                     Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
                     <code>policyengine-us {versions.policyengine_us}</code>{" "}
                     (2024–2025, reported take-up among CPS ASEC reporters PolicyEngine US models as eligible; CPS
-                    ASEC omits rent &amp; assets, so the SNAP shelter deduction counts only the
-                    utility allowance in always-SUA states, and every unit passes the SSI resource
-                    test; keeps CPS housing, LIHEAP &amp; ACP).
+                    ASEC omits rent &amp; assets, so the SNAP shelter deduction covers at most
+                    utilities and every unit passes asset tests; keeps CPS housing, LIHEAP &amp; ACP).
                   </p>
                 )}
                   </>

@@ -347,7 +347,7 @@ the thresholds BLS published under its earlier 30th–36th percentile method.
 Agreement in 2018 checks only the reconstruction arithmetic. Whole-dollar
 Census base thresholds in `povcalc/data/spm_base_thresholds.json` reproduce `SPM_POVTHRESHOLD` to
 within \$0.50 rounding. Client-side JavaScript (`povEngine.js`) replicates
-Python across all eight years of compact gzipped unit bundles (82.77 MB total,
+Python across all eight years of compact gzipped unit bundles (85.76 MB total,
 streamed lazily only when users leave precomputed presets) within **0.0027 pp**
 overall and **0.0135 pp** across race, age, tenure, insurance, depth, and
 metro subgroups, evaluating a full year in under 5 ms.
@@ -740,10 +740,10 @@ IRS refundable credit outlays [@irs2024afr]).
    rebates).
 2. **Transfer accounting drives much larger shifts than tax models:** In 2025,
    transfer assumptions span 1.00 pp—from 14.11% using raw survey-reported
-   dollars only (`HFDVAL`/`HENGVAL`) to 13.55% under PolicyEngine US
-   reported-take-up transfers (which pay ineligible CPS reporters \$0 and value
-   school lunch above the paid rate) down to 13.11% under Census SPM reported
-   receipt.
+   dollars only (`HFDVAL`/`HENGVAL`) to 13.55% under PolicyEngine US taxes and
+   reported-take-up transfers (13.57% swapping transfers alone; both pay
+   ineligible CPS reporters \$0 and value school lunch above the paid rate)
+   down to 13.11% under Census SPM reported receipt.
 3. **CPS ASEC totals for SNAP, WIC, SSI, and Social Security fall short of
    administrative totals:** In Table 7, CPS ASEC totals come to under half of
    SNAP benefits (\$44.4B vs. \$93.5B), about two-thirds of WIC food costs

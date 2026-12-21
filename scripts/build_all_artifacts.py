@@ -157,7 +157,7 @@ def check_overlays(
                 problems.append(f"Missing {path.name}")
                 continue
             hashes = ts_hashes if model == "taxsim" else pe_hashes
-            if model == "taxsim" and not taxsim_build:
+            if model == "taxsim" and taxsim_build is None:
                 continue
             if path.name not in hashes:
                 problems.append(f"No recorded SHA-256 for {path.name}")
