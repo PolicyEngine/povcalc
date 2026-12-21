@@ -122,6 +122,48 @@ CENSUS_RENT = (
 )
 
 ALLOWLIST = [
+    *[
+        ExceptionSite(
+            "povcalc/data/asec2010_layout.json",
+            scope,
+            val,
+            str(val),
+            "CPS ASEC fixed-width byte offset from cpsmar10.pdf; coincides "
+            "with a PE policy age or income-limit percentage by chance.",
+        )
+        for scope, val in (
+            ("records.F.FDISVAL", 125),
+            ("records.F.FINC_DIS", 125),
+            ("records.F.FINC_FR", 62),
+            ("records.F.FSEVAL", 62),
+            ("records.H.HSSIVAL", 138),
+            ("records.H.HSSI_YN", 138),
+            ("records.H.HSSVAL", 130),
+            ("records.H.HSS_YN", 130),
+            ("records.P.A_ERNLWT", 65),
+            ("records.P.A_GRSWK", 138),
+            ("records.P.A_HRLYWK", 130),
+            ("records.P.A_HRSPAY", 130),
+            ("records.P.A_UNMEM", 138),
+            ("records.P.MARSUPWT", 65),
+            ("records.P.PEAFWHN3", 125),
+            ("records.P.PEAFWHN4", 125),
+        )
+    ],
+    ExceptionSite(
+        "scripts/build_historical_2009_2017.py",
+        "_rates",
+        65,
+        "ages < 65",
+        REPORTING_AGE,
+    ),
+    ExceptionSite(
+        "scripts/build_historical_2009_2017.py",
+        "_rates",
+        65,
+        "ages >= 65",
+        REPORTING_AGE,
+    ),
     ExceptionSite(
         "povcalc/data/policyengine_us_build.json",
         "checks.2025.programs.tanf.paid_units",
