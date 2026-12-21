@@ -46,14 +46,6 @@ DATA_SKIPS = {
     "povcalc/data/receipt_2021_2025.json": (
         "Model output that scripts/build_all_artifacts.py writes; over 1 MB."
     ),
-    "povcalc/data/historical_receipt_2009_2017.json": (
-        "Historical 2009-2017 verification receipt that "
-        "scripts/build_historical_2009_2017.py writes."
-    ),
-    "povcalc/data/asec2010_layout.json": (
-        "Fixed-width byte-offset record layout extracted from Census "
-        "cpsmar10.pdf; field positions coincide with policy ages by chance."
-    ),
     "povcalc/data/ce_choice_ratios.json": (
         "spm-calculator model output (CE replication threshold ratios) that "
         "scripts/import_ce_choice_ratios.py copies from a pinned receipt; "
@@ -130,6 +122,34 @@ CENSUS_RENT = (
 )
 
 ALLOWLIST = [
+    *[
+        ExceptionSite(
+            "povcalc/data/asec2010_layout.json",
+            scope,
+            val,
+            str(val),
+            "CPS ASEC fixed-width byte offset from cpsmar10.pdf; coincides "
+            "with a PE policy age or income-limit percentage by chance.",
+        )
+        for scope, val in (
+            ("records.F.FDISVAL", 125),
+            ("records.F.FINC_DIS", 125),
+            ("records.F.FINC_FR", 62),
+            ("records.F.FSEVAL", 62),
+            ("records.H.HSSIVAL", 138),
+            ("records.H.HSSI_YN", 138),
+            ("records.H.HSSVAL", 130),
+            ("records.H.HSS_YN", 130),
+            ("records.P.A_ERNLWT", 65),
+            ("records.P.A_GRSWK", 138),
+            ("records.P.A_HRLYWK", 130),
+            ("records.P.A_HRSPAY", 130),
+            ("records.P.A_UNMEM", 138),
+            ("records.P.MARSUPWT", 65),
+            ("records.P.PEAFWHN3", 125),
+            ("records.P.PEAFWHN4", 125),
+        )
+    ],
     ExceptionSite(
         "scripts/build_historical_2009_2017.py",
         "_rates",

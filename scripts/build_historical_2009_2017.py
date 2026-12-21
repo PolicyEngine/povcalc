@@ -1,8 +1,10 @@
 """Verify 2009-2017 CPS ASEC + Census SPM identities and build TAXSIM overlays.
 
 Runs across reference years 2009-2017 (1,708,741 person records):
-- Verifies diff == 0 on SPM_RESOURCES, SPM_POOR, SPM_POVTHRESHOLD, SPM_FEDTAX,
-  and OPM_PLUS_POOR (FTOTVAL < FPOVCUT)
+- Verifies row-by-row diff == 0 on SPM_TOTVAL (cross-file PTOTVAL sum),
+  SPM_RESOURCES, SPM_POOR, SPM_POVTHRESHOLD, and OPM_PLUS_POOR
+  (FTOTVAL < FPOVCUT), plus SPM_FEDTAX within $1.00 whole-dollar rounding in
+  2012-2013
 - Builds person-level TAXSIM 35 overlays (`taxsim_2009..2017.csv.gz`) and
   `taxsim_historical_build.json` into `--out` (if provided)
 - Writes verified summary receipt `povcalc/data/historical_receipt_2009_2017.json`
@@ -13,6 +15,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -69,7 +72,34 @@ def build_taxsim_overlay_year(
     ts_out = _run_taxsim(ts_in, taxsim_bin).set_axis(ts_in.index)
     fiitax, siitax = ts_out["fiitax"], ts_out["siitax"]
     eitc, actc = ts_out["v25"], ts_out["actc"]
-    other_credits = (-(fiitax + eitc + actc)).clip(lower=0)
+    if reference_year in (2009, 2010):
+        # TAXSIM subtracts the 2009-2010 refundable Making Work Pay credit
+        # (IRC § 36A) inside fiitax without an idtl=2 column. Recover it from
+        # tax after nonrefundable credits minus (fiitax + eitc + actc), capped
+        # at the statutory $400 single / $800 joint ceiling so rare senior
+        # Schedule R elderly credits remain in fedtax_bc.
+        earny_pos = (
+            ts_in["pwages"]
+            + ts_in["swages"]
+            + ts_in["psemp"]
+            + ts_in["ssemp"]
+            + ts_in["nonprop"]
+        ) > 0
+        tax_after_nonref = (
+            ts_out["v28"] + ts_out["v27"] - ts_out["v22"] - ts_out["v24"]
+        ).clip(lower=0)
+        mwp = (
+            (tax_after_nonref - fiitax - eitc - actc)
+            .clip(lower=0)
+            .where(earny_pos & (ts_in["mstat"] != 8), 0.0)
+        )
+        mwp_cap = np.where(ts_in["mstat"] == 2, 800.0, 400.0)
+        other_credits = mwp.clip(upper=mwp_cap)
+    else:
+        other_credits = pd.Series(0.0, index=ts_in.index)
+    other_credits = other_credits + (
+        -(fiitax + eitc + actc + other_credits)
+    ).clip(lower=0)
     out = pd.DataFrame(
         {
             "fedtax_bc": fiitax + eitc + actc + other_credits,
@@ -94,13 +124,37 @@ def main(argv: list[str] | None = None) -> None:
         help="Optional directory to write taxsim_2009..2017.csv.gz overlays.",
     )
     parser.add_argument(
+        "--receipt-out",
+        type=Path,
+        default=RECEIPT_OUT,
+        help="Path to write historical_receipt_2009_2017.json.",
+    )
+    parser.add_argument(
+        "--taxsim-bin",
+        type=Path,
+        default=None,
+        help="Path to compiled PolicyEngine/taxsim binary.",
+    )
+    parser.add_argument(
         "--download",
         action="store_true",
         help="Download missing pinned CPS ASEC and SPM Research files.",
     )
     args = parser.parse_args(argv)
 
-    binary = DEFAULT_TAXSIM_BIN.resolve()
+    raw_bin = (
+        args.taxsim_bin
+        if args.taxsim_bin is not None
+        else Path(
+            os.environ.get("POVCALC_TAXSIM_BIN", str(DEFAULT_TAXSIM_BIN))
+        )
+    )
+    binary = raw_bin.expanduser().resolve()
+    if not binary.is_file():
+        raise FileNotFoundError(
+            f"TAXSIM binary not found at {binary}. Pass --taxsim-bin or set "
+            "POVCALC_TAXSIM_BIN."
+        )
     taxsim_repo = binary.parents[1]
     if _git(
         taxsim_repo,
@@ -113,6 +167,7 @@ def main(argv: list[str] | None = None) -> None:
         raise RuntimeError(f"Uncommitted changes under {taxsim_repo / 'src'}")
     taxsim_commit = _git(taxsim_repo, "rev-parse", "HEAD")
     taxsim_sha256 = _sha256_file(binary)
+    povcalc_commit = _git(REPO, "rev-parse", "HEAD")
 
     cpi_u = load_inflation_indices()["cpi_u"]["values"]
     base_2019 = load_spm_base_thresholds()[2019]
@@ -123,6 +178,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.out is not None:
         args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "taxsim_historical_build.json").unlink(missing_ok=True)
 
     for ry in HISTORICAL_YEARS:
         t0 = time.time()
@@ -241,6 +297,7 @@ def main(argv: list[str] | None = None) -> None:
         "generated_on": datetime.date.today().isoformat(),
         "versions": {
             "povcalc": "0.1.0",
+            "povcalc_commit": povcalc_commit,
             "taxsim_repo": "PolicyEngine/taxsim",
             "taxsim_commit": taxsim_commit[:7],
             "taxsim_commit_full": taxsim_commit,
@@ -257,7 +314,8 @@ def main(argv: list[str] | None = None) -> None:
         "microdata_audits": audits,
         "series": series,
     }
-    RECEIPT_OUT.write_text(
+    args.receipt_out.parent.mkdir(parents=True, exist_ok=True)
+    args.receipt_out.write_text(
         json.dumps(payload, indent=1) + "\n", encoding="utf-8"
     )
     if args.out is not None:
@@ -266,7 +324,10 @@ def main(argv: list[str] | None = None) -> None:
             "taxsim_repo": "PolicyEngine/taxsim",
             "taxsim_commit": taxsim_commit,
             "taxsim_sha256": taxsim_sha256,
-            "povcalc_commit": _git(REPO, "rev-parse", "HEAD"),
+            "povcalc_commit": povcalc_commit,
+            "inputs": {
+                str(ry): HISTORICAL_RELEASES[ry] for ry in HISTORICAL_YEARS
+            },
             "overlays": overlay_hashes,
             "built_at": datetime.datetime.now(datetime.UTC).isoformat(),
         }
@@ -275,7 +336,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     print(
         f"Verified {total_rows:,} historical rows across {len(HISTORICAL_YEARS)} "
-        f"years (0 core mismatches). Wrote {RECEIPT_OUT}."
+        f"years (0 core mismatches). Wrote {args.receipt_out}."
     )
 
 

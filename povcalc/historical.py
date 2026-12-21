@@ -5,11 +5,13 @@ reference years 2009-2017 (survey years 2010-2018), pairing Census's fixed-width
 CPS ASEC public-use files with Census's public-use SPM Research Files
 (`spmresearch2009new.dta` through `spmresearch2017.dta`), all pinned by SHA-256.
 
-Verifies row-by-row `diff == 0` identities on `SPM_RESOURCES` (including 2009
-Economic Recovery Payments `FERP_VAL`), `SPM_POOR`, `SPM_POVTHRESHOLD`,
-`SPM_FEDTAX` (including 2009-2010 Making Work Pay `SPM_MWP`), and Official+
-poverty (`FTOTVAL < FPOVCUT`), and reconstructs legacy Census `TAX_ID` units for
-historical `PolicyEngine/taxsim` overlays.
+Verifies row-by-row `diff == 0` identities on `SPM_TOTVAL` (cross-file sum of
+fixed-width `PTOTVAL`), `SPM_RESOURCES` (including 2009 Economic Recovery
+Payments `FERP_VAL`), `SPM_POOR`, `SPM_POVTHRESHOLD`, and Official+ poverty
+(`FTOTVAL < FPOVCUT`), plus `SPM_FEDTAX` (including 2009-2010 Making Work Pay
+`SPM_MWP`, within the $1.00 whole-dollar rounding tolerance of `spmu_fedtaxbc`
+in 2012-2013), and reconstructs Census `TAX_ID` units for historical
+`PolicyEngine/taxsim` overlays.
 """
 
 from __future__ import annotations
@@ -26,7 +28,13 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from .asec import _sha256_file, dependent_ancestors
+from .asec import (
+    FAMILY_NUMBER_LIMIT,
+    HOUSEHOLD_NUMBER_LIMIT,
+    _id_values,
+    _sha256_file,
+    dependent_ancestors,
+)
 from .reference import pe_parameter
 
 HISTORICAL_YEARS: Tuple[int, ...] = (
@@ -230,16 +238,34 @@ HISTORICAL_RELEASES: Dict[int, Dict[str, object]] = {
 
 HISTORICAL_PERSON_FIELDS: Tuple[str, ...] = tuple(
     """
-    PH_SEQ PF_SEQ PHF_SEQ PPPOS A_LINENO A_SPOUSE PELNMOM PELNDAD
+    PH_SEQ PF_SEQ PPPOS A_LINENO A_SPOUSE PELNMOM PELNDAD
     A_AGE A_SEX A_HSCOL A_FTPT
     A_FAMTYP A_FAMREL PERRP FAMREL POV_UNIV PERLIS PTOTVAL PEARNVAL POTHVAL
     WSAL_VAL SEMP_VAL FRSE_VAL UC_VAL WC_VAL SS_VAL SSI_VAL PAW_VAL VET_VAL
     SRVS_VAL DSAB_VAL RET_VAL1 RET_VAL2 RET_SC1 RET_SC2 SUR_SC1 SUR_SC2
     SUR_VAL1 SUR_VAL2 DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2 INT_VAL DIV_VAL
-    RNT_VAL ED_VAL CSP_VAL FIN_VAL OI_VAL OI_OFF RESNSS1 RESNSS2
+    RNT_VAL ED_VAL CSP_VAL ALM_VAL FIN_VAL OI_VAL OI_OFF RESNSS1 RESNSS2
     DEP_STAT FILESTAT FEDTAX_AC FEDTAX_BC EIT_CRED ACTC_CRD STATETAX_AC
     STATETAX_A FICA MARSUPWT PRDTRACE PRDTHSP
     """.split()
+)
+
+# Fields absent in specific historical years (SY2010 omits POV_UNIV; SY2015+
+# replaced ALM_VAL with OI_OFF == 20; SY2016 uses STATETAX_A vs STATETAX_AC;
+# some synthetic frames omit RESNSS/school/parent columns).
+OPTIONAL_HISTORICAL_PERSON_FIELDS = frozenset(
+    {
+        "POV_UNIV",
+        "ALM_VAL",
+        "STATETAX_A",
+        "STATETAX_AC",
+        "RESNSS1",
+        "RESNSS2",
+        "A_HSCOL",
+        "A_FTPT",
+        "PELNMOM",
+        "PELNDAD",
+    }
 )
 
 HISTORICAL_HOUSEHOLD_FIELDS: Tuple[str, ...] = (
@@ -340,7 +366,7 @@ def _ensure_pinned_file(
 
 
 def parse_asec_data_dictionary(
-    path: Path,
+    path: Path | str,
 ) -> Dict[str, Dict[str, Tuple[int, int]]]:
     """Parse a Census CPS ASEC fixed-width data dictionary (`.dd.txt` or JSON).
 
@@ -348,6 +374,7 @@ def parse_asec_data_dictionary(
     uppercase names (``PH_SEQ``) and returns 0-based ``(start, end)`` slices
     keyed by record type (``H``, ``F``, ``P``).
     """
+    path = Path(path)
     if path.suffix == ".json":
         raw = json.loads(path.read_text(encoding="utf-8"))["records"]
         return {
@@ -379,12 +406,25 @@ def parse_asec_data_dictionary(
 
 
 def parse_fixed_width_asec(
-    dat_gz_path: Path,
+    dat_gz_path: Path | str,
     layout: Dict[str, Dict[str, Tuple[int, int]]],
     person_fields: Tuple[str, ...] = HISTORICAL_PERSON_FIELDS,
     household_fields: Tuple[str, ...] = HISTORICAL_HOUSEHOLD_FIELDS,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Read person (`3`) and household (`1`) records from a gzipped ASCII ASEC."""
+    dat_gz_path = Path(dat_gz_path)
+    missing_p = [
+        col
+        for col in person_fields
+        if col not in layout["P"]
+        and col not in OPTIONAL_HISTORICAL_PERSON_FIELDS
+    ]
+    missing_h = [col for col in household_fields if col not in layout["H"]]
+    if missing_p or missing_h:
+        raise KeyError(
+            f"Layout missing required fields: person={missing_p}, "
+            f"household={missing_h}"
+        )
     p_slices = [
         (col, *layout["P"][col]) for col in person_fields if col in layout["P"]
     ]
@@ -393,15 +433,28 @@ def parse_fixed_width_asec(
         for col in household_fields
         if col in layout["H"]
     ]
+    p_max_end = max((e for _, _, e in p_slices), default=0)
+    h_max_end = max((e for _, _, e in h_slices), default=0)
     p_rows = []
     h_rows = []
     opener = gzip.open if dat_gz_path.suffix == ".gz" else open
     with opener(dat_gz_path, "rb") as handle:
-        for line in handle:
+        for line_no, raw_line in enumerate(handle, start=1):
+            line = raw_line.rstrip(b"\r\n")
             rec = line[:1]
             if rec == b"3":
+                if len(line) < p_max_end:
+                    raise ValueError(
+                        f"{dat_gz_path}:{line_no}: truncated person record "
+                        f"({len(line)} < {p_max_end} bytes)"
+                    )
                 p_rows.append([int(line[s:e]) for _, s, e in p_slices])
             elif rec == b"1":
+                if len(line) < h_max_end:
+                    raise ValueError(
+                        f"{dat_gz_path}:{line_no}: truncated household record "
+                        f"({len(line)} < {h_max_end} bytes)"
+                    )
                 h_rows.append([int(line[s:e]) for _, s, e in h_slices])
     pp = pd.DataFrame(p_rows, columns=[col for col, _, _ in p_slices])
     hh = pd.DataFrame(h_rows, columns=[col for col, _, _ in h_slices])
@@ -414,78 +467,79 @@ def reconstruct_legacy_tax_units(df: pd.DataFrame) -> pd.Series:
     Legacy CPS ASEC omits `TAX_ID` but gives each person's line number
     (`A_LINENO`), spouse line (`A_SPOUSE`), filing status (`FILESTAT`), and
     claiming filer line (`DEP_STAT`, 0 for nondependents). Joint filers
-    (`FILESTAT` in {1, 2, 3}) pair with a nondependent spouse on the lower line
-    number; dependents resolve transitively up to 3 hops to their root filer
-    (falling back to a dependent-only unit when self-pointing or orphaned).
+    (`FILESTAT` in {1, 2, 3}) pair only with a reciprocal joint-filing
+    nondependent spouse (anchored on the spouse with lower `P_SEQ`, or lower
+    `A_LINENO` if `P_SEQ` is absent); dependents resolve 1-hop via `DEP_STAT`
+    to match Census's published `TAX_ID` exactly (0/1,221,597 mismatches across
+    2018-2025).
     """
-    is_dep = df["DEP_STAT"] > 0
-    filer_keys = set(
+    ph_seq = _id_values(df["PH_SEQ"], HOUSEHOLD_NUMBER_LIMIT)
+    lineno = _id_values(df["A_LINENO"], FAMILY_NUMBER_LIMIT)
+    if len(lineno) and int(lineno.min()) < 1:
+        raise ValueError("A_LINENO must contain integers in [1, 100)")
+    spouse_line = _id_values(df["A_SPOUSE"], FAMILY_NUMBER_LIMIT)
+    dep_stat = _id_values(df["DEP_STAT"], FAMILY_NUMBER_LIMIT)
+    if pd.MultiIndex.from_arrays([ph_seq, lineno]).has_duplicates:
+        raise ValueError("Duplicate (PH_SEQ, A_LINENO) keys in microdata")
+
+    is_dep = dep_stat > 0
+    joint_cand = (
+        (~is_dep)
+        & df["FILESTAT"].isin([1, 2, 3]).to_numpy()
+        & (spouse_line > 0)
+    )
+    cand_spouse = dict(
         zip(
-            df.loc[~is_dep, "PH_SEQ"].to_numpy(),
-            df.loc[~is_dep, "A_LINENO"].to_numpy(),
+            zip(ph_seq[joint_cand], lineno[joint_cand]),
+            spouse_line[joint_cand],
         )
     )
-    spouse_is_filer = pd.Series(
-        [
-            (h, s) in filer_keys
-            for h, s in zip(df["PH_SEQ"].to_numpy(), df["A_SPOUSE"].to_numpy())
-        ],
-        index=df.index,
+    joint_filer = np.fromiter(
+        (
+            bool(jc and cand_spouse.get((int(h), int(s))) == int(ln))
+            for jc, h, ln, s in zip(joint_cand, ph_seq, lineno, spouse_line)
+        ),
+        dtype=bool,
+        count=len(df),
     )
-    joint_filer = (
-        (~is_dep)
-        & df["FILESTAT"].isin([1, 2, 3])
-        & (df["A_SPOUSE"] > 0)
-        & spouse_is_filer
-    )
-    filer_anchor = np.where(
-        joint_filer,
-        np.minimum(df["A_LINENO"], df["A_SPOUSE"]),
-        df["A_LINENO"],
-    )
+    if "P_SEQ" in df.columns:
+        pseq = df["P_SEQ"].to_numpy(dtype=np.int64)
+        pseq_map = dict(zip(zip(ph_seq, lineno), pseq))
+        sp_pseq = np.fromiter(
+            (
+                pseq_map.get((int(h), int(s)), np.iinfo(np.int64).max)
+                for h, s in zip(ph_seq, spouse_line)
+            ),
+            dtype=np.int64,
+            count=len(df),
+        )
+        filer_anchor = np.where(
+            joint_filer & (sp_pseq < pseq), spouse_line, lineno
+        )
+    else:
+        filer_anchor = np.where(
+            joint_filer, np.minimum(lineno, spouse_line), lineno
+        )
     tax_id = pd.Series(
-        df["PH_SEQ"].astype(np.int64) * 100 + filer_anchor.astype(np.int64),
+        ph_seq * FAMILY_NUMBER_LIMIT + filer_anchor,
         index=df.index,
         dtype=np.int64,
     )
 
-    dep_ptr = pd.Series(
-        df["DEP_STAT"].to_numpy(),
-        index=pd.MultiIndex.from_arrays([df["PH_SEQ"], df["A_LINENO"]]),
-    )
-    cur_line = df["DEP_STAT"].copy()
-    for _ in range(3):
-        need = is_dep & (cur_line > 0)
-        if not need.any():
-            break
-        nxt = pd.Series(
-            pd.MultiIndex.from_arrays(
-                [df.loc[need, "PH_SEQ"], cur_line[need]]
-            ).map(dep_ptr),
-            index=df.index[need],
-        )
-        hop = nxt.notna() & (nxt > 0) & (nxt != cur_line[need])
-        if not hop.any():
-            break
-        hop_idx = hop[hop].index
-        cur_line.loc[hop_idx] = nxt.loc[hop_idx].astype(int)
-
     filer_map = pd.Series(
         tax_id[~is_dep].to_numpy(),
-        index=pd.MultiIndex.from_arrays(
-            [df.loc[~is_dep, "PH_SEQ"], df.loc[~is_dep, "A_LINENO"]]
-        ),
+        index=pd.MultiIndex.from_arrays([ph_seq[~is_dep], lineno[~is_dep]]),
     )
     dep_mapped = pd.Series(
-        pd.MultiIndex.from_arrays(
-            [df.loc[is_dep, "PH_SEQ"], cur_line[is_dep]]
-        ).map(filer_map),
+        pd.MultiIndex.from_arrays([ph_seq[is_dep], dep_stat[is_dep]]).map(
+            filer_map
+        ),
         index=df.index[is_dep],
     )
-    fallback = df.loc[is_dep, "PH_SEQ"].astype(np.int64) * 100 + df.loc[
-        is_dep, "A_LINENO"
-    ].astype(np.int64)
-    tax_id.loc[is_dep] = dep_mapped.fillna(fallback).astype(np.int64)
+    fallback = ph_seq[is_dep] * FAMILY_NUMBER_LIMIT + dep_stat[is_dep]
+    tax_id.loc[is_dep] = dep_mapped.fillna(
+        pd.Series(fallback, index=df.index[is_dep])
+    ).astype(np.int64)
 
     nondep_sizes = df.loc[~is_dep].groupby(tax_id[~is_dep]).size()
     if len(nondep_sizes) and int(nondep_sizes.max()) > 2:
@@ -539,9 +593,7 @@ def load_historical_asec_microdata(
     spm = pd.read_stata(spm_path)
     spm.columns = [c.lower() for c in spm.columns]
 
-    # Normalize pre-2016 column variants
-    if "PF_SEQ" not in pp and "PHF_SEQ" in pp:
-        pp["PF_SEQ"] = pp["PHF_SEQ"]
+    # Normalize year-specific column variants
     if "STATETAX_A" not in pp and "STATETAX_AC" in pp:
         pp["STATETAX_A"] = pp["STATETAX_AC"]
     if "POV_UNIV" not in pp:
@@ -550,7 +602,7 @@ def load_historical_asec_microdata(
         pp["POV_UNIV"] = (
             ~((pp["A_FAMTYP"] == 5) & (pp["A_AGE"] < 15))
         ).astype(np.int64)
-    for col in ("RESNSS1", "RESNSS2", "A_HSCOL", "A_FTPT"):
+    for col in ("ALM_VAL", "RESNSS1", "RESNSS2", "A_HSCOL", "A_FTPT"):
         if col not in pp:
             pp[col] = 0
     pp["PEPAR1"] = pp["PELNMOM"] if "PELNMOM" in pp else -1
@@ -632,6 +684,8 @@ def load_historical_asec_microdata(
 class HistoricalAudit:
     reference_year: int
     n_persons: int
+    spm_totval_mismatches: int
+    spm_totval_max_diff: float
     spm_resources_mismatches: int
     spm_resources_max_diff: float
     spm_poor_mismatches: int
@@ -644,7 +698,8 @@ class HistoricalAudit:
     @property
     def all_core_zero(self) -> bool:
         return (
-            self.spm_resources_mismatches == 0
+            self.spm_totval_mismatches == 0
+            and self.spm_resources_mismatches == 0
             and self.spm_poor_mismatches == 0
             and self.spm_threshold_mismatches == 0
             and self.spm_fedtax_mismatches == 0
@@ -656,8 +711,13 @@ class HistoricalAudit:
 
 
 def verify_historical_identities(df: pd.DataFrame) -> HistoricalAudit:
-    """Verify row-by-row diff == 0 across all core 2009-2017 OPM/SPM identities."""
+    """Verify row-by-row 2009-2017 OPM/SPM identities (<= $1 fedtax rounding in 2012-2013)."""
     ry = int(df["reference_year"].iloc[0])
+    totval_calc = (
+        df["PTOTVAL"].astype(float).groupby(df["SPM_ID"]).transform("sum")
+    )
+    totval_diff = np.abs(totval_calc - df["SPM_TOTVAL"].astype(float))
+
     res_calc = (
         df["SPM_TOTVAL"].astype(float)
         - df["SPM_FEDTAX"].astype(float)
@@ -707,6 +767,8 @@ def verify_historical_identities(df: pd.DataFrame) -> HistoricalAudit:
     return HistoricalAudit(
         reference_year=ry,
         n_persons=len(df),
+        spm_totval_mismatches=int((totval_diff > 1e-4).sum()),
+        spm_totval_max_diff=float(totval_diff.max()),
         spm_resources_mismatches=int((res_diff > 1e-4).sum()),
         spm_resources_max_diff=float(res_diff.max()),
         spm_poor_mismatches=poor_mis,
@@ -741,9 +803,11 @@ def build_historical_taxsim_inputs(
     earned_dis = paid("DIS", 2, 3, 5).where(pp["A_AGE"] < retirement_age, 0)
     reasons = pp[["RESNSS1", "RESNSS2"]]
     childrens = reasons.eq(7).any(axis=1) & reasons.isin([0, 7]).all(axis=1)
-    # Legacy RET_SC codes: 1=company/union, 2=fed civ, 3=military, 4=state/local,
-    # 5=US govt, 6=railroad (taxed as SS), 7=IRA/Keogh/401k, 8=other.
-    railroad = paid("RET", 6) + paid("SUR", 5) + paid("DIS", 6)
+    # Legacy RET_SC codes (SY2010-SY2018): 1=company/union, 2=fed govt,
+    # 3=military, 4=state/local, 5=US railroad retirement (taxed as SS),
+    # 6=annuities/paid insurance, 7=IRA/Keogh/401k, 8=other.
+    railroad = paid("RET", 5) + paid("SUR", 5) + paid("DIS", 6)
+    alimony = pp["ALM_VAL"] if "ALM_VAL" in pp else 0
     income = pd.DataFrame(
         {
             "wages": pp["WSAL_VAL"],
@@ -752,10 +816,11 @@ def build_historical_taxsim_inputs(
             "dividends": pp["DIV_VAL"],
             "intrec": pp["INT_VAL"],
             "ltcg": 0,
-            "pensions": paid("RET", 1, 2, 3, 4, 5, 7, 8)
+            "pensions": paid("RET", 1, 2, 3, 4, 6, 7, 8)
             + paid("SUR", 1, 2, 3, 4, 9, 10)
             + paid("DIS", 2, 3, 4, 5, 9, 10)
             - earned_dis
+            + alimony
             + other(20),
             "gssi": pp["SS_VAL"].mask(childrens, 0) + railroad,
             "otherprop": pp["RNT_VAL"] + other(7, 8) + paid("SUR", 8),
