@@ -85,7 +85,7 @@ import {
 // `asOf` is the latest day any of the figures were computed, so a release that
 // only corrects text in the data files leaves it alone. A paper-only revision
 // changes the paper links and neither of the others.
-const DATA_VERSION = { figures: "2026-12-22-v2", asOf: "2026-12-22", paperRevision: 1 };
+const DATA_VERSION = { figures: "2026-12-22-v3", asOf: "2026-12-22", paperRevision: 1 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -1520,8 +1520,8 @@ export default function App() {
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     SNAP, SSI, TANF, WIC &amp; school lunch calculated with{" "}
                     <code>policyengine-us {versions.policyengine_us}</code>{" "}
-                    (2024–2025), which {takeUp(versions).rule}. Some SSI, some other cash aid, and
-                    all other benefits start from their CPS ASEC values.
+                    (2024–2025), which {takeUp(versions).rule}. {takeUp(versions).kept} start
+                    from their CPS ASEC values.
                   </p>
                 )}
                   </>

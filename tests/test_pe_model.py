@@ -25,6 +25,9 @@ from policyengine_us.tools.calculate_chunked import calculate_chunked
 STATES = [f for f in range(1, 57) if f not in (3, 7, 14, 43, 52)]
 CA_COUNTIES = (1, 13, 37, 41, 59, 65, 71, 75, 81, 85)
 CHILD_SSI = 6_000
+HOUSEHOLD_COLUMNS = [*pe.CPS_HOUSEHOLD_COLUMNS, *pe.CPS_LUNCH_COLUMNS]
+# pe.CPS_LUNCH_COLUMNS: every child got a free lunch, with no Summer EBT.
+FREE_LUNCH = (1, 1, 9, 2, 2)
 FILER = dict(
     WSAL_VAL=30_000,
     FRSE_VAL=5_000,
@@ -78,7 +81,7 @@ def _population(policy, year, mode="tax"):
     def home(name, *members, state=39, county=0, **reports):
         # Each household has one family, tax unit and SPM unit.
         h = len(homes) + 1
-        homes[name] = (h, state, county, 250)
+        homes[name] = (h, state, county, 250, *FREE_LUNCH)
         for line, member in enumerate(members, 1):
             row = dict(
                 PH_SEQ=h,
@@ -249,7 +252,7 @@ def _population(policy, year, mode="tax"):
         pd.DataFrame(rows, columns=pe.CPS_PERSON_COLUMNS).fillna(0).astype(int)
     )
     households = pd.DataFrame.from_dict(
-        homes, orient="index", columns=pe.CPS_HOUSEHOLD_COLUMNS
+        homes, orient="index", columns=HOUSEHOLD_COLUMNS
     )
     tables = pe.build_tables(persons, households, policy, mode=mode)
     pe.check_income_conserved(persons, tables, policy, mode=mode)
@@ -662,6 +665,90 @@ def test_lunch_only(benefit_model):
     assert benefit_model.amounts("reduced_price_school_meals")["lunch"] == 0
 
 
+@pytest.mark.parametrize("year", [2024, 2025])
+def test_school_lunch_families(year):
+    """The model pays only for reported free and reduced-price lunches."""
+
+    def child(age):
+        # Someone of 17 or 18 can still be in high school.
+        pupil = dict(A_HSCOL=1, A_FTPT=1) if age > 16 else {}
+        return dict(A_AGE=age, DEP_STAT=1, PEPAR1=1) | pupil
+
+    kids = [child(age) for age in (9, 7, 12)]
+    adult = dict(SPM_SCHLUNCH=900)
+    two = [adult, *kids[:2]]
+    # Too much income for free or reduced-price lunches.
+    rich = adult | dict(WSAL_VAL=300_000)
+    all_free, one_free = (1, 1, 2, 2, 2), (1, 1, 1, 2, 2)
+    minnesota = 27
+    states = {"high income, free for all students": minnesota}
+    # Census adds $120 of Summer EBT a child in 2024. Its 2025 amount isn't
+    # recorded, so only a value with no lunches in it is kept.
+    ebt = 240 if year == 2024 else 0
+    families = {
+        "both": (two, (1, 1, 2, 2, 2), 2, 0),
+        "one": (two, (1, 1, 1, 2, 2), 1, 0),
+        "full price": (two, (1, 2, 0, 2, 2), 0, 0),
+        "summer ebt": (two, (2, 0, 0, 1, 2), 0, 900),
+        "two of three": ([adult, *kids], (1, 1, 2, 2, 2), 2, 0),
+        "more than the children": (two, (1, 1, 3, 2, 2), 2, 0),
+        "both and summer ebt": (two, (1, 1, 2, 1, 2), 2, ebt),
+        "full price and summer ebt": (two, (1, 2, 0, 1, 2), 0, ebt),
+        "summer ebt and snap": (two, (1, 1, 2, 1, 1), 2, 0),
+        "high income": ([rich, *kids[:2]], all_free, 0, 0),
+        # Reported SNAP qualifies the children at any income.
+        "high income and snap": (
+            [rich | dict(SPM_SNAPSUB=2_000), *kids[:2]],
+            (1, 1, 2, 2, 1),
+            2,
+            0,
+        ),
+        "high income, free for all students": (
+            [rich, *kids[:2]],
+            all_free,
+            2,
+            0,
+        ),
+        # The model pays for ages 5 to 17. A child outside them gets nothing
+        # and doesn't dilute the share of a brother or sister inside them.
+        "aged 4": ([adult, child(4)], one_free, 0, 0),
+        "aged 5": ([adult, child(5)], one_free, 1, 0),
+        "aged 17": ([adult, child(17)], one_free, 1, 0),
+        "aged 18": ([adult, child(18)], one_free, 0, 0),
+        "aged 4 and 9": ([adult, child(4), child(9)], one_free, 1, 0),
+        "aged 18 and 9": ([adult, child(18), child(9)], one_free, 1, 0),
+    }
+    persons, households = _cps([members for members, *_ in families.values()])
+    answers = [answers for _, answers, *_ in families.values()]
+    households[list(pe.CPS_LUNCH_COLUMNS)] = answers
+    households["GESTFIPS"] = [states.get(name, 39) for name in families]
+    policy = pe.read_policy(system, year)
+    tables = pe.build_tables(persons, households, policy, mode="benefit")
+    variables = build.model_variables(system, year, mode="benefit")
+    variables["test"] = ["is_in_k12_school"]
+    benefits = build.run_year(tables, year, variables, 1)
+    # The share divides by the children the model counts as in school.
+    in_school = benefits.entities["person"].is_in_k12_school
+    assert (in_school == pe.schoolchildren(persons)).all()
+    tables = pe.build_tables(persons, households, policy, mode="tax")
+    variables = build.model_variables(system, year, mode="tax")
+    results = build.run_year(tables, year, variables, 1)
+    _, transfer = build.overlay_frames(
+        persons, households, results, year, transfer_results=benefits
+    )
+    meals = system.parameters.get_child("gov.usda.school_meals")(
+        f"{year}-01-01"
+    )
+    rates = meals.amount.nslp.CONTIGUOUS_US
+    lunch = (rates.FREE - rates.PAID) * meals.school_days
+    expected = [
+        lunches * lunch + kept for *_, lunches, kept in families.values()
+    ]
+    paid = transfer.groupby(persons.PH_SEQ).school_lunch.sum()
+    paid = dict(zip(families, paid))
+    assert paid == pytest.approx(dict(zip(families, expected)), abs=0.01)
+
+
 def test_adjusted_gross_income(model):
     agi = model.amounts("adjusted_gross_income")
     assert model.amounts("ak_permanent_fund_dividend")["alaska"] == 0
@@ -695,6 +782,43 @@ def test_disabled_dependent_eitc(model):
     adult, student, parent = model.amounts("eitc").loc[homes]
     assert adult > 0
     assert student == parent == 0
+
+
+@pytest.mark.parametrize("year", [2021, 2025])
+def test_trust_income_counts_toward_eitc_investment_limit(year):
+    """All of it counts, as in the TAXSIM option: CPS can't say how much is
+    passive, which is what the law mostly counts."""
+    limit = system.parameters.get_child(
+        "gov.irs.credits.eitc.phase_out.max_investment_income"
+    )(f"{year}-01-01")
+    wages = 14_000
+    child = dict(A_AGE=9, DEP_STAT=1, PEPAR1=1)
+    amounts, homes = [], []
+    for amount in (int(limit), int(limit) + 1):
+        for source in (
+            dict(SUR_SC1=8, SUR_VAL1=amount, SRVS_VAL=amount),
+            dict(OI_OFF=8, OI_VAL=amount),
+        ):
+            amounts.append(amount)
+            homes.append([dict(WSAL_VAL=wages) | source, child])
+    persons, households = _cps(homes)
+    households["GESTFIPS"] = 48
+    policy = pe.read_policy(system, year)
+    tables = pe.build_tables(persons, households, policy, mode="tax")
+    pe.check_income_conserved(persons, tables, policy, mode="tax")
+    names = [
+        "adjusted_gross_income",
+        "eitc_relevant_investment_income",
+        "eitc",
+    ]
+    results = build.run_year(tables, year, dict(tax=names), 1)
+    tax = results.entities["tax_unit"]
+    # The passive amount classifies the trust income and adds none.
+    expected = [wages + amount for amount in amounts]
+    assert tax.adjusted_gross_income.tolist() == expected
+    assert tax.eitc_relevant_investment_income.tolist() == amounts
+    assert (tax.eitc[:2] > 0).all()
+    assert tax.eitc[2:].tolist() == [0, 0]
 
 
 def test_michigan_student_eitc(model):
@@ -777,6 +901,7 @@ def _cps(homes, interleave=False):
     households = pd.DataFrame(
         dict(H_SEQ=ids, GESTFIPS=39, GTCO=0, HSUP_WGT=100 * ids + 50)
     )
+    households[list(pe.CPS_LUNCH_COLUMNS)] = FREE_LUNCH
     return persons, households
 
 
@@ -829,35 +954,76 @@ def test_other_interest_state_tax():
     assert changed("state_income_tax") == states
 
 
-def test_other_interest_childcare():
-    year = 2022
-    worker = dict(
-        WSAL_VAL=35_000, HRSWK=40, WKSWORK=52, SPM_CHILDCAREXPNS=3_600
-    )
-    child = dict(A_AGE=3, DEP_STAT=1, PEPAR1=1)
+def _childcare_tax(year, state, worker, ages, drop=()):
+    """Tax for one parent, with OI_OFF 0, 5 and 6."""
+    children = [dict(A_AGE=age, DEP_STAT=1, PEPAR1=1) for age in ages]
     persons, households = _cps(
         [
-            [worker | dict(OI_OFF=code, OI_VAL=1_200 if code else 0), child]
+            [
+                dict(HRSWK=40, WKSWORK=52)
+                | worker
+                | dict(OI_OFF=code, OI_VAL=1_200 if code else 0),
+                *children,
+            ]
             for code in (0, 5, 6)
         ]
     )
-    households["GESTFIPS"] = 2
+    households["GESTFIPS"] = state
     tables = pe.build_tables(persons, households, pe.read_policy(system, year))
-    variables = [
+    tables["spm_unit"] = tables["spm_unit"].drop(columns=list(drop))
+    names = [
         "child_care_subsidies",
         "childcare_expenses",
         "cdcc",
-        "taxable_income",
         "income_tax",
+        "state_income_tax",
     ]
-    results = build.run_year(tables, year, dict(tax=variables), 1)
-    spm = results.entities["spm_unit"]
-    tax = results.entities["tax_unit"]
-    assert spm.child_care_subsidies[0] > spm.child_care_subsidies[1] > 0
-    assert spm.childcare_expenses[0] < spm.childcare_expenses[1]
-    assert tax.taxable_income.nunique() == 1
-    assert tax.cdcc[0] < tax.cdcc[1] == tax.cdcc[2]
-    assert tax.income_tax[0] > tax.income_tax[1] == tax.income_tax[2]
+    results = build.run_year(tables, year, dict(tax=names), 1)
+    assert not results.input_problems
+    return results.entities["spm_unit"], results.entities["tax_unit"]
+
+
+@pytest.mark.parametrize(
+    "year, state, worker, ages, credit",
+    [
+        # Alaska: a quarter of the one-child limit.
+        (2022, 2, dict(WSAL_VAL=35_000, SPM_CHILDCAREXPNS=3_600), [3], 750),
+        # Michigan in 2021: half of what the parent paid.
+        (
+            2021,
+            26,
+            dict(WSAL_VAL=20_000, SPM_CHILDCAREXPNS=6_000),
+            [3, 5],
+            3_000,
+        ),
+    ],
+)
+def test_reported_childcare_is_net_of_subsidies(
+    year, state, worker, ages, credit
+):
+    """CPS records what parents paid, so no subsidy comes off it again."""
+    spm, tax = _childcare_tax(year, state, worker, ages)
+    paid = worker["SPM_CHILDCAREXPNS"]
+    assert spm.childcare_expenses.tolist() == [paid] * 3
+    assert tax.cdcc.tolist() == [credit] * 3
+    # The model would otherwise subtract its own subsidy.
+    subsidy = "child_care_subsidies"
+    spm, tax = _childcare_tax(year, state, worker, ages, drop=[subsidy])
+    assert spm[subsidy][0] > 0
+    left = max(paid - spm[subsidy][0], 0)
+    assert spm.childcare_expenses[0] == pytest.approx(left)
+    assert tax.cdcc[0] < credit
+
+
+@pytest.mark.parametrize("year", [2024, 2025])
+def test_childcare_tax_from_2024_ignores_subsidies(year):
+    """The model uses the reported payment itself from 2024."""
+    worker = dict(WSAL_VAL=35_000, SPM_CHILDCAREXPNS=3_600)
+    _, tax = _childcare_tax(year, 2, worker, [3])
+    subsidy = "child_care_subsidies"
+    spm, modeled = _childcare_tax(year, 2, worker, [3], drop=[subsidy])
+    assert spm[subsidy][0] > 0
+    pd.testing.assert_frame_equal(tax, modeled)
 
 
 def _assert_net_federal_tax(tax, persons, results):
@@ -886,7 +1052,7 @@ def test_tax_unit_roles_2021():
     variables = build.model_variables(system, year)
     variables["test"] = ["spm_unit_federal_tax"]
     results = build.run_year(tables, year, variables, 1)
-    tax, transfer = build.overlay_frames(persons, results, year)
+    tax, transfer = build.overlay_frames(persons, households, results, year)
     assert transfer is None
     _assert_net_federal_tax(tax, persons, results)
 
@@ -905,7 +1071,7 @@ def test_joint_payroll_tax(year, wages, spouse_wages):
     tables = pe.build_tables(persons, households, pe.read_policy(system, year))
     variables = build.model_variables(system, year)
     results = build.run_year(tables, year, variables, 1)
-    tax, _ = build.overlay_frames(persons, results, year)
+    tax, _ = build.overlay_frames(persons, households, results, year)
     q, t = results.entities["person"], results.entities["tax_unit"]
     assert t.tax_unit_is_joint.item()
     expected = t.employee_payroll_tax.item() + sum(q.self_employment_tax)
@@ -982,11 +1148,13 @@ def test_chunked_overlays():
             )
 
         frames = build.overlay_frames(
-            persons, results, year, transfer_results=bresults
+            persons, households, results, year, transfer_results=bresults
         )
         overlays.append(frames)
         problems = build.check_year(
             persons,
+            households,
+            year,
             tables,
             results,
             frames,

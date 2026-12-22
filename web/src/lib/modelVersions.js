@@ -56,14 +56,20 @@ export function taxsimCoverage(versions) {
 }
 
 // The selector, the help and the notes all read the build's take-up setting here.
-// Builds that recorded no setting used full take-up.
+// Builds that recorded no setting used full take-up. `kept` names benefits that
+// start from the survey instead of the model.
 export function takeUp(versions = {}) {
   return versions.policyengine_us_build?.take_up === "reported"
     ? {
         label: "reported take-up",
         rule: "starts from the benefits families report and checks who is eligible",
+        kept: "Some SSI, cash aid and Summer EBT, and all other benefits,",
       }
-    : { label: "full take-up", rule: "counts everyone eligible as taking part" };
+    : {
+        label: "full take-up",
+        rule: "counts everyone eligible as taking part",
+        kept: "Housing, energy and internet help",
+      };
 }
 
 export function modelOptions(versions = {}) {
@@ -90,7 +96,7 @@ export function modelOptions(versions = {}) {
 // The help beside "Transfer source" in the wizard and All controls, for readers
 // who don't know the survey. The paper names the survey's columns.
 export function transferHelp(versions) {
-  const { label, rule } = takeUp(versions);
+  const { label, rule, kept } = takeUp(versions);
   return {
     title: "Where benefit amounts come from",
     label: "Where benefit amounts come from",
@@ -103,8 +109,8 @@ export function transferHelp(versions) {
       `“PolicyEngine US”, a computer model of benefit rules (version ${versions.policyengine_us || missing}, ` +
       `2024–2025), ${rule} (“${label}”). ` +
       "It calculates SNAP and WIC food aid, school lunch, and SSI and TANF " +
-      "cash aid, as if people took part all year (the school year for lunch). Some cash aid and " +
-      "all other benefits start from their survey values. Changing the poverty threshold can " +
+      "cash aid, as if people took part all year (the school year for lunch). " +
+      `${kept} start from their survey values. Changing the poverty threshold can ` +
       "lower the housing help counted. Without rent or savings data, SNAP can't deduct the " +
       "rent families pay, and everyone passes limits on savings. Interest can still count as income.",
   };

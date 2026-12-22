@@ -354,9 +354,13 @@ test("the Wizard's transfer choice, help, note and summary read one take-up sett
       ? "starts from the benefits families report and checks who is eligible"
       : "counts everyone eligible as taking part";
     assert.ok(tip.props.method.includes(rule));
+    // Builds with full take-up calculated all SSI and left out Summer EBT.
+    const kept = take_up === "reported"
+      ? "Some SSI, cash aid and Summer EBT, and all other benefits,"
+      : "Housing, energy and internet help";
+    assert.ok(tip.props.method.includes(`${kept} start from their survey values.`));
     assert.ok(text(note).includes(
-      `(2024–2025), which ${rule}. Some SSI, some other cash aid, ` +
-      "and all other benefits start from their CPS ASEC values.",
+      `(2024–2025), which ${rule}. ${kept} start from their CPS ASEC values.`,
     ));
   }
 });

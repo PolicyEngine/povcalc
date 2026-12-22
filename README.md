@@ -58,8 +58,10 @@ The build writes one row per CPS person to `policyengine_tax_<year>.csv.gz`
 for 2021–2025 and `policyengine_transfer_<year>.csv.gz` for 2024–2025.
 PolicyEngine US calculates SNAP, SSI, TANF, WIC and school lunch. It starts
 from the benefits families report in CPS ASEC and checks who is eligible. SSI
-that includes payments for a child, cash assistance reported without TANF, and
-all other benefits keep their CPS ASEC values.
+that includes payments for a child, cash assistance reported without TANF,
+housing subsidies, LIHEAP and broadband keep their CPS ASEC values. So does the
+Summer EBT in Census's lunch value, except in 2025 if a child in the household
+usually ate school lunches.
 
 Each `year_<year>.json` records that year's inputs, output hashes and checks.
 `policyengine_us_build.json` combines the records in `DIR`. If a year fails,

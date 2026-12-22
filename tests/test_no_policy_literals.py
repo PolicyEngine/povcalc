@@ -173,6 +173,22 @@ ALLOWLIST = [
         "coinciding by chance with a policy literal.",
     ),
     ExceptionSite(
+        "povcalc/data/policyengine_us_build.json",
+        "checks.2025.census_school_lunch.summer_ebt_only.units",
+        138,
+        "138",
+        "Count of 2025 units with only Summer EBT in their Census lunch "
+        "value, coinciding by chance with a policy literal.",
+    ),
+    ExceptionSite(
+        "povcalc/data/policyengine_us_build.json",
+        "checks.2025.census_school_lunch.kept.units",
+        138,
+        "138",
+        "Count of 2025 units with only Summer EBT in their Census lunch "
+        "value, coinciding by chance with a policy literal.",
+    ),
+    ExceptionSite(
         "povcalc/data/ce_components.json",
         "census_housing_cap.older_head_age",
         62,

@@ -1,5 +1,6 @@
 """Check the PolicyEngine inputs on synthetic CPS households."""
 
+import json
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -48,6 +49,7 @@ disability_benefits pfml_benefits""".split()
 INCOMES = DIRECT + SPLITS + WITHDRAWALS + SS + OTHER + BENEFITS
 COMPONENTS = [
     "interest_income",
+    "passive_estate_income",
     "snap_rental_income",
     "school_meal_net_rental_income",
     "tax_exempt_disability_benefits",
@@ -57,6 +59,8 @@ EXPENSES = """health_insurance_premiums_without_medicare_part_b
 other_medical_expenses over_the_counter_health_expenses child_support_expense""".split()
 CASH = "snap_reported_unit_cash_assistance"
 CARE = "spm_unit_pre_subsidy_childcare_expenses"
+SUBSIDY = "child_care_subsidies"
+LUNCH = ["HHOTLUN", "HFLUNCH", "HFLUNNO", "HESEBT_YN", "HFOODSP"]
 FLAGS = {
     "is_female": [0, 4],
     "is_household_head": [0, 6, 9],
@@ -129,6 +133,7 @@ def cps():
         [(2, 12, 0, 321), (5, 3, 2, 100), (6, 36, 123, 450), (8, 6, 1, 899)],
         columns=["H_SEQ", "GESTFIPS", "GTCO", "HSUP_WGT"],
     )
+    h[LUNCH] = [[1, 1, 1, 2, 2], [0] * 5, [0] * 5, [2, 0, 0, 2, 1]]
     return p.set_axis(range(10, 22)), h
 
 
@@ -171,7 +176,7 @@ def test_schema_and_receipt(cps):
     for key in ("family", "marital_unit", "tax_unit"):
         schema(key)
     schema("household", ["state_fips"], ["household_weight"], "county_fips")
-    unit_money = [CARE, CASH, "unit_grant"]
+    unit_money = [CARE, CASH, SUBSIDY, "unit_grant"]
     schema(
         "spm_unit", [], unit_money, "school_meal_breakfast_tier", UNIT_FLAGS
     )
@@ -188,6 +193,10 @@ def test_schema_and_receipt(cps):
     assert person.school_meal_child_breakfast_tier.eq("PAID").all()
     assert unit.school_meal_breakfast_tier.eq("PAID").all()
     assert unit[CARE].tolist() == [456, 0, 0, 0]
+    # What parents report paying is already net of subsidies.
+    assert unit[SUBSIDY].eq(0).all()
+    benefit = pe.build_tables(*cps, POLICY, mode="benefit")["spm_unit"]
+    assert set(unit) - set(benefit) == {SUBSIDY}
     assert unit[CASH].tolist() == [0, 0, 990, 0]
     assert person.general_assistance.tolist() == [0] * 4 + [200] + [0] * 7
 
@@ -358,6 +367,7 @@ def test_survivor_benefits(cps, slot, other, rent, snap):
         ("military_retirement_pay_survivors", 0, [3]),
         ("social_security_survivors", 40, [5]),
         ("estate_income", 20, [8]),
+        ("passive_estate_income", 20, [8]),
         ("rental_income", rent, []),
         ("snap_rental_income", snap, []),
         ("school_meal_net_rental_income", snap, []),
@@ -369,6 +379,7 @@ def test_survivor_benefits(cps, slot, other, rent, snap):
     pe.check_income_conserved(p, btables, POLICY, mode="benefit")
     bout = btables["person"]
     assert bout.estate_income.eq(0).all()
+    assert bout.passive_estate_income.eq(0).all()
     expected_sur = 5 + 100 * np.isin(range(12), [0, 6, 7, 11])
     np.testing.assert_array_equal(bout.survivor_benefits, expected_sur)
     expected_pen = 20 + 100 * (np.arange(12) == 8)
@@ -451,6 +462,7 @@ def test_other_income(cps, start):
     assert (out.strike_benefits == 100 * (codes == 12)).all()
     assert (out.tax_exempt_private_pension_income == 100 * (codes == 2)).all()
     assert (out.estate_income == 100 * (codes == 8)).all()
+    assert (out.passive_estate_income == 100 * (codes == 8)).all()
     rent = p.RNT_VAL.to_numpy()
     oi_rent = 100 * (codes == 7)
     assert (out.rental_income == rent + oi_rent).all()
@@ -471,12 +483,100 @@ def test_other_income(cps, start):
     assert (bout.interest_income == 50 + 100 * (codes == 5)).all()
     assert (bout.dividend_income == 70 + 100 * (codes == 6)).all()
     assert bout.estate_income.eq(0).all()
+    assert bout.passive_estate_income.eq(0).all()
     assert bout.strike_benefits.eq(0).all()
     assert bout.pfml_benefits.eq(0).all()
     assert bout.financial_assistance.eq(30).all()
     assert bout.survivor_benefits.eq(0).all()
     b_pen = ~np.isin(codes, [5, 6, 7, 20])
     assert (bout.tax_exempt_private_pension_income == 100 * b_pen).all()
+
+
+@pytest.mark.parametrize(
+    "ages, answers, value, expected",
+    [
+        # Answers: usually ate lunch, got it free or reduced, how many did,
+        # Summer EBT, SNAP. Expected: modeled, share, and what the overlay
+        # keeps for 2024 and for 2025.
+        ([35, 9, 7], (1, 1, 2, 2, 2), 900, (True, 1, 0, 0)),
+        ([35, 9, 7], (1, 1, 1, 2, 2), 900, (True, 1 / 2, 0, 0)),
+        ([35, 9, 7], (1, 2, 0, 2, 2), 170, (False, 0, 0, 0)),
+        ([35, 9, 7], (2, 0, 0, 1, 2), 240, (False, 0, 240, 240)),
+        ([35, 9, 7, 5], (1, 1, 2, 2, 2), 900, (True, 2 / 3, 0, 0)),
+        # HFLUNNO can count an 18-year-old, whom the model leaves out.
+        ([35, 9, 18], (1, 1, 2, 2, 2), 900, (True, 1, 0, 0)),
+        ([35, 18], (1, 1, 1, 2, 2), 450, (True, 0, 0, 0)),
+        # Census adds $120 a child to 2024 lunches. Its amount for 2025 isn't
+        # recorded here, so nothing is kept.
+        ([35, 9, 7], (1, 1, 2, 1, 2), 1140, (True, 1, 240, 0)),
+        ([35, 9, 7], (1, 2, 0, 1, 2), 410, (False, 0, 240, 0)),
+        # Children who ate no lunch count, from 5 through 18.
+        ([35, 9, 18, 4], (1, 1, 1, 1, 2), 690, (True, 1, 240, 0)),
+        # It adds nothing for households with SNAP.
+        ([35, 9, 7], (1, 1, 2, 1, 1), 900, (True, 1, 0, 0)),
+        # The kept part never exceeds the Census value.
+        ([35, 9, 7], (1, 2, 0, 1, 2), 100, (False, 0, 100, 0)),
+        ([35, 9, 7], (2, 0, 0, 2, 2), 0, (False, 0, 0, 0)),
+        ([35, 9, 7], (1, 1, 2, 2, 2), 0, (False, 0, 0, 0)),
+    ],
+    ids="""both one full-price summer-ebt two-of-three capped only-18
+    both-and-ebt full-price-and-ebt ebt-ages ebt-and-snap ebt-above-value
+    neither other-unit""".split(),
+)
+def test_school_lunch(cps, ages, answers, value, expected):
+    p, h = cps
+    p = p.iloc[[0] * len(ages)].reset_index(drop=True)
+    p["A_AGE"] = ages
+    p["P_SEQ"] = p["A_LINENO"] = range(1, len(p) + 1)
+    p["A_SPOUSE"] = 0
+    p["SPM_SCHLUNCH"] = value
+    h.loc[h.H_SEQ == 8, LUNCH] = answers
+    for year, kept in zip((2024, 2025), expected[2:]):
+        lunch = pe.school_lunch(p, h, year)
+        assert lunch.index.tolist() == [10]
+        assert lunch.modeled[10] == expected[0]
+        assert lunch.share[10] == pytest.approx(expected[1])
+        assert lunch.kept[10] == kept
+    takes_up = "takes_up_school_meals_if_eligible"
+    unit = pe.build_tables(p, h, POLICY, mode="benefit")["spm_unit"]
+    assert unit[takes_up].tolist() == [expected[0]]
+
+
+def test_summer_ebt_states_and_units(cps):
+    """Each SPM unit keeps its own children's Summer EBT, in states Census
+    counts as participating."""
+    p, h = cps
+    p["A_AGE"] = [35, 35, 9, 7, 35, 8, 35, 9, 7, 35, 35, 35]
+    p["SPM_SCHLUNCH"] = 1000
+    h[LUNCH] = (1, 1, 3, 1, 2)
+    # Household 8 has SPM units 10 and 6; household 2 has unit 3.
+    for state, kept in ((6, 240), (40, 240), (12, 0), (56, 0)):
+        h.loc[h.H_SEQ == 2, "GESTFIPS"] = state
+        lunch = pe.school_lunch(p, h, 2024)
+        assert lunch.kept[[10, 6, 3]].tolist() == [240, 120, kept], state
+
+
+def test_summer_ebt_amount_is_census_published_amount():
+    """The benchmark script reads it from Census's 2024 poverty report."""
+    path = Path(pe.__file__).parent / "data" / "admin_benchmarks_2024.json"
+    lunch = json.loads(path.read_text())["rows"]["school_lunch"]
+    amount = pe.SUMMER_EBT[2024]["per_child"]
+    assert amount == lunch["summer_ebt_per_child_dollars"]
+
+
+def test_school_lunch_share_covers_the_household(cps):
+    """HFLUNNO counts children across the household's SPM units."""
+    p, h = cps
+    p["A_AGE"] = [35, 35, 9, 7, 35, 8, 35, 9, 7, 35, 35, 35]
+    p["SPM_SCHLUNCH"] = 100
+    h.loc[h.H_SEQ == 8, LUNCH] = [1, 1, 1, 2, 2]
+    h.loc[h.H_SEQ == 2, LUNCH] = [1, 1, 2, 2, 2]
+    lunch = pe.school_lunch(p, h, 2024)
+    assert lunch.index.tolist() == [10, 6, 3, 8]
+    assert lunch.modeled.tolist() == [True, True, True, False]
+    assert lunch.share.tolist() == pytest.approx([1 / 3, 1 / 3, 1, 0])
+    # Nobody in the last household ate a school lunch.
+    assert lunch.kept.tolist() == [0, 0, 0, 100]
 
 
 def test_conservation(cps):
@@ -562,6 +662,7 @@ def test_investment_income_mismatches(cps):
         (2, dict(snap_rental_income=0)),
         (2, dict(school_meal_net_rental_income=0)),
         (3, dict(estate_income=0, survivor_benefits=100)),
+        (3, dict(passive_estate_income=0)),
         (4, dict(estate_income=0, survivor_benefits=100)),
         (4, dict(general_assistance=0, financial_assistance=200)),
         (
@@ -597,12 +698,17 @@ def test_tolerance_and_diagnostics(cps):
 def test_required_columns_and_assistance(cps):
     p, h = cps
     assert "SPM_BBSUBVAL" not in pe.CPS_PERSON_COLUMNS
-    assert set(h) == set(pe.CPS_HOUSEHOLD_COLUMNS)
+    assert set(h) == {*pe.CPS_HOUSEHOLD_COLUMNS, *pe.CPS_LUNCH_COLUMNS}
+    assert set(LUNCH) == set(pe.CPS_LUNCH_COLUMNS)
     for frame in cps:
         for col in list(frame):
             values = frame.pop(col)
             with pytest.raises(ValueError, match=col):
-                pe.build_tables(p, h, POLICY)
+                pe.build_tables(p, h, POLICY, mode="benefit")
+            if col in LUNCH:
+                # The 2022 to 2024 surveys have no HESEBT_YN, and their years
+                # get only the tax pass.
+                pe.build_tables(p, h, POLICY, mode="tax")
             frame[col] = values
     p.loc[11, "PAW_TYP"] = 9
     with pytest.raises(ValueError, match="PAW_TYP"):

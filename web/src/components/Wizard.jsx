@@ -1150,8 +1150,8 @@ export function Wizard({
                     <p className="wiz-note">
                       SNAP, SSI, TANF, WIC &amp; school lunch calculated with{" "}
                       <code>policyengine-us {peVer}</code> (2024–2025), which{" "}
-                      {takeUp(versions).rule}. Some SSI, some other cash aid,
-                      and all other benefits start from their CPS ASEC values.
+                      {takeUp(versions).rule}. {takeUp(versions).kept}{" "}
+                      start from their CPS ASEC values.
                     </p>
                   )}
                 </div>

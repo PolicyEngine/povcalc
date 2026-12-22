@@ -30,7 +30,9 @@ KNOWN_LIMITS = [
     "Without asset data, everyone passes asset tests.",
     "The model starts from the benefits families report and checks who is eligible. Many who report a benefit get $0, because the model finds them ineligible or calculates no payment. SSI that includes payments for a child and cash assistance reported without TANF stay as reported.",
     "For some conditions CPS can't show, such as an SSI disability finding or a SNAP work exemption, the model takes the report as proof. Reported SNAP or TANF also meets the income tests for free school lunch and WIC, even when the model calculates no SNAP or TANF. Reported Medicaid meets WIC's for the person covered and sometimes for the whole unit.",
-    "In a unit with a Census WIC value above $0, the model counts every eligible child under 5 as taking part. In a unit with a Census lunch value, it pays school lunch for every eligible child aged 5 to 17. That includes some units whose children paid full price or got only Summer EBT.",
+    "In a unit with a Census WIC value above $0, the model counts every eligible child under 5 as taking part. CPS counts the children in a household who got free or reduced-price school lunches but doesn't say which ones. In a unit with a Census lunch value above $0, the model's amount for eligible children aged 5 to 17 is multiplied by that count over the household's children aged 5 to 17, up to 1. If nobody got one, the unit gets no lunch amount.",
+    "The transfer option keeps the Summer EBT in Census's lunch value, except in 2025 if a child in the household usually ate school lunches. Census's documentation for 2025 doesn't give the amount per child or the states covered.",
+    "The model calculates no school lunch amount for anyone outside ages 5 to 17, including high school students aged 18.",
     "The model assumes people take part all year, subject to each program's rules. School lunch covers the school year.",
     "The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students. Census counts the full reimbursement.",
     "Social Security received for a child counts as the payee's own income for SSI, which can lower SSI for the payee or the payee's spouse.",
@@ -40,9 +42,8 @@ KNOWN_LIMITS = [
     "Interest, dividend and capital gain shares follow IRS totals through 2023; later years use 2023's.",
     "Both TAXSIM and PolicyEngine leave other income under OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed at the federal level.",
     "In the tax pass, PolicyEngine counts OI_OFF 5 and 6 as interest_income. This can change state tax in AL, AR, GA, MI, MS, NH, NM, OH and OK. CPS shows no weighted dollars in AL, AR or MS in 2018–2025 and about $0.17 million in NH in 2022.",
-    "In 2021–2023, the tax pass takes modeled childcare subsidies off the spending parents report, which is already net of subsidies. That can lower child and dependent care credits. OI_OFF 2, 5 and 6 can change those subsidies.",
     "In 2024–2025, taxes and transfers run in separate PolicyEngine passes because tax and benefit rules count some CPS income differently. The two passes can give one person different SSI or TANF. The transfer option uses the benefit pass's amounts.",
-    "The EITC's investment income limit leaves out estate and trust income, which TAXSIM counts.",
+    "The investment income limits for the EITC and some state credits count all of a filer's or spouse's estate and trust income. TAXSIM also counts it for the EITC. The law may count less, and CPS doesn't record how much.",
     "Some state credits with their own income tests, such as Michigan's and New Mexico's, leave out most untaxed other income. They count the part CPS files as private pensions, interest or dividends.",
     "Ohio SNAP counts savings interest that the state excludes (policyengine-us#12523).",
     "WIC, SSI and federal-framework TANF let negative rental income offset other unearned income (policyengine-us#10063).",
@@ -227,7 +228,7 @@ def _round_tax(p, tax, fica):
         tax[name] = (rows[name] + _on_filer(p, residual[name])).round(2)
 
 
-def overlay_frames(persons, results, year, transfer_results=None):
+def overlay_frames(persons, households, results, year, transfer_results=None):
     p = persons.reset_index(drop=True)
     q, t = results.entities["person"], results.entities["tax_unit"]
     before = t.income_tax_before_refundable_credits.astype(float)
@@ -270,7 +271,9 @@ def overlay_frames(persons, results, year, transfer_results=None):
     tq, s = tr.entities["person"], tr.entities["spm_unit"]
     first = ~p.SPM_ID.duplicated()
     ssi = tq[tr.variables["ssi"]].astype(float).sum(axis=1, skipna=False)
-    meals = s[MEALS].astype(float).sum(axis=1, skipna=False)
+    lunch = pe.school_lunch(p, households, year)
+    meals = s[MEALS].astype(float).sum(axis=1, skipna=False).to_numpy()
+    meals = meals * lunch.share + lunch.kept
     transfer = p[KEYS].assign(
         ssi=ssi.where(p.SSI_VAL > 0, 0).mask(pe._child_ssi(p), p.SSI_VAL),
         tanf=_first(p.SPM_ID, s.tanf) + p.PAW_VAL.where(p.PAW_TYP == 2, 0),
@@ -284,12 +287,114 @@ def overlay_frames(persons, results, year, transfer_results=None):
     return tax, transfer.round(2)
 
 
-def _check_programs(p, results, policy, checks, report):
+def _unit_weights(p):
+    """Each SPM unit's head's weight, or its first member's without a head."""
+    weight = p.MARSUPWT / 100
+    units = weight.where(p.SPM_HEAD == 1).groupby(p.SPM_ID, sort=False)
+    first = weight.groupby(p.SPM_ID, sort=False).first()
+    return units.first().fillna(first).to_numpy()
+
+
+def _billions(amount, weights):
+    total = float(np.dot(amount, weights)) / 1e9
+    return total if np.isfinite(total) else None
+
+
+def census_school_lunch(persons, households, year):
+    """Count and sum what the Census lunch value paid for.
+
+    The model replaces the lunches in the first two groups. The overlay keeps
+    all of the third. The fourth overlaps the first two. In a year with
+    Census's Summer EBT rule it holds the units whose value adds Summer EBT
+    to lunches, and the overlay keeps that part. In other years it holds the
+    units with a lunch value whose household reported Summer EBT and no SNAP.
+    Census may have added nothing for them, so the name says only what the
+    survey does.
+    """
+    p = persons.reset_index(drop=True)
+    lunch = pe.school_lunch(p, households, year)
+    if year in pe.SUMMER_EBT:
+        both, name = lunch.rule > 0, "lunches_and_summer_ebt"
+    else:
+        both = lunch.summer_ebt
+        name = "lunches_and_reported_summer_ebt_without_snap"
+    weights = _unit_weights(p)
+    census = lunch.census
+    groups = {
+        "free_or_reduced": census.where(lunch.modeled, 0),
+        "full_price": census.where(lunch.ate & ~lunch.modeled, 0),
+        "summer_ebt_only": census.where(~lunch.ate, 0),
+        name: census.where(lunch.ate & both, 0),
+        "kept": lunch.kept,
+    }
+    return {
+        group: dict(
+            units=int((amount > 0).sum()),
+            cps_billions=_billions(amount, weights),
+        )
+        for group, amount in groups.items()
+    }
+
+
+def _check_childcare(tables, report):
+    """CPS childcare is net of subsidies, so the tax pass must supply $0.
+
+    Without the input, the model would subtract a subsidy of its own before
+    2024.
+    """
+    spm = tables["spm_unit"]
+    missing = pd.Series(np.nan, index=spm.index)
+    subsidies = spm.get("child_care_subsidies", missing)
+    report("Nonzero child_care_subsidies", subsidies.ne(0))
+
+
+def _lunch_due(p, households, year, meals):
+    """What each SPM unit should get for lunches and Summer EBT.
+
+    This works from the survey answers person by person and never calls
+    pe.school_lunch, so that a mistake there or in overlay_frames shows up.
+    meals holds the model's own amount by SPM_ID, before scaling.
+    """
+    home = p[["PH_SEQ"]].merge(
+        households.drop_duplicates("H_SEQ"),
+        how="left",
+        left_on="PH_SEQ",
+        right_on="H_SEQ",
+    )
+    value = p.SPM_ID.map(p.groupby("SPM_ID").SPM_SCHLUNCH.max())
+    pupil = p.A_AGE.isin(range(5, 18)).astype(int)
+    pupils = pupil.groupby(p.PH_SEQ).transform("sum")
+    # Children beyond those the model pays for can't raise its amount.
+    got = home.HFLUNNO.where(home.HFLUNCH == 1, 0)
+    got = np.minimum(got, pupils).where(value > 0, 0)
+    due = p.SPM_ID.map(meals) * got / pupils.clip(lower=1)
+    rule = pe.SUMMER_EBT.get(year, dict(per_child=0, states_without=()))
+    eligible = (
+        p.A_AGE.isin(range(5, 19))
+        & (home.HESEBT_YN == 1)
+        & (home.HFOODSP != 1)
+        & ~home.GESTFIPS.isin(rule["states_without"])
+    )
+    added = (eligible * rule["per_child"]).groupby(p.SPM_ID).transform("sum")
+    # Without a school lunch, Census's whole value is Summer EBT.
+    due += np.minimum(added, value).where(home.HHOTLUN == 1, value)
+    return due.groupby(p.SPM_ID).first()
+
+
+def _check_lunch_paid(p, households, year, meals, transfer, report):
+    """Compare each SPM unit's final payment with what it should get."""
+    due = _lunch_due(p, households, year, meals)
+    paid = transfer.reindex(p.index).school_lunch.groupby(p.SPM_ID).sum()
+    # The overlay rounds to cents. A missing model amount compares as different.
+    wrong = ~np.isclose(paid, due, atol=0.01, rtol=0)
+    report("Wrong school_lunch payment", wrong)
+
+
+def _check_programs(p, lunch, results, policy, checks, report):
     q, s = results.entities["person"], results.entities["spm_unit"]
     units = p.groupby("SPM_ID", sort=False)
     weight = p.MARSUPWT / 100
-    heads = weight.where(p.SPM_HEAD == 1).groupby(p.SPM_ID, sort=False).first()
-    unit_weight = heads.fillna(units.MARSUPWT.first() / 100).to_numpy()
+    unit_weight = _unit_weights(p)
     kids = units.SPM_NUMKIDS.first().to_numpy() > 0
     young = p.A_AGE < policy["wic_child_age"]
     own = (p.SSI_VAL > 0) & ~pe._child_ssi(p)
@@ -297,14 +402,10 @@ def _check_programs(p, results, policy, checks, report):
     cash = p.PAW_VAL.where(p.PAW_TYP.isin([1, 3]), 0)
     programs = checks["programs"] = {}
 
-    def billions(amount, weights):
-        total = float(np.dot(amount, weights)) / 1e9
-        return total if np.isfinite(total) else None
-
-    def program(name, raw, cps, reporters, **groups):
+    def program(name, raw, cps, reporters, scale=1.0, **groups):
         for column in raw:
             report(f"Unreported {column}", ~reporters & (raw[column] != 0))
-        amount = raw.sum(axis=1, skipna=False)
+        amount = raw.sum(axis=1, skipna=False) * scale
         paid = amount > 0
         shares = {}
         for label, group in groups.items():
@@ -323,8 +424,8 @@ def _check_programs(p, results, policy, checks, report):
         programs[name] = dict(
             reporting_units=int(reporters.sum()),
             paid_units=int(paid.sum()),
-            cps_billions=billions(cps, cps_weight),
-            model_billions=billions(amount, model_weight),
+            cps_billions=_billions(cps, cps_weight),
+            model_billions=_billions(amount, model_weight),
             groups=shares,
         )
         return paid
@@ -333,9 +434,23 @@ def _check_programs(p, results, policy, checks, report):
     for name, columns, cps in (
         ("snap", ["snap"], units.SPM_SNAPSUB.max()),
         ("tanf", ["tanf"], cash.groupby(p.SPM_ID, sort=False).sum()),
-        ("school_lunch", MEALS, units.SPM_SCHLUNCH.max()),
     ):
         program(name, s[columns], cps, cps.to_numpy() > 0, **groups)
+    program(
+        "school_lunch",
+        s[MEALS],
+        (lunch.census - lunch.kept).where(lunch.modeled, 0),
+        lunch.modeled.to_numpy(),
+        lunch.share.to_numpy(),
+        **groups,
+    )
+    census = lunch.census
+    unexplained = (census > 0) & ~lunch.ate & ~lunch.summer_ebt
+    report("Kept lunch value without Summer EBT", unexplained)
+    # The rule has to give the whole value where no child ate a school lunch
+    # and fit within it elsewhere. Years without a rule compare as false.
+    unlike = (lunch.rule > census) | (~lunch.ate & (lunch.rule < census))
+    report("Summer EBT unlike Census's rule", unlike)
     wic_cps = units.SPM_WICVAL.max()
     program("wic", q[["wic"]], wic_cps, wic, child=young, older=~young)
     aged = p.A_AGE >= policy["aged"]
@@ -350,6 +465,8 @@ def _check_programs(p, results, policy, checks, report):
 
 def check_year(
     persons,
+    households,
+    year,
     tables,
     results,
     frames,
@@ -391,6 +508,8 @@ def check_year(
         except pe.IncomeMismatch as error:
             problems.append(f"Benefit input income mismatch: {error.count}")
 
+    _check_childcare(tables, report)
+
     cps = p[list(asec.PERSON_INCOME_COLUMNS)].sum(axis=1)
     cps -= p.SSI_VAL + p.PAW_VAL.where(p.PAW_TYP != 2, 0)
     cps -= p.INT_VAL - p.TRDINT_VAL
@@ -413,7 +532,14 @@ def check_year(
 
     tr = results if benefit_results is None else benefit_results
     if "ssi" in tr.variables:
-        _check_programs(p, tr, policy, checks, report)
+        lunch = pe.school_lunch(p, households, year)
+        _check_programs(p, lunch, tr, policy, checks, report)
+        checks["census_school_lunch"] = census_school_lunch(
+            p, households, year
+        )
+        s = tr.entities["spm_unit"].set_index("spm_unit_id")
+        meals = s[MEALS].astype(float).sum(axis=1, skipna=False)
+        _check_lunch_paid(p, households, year, meals, frames[1], report)
     for kind, frame in zip(("tax", "transfer"), frames):
         if frame is None:
             continue
@@ -460,12 +586,8 @@ def check_year(
     return problems
 
 
-def build_year(year, out, chunks):
-    start = time.monotonic()
-    part = dict(checks={}, environment=_environment())
-    from policyengine_us.system import system
-    from policyengine_us.tools.geography import county_helpers
-
+def read_survey(year):
+    """Return the CPS ASEC file's path, people and households."""
     source = asec.ensure_asec_zip(year)
     columns = {*pe.CPS_PERSON_COLUMNS, "FILESTAT", "MARSUPWT"}
     if year in engine.PE_TRANSFER_OVERLAY_YEARS:
@@ -479,8 +601,19 @@ def build_year(year, out, chunks):
                 return pd.read_csv(f, usecols=lambda c: c in wanted)
 
         persons = read("pp", columns)
-        households = read("hh", pe.CPS_HOUSEHOLD_COLUMNS)
+        households = read(
+            "hh", (*pe.CPS_HOUSEHOLD_COLUMNS, *pe.CPS_LUNCH_COLUMNS)
+        )
+    return source, persons, households
 
+
+def build_year(year, out, chunks):
+    start = time.monotonic()
+    part = dict(checks={}, environment=_environment())
+    from policyengine_us.system import system
+    from policyengine_us.tools.geography import county_helpers
+
+    source, persons, households = read_survey(year)
     policy = pe.read_policy(system, year)
     tables = pe.build_tables(persons, households, policy, mode="tax")
     results = run_year(
@@ -498,11 +631,13 @@ def build_year(year, out, chunks):
             chunks,
         )
     frames = overlay_frames(
-        persons, results, year, transfer_results=benefit_results
+        persons, households, results, year, transfer_results=benefit_results
     )
     counties = county_helpers.load_county_fips_dataset().county_fips
     part["failed_checks"] = check_year(
         persons,
+        households,
+        year,
         tables,
         results,
         frames,

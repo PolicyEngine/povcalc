@@ -64,7 +64,7 @@ abstract: |
   comparison does not measure.
 ---
 
-**Figures as of 22 December 2026** (data version `2026-12-22-v2`). We used
+**Figures as of 22 December 2026** (data version `2026-12-22-v3`). We used
 `povcalc` 0.1.0, NBER TAXSIM 35 version `2026120313` (`PolicyEngine/taxsim`
 commit `1e9dc85`, 20 December 2026) and `policyengine-us` 2.239.12 (PyPI release
 on 20 December 2026).
@@ -269,15 +269,18 @@ measure-specific field names in the core schema:
    report as proof. Reported SNAP or TANF also meets the income tests for free
    school lunch and WIC, even when the model calculates no SNAP or TANF.
    Reported Medicaid meets WIC's for the person covered and sometimes for the
-   whole unit. The option also covers children the survey doesn't record one
-   by one. In a unit with a Census WIC value above \$0, the model counts every
-   eligible child under 5 as taking part. In a unit with a Census lunch value,
-   it pays school lunch for every eligible child aged 5 to 17. Census also
-   gives a lunch value to families that paid full price or got only Summer
-   EBT, so the option pays some units that reported no free or reduced-price
-   lunch. The model assumes people take part all year, subject to each
-   program's rules. School lunch covers the school year. The model values a
-   lunch at USDA's rate for a free or reduced-price lunch minus its rate for a
+   whole unit. In a unit with a Census WIC value above \$0, the model counts
+   every eligible child under 5 as taking part. The survey counts the children
+   in a household who got free or reduced-price school lunches but doesn't say
+   which ones. In a unit with a Census lunch value above \$0, we multiply the
+   model's amount for eligible children aged 5 to 17 by that count over the
+   household's children aged 5 to 17, up to 1. If nobody got one, the unit gets
+   no lunch amount. The option keeps the Summer EBT in Census's lunch value,
+   except in 2025 if a child in the household usually ate school lunches:
+   Census's documentation for 2025 doesn't give the amount per child or the
+   states covered [@census2026poverty2025; @census2026spmtechdoc]. The model
+   assumes people take part all year, subject to each program's rules. School
+   lunch covers the school year. The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a
    full-price one, including lunches a state makes free for all students. SSI
    that includes payments for a child, cash assistance reported without TANF,
    housing subsidies, LIHEAP, and broadband start from their CPS ASEC values.
@@ -700,7 +703,7 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
 | Work/childcare & child support paid | +0.84 pp | -0.59 pp | -0.51 pp | +0.01 pp | +0.18 pp |
 | Medical out-of-pocket (MOOP) | +1.69 pp | -0.35 pp | -0.24 pp | +0.15 pp | +0.23 pp |
 | SPM threshold (CE + tenure + geoadj) | +3.75 pp | **+2.10 pp** | **+2.08 pp** | **+2.15 pp** | **+2.72 pp** |
-| **Total (SPM minus OPM)** | **+2.91 pp** | **+1.95 pp** | **+1.66 pp** | **+6.70 pp** | **+10.08 pp** |
+| **Total (SPM minus OPM)** | **+2.91 pp** | **+1.95 pp** | **+1.66 pp** | **+6.70 pp** | **+10.09 pp** |
 
 : Hybrid domain-first + 64-coalition Shapley attribution of the 2025 OPM–SPM level gap and 2018–2025, 2019–2025, and 2021–2025 trend divergences. {#tbl-decomposition}
 
@@ -775,7 +778,7 @@ Shelter has the largest weight. The weights have no published source.
 We did not estimate them from a CE sample. They stay fixed every year,
 and the composite omits internet.
 
-Switching from CPI-U to chained CPI-U trims 2025 poverty by -0.15 pp on OPM
+Switching from CPI-U to chained CPI-U trims 2025 poverty by -0.16 pp on OPM
 and -0.27 pp on 2019-anchored SPM; switching to BEA PCE trims it by **-0.32 pp**
 (OPM) and **-0.49 pp** (2019-anchored SPM, down to 9.76%). The category
 sub-indices show how sensitive anchored rates are to the choice of deflator;
@@ -836,7 +839,7 @@ Three patterns stand out:
 1. **The metropolitan–non-metropolitan gap reverses between OPM and SPM:**
    Under OPM,
    non-metropolitan poverty (13.25%) exceeds metropolitan poverty (9.72%) by
-   3.53 pp; under SPM, metropolitan poverty (13.30%) exceeds non-metropolitan
+   3.54 pp; under SPM, metropolitan poverty (13.30%) exceeds non-metropolitan
    poverty (12.12%). The SPM changes resources, thresholds, and the
    geographic housing adjustment at once, so this comparison does not isolate
    the adjustment's effect. Moving from OPM to SPM raises Hispanic (+6.12 pp)
@@ -873,10 +876,10 @@ IRS refundable credit outlays [@irs2024afr]).
 | 2021 | 8.72% | 7.77% | 7.79% | 7.82% | — |
 | 2022 | 13.73% | 12.39% | 12.33% | 12.48% | — |
 | 2023 | 14.19% | 12.93% | 12.91% | 12.93% | — |
-| 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.40% |
-| 2025 | 14.11% | 13.11% | 13.02% | 13.06% | 13.55% |
+| 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.43% |
+| 2025 | 14.11% | 13.11% | 13.02% | 13.06% | 13.62% |
 
-: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (when the model covers income tax in DC and every state that has one) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch, starting from the benefits families report and checking who is eligible (reported take-up). The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students and lunches for some units that reported no free or reduced-price lunch. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. {#tbl-crossmodel}
+: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (when the model covers income tax in DC and every state that has one) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch, starting from the benefits families report and checking who is eligible (reported take-up). The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students. The overlay counts lunches only for households that reported free or reduced-price ones. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. So does the Summer EBT in Census's lunch value, except in 2025 if a child in the household usually ate school lunches. {#tbl-crossmodel}
 
 {{< include _generated/table7.md >}}
 
@@ -888,8 +891,8 @@ IRS refundable credit outlays [@irs2024afr]).
    from TAXSIM's state tax but not from PolicyEngine US's).
 2. **Transfer accounting drives much larger shifts than tax models:** In 2025,
    transfer assumptions span 1.00 pp—from 14.11% using raw survey-reported
-   dollars only (`HFDVAL`/`HENGVAL`) to 13.55% under PolicyEngine US taxes and
-   reported-take-up transfers (13.57% swapping transfers alone)
+   dollars only (`HFDVAL`/`HENGVAL`) to 13.62% under PolicyEngine US's
+   reported-take-up transfers (with either Census's taxes or PolicyEngine US's)
    down to 13.11% under Census SPM reported receipt.
 3. **CPS ASEC totals for SNAP, WIC, SSI, and Social Security fall short of
    administrative totals:** In Table 7, CPS ASEC totals come to under half of
@@ -1047,12 +1050,11 @@ server backend:
   income differently. The overlays still depart from the law in places. WIC's
   income test leaves out military survivor annuities, and Ohio SNAP counts
   interest on savings. SSI counts Social Security a parent receives for a child
-  as the parent's own income. In 2021–2023 the tax overlay takes modeled
-  childcare subsidies off what parents report paying, which is already net of
-  subsidies. That lowers some childcare credits and can raise measured poverty;
-  we have not measured by how much. `KNOWN_LIMITS` in
-  `scripts/build_policyengine_overlays.py` lists the others we know of and is
-  newer than the copy in the build record.
+  as the parent's own income. The EITC's investment income limit counts all of
+  a filer's or spouse's estate and trust income, as TAXSIM does. The law may
+  count less, and CPS ASEC doesn't record how much. The transfer overlay leaves
+  out some Summer EBT in 2025. `KNOWN_LIMITS` in
+  `scripts/build_policyengine_overlays.py` lists the others we know of.
   Because public-use CPS ASEC omits rent paid and liquid assets, the
   PolicyEngine US transfer overlay passes \$0 rent and \$0 assets. The SNAP
   excess shelter deduction then covers at most utilities, and every unit passes
