@@ -41,6 +41,7 @@ import {
   figuresAsOf,
   modelOptions,
   summaryVersions,
+  takeUp,
   taxsimMethod,
   transferHelp,
 } from "./lib/modelVersions.js";
@@ -1360,9 +1361,8 @@ export default function App() {
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
                     SNAP, SSI, TANF, WIC &amp; school lunch calculated with{" "}
                     <code>policyengine-us {versions.policyengine_us}</code>{" "}
-                    (2024–2025), starting from the benefits families report and checking who is
-                    eligible. Some SSI, some other cash aid, and all other benefits keep their
-                    CPS ASEC values.
+                    (2024–2025), which {takeUp(versions).rule}. Some SSI, some other cash aid, and
+                    all other benefits start from their CPS ASEC values.
                   </p>
                 )}
                   </>
