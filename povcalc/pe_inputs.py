@@ -1,8 +1,8 @@
 """Map CPS ASEC records to annual PolicyEngine US inputs.
 
-CPS reports say who receives a program; PolicyEngine US says how much. Where
-the model needs a status CPS can't show, such as an SSI disability finding,
-reported receipt supplies it.
+The model starts from the benefits CPS records, checks who is eligible and
+calculates how much. For some conditions CPS can't show, such as an SSI
+disability finding, it takes reported receipt as proof.
 """
 
 import numpy as np

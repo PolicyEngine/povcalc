@@ -22,25 +22,33 @@ from povcalc import asec, engine
 from povcalc import pe_inputs as pe
 
 ROOT = Path(__file__).resolve().parents[1]
+# Each run copies this list into its build record. After correcting it, run
+# scripts/build_all_artifacts.py --limits-only to publish the new text. The
+# record keeps the list its run had.
 KNOWN_LIMITS = [
     "Without rent data, SNAP's shelter deduction covers at most utilities.",
     "Without asset data, everyone passes asset tests.",
-    "Only reporters get benefits. The model pays ineligible reporters $0.",
-    "Reporters receive twelve months of benefits.",
-    "School lunch counts the value above the paid rate. Census counts the full reimbursement.",
+    "The model starts from the benefits families report and checks who is eligible. Many who report a benefit get $0, because the model finds them ineligible or calculates no payment. SSI that includes payments for a child and cash assistance reported without TANF stay as reported.",
+    "For some conditions CPS can't show, such as an SSI disability finding or a SNAP work exemption, the model takes the report as proof. Reported SNAP or TANF also meets the income tests for free school lunch and WIC, even when the model calculates no SNAP or TANF. Reported Medicaid meets WIC's for the person covered and sometimes for the whole unit.",
+    "In a unit with a Census WIC value above $0, the model counts every eligible child under 5 as taking part. In a unit with a Census lunch value, it pays school lunch for every eligible child aged 5 to 17. That includes some units whose children paid full price or got only Summer EBT.",
+    "The model assumes people take part all year, subject to each program's rules. School lunch covers the school year.",
+    "The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students. Census counts the full reimbursement.",
+    "Social Security received for a child counts as the payee's own income for SSI, which can lower SSI for the payee or the payee's spouse.",
     "TANF reported with other assistance counts as TANF.",
     "Roth 401(k) withdrawals count as taxable income: CPS has no code for them.",
     "Retirement contributions do not reduce taxable income.",
     "Interest, dividend and capital gain shares follow IRS totals through 2023; later years use 2023's.",
     "Both TAXSIM and PolicyEngine leave other income under OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed at the federal level.",
     "In the tax pass, PolicyEngine counts OI_OFF 5 and 6 as interest_income. This can change state tax in AL, AR, GA, MI, MS, NH, NM, OH and OK. CPS shows no weighted dollars in AL, AR or MS in 2018–2025 and about $0.17 million in NH in 2022.",
-    "In 2021–2023, OI_OFF 2, 5 and 6 can change modeled childcare subsidies and thus the federal child and dependent care credit.",
-    "In 2024–2025, taxes and transfers run in separate PolicyEngine passes so untaxed other income, children's Social Security, estates/trusts and strike pay match each program's statutory treatment without cross-program routing conflicts.",
+    "In 2021–2023, the tax pass takes modeled childcare subsidies off the spending parents report, which is already net of subsidies. That can lower child and dependent care credits. OI_OFF 2, 5 and 6 can change those subsidies.",
+    "In 2024–2025, taxes and transfers run in separate PolicyEngine passes because tax and benefit rules count some CPS income differently. The two passes can give one person different SSI or TANF. The transfer option uses the benefit pass's amounts.",
+    "The EITC's investment income limit leaves out estate and trust income, which TAXSIM counts.",
+    "Some state credits with their own income tests, such as Michigan's and New Mexico's, leave out most untaxed other income. They count the part CPS files as private pensions, interest or dividends.",
     "Ohio SNAP counts savings interest that the state excludes (policyengine-us#12523).",
     "WIC, SSI and federal-framework TANF let negative rental income offset other unearned income (policyengine-us#10063).",
     "SNAP and school meals do not net rent under OI_OFF 7 against losses in RNT_VAL because the code also covers royalties.",
     "WIC omits military survivor annuities from countable income (policyengine-us#10890).",
-    "Everyone eligible gets the EITC.",
+    "The model assumes everyone eligible claims the EITC. The credit can still come to $0.",
     "Dependent relatives other than parents and grandparents may count as EITC qualifying children even when the relationship does not qualify.",
     "The model has no variable for dependents' own state income tax.",
     "Homes without a county code use the state's first county.",

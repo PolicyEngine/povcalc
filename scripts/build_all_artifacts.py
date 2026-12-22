@@ -16,6 +16,9 @@ Usage:
 For changes confined to preset evaluation or reference tables, use
 --presets-only to refresh the receipt, summary and reference from the
 same verified inputs without rebuilding units, overlays or decompositions.
+
+After correcting KNOWN_LIMITS in build_policyengine_overlays.py, use
+--limits-only to publish the new text without changing any figure.
 """
 
 from __future__ import annotations
@@ -24,7 +27,10 @@ import argparse
 import datetime
 import hashlib
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from povcalc import (
     ASEC_RELEASES,
@@ -51,6 +57,7 @@ from povcalc.engine import (
     load_cached_overlays,
 )
 from povcalc.export import build_web_reference
+from scripts.build_policyengine_overlays import KNOWN_LIMITS
 
 FIPS_TO_STATE = {
     1: ("AL", "Alabama"),
@@ -170,29 +177,54 @@ def check_overlays(
         raise ValueError("\n".join(problems))
 
 
-def write_aggregates(payload: dict) -> None:
+def publish_limits(versions: dict) -> dict:
+    """Publish today's known limits in place of the build record's copy.
+
+    A build record keeps the limits as its run wrote them, so a correction
+    made since then would otherwise appear beside the text it corrects.
+    """
+    build = dict(versions["policyengine_us_build"])
+    build.pop("known_limits", None)
+    return {
+        **versions,
+        "policyengine_us_build": build,
+        "policyengine_us_known_limits": KNOWN_LIMITS,
+    }
+
+
+def write_summary(payload: dict) -> None:
+    """Write the receipt and its web copy, the two files with the limits."""
+    payload = {**payload, "versions": publish_limits(payload["versions"])}
     RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
     RECEIPT_OUT.write_text(
         json.dumps(payload, indent=1) + "\n", encoding="utf-8"
     )
 
-    # Write compact web summary & reference tables
     WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
     (WEB_DATA_DIR / "summary.json").write_text(
         json.dumps(payload, separators=(",", ":")), encoding="utf-8"
     )
+
+
+def write_aggregates(payload: dict) -> None:
+    write_summary(payload)
     (WEB_DATA_DIR / "reference.json").write_text(
         json.dumps(build_web_reference(), separators=(",", ":")),
         encoding="utf-8",
     )
 
 
-def refresh_presets() -> None:
-    """Recompute presets while retaining the original full build metadata."""
+def read_aggregates() -> dict:
     payload = json.loads(RECEIPT_OUT.read_text(encoding="utf-8"))
     summary = json.loads((WEB_DATA_DIR / "summary.json").read_text())
     if payload != summary:
         raise ValueError("Receipt and summary differ. Run the full build.")
+    return payload
+
+
+def refresh_presets() -> None:
+    """Recompute presets while retaining the original full build metadata."""
+    payload = read_aggregates()
     for year in REFERENCE_YEARS:
         key = str(year)
         df = load_asec_microdata(year)
@@ -220,9 +252,15 @@ def refresh_presets() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--presets-only", action="store_true")
-    if parser.parse_args().presets_only:
+    only = parser.add_mutually_exclusive_group()
+    only.add_argument("--presets-only", action="store_true")
+    only.add_argument("--limits-only", action="store_true")
+    args = parser.parse_args()
+    if args.presets_only:
         refresh_presets()
+        return
+    if args.limits_only:
+        write_summary(read_aggregates())
         return
     pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
     taxsim_build = json.loads(TAXSIM_BUILD_IN.read_text(encoding="utf-8"))

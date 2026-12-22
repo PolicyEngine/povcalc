@@ -46,6 +46,17 @@ export function taxsimMethod(versions) {
   return `NBER TAXSIM 35 (${taxsimSource(versions)}, ${law})`;
 }
 
+// The selector, the help and the notes all read the build's take-up setting here.
+// Builds that recorded no setting used full take-up.
+export function takeUp(versions = {}) {
+  return versions.policyengine_us_build?.take_up === "reported"
+    ? {
+        label: "reported take-up",
+        rule: "starts from the benefits families report and checks who is eligible",
+      }
+    : { label: "full take-up", rule: "counts everyone eligible as taking part" };
+}
+
 export function modelOptions(versions = {}) {
   const build = versions.policyengine_us_build || {};
   const plus = build.version && build.extra_commits?.count > 0 ? "+" : "";
@@ -53,7 +64,6 @@ export function modelOptions(versions = {}) {
   const published = dateLabel(build.published_to_pypi_on, "short");
   const commit = versions.taxsim_commit || missing;
   const committed = dateLabel(COMMIT_DATES.taxsim[commit], "short");
-  const takeUp = build.take_up === "reported" ? "reported take-up" : "full take-up";
   return {
     taxModels: [
       { value: "census_tax_model", label: "Census Tax Model" },
@@ -63,8 +73,31 @@ export function modelOptions(versions = {}) {
     transferSources: [
       { value: "reported_receipt", label: "Reported receipt (CPS ASEC)" },
       { value: "reported_dollars_only", label: "Reported dollars only" },
-      { value: "policyengine", label: `${pe} (${published}, 2024–2025, ${takeUp})` },
+      { value: "policyengine", label: `${pe} (${published}, 2024–2025, ${takeUp(versions).label})` },
     ],
+  };
+}
+
+// The help beside "Transfer source" in the wizard and All controls, for readers
+// who don't know the survey. The paper names the survey's columns.
+export function transferHelp(versions) {
+  const { label, rule } = takeUp(versions);
+  return {
+    title: "Where benefit amounts come from",
+    label: "Where benefit amounts come from",
+    concept: "Sets the dollar value of benefits such as food aid.",
+    method:
+      "Every option starts from a yearly Census Bureau survey, CPS ASEC. " +
+      "“Reported receipt” counts reported cash benefits, plus Census's values for food, housing, " +
+      "energy and internet help. " +
+      "“Reported dollars only” counts only reported cash benefits, SNAP and energy help. " +
+      `“PolicyEngine US”, a computer model of benefit rules (version ${versions.policyengine_us || missing}, ` +
+      `2024–2025), ${rule} (“${label}”). ` +
+      "It calculates SNAP and WIC food aid, school lunch, and SSI and TANF " +
+      "cash aid, as if people took part all year (the school year for lunch). Some cash aid and " +
+      "all other benefits start from their survey values. Changing the poverty threshold can " +
+      "lower the housing help counted. Without rent or savings data, SNAP can't deduct the " +
+      "rent families pay, and everyone passes limits on savings. Interest can still count as income.",
   };
 }
 
@@ -84,14 +117,14 @@ function upstreamChanges(build) {
 }
 
 export function figuresAsOf(versions, dataVersion) {
-  const asOf = dateLabel(dataVersion.slice(0, 10));
+  const asOf = dateLabel(dataVersion.asOf);
   const taxsimDate = COMMIT_DATES.taxsim[versions.taxsim_commit];
   const committed = taxsimDate ? `committed ${dateLabel(taxsimDate)}` : "date not recorded";
   const build = versions.policyengine_us_build || {};
   const published = build.published_to_pypi_on
     ? `on ${dateLabel(build.published_to_pypi_on)}`
     : "date not recorded";
-  return `Figures as of ${asOf} (data version ${dataVersion}). We used povcalc ${versions.povcalc}, ` +
+  return `Figures as of ${asOf} (data version ${dataVersion.figures}). We used povcalc ${versions.povcalc}, ` +
     `NBER TAXSIM 35 version ${versions.taxsim_compile_date} (${taxsimSource(versions)}, ${committed}) ` +
     `and policyengine-us ${build.version || versions.policyengine_us} (PyPI release ${published})${upstreamChanges(build)}.`;
 }

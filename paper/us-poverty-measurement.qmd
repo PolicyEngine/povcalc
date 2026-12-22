@@ -47,17 +47,19 @@ abstract: |
   Switching from CPI-U to BEA PCE, one of 23 packaged
   BLS and BEA indices (plus BLS's posted FCSUti price index and an
   approximate FCSUti composite), trims 2025
-  poverty by a further 0.32–0.49 pp. Cross-model overlays show tight agreement
-  across the Census Tax Model (2018–2025), NBER TAXSIM 35 (2018–2025), and
-  PolicyEngine US (`policyengine-us` 2.239.12; 2021–2025 taxes and 2024–2025
-  transfers), while a 2024 comparison with administrative totals finds CPS
-  ASEC aggregates for SNAP, WIC, SSI, and Social Security below those totals,
-  gaps consistent with underreported receipt that also include differences in
-  timing, coverage, and valuation the comparison does not measure, alongside a
-  reported-take-up simulation of five means-tested programs.
+  poverty by a further 0.32–0.49 pp. SPM rates under the Census Tax Model
+  (2018–2025), NBER TAXSIM 35 (2018–2025), and PolicyEngine US taxes
+  (`policyengine-us` 2.239.12; 2021–2025) stay within about 0.15 pp of each
+  other. Using PolicyEngine US to calculate SNAP, SSI, TANF, WIC, and school
+  lunch (2024–2025), starting from the benefits families report and checking who
+  is eligible, raises the rate by about 0.5 pp. A 2024 comparison
+  with administrative totals finds CPS ASEC aggregates for SNAP, WIC, SSI, and
+  Social Security below those totals, gaps consistent with underreported
+  receipt that also include differences in timing, coverage, and valuation the
+  comparison does not measure.
 ---
 
-**Figures as of 21 December 2026** (data version `2026-12-21-v1`). We used
+**Figures as of 21 December 2026** (data version `2026-12-22-v1`). We used
 `povcalc` 0.1.0, NBER TAXSIM 35 version `2026120313` (`PolicyEngine/taxsim`
 commit `1e9dc85`, 20 December 2026) and `policyengine-us` 2.239.12 (PyPI release
 on 20 December 2026).
@@ -128,7 +130,7 @@ The contribution is fourfold:
 4. **Zero-backend interactive workbench and reproducible code export.** The
    web app evaluates arbitrary toggle combinations client-side in under 5 ms
    per year (matching Python within 0.003 pp), pairs a 5-step Guided Wizard and
-   full All Controls rail with inline `?` formula tooltips on every control,
+   full All Controls rail with inline `?` help on many controls,
    encodes custom measures in shareable URLs, and generates reproducible Python
    and Stata `.do` scripts (both native Stata with `assert == 0` checks and
    Stata 16+ `python:` bridges).
@@ -239,19 +241,36 @@ measure-specific field names in the core schema:
    NBER TAXSIM 35 (`PolicyEngine/taxsim` commit `1e9dc85`, compile date
    `2026120313`, implementing federal and state law through 2025 and FICA
    through 2026) [@feenberg1993taxsim], and PolicyEngine US (gated to
-   2021–2025 where all 50 states + DC have income tax rules validated against
-   TAXSIM)—and three transfer sources: CPS ASEC reported
-   receipt (2018–2025), survey-reported dollars only (`HFDVAL`/`HENGVAL`,
+   2021–2025, when it covers income tax in DC and every state that has
+   one)—and three transfer sources: CPS ASEC reported
+   receipt (2018–2025: reported cash benefits plus the Census values in
+   `SPM_SNAPSUB`, `SPM_CAPHOUSESUB`, `SPM_SCHLUNCH`, `SPM_ENGVAL`,
+   `SPM_WICVAL`, and `SPM_BBSUBVAL`), survey-reported dollars only (`HFDVAL`/`HENGVAL`,
    2018–2025), and PolicyEngine US (2024–2025 only, excluding 2021–2023
    because of the pandemic school-meal waivers and pre-FY2024 WIC
-   cash-value-benefit gaps), which models SNAP, SSI, TANF, WIC, and school
-   meals among CPS ASEC reporters PolicyEngine US models as eligible
-   (reported take-up, paying ineligible reporters \$0 and valuing school
-   lunch above the paid rate) and passes through CPS ASEC housing subsidies,
-   LIHEAP, and broadband. The PolicyEngine US overlays ran on
-   `policyengine-us` 2.239.12 (published to PyPI on 2026-12-20) with
-   `policyengine-core` 3.49.32; build metadata, input and overlay SHA-256
-   checksums, and diagnostic checks are recorded at run time in
+   cash-value-benefit gaps), which calculates SNAP, SSI, TANF, WIC, and
+   school lunch. The PolicyEngine US option starts from the benefits families
+   report and checks who is eligible, which we call reported take-up. Many who
+   report a benefit get \$0, because the model finds them ineligible or
+   calculates no payment. For some conditions the survey can't show, such as
+   an SSI disability finding or a SNAP work exemption, the model takes the
+   report as proof. Reported SNAP or TANF also meets the income tests for free
+   school lunch and WIC, even when the model calculates no SNAP or TANF.
+   Reported Medicaid meets WIC's for the person covered and sometimes for the
+   whole unit. The option also covers children the survey doesn't record one
+   by one. In a unit with a Census WIC value above \$0, the model counts every
+   eligible child under 5 as taking part. In a unit with a Census lunch value,
+   it pays school lunch for every eligible child aged 5 to 17. Census also
+   gives a lunch value to families that paid full price or got only Summer
+   EBT, so the option pays some units that reported no free or reduced-price
+   lunch. The model assumes people take part all year, subject to each
+   program's rules. School lunch covers the school year. The model values a
+   lunch at USDA's rate for a free or reduced-price lunch minus its rate for a
+   full-price one, including lunches a state makes free for all students. SSI
+   that includes payments for a child, cash assistance reported without TANF,
+   housing subsidies, LIHEAP, and broadband start from their CPS ASEC values.
+   The PolicyEngine US overlays ran on `policyengine-us` 2.239.12 (published to
+   PyPI on 2026-12-20) with `policyengine-core` 3.49.32. The build records are
    `povcalc/data/policyengine_us_build.json` and
    `povcalc/data/taxsim_build.json`.
 
@@ -728,7 +747,7 @@ IRS refundable credit outlays [@irs2024afr]).
 | 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.40% |
 | 2025 | 14.11% | 13.11% | 13.02% | 13.06% | 13.55% |
 
-: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (where all 50 states + DC have income tax schedules validated against TAXSIM) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay models SNAP, SSI, TANF, WIC, and school meals among CPS ASEC reporters PolicyEngine US models as eligible (reported take-up, paying ineligible reporters \$0), and passes through CPS ASEC housing subsidies, LIHEAP, and broadband. {#tbl-crossmodel}
+: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (when the model covers income tax in DC and every state that has one) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch, starting from the benefits families report and checking who is eligible (reported take-up). The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students and lunches for some units that reported no free or reduced-price lunch. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. {#tbl-crossmodel}
 
 {{< include _generated/table7.md >}}
 
@@ -736,13 +755,12 @@ IRS refundable credit outlays [@irs2024afr]).
    Census Tax Model within 0.02–0.14 pp in every year (including +0.02 pp in
    2021), while PolicyEngine US tracks Census within 0.00–0.10 pp across all
    of 2021–2025 (within 0.03–0.04 pp of TAXSIM in 2021 and 2023–2025, and
-   0.15 pp in 2022 where TAXSIM subtracts Census's one-time state tax
-   rebates).
+   0.15 pp in 2022, where we subtract the state tax rebates in the Census data
+   from TAXSIM's state tax but not from PolicyEngine US's).
 2. **Transfer accounting drives much larger shifts than tax models:** In 2025,
    transfer assumptions span 1.00 pp—from 14.11% using raw survey-reported
    dollars only (`HFDVAL`/`HENGVAL`) to 13.55% under PolicyEngine US taxes and
-   reported-take-up transfers (13.57% swapping transfers alone; both pay
-   ineligible CPS reporters \$0 and value school lunch above the paid rate)
+   reported-take-up transfers (13.57% swapping transfers alone)
    down to 13.11% under Census SPM reported receipt.
 3. **CPS ASEC totals for SNAP, WIC, SSI, and Social Security fall short of
    administrative totals:** In Table 7, CPS ASEC totals come to under half of
@@ -782,11 +800,14 @@ IRS refundable credit outlays [@irs2024afr]).
    include afterschool snacks and exclude Summer EBT. The Census Tax Model's
    estimate of the full EITC (\$42.8B) comes to about 61% of the \$70.6B in
    EITC that IRS counts on tax-year 2024 returns [@irs2026eitcstats].
-   Simulating SNAP, SSI, TANF, WIC, and school meals among CPS ASEC reporters
-   PolicyEngine US models as eligible (reported take-up) shows the gap between
-   survey reports and annual statutory eligibility: simulated SSI (\$39.9B)
-   falls below CPS ASEC (\$58.7B) while simulated EITC (\$44.7B) exceeds the
-   Census Tax Model estimate (\$42.8B).
+   The "PolicyEngine US on CPS ASEC" column in Table 7 starts from the benefits
+   families report and checks who is eligible. Its SSI total (\$39.9B, against
+   \$58.7B in CPS ASEC) is \$37.1B the model calculates plus \$2.8B kept as
+   reported. Its cash assistance total (\$5.2B) is \$2.3B of calculated TANF
+   plus \$2.9B of other reported assistance. The EITC needs no survey report:
+   the model assumes everyone eligible claims it, though the credit can still
+   come to \$0. The credit it calculates totals \$44.7B, against \$42.8B in the
+   Census Tax Model.
 
 # Interactive workbench and reproducible code export
 
@@ -797,9 +818,9 @@ every capability of `povcalc` directly in the browser without a server backend:
   5-step Guided Wizard (*Start → Unit → Income → Expenses → Threshold*) with
   one-click reset, or switch to the full All Controls sidebar for granular
   controls over programs, the share of median spending, the other-needs
-  multiplier, the tenure split, equivalence scales, and indexing. Every
-  option displays an inline `?` methodology popover detailing both its
-  conceptual role and exact CPS ASEC variable formula.
+  multiplier, the tenure split, equivalence scales, and indexing. Many
+  controls have an inline `?` popover that explains what they do. Some popovers
+  also name the CPS ASEC variables behind an option.
 - **Five integrated views:** *Explore* (2018–2025 trends by overall, age,
   5-group race/ethnicity, housing tenure, health insurance, and metro status,
   with CSV download and data table), *OPM → SPM* (Shapley, 10-step waterfall,
@@ -854,18 +875,28 @@ every capability of `povcalc` directly in the browser without a server backend:
   dividends, or long-term vs. short-term capital gains, the PolicyEngine US tax
   overlay splits each using annual IRS SOI totals (through 2023; later years
   reuse 2023) while disaggregating pensions, retirement withdrawals, survivor
-  payments, and disability payments by CPS source codes and running separate
-  tax and transfer passes in 2024–2025 so each program matches statutory rules.
+  payments, and disability payments by CPS source codes. Taxes and transfers
+  run separately in 2024–2025 because tax and benefit rules count some CPS
+  income differently. The overlays still depart from the law in places. WIC's
+  income test leaves out military survivor annuities, and Ohio SNAP counts
+  interest on savings. SSI counts Social Security a parent receives for a child
+  as the parent's own income. In 2021–2023 the tax overlay takes modeled
+  childcare subsidies off what parents report paying, which is already net of
+  subsidies. That lowers some childcare credits and can raise measured poverty;
+  we have not measured by how much. `KNOWN_LIMITS` in
+  `scripts/build_policyengine_overlays.py` lists the others we know of and is
+  newer than the copy in the build record.
   Because public-use CPS ASEC omits rent paid and liquid assets, the
   PolicyEngine US transfer overlay passes \$0 rent and \$0 assets. The SNAP
   excess shelter deduction then covers at most utilities, and every unit passes
   asset tests.
 - **PolicyEngine US and TAXSIM builds:** The overlays ran on `policyengine-us`
   2.239.12 (published to PyPI on 2026-12-20) with `policyengine-core` 3.49.32
-  and `PolicyEngine/taxsim` commit `1e9dc85` (2026-12-20), recorded at run time
-  with input and overlay SHA-256 checksums and zero failed checks in
-  `povcalc/data/policyengine_us_build.json` and
-  `povcalc/data/taxsim_build.json`.
+  and `PolicyEngine/taxsim` commit `1e9dc85` (2026-12-20). Both build records, in
+  `povcalc/data/`, hold input and overlay SHA-256 checksums. PolicyEngine US's
+  also records its checks, none of which failed. The TAXSIM script tests that
+  each income input raises AGI and stops if one doesn't, but its record doesn't
+  store the result.
 - **Future extensions:** Extending exact CPS ASEC ingestion to earlier
   fixed-width releases (reference years 2014–2017), integrating ACS owner-cost and DOL
   childcare-price inputs to support a microdata-backed Principal Poverty

@@ -9,6 +9,7 @@ REPO = Path(__file__).resolve().parents[1]
 BENCH = REPO / "povcalc" / "data" / "admin_benchmarks_2024.json"
 WEB_BENCH = REPO / "web" / "public" / "data" / "admin_benchmarks_2024.json"
 SUMMARY = REPO / "web" / "public" / "data" / "summary.json"
+PE_BUILD = REPO / "povcalc" / "data" / "policyengine_us_build.json"
 TABLE = REPO / "paper" / "_generated" / "table7.md"
 PAPER = REPO / "paper" / "us-poverty-measurement.qmd"
 APP = REPO / "web" / "src" / "App.jsx"
@@ -175,13 +176,39 @@ def test_paper_prose_uses_the_generated_figures():
             "eitc",
         )
     }
-    expected_money |= {pe_money("ssi"), pe_money("eitc")}
+    # The build record says how much of SSI and cash assistance the model
+    # calculated. The rest of each total keeps CPS ASEC's dollars. The record
+    # weights cash assistance by SPM unit head, while the published totals
+    # weight it by person, so its split is approximate. The figures agree at
+    # the precision the paper prints. An exact split needs a rebuild that
+    # records both parts with the published weights.
+    programs = json.loads(PE_BUILD.read_text())["checks"]["2024"]["programs"]
+
+    def calculated(key):
+        return f"\\${programs[key]['model_billions']:,.1f}B"
+
+    def kept(key):
+        rest = pe[key] - programs[key]["model_billions"]
+        reported = cps[key] - programs[key]["cps_billions"]
+        assert abs(rest - reported) < 0.02, key
+        return f"\\${rest:,.1f}B"
+
+    expected_money |= {
+        pe_money("ssi"),
+        calculated("ssi"),
+        kept("ssi"),
+        pe_money("tanf"),
+        calculated("tanf"),
+        kept("tanf"),
+        pe_money("eitc"),
+    }
     expected_money |= {
         money(snap["calendar_2024_dollars"]),
         money(lunch["value_dollars"]),
         money(nslp_total),
         money(eitc_total),
         f"\\${lunch['summer_ebt_per_child_dollars']:,.0f}",
+        "\\$0",
     }
     found_money = set(re.findall(r"\\\$[\d,]+(?:\.\d+)?B?", item3))
     assert found_money == expected_money, found_money ^ expected_money
@@ -194,16 +221,76 @@ def test_paper_prose_uses_the_generated_figures():
     }
     found_pct = set(re.findall(r"\d+(?:\.\d+)?%", item3))
     assert found_pct == expected_pct, found_pct ^ expected_pct
-    assert pe["ssi"] < cps["ssi"] and pe["eitc"] > cps["eitc"]
     assert (
-        f"simulated SSI ({pe_money('ssi')}) falls below CPS ASEC "
-        f"({cps_money('ssi')}) while simulated EITC ({pe_money('eitc')}) "
-        f"exceeds the Census Tax Model estimate ({cps_money('eitc')})" in item3
+        f"SSI total ({pe_money('ssi')}, against {cps_money('ssi')} in CPS "
+        f"ASEC) is {calculated('ssi')} the model calculates plus "
+        f"{kept('ssi')} kept as reported" in item3
+    )
+    assert (
+        f"cash assistance total ({pe_money('tanf')}) is "
+        f"{calculated('tanf')} of calculated TANF plus {kept('tanf')} of "
+        "other reported assistance" in item3
+    )
+    assert (
+        "the model assumes everyone eligible claims it, though the credit "
+        "can still come to \\$0. The credit it calculates totals "
+        f"{pe_money('eitc')}, against {cps_money('eitc')} in the Census Tax "
+        "Model" in item3
     )
     words = {v: k for k, v in _builder().NUMBER_WORDS.items()}
     nations = words[lunch["summer_ebt_oklahoma_tribal_nations"]]
     assert f"where {nations} tribal nations participated" in item3
     assert "~\\$" not in text
+
+
+def _abstract() -> str:
+    front = PAPER.read_text().split("\n---\n", 1)[0]
+    return " ".join(front.split("\nabstract: |\n", 1)[1].split())
+
+
+def test_abstract_model_gaps_match_the_summary():
+    """The abstract's two gaps are the largest tax gap and the transfer gap."""
+    summary = json.loads(SUMMARY.read_text())
+    runs = summary["model_comparisons"]
+    years = {
+        name: [y for y in sorted(runs) if name in runs[y]]
+        for name in (
+            "spm_taxsim",
+            "spm_policyengine_tax",
+            "spm_policyengine_transfers",
+        )
+    }
+    assert years == {
+        "spm_taxsim": [str(y) for y in range(2018, 2026)],
+        "spm_policyengine_tax": [str(y) for y in range(2021, 2026)],
+        "spm_policyengine_transfers": ["2024", "2025"],
+    }
+    tax_gaps, transfer_gaps = [], set()
+    for year, models in runs.items():
+        rate = {name: run["all_pct"] for name, run in models.items()}
+        census = summary["presets"][year]["spm"]["all_pct"]
+        taxes = [census, rate["spm_taxsim"]]
+        if year in years["spm_policyengine_tax"]:
+            taxes.append(rate["spm_policyengine_tax"])
+        tax_gaps.append(max(taxes) - min(taxes))
+        if year in years["spm_policyengine_transfers"]:
+            gap = rate["spm_policyengine_transfers"] - census
+            transfer_gaps.add(f"{gap:.1f}")
+    (transfer_gap,) = transfer_gaps
+    version = summary["versions"]["policyengine_us"]
+    abstract = _abstract()
+    assert (
+        "SPM rates under the Census Tax Model (2018–2025), NBER TAXSIM 35 "
+        "(2018–2025), and PolicyEngine US taxes (`policyengine-us` "
+        f"{version}; 2021–2025) stay within about {max(tax_gaps):.2f} pp of "
+        "each other." in abstract
+    )
+    assert (
+        "Using PolicyEngine US to calculate SNAP, SSI, TANF, WIC, and school "
+        "lunch (2024–2025), starting from the benefits families report and "
+        "checking who is eligible, raises the rate by about "
+        f"{transfer_gap} pp." in abstract
+    )
 
 
 def test_explorer_note_is_the_plain_caption():
