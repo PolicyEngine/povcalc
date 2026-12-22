@@ -21,9 +21,12 @@ abstract: |
   identities, person-level medical out-of-pocket expenses
   (`SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL)`), and SPM
   poverty status from their components with zero row-level arithmetic
-  mismatches. Its headline OPM and SPM rates fall within 0.07 pp of the rates
-  in each year's own Census Bureau P60 report (the revised P60-268 for the
-  2018 SPM; every rate except the 2018 SPM rounds to the published decimal),
+  mismatches. A separate pipeline reads Census's 2009–2017 files and computes
+  four measures' rates for those years. Census's changes to the survey break
+  every series between 2013 and 2014 and between 2017 and 2018, and its revised
+  method breaks the SPM series between 2019 and 2020. The 2018–2025 headline OPM and SPM rates fall within
+  0.07 pp of the rates in each year's own Census Bureau P60 report (the
+  revised P60-268 for the 2018 SPM; every rate except the 2018 SPM rounds to the published decimal),
   and six comparable Census marginal program-effect counts fall within 0.08M
   (five of six round to the published figure). `povcalc`'s public-use HIPM
   approximation, built from state-average ACA
@@ -41,7 +44,9 @@ abstract: |
   2019–2025) exceeds the whole pre-pandemic-to-2025 SPM–OPM divergence;
   holding the 2019 SPM threshold fixed in real CPI-U terms turns the 2019–2025
   SPM trend from a +1.40 pp rise (11.71% to 13.11%) into a -1.46 pp decline
-  (11.71% to 10.25%). The anchored threshold tracks prices alone. Official
+  (11.71% to 10.25%). Both trends cross Census's 2020 change in SPM method.
+  Before the local rent adjustment, the anchored threshold tracks prices alone.
+  Official
   SPM thresholds reflect spending on necessities as well as prices because
   BLS converts each year's spending to threshold-year dollars.
   Switching from CPI-U to BEA PCE, one of 23 packaged
@@ -57,7 +62,7 @@ abstract: |
   reported-take-up simulation of five means-tested programs.
 ---
 
-**Figures as of 21 December 2026** (data version `2026-12-21-v1`). We used
+**Figures as of 22 December 2026** (data version `2026-12-22-v1`). We used
 `povcalc` 0.1.0, NBER TAXSIM 35 version `2026120313` (`PolicyEngine/taxsim`
 commit `1e9dc85`, 20 December 2026) and `policyengine-us` 2.239.12 (PyPI release
 on 20 December 2026).
@@ -115,6 +120,9 @@ The contribution is fourfold:
    within 0.08M of six comparable Census marginal program-effect counts; and
    comes within 0.20 pp of the rates in Census's public HIPM working papers
    across 2022–2024 (0.08–0.14 pp against Census's revised 2022–2024 series).
+   A separate pipeline applies the same kind of row-level checks to Census's
+   2009–2017 files and computes four measures' rates for those years
+   (@tbl-historical).
 3. **Complete empirical decompositions and sensitivity analyses.** Using a
    10-step sequential OPM→SPM waterfall, a hybrid domain-first plus
    64-coalition Shapley decomposition [@shorrocks2013shapley] over 2018–2025,
@@ -291,6 +299,68 @@ derive Census's resource or threshold inputs.
 | **Total** | **1,221,587** | — | — | **0** | **0** | **0** | **0** |
 
 : Row-by-row CPS ASEC public-use microdata reconstruction audit (2018–2025). \*In 2020, 3 of 163,543 persons have `opm_ftotval < opm_fpovcut` while `PERLIS == 2` due to public-use `INT_VAL` disclosure rounding (0 arithmetic mismatches). {#tbl-row-checks}
+
+## Census's 2009–2017 files
+
+The CPS ASEC files for reference years 2009–2017 (survey years 2010–2018) come
+from Census's earlier processing system. Census publishes their SPM variables
+in separate research files, so we join each year's fixed-width file to its SPM
+research file. `scripts/build_historical_2009_2017.py` checks each file's
+SHA-256 checksum and matches all {{< var historical.records >}} person records one to
+one. For every record it recomputes SPM cash income, resources, threshold,
+federal tax, and poverty status from the columns and base thresholds Census
+publishes. It stops if
+a number is missing or a result differs from Census's by more than a cent, or
+by more than \$1 for federal tax in 2012 and 2013, when the research files round
+it to whole dollars. Like the 2018–2025 checks, these confirm that we read and
+combine Census's columns correctly; they do not independently derive its
+inputs.
+
+From these files we compute rates for four measures, for all people and by age:
+
+- **Official (OPM):** Census's own poverty flag (`PERLIS`) for everyone in the
+  official poverty universe. For 2010 we use the SPM research file's person
+  weight, which follows the 2010 Census, as Census's published 2010 rate does.
+  A test compares each year's rates and counts with Census's historical table
+  [@census2024p60283, Table A-3] and fails if any differs at the precision
+  Census prints.
+- **SPM:** the resources, thresholds, and poverty status in the research files,
+  which follow the original SPM method Census used through 2019. Census's
+  historical table prints rates to one decimal [@census2024p60283, Table B-2].
+  Ours round to the same figure in {{< var historical.census_spm_same >}} of the
+  {{< var historical.census_spm_years >}} years, and the largest gap is
+  {{< var historical.census_spm_gap >}} pp. Our numbers of people in SPM poverty match, to
+  the nearest thousand, the public-use counts in Table 1 of
+  [Census's README for the research files](https://www2.census.gov/programs-surveys/supplemental-poverty-measure/datasets/spm/readme.pdf).
+- **Anchored SPM:** the same resources against the 2019 SPM threshold, moved by
+  CPI-U and rounded to whole dollars, as in 2018–2025.
+- **SPM with TAXSIM taxes:** the SPM with TAXSIM 35's federal, state, and
+  payroll taxes in place of the ones Census modeled.
+
+The TAXSIM series rests on these choices and limits:
+
+- **Tax units:** The 2009–2017 files do not identify tax units, the people who
+  share one tax return. We rebuild them from each person's spouse, filing
+  status, and the person who claims them. Some people whom Census gives a child
+  tax credit end up with no child in our unit.
+- **Dependents of dependents:** When the person who claims a dependent is also a
+  dependent, no return in our data claims the first one. Census's own unit
+  numbers from 2018 work the same way.
+- **Interest and capital gains:** Before 2018 the files do not separate interest
+  earned inside retirement accounts and do not report capital gains, so we tax
+  all interest and no gains. From 2018 we leave out retirement interest and
+  include reported gains.
+- **Dependents' state tax:** We do not model dependents' own state income tax in
+  any year.
+- **Making Work Pay:** TAXSIM lowers this credit, which ran in 2009 and 2010,
+  for anyone with Social Security income, as if they had received the one-time
+  federal recovery payment that reduced it. The IRS says most of those
+  payments were issued in 2009 [@irs2010schedulem, line 10], so we have proposed
+  that TAXSIM stop the reduction for 2010 [@taxsim2026issue653].
+
+The Explorer holds only rates for these years, not person records, so custom
+measures start in 2018. The files also lack inputs that many custom measures
+need.
 
 ## BLS CE threshold formula parity and browser engine parity
 
@@ -476,22 +546,52 @@ lowest geography on the public-use file (county where identified, else metro,
 else state) [@creamer2024hipm2022], while `povcalc` uses state-level SLCSP
 benchmarks.
 
-# Methodological series breaks (2018–2025)
+# Methodological series breaks (2009–2025)
 
-Comparing 2018 through 2025 on CPS ASEC requires accounting for five documented
-statistical breaks:
+Comparing 2009 through 2025 on CPS ASEC requires accounting for eight documented
+breaks and cautions. Census says the SPM series breaks at 2013, 2017, and 2019:
+"At each break, consecutive years are no longer comparable"
+[@census2026spmtechdoc, section 3.1]. Its official series carries the first two
+of those changes as well. @fig-historical and the Explorer therefore leave a gap
+in every line at items 2 and 3, and in the SPM lines at item 4:
 
-1. **Original-method thresholds (2018–2019 Published) vs. 2019 Revised–2025:**
-   The CPS ASEC PUMFs for reference years 2018 and 2019 (survey years 2019
+1. **2010 Census population controls (2009 to 2010, official rate only):**
+   Census's official rates use population counts based on the 2000 Census for
+   2009 and on the 2010 Census for 2010. Its SPM rates use the 2010 Census for
+   both years [@census2024p60283, Tables A-3 and B-2].
+2. **Redesigned income questions (2013 to 2014):** The 2013 rates here use the
+   older questions, and the 2014 rates use the new ones. Census published 2013
+   both ways: the official rate was {{< var historical.census_opm_2013_old >}} percent
+   with the older questions and {{< var historical.census_opm_2013_new >}} percent with
+   the new ones, and the SPM rate was {{< var historical.census_spm_2013_old >}} and
+   {{< var historical.census_spm_2013_new >}} percent [@census2024p60283, Tables A-3
+   and B-2]. The 2013 rates here also rest on five-eighths of the sample, the
+   part Census assigned the older questions.
+3. **New processing system (2017 to 2018):** Census changed how it processes
+   survey answers, starting with the 2018 rates. It published 2017 both ways:
+   the SPM rate was {{< var historical.census_spm_2017_old >}} percent on the old
+   system, which the 2017 rates here use, and
+   {{< var historical.census_spm_2017_new >}} percent on the new one. The official
+   rate was {{< var historical.census_opm_2017_both >}} percent on both [@census2024p60283, Tables A-3
+   and B-2]. Compare 2018 and later years with
+   the new system's 2017 rate.
+4. **Revised SPM method (2019 to 2020, SPM rates only):** The SPM rates here use
+   Census's original method for 2009–2019 and its revised method from 2020
+   [@creamer2026spmcorrected, Table 1]. The revision changed the thresholds and
+   the value of noncash benefits. The CPS ASEC PUMFs for reference years 2018 and 2019 (survey years 2019
    and 2020) embed thresholds from BLS's original
    method (30th–36th percentile FCSU, without internet and with SNAP as the only
-   in-kind benefit) and
-   the earlier work-expense estimates, whereas 2020–2024 reflect the revisions
+   in-kind benefit), whereas 2020–2024 reflect the revisions
    the SPM ITWG approved in September 2020 and BLS first applied to the 2020
-   thresholds [@bls2026spmthresholds]. On July 17, 2026, BLS
+   thresholds [@bls2026spmthresholds]. Census published 2019 both ways: the SPM
+   rate was {{< var historical.census_spm_2019_old >}} percent on the original method
+   and {{< var historical.census_spm_2019_new >}} percent on the revised one
+   [@census2024p60283, Table B-2]. On July 17, 2026, BLS
    [reissued the 2019 Revised–2024 thresholds](https://www.bls.gov/pir/spm/spm_thresholds_2024_correction.htm)
    using the corrected 0.82 share. BLS continued that method in the
    [2025 thresholds it finalized on August 24, 2026](https://www.bls.gov/pir/spm/spm_thresholds_2025.htm).
+   The as-published SPM rates for 2020–2024 therefore rest on uncorrected
+   thresholds, and the 2025 rate on corrected ones.
    `povcalc` provides both the as-published SPM series (**12.73%** in 2018,
    **11.71%** in 2019, **9.13%** in 2020, **7.77%** in 2021, **12.39%** in
    2022, **12.93%** in 2023–2024, **13.11%** in 2025) and a **Harmonized
@@ -504,19 +604,23 @@ statistical breaks:
    on BLS's July 17, 2026 thresholds (11.7, 9.1, 7.7, 12.1, 12.7, and 13.0
    percent for 2019–2024) [@creamer2026spmcorrected]; the Harmonized
    SPM preset tracks it within 0.091 pp.
-2. **March 2020 (RY2019) COVID-19 nonresponse bias:** Reference year 2019 was
+5. **March 2020 (RY2019) COVID-19 nonresponse bias:** Reference year 2019 was
    fielded in March 2020 during pandemic lockdowns, when response rates fell ~10
    percentage points and nonresponse bias depressed measured 2019 poverty
    [@rothbaum2020covid]. Adding reference year **2018** (fielded March 2019,
    under the same redesigned processing system) provides a pre-pandemic
    baseline free of March 2020 lockdown nonresponse, although its published
-   thresholds, like 2019's, follow BLS's original method (break 1).
-3. **2020 Census population controls:** Implemented beginning in RY2021.
-4. **October 2025 CPI-U annual average:** BLS's 2025 CPI-U annual index
+   thresholds, like 2019's, follow BLS's original method (item 4).
+6. **2020 Census population controls (2020 to 2021):** The survey files use
+   them from RY2021. Census's historical tables have since applied them to
+   2020 too, so they print 11.5 percent for the official rate and 9.2 percent
+   for the SPM [@census2024p60283, Tables A-3 and B-2]. Our 2020 rates keep the
+   survey file's weights and come to 11.44 and 9.13 percent.
+7. **October 2025 CPI-U annual average:** BLS's 2025 CPI-U annual index
    reflects the 11-month published average due to the October 2025 federal data
    gap. The CPI-U column in BLS's FCSUti table differs from this average
    [@bls2026spm2025].
-5. **Sampling uncertainty:** This release reports point estimates without
+8. **Sampling uncertainty:** This release reports point estimates without
    160-replicate SDR margins of error (`REPWT1`–`REPWT160`), so small subgroup
    gaps (such as 2025 SPM Hispanic 20.03% vs. Black non-Hispanic 19.77%) may
    not be statistically significant; testing them requires replicate-weight
@@ -570,13 +674,21 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
   pre-pandemic-to-2025 SPM–OPM divergence (+1.95 pp from 2018; +1.66 pp from
   2019). Because this difference also reflects shifts in the income
   distribution near the thresholds and, for 2018–2019, BLS's original threshold
-  method, we also report the anchored series, whose threshold moves with prices
-  only: holding the 2019 SPM threshold fixed in real CPI-U terms turns the
+  method, we also report the anchored series, whose threshold moves only with
+  prices before the local rent adjustment: holding the 2019 SPM threshold fixed in real CPI-U terms turns the
   2019–2025 SPM trend from a +1.40 pp rise into a **-1.46 pp decline**
   (11.71% to **10.25%**). The anchored series starts from the as-published
   2019 threshold, which also follows the original method, so its gap from the
   official SPM trend carries that method change too (2019: 11.71% as
-  published vs. 11.64% harmonized). Starting from 2018 gives nearly the same
+  published vs. 11.64% harmonized). Both trends also cross the 2019–2020 gap in
+  @fig-historical, so each mixes a change in poverty with a change in method.
+  The revised method values noncash benefits differently, which changes both
+  series' resources. It also changes the housing share in the local rent
+  adjustment, which moves the anchored thresholds of families in high-rent and
+  low-rent areas. Census published the 2019 SPM rate as
+  {{< var historical.census_spm_2019_old >}} percent on the original method and
+  {{< var historical.census_spm_2019_new >}} percent on the revised one; we have no such pair
+  for the anchored series. Starting from 2018 gives nearly the same
   block change, so March 2020 nonresponse does not drive the result.
   Anchored and official SPM trends differ by design. The NAS Panel
   recommended, and the ITWG adopted, thresholds that track spending on
@@ -788,6 +900,37 @@ IRS refundable credit outlays [@irs2024afr]).
    falls below CPS ASEC (\$58.7B) while simulated EITC (\$44.7B) exceeds the
    Census Tax Model estimate (\$42.8B).
 
+# Poverty rates from 2009 to 2025
+
+@tbl-historical gives the 2009–2017 rates, and @fig-historical sets three of the
+four series beside their 2018–2025 rates.
+
+{{< include _generated/historical_table.md >}}
+
+{{< include _generated/historical_figure.md >}}
+
+No break divides the years within an unbroken stretch of a line, but the
+cautions in our list of series breaks still apply there. The official rate moves
+to new population counts in 2010, and the 2013 rates rest on five-eighths of the
+sample. After 2017, nonresponse affects the 2019 rates, the population counts
+change again in 2021, and the SPM moves from uncorrected thresholds in 2020–2024
+to corrected ones in 2025. With the older income
+questions, the official rate was {{< var historical.opm_2009 >}} percent in 2009 and
+{{< var historical.opm_2013 >}} percent in 2013, and the SPM rate was
+{{< var historical.spm_2009 >}} and {{< var historical.spm_2013 >}} percent. With the new
+questions and the old processing system, the official rate was
+{{< var historical.opm_2014 >}} percent in 2014 and {{< var historical.opm_2017 >}}
+percent in 2017, and the SPM rate was {{< var historical.spm_2014 >}} and
+{{< var historical.spm_2017 >}} percent. A difference across a gap, such as the SPM's
+{{< var historical.spm_2017 >}} percent in 2017 and {{< var historical.spm_2018 >}} percent
+in 2018, mixes a change in poverty with a change in how Census measured it.
+
+The SPM and the anchored SPM count the same resources in each year, so a gap
+between them comes from their thresholds. Swapping Census's taxes for TAXSIM's
+moves the SPM rate by at most {{< var historical.taxsim_gap >}} pp in any year from
+2009 to 2017 and {{< var historical.taxsim_gap_later >}} pp from 2018 to 2025. To
+keep the lines legible, @fig-historical leaves that series out.
+
 # Interactive workbench and reproducible code export
 
 The **PolicyEngine Poverty Explorer** (`policyengine.org/poverty`) exposes
@@ -800,9 +943,10 @@ every capability of `povcalc` directly in the browser without a server backend:
   multiplier, the tenure split, equivalence scales, and indexing. Every
   option displays an inline `?` methodology popover detailing both its
   conceptual role and exact CPS ASEC variable formula.
-- **Five integrated views:** *Explore* (2018–2025 trends by overall, age,
-  5-group race/ethnicity, housing tenure, health insurance, and metro status,
-  with CSV download and data table), *OPM → SPM* (Shapley, 10-step waterfall,
+- **Five integrated views:** *Explore* (2009–2025 trends overall and by age
+  for the four measures in @tbl-historical; trends from 2018 or later for every
+  other measure and by 5-group race/ethnicity, housing tenure, health insurance, and
+  metro status; with CSV download and data table), *OPM → SPM* (Shapley, 10-step waterfall,
   marginal element effects, and trend divergence), *Inflation* (multi-index
   zero-baseline comparisons from 2019 and 2021 bases), *Verification*
   (row-level audit, published Census benchmarks, transfer audit, and 3-year
@@ -866,8 +1010,10 @@ every capability of `povcalc` directly in the browser without a server backend:
   with input and overlay SHA-256 checksums and zero failed checks in
   `povcalc/data/policyengine_us_build.json` and
   `povcalc/data/taxsim_build.json`.
-- **Future extensions:** Extending exact CPS ASEC ingestion to earlier
-  fixed-width releases (reference years 2014–2017), integrating ACS owner-cost and DOL
+- **2009–2017 coverage:** The Explorer holds 2009–2017 rates for four measures,
+  not person records, so custom measures, other breakdowns, state estimates, and
+  PolicyEngine US overlays start in 2018 or later.
+- **Future extensions:** Integrating ACS owner-cost and DOL
   childcare-price inputs to support a microdata-backed Principal Poverty
   Measure [@nasem2023ppm], and integrating administratively calibrated
   multi-survey populations once housing-subsidy imputation is complete.

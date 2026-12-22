@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { unbrokenRuns } from "../lib/trendHistory.js";
 
 function useIsCompactViewport() {
   const [compact, setCompact] = useState(
@@ -14,19 +16,127 @@ function useIsCompactViewport() {
   return compact;
 }
 
+// Past this many years the line shows only the rate labels that fit, so a
+// phone can take a narrower drawing.
+const LONG_SPAN = 10;
+// The widest drawing, and the width under which the phone's layout is easier
+// to read.
+const FULL_WIDTH = 760;
+const COMPACT_WIDTH = 560;
+
 /**
- * Clean multi-series SVG trend chart (2021-2025).
+ * The trend chart's drawing for a column ``shown`` pixels wide. It is as wide
+ * as the column, down to the least width its labels need, so its text keeps
+ * its size beside the controls instead of shrinking with the column.
  */
-export function TrendChart({ years, series, selectedYear = null, onSelectYear = null }) {
-  const compact = useIsCompactViewport();
-  const width = compact ? 440 : 760;
-  const height = compact ? 270 : 295;
-  const pad = compact
-    ? { top: 24, right: 56, bottom: 30, left: 38 }
-    : { top: 24, right: 66, bottom: 34, left: 48 };
+export function trendFrame(shown, yearCount) {
+  const compact = shown < COMPACT_WIDTH;
+  const long = yearCount > LONG_SPAN;
+  const width = Math.min(FULL_WIDTH, Math.max(shown, long ? 360 : 440));
+  const fontSizeYear = compact && !long ? 12 : 11;
+  const [left, right] = compact ? [38, 56] : [48, 66];
+  const plotW = width - left - right;
+  const yearGap = yearCount > 1 ? plotW / (yearCount - 1) : plotW;
+  // Two rows of year labels when one row would run them together.
+  const staggered = yearGap < 4 * CHAR_WIDTH * fontSizeYear + 4;
+  const bottom = staggered ? 44 : compact ? 30 : 34;
+  const height = compact ? (long ? 276 : 270) : staggered ? 305 : 295;
+  return {
+    compact, long, width, height, plotW, yearGap, staggered, fontSizeYear,
+    pad: { top: 24, right, bottom, left },
+  };
+}
+
+// The column's width, measured. The window's stands in until it is.
+function useShownWidth() {
+  const ref = useRef(null);
+  const [shown, setShown] = useState(() =>
+    typeof window !== "undefined" && window.innerWidth <= 640
+      ? window.innerWidth - 32
+      : FULL_WIDTH,
+  );
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const width = Math.round(el.getBoundingClientRect().width);
+      if (width > 0) setShown(width);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, shown];
+}
+
+// Average width of a character in the chart's font, as a share of its size.
+const CHAR_WIDTH = 0.62;
+
+const ABOVE = -9;
+const BELOW = 19;
+
+/**
+ * Where a crowded line's rate labels go: a map from year to the label's
+ * offset from its point. Labels sit side by side, above their point or, if
+ * a line is in the way, below it. The selected year goes first and always
+ * gets one. ``marks`` are positions along every line drawn.
+ */
+function placeLabels(points, marks, selectedYear, fontSize) {
+  const placed = new Map();
+  if (!points.length) return placed;
+  const width = `${points[0].value.toFixed(2)}%`.length * CHAR_WIDTH * fontSize;
+  const taken = [];
+  const selected = points.find((p) => p.year === selectedYear);
+  for (const p of [selected, ...points].filter(Boolean)) {
+    // The first label starts at its point; the others center on theirs.
+    const left = p === points[0] ? p.x + 2 : p.x - width / 2;
+    const right = left + width;
+    if (taken.some((t) => left < t.right + 2 && t.left < right + 2)) continue;
+    const clear = (offset) =>
+      !marks.some(({ x, y }) =>
+        // A mark on the point itself belongs to this line or its twin.
+        !(x === p.x && Math.abs(y - p.y) < 4) &&
+        x > left - 4 && x < right + 4 &&
+        y > p.y + offset - fontSize - 3 && y < p.y + offset + 5);
+    const offset = [ABOVE, BELOW].find(clear) ?? (p === selected ? ABOVE : null);
+    if (offset == null) continue;
+    placed.set(p.year, offset);
+    taken.push({ left, right });
+  }
+  return placed;
+}
+
+/** The trend chart, drawn at the width of the column it sits in. */
+export function TrendChart(props) {
+  const [ref, shown] = useShownWidth();
+  return (
+    <div ref={ref}>
+      <TrendDrawing {...props} shown={shown} />
+    </div>
+  );
+}
+
+/**
+ * Multi-series SVG trend chart. ``series[].breaks`` lists the years a line
+ * must not join; ``breakMarks`` letters those gaps for the note below. Only
+ * ``selectableYears`` answer a click.
+ */
+export function TrendDrawing({
+  shown,
+  years,
+  series,
+  breakMarks = [],
+  selectedYear = null,
+  selectableYears = years,
+  onSelectYear = null,
+}) {
+  const {
+    compact, long, width, height, pad, plotW, yearGap, staggered, fontSizeYear,
+  } = trendFrame(shown, years.length);
   const fontSizeAxis = compact ? "12" : "11";
   const fontSizeLabel = compact ? "12" : "11";
-  const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
   const allVals = series.flatMap((s) =>
@@ -78,6 +188,10 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
     }
   }
 
+  const selectable = (yr) => Boolean(onSelectYear) && selectableYears.includes(yr);
+  const pickProps = (yr) =>
+    selectable(yr) ? { style: { cursor: "pointer" }, onClick: () => onSelectYear(yr) } : {};
+
   return (
     <div>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 6, fontSize: "0.8rem" }}>
@@ -98,6 +212,31 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
         ))}
       </div>
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
+        {breakMarks.map((b) => {
+          const from = xOf(years.indexOf(b.from));
+          const to = xOf(years.indexOf(b.to));
+          return (
+            <g key={b.letter}>
+              <rect
+                x={from + 1.5}
+                y={pad.top}
+                width={to - from - 3}
+                height={plotH}
+                fill="#e9eef4"
+              />
+              <text
+                x={(from + to) / 2}
+                y={pad.top - 9}
+                textAnchor="middle"
+                fontSize={fontSizeLabel}
+                fontWeight="700"
+                fill="#475569"
+              >
+                {b.letter}
+              </text>
+            </g>
+          );
+        })}
         {yTicks.map((t) => (
           <g key={t}>
             <line
@@ -122,11 +261,17 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
         {years.map((yr, i) => {
           const isSel = selectedYear === yr;
           return (
-            <g
-              key={yr}
-              style={onSelectYear ? { cursor: "pointer" } : undefined}
-              onClick={onSelectYear ? () => onSelectYear(yr) : undefined}
-            >
+            <g key={yr} {...pickProps(yr)}>
+              {/* The whole column answers a tap, not only the small dot. */}
+              {selectable(yr) && (
+                <rect
+                  x={xOf(i) - yearGap / 2}
+                  y={pad.top}
+                  width={yearGap}
+                  height={height - pad.top}
+                  fill="transparent"
+                />
+              )}
               {isSel && (
                 <line
                   x1={xOf(i)}
@@ -141,9 +286,9 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
               )}
               <text
                 x={xOf(i)}
-                y={height - 8}
+                y={height - (staggered && i % 2 === 0 ? 22 : 8)}
                 textAnchor="middle"
-                fontSize={fontSizeAxis}
+                fontSize={fontSizeYear}
                 fontWeight={isSel ? "700" : "400"}
                 fill={isSel ? "#0f766e" : "#475569"}
               >
@@ -154,14 +299,34 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
         })}
         {(() => {
           const solidCount = series.filter((s) => !s.dashed).length;
-          return series.map((s) => {
-            const pts = s.values
-              .map((v, i) => (v == null ? null : { x: xOf(i), y: yOf(v), v, yr: years[i] }))
-              .filter(Boolean);
+          const lines = series.map((s) =>
+            unbrokenRuns(years, s.values, s.breaks).map((run) =>
+              run.map((p) => ({ ...p, x: xOf(p.index), y: yOf(p.value) }))));
+          // Each point and three steps toward the next one in its run.
+          const marks = lines.flat().flatMap((run) =>
+            run.flatMap((p, i) => {
+              const next = run[i + 1] ?? p;
+              return [0, 0.25, 0.5, 0.75].map((t) => ({
+                x: p.x + t * (next.x - p.x), y: p.y + t * (next.y - p.y),
+              }));
+            }));
+          return series.map((s, index) => {
+            const runs = lines[index];
+            const pts = runs.flat();
             if (pts.length === 0) return null;
-            const d = pts
-              .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+            const d = runs
+              .map((run) =>
+                run
+                  .map((p, i) =>
+                    `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+                  .join(" "),
+              )
               .join(" ");
+            // The last point's rate sits at the right edge instead.
+            const inside = !s.dashed && solidCount === 1 ? pts.slice(0, -1) : [];
+            const labelled = long
+              ? placeLabels(inside, marks, selectedYear, Number(fontSizeLabel))
+              : new Map(inside.map((p) => [p.year, ABOVE]));
             return (
               <g key={s.name}>
                 <path
@@ -170,14 +335,14 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
                   stroke={s.color}
                   strokeWidth={s.dashed ? 2 : 3}
                   strokeDasharray={s.dashed ? "5 4" : undefined}
+                  pointerEvents="none"
                 />
                 {pts.map((p, i) => {
-                  const isSel = selectedYear === p.yr;
+                  const isSel = selectedYear === p.year;
                   return (
                   <g
-                    key={i}
-                    style={onSelectYear ? { cursor: "pointer" } : undefined}
-                    onClick={onSelectYear ? () => onSelectYear(p.yr) : undefined}
+                    key={p.year}
+                    {...pickProps(p.year)}
                   >
                     <circle
                       cx={p.x}
@@ -187,12 +352,12 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
                       stroke={isSel && !s.dashed ? "#ffffff" : undefined}
                       strokeWidth={isSel && !s.dashed ? 1.8 : undefined}
                     >
-                      <title>{`${s.name} (${p.yr}): ${p.v.toFixed(2)}%`}</title>
+                      <title>{`${s.name} (${p.year}): ${p.value.toFixed(2)}%`}</title>
                     </circle>
-                    {!s.dashed && solidCount === 1 && i < pts.length - 1 && (
+                    {labelled.has(p.year) && (
                       <text
                         x={i === 0 ? p.x + 2 : p.x}
-                        y={p.y - 9}
+                        y={p.y + labelled.get(p.year)}
                         textAnchor={i === 0 ? "start" : "middle"}
                         fontSize={fontSizeLabel}
                         fontWeight="700"
@@ -200,8 +365,9 @@ export function TrendChart({ years, series, selectedYear = null, onSelectYear = 
                         stroke="#ffffff"
                         strokeWidth="3.5"
                         paintOrder="stroke"
+                        pointerEvents="none"
                       >
-                        {p.v.toFixed(2)}%
+                        {p.value.toFixed(2)}%
                       </text>
                     )}
                   </g>

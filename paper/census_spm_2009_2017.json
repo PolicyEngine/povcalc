@@ -1,0 +1,13 @@
+{
+ "about": "Census's own SPM figures for all people, 2009 to 2017, on the methods our rates use. scripts/build_historical_paper.py compares our rates with them.",
+ "rate_pct": {
+  "source": "Census Bureau, Poverty in the United States: 2023 (P60-283), September 2024, Table B-2, all races, all people, percent below poverty. For 2013 the row with note 7 (the older income questions); for 2017 the row without a note (the old processing system).",
+  "url": "https://www2.census.gov/library/publications/2024/demo/p60-283.pdf",
+  "values": {"2009": 15.1, "2010": 15.9, "2011": 16.1, "2012": 16.0, "2013": 15.5, "2014": 15.6, "2015": 14.5, "2016": 14.0, "2017": 13.9}
+ },
+ "poor_thousands": {
+  "source": "Census Bureau, READ ME File for the SPM research files (PDF created 2026-09-08), Table 1, Weighted and Unweighted Poverty Counts Using the SPM, weighted public-use count, read 2026-12-22. For 2013 the row for the traditional income questions; for 2017 the row for the legacy processing system.",
+  "url": "https://www2.census.gov/programs-surveys/supplemental-poverty-measure/datasets/spm/readme.pdf",
+  "values": {"2009": 46145, "2010": 48934, "2011": 49675, "2012": 49785, "2013": 48731, "2014": 49150, "2015": 46270, "2016": 44672, "2017": 44942}
+ }
+}

@@ -231,6 +231,7 @@
    "id": "nonresponse_2019",
    "kind": "nonresponse",
    "year": 2019,
+   "through_year": 2021,
    "measures": [
     "opm",
     "spm",
@@ -248,6 +249,7 @@
   "breaks": [
    {
     "id": "component_method_2019",
+    "label": "Revised threshold method",
     "from_year": 2018,
     "to_year": 2019,
     "applies_when": "yearly_threshold_from_spending_components",
