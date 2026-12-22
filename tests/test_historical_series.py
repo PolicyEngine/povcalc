@@ -490,22 +490,30 @@ def test_2013_note_matches_the_five_eighths_file():
     assert records["2013"] < 0.75 * records["2012"]
 
 
-@pytest.fixture
-def site(tmp_path, monkeypatch):
-    """Point the script at small stand-ins for the receipt and summary."""
-    payload = {"versions": {"povcalc": "test"}, "presets": {"2018": [0.1]}}
+@pytest.fixture(params=["--historical-only", "--limits-only"])
+def site(request, tmp_path, monkeypatch):
+    """Point the script at small stand-ins for the receipt and summary.
+
+    Both options must refresh the 2009-2017 series and keep the limits.
+    """
+    versions = {
+        "povcalc": "test",
+        "policyengine_us_build": {"version": "test"},
+        "policyengine_us_known_limits": build.KNOWN_LIMITS,
+    }
+    payload = {"versions": versions, "presets": {"2018": [0.1]}}
     receipt = tmp_path / "receipt.json"
-    receipt.write_text(json.dumps(payload), encoding="utf-8")
+    receipt.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
     monkeypatch.setattr(build, "RECEIPT_OUT", receipt)
     monkeypatch.setattr(build, "WEB_DATA_DIR", tmp_path)
     monkeypatch.setattr(build, "load_asec_microdata", pytest.fail)
-    monkeypatch.setattr("sys.argv", ["build", "--historical-only"])
+    monkeypatch.setattr("sys.argv", ["build", request.param])
     summary = tmp_path / "summary.json"
     summary.write_text(json.dumps(payload), encoding="utf-8")
     return payload, receipt, summary
 
 
-def test_historical_only_adds_one_key_and_reads_no_microdata(site):
+def test_refresh_adds_one_key_and_reads_no_microdata(site):
     payload, receipt, summary = site
     before = receipt.read_bytes()
     build.main()
@@ -514,18 +522,21 @@ def test_historical_only_adds_one_key_and_reads_no_microdata(site):
     assert written.startswith(expected + ',"historical_series":{')
     assert json.loads(written) == {**payload, "historical_series": BLOCK}
     assert receipt.read_bytes() == before
+    assert not (receipt.parent / "reference.json").exists()
     # A second run finds the key already there and writes the same file.
     build.main()
     assert summary.read_text(encoding="utf-8") == written
 
 
-def test_historical_only_stops_when_the_summary_is_stale(site):
-    payload, _, summary = site
+def test_refresh_stops_when_the_summary_is_stale(site):
+    payload, receipt, summary = site
+    before = receipt.read_bytes()
     stale = json.dumps({**payload, "presets": {"2018": [0.2]}})
     summary.write_text(stale, encoding="utf-8")
     with pytest.raises(ValueError, match="Receipt and summary differ"):
         build.main()
     assert summary.read_text(encoding="utf-8") == stale
+    assert receipt.read_bytes() == before
 
 
 @pytest.mark.parametrize(
@@ -596,8 +607,8 @@ def test_bad_historical_receipt_stops_the_build(
 def test_missing_or_unexpected_historical_number_stops_the_build(
     site, tmp_path, monkeypatch, change, message
 ):
-    _, _, summary = site
-    before = summary.read_bytes()
+    files = site[1:]
+    before = [file.read_bytes() for file in files]
     receipt = copy.deepcopy(RECEIPT)
     change(receipt)
     path = tmp_path / "historical.json"
@@ -606,7 +617,7 @@ def test_missing_or_unexpected_historical_number_stops_the_build(
     monkeypatch.setattr(build, "REPO", tmp_path)
     with pytest.raises(ValueError, match=re.escape(message)):
         build.main()
-    assert summary.read_bytes() == before
+    assert [file.read_bytes() for file in files] == before
 
 
 def test_comparability_file_is_the_one_source():

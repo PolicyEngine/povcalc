@@ -41,7 +41,13 @@ import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmark
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
 import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 import {
-  dateLabel, figuresAsOf, modelOptions, summaryVersions, taxsimCoverage, taxsimMethod,
+  dateLabel,
+  figuresAsOf,
+  modelOptions,
+  summaryVersions,
+  taxsimCoverage,
+  taxsimMethod,
+  transferHelp,
 } from "./lib/modelVersions.js";
 import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
 import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
@@ -74,9 +80,11 @@ import {
   withCeShare,
 } from "./lib/variantPresets.js";
 
-// A paper-only revision changes the paper links without redating the figures
-// or expiring the browser's cached microdata.
-const DATA_VERSION = { figures: "2026-12-22-v1", paperRevision: 1 };
+// `figures` changes whenever a data file does, which expires cached copies.
+// `asOf` is the latest day any of the figures were computed, so a release that
+// only corrects text in the data files leaves it alone. A paper-only revision
+// changes the paper links and neither of the others.
+const DATA_VERSION = { figures: "2026-12-22-v2", asOf: "2026-12-22", paperRevision: 1 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -976,7 +984,7 @@ export default function App() {
         ]),
         ...(measureNote ? [[measureNote.label, "", measureNote.note]] : []),
         ...(provenance ? [["Source", pastSpan, provenance]] : []),
-        ...(dataset === "cps" ? [["Source", yearSpan(YEARS), figuresAsOf(versions, DATA_VERSION.figures)]] : []),
+        ...(dataset === "cps" ? [["Source", yearSpan(YEARS), figuresAsOf(versions, DATA_VERSION)]] : []),
       ],
     });
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -1469,7 +1477,7 @@ export default function App() {
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Simulates federal, state, and payroll taxes plus EITC and ACTC on CPS ASEC tax units."
-                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). ${taxsimMethod(versions)} ${taxsimCoverage(versions)}. PolicyEngine US ${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (50-state tax rules validated against TAXSIM; PE US splits interest, dividends & capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor & disability pay by CPS source codes).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). ${taxsimMethod(versions)} ${taxsimCoverage(versions)}. PolicyEngine US ${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (it covers income tax in DC and every state that has one; PE US splits interest, dividends & capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor & disability pay by CPS source codes).`}
                     />
                   </label>
                   <PeSelect
@@ -1484,11 +1492,7 @@ export default function App() {
                 <div className="field">
                   <label className="pov-label-tip">
                     Transfer source
-                    <InfoTip
-                      title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US modeled amounts for CPS reporters."
-                      method={`Reported receipt starts with CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (${versions.policyengine_us}, 2024–2025) models SNAP, SSI, TANF, WIC & school meals for CPS ASEC reporters (paying ineligible reporters $0 and valuing school lunch above the paid rate) while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction covers at most utilities and every unit passes asset tests.`}
-                    />
+                    <InfoTip {...transferHelp(versions)} />
                   </label>
                   <PeSelect
                     ariaLabel="Transfer source"
@@ -1501,8 +1505,8 @@ export default function App() {
                 </div>
                 {spec.transfer_source === "reported_dollars_only" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
-                    Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP (HENGVAL); sets
-                    yes/no-only Census-valued housing, lunch, WIC &amp; broadband to $0.
+                    Counts the dollars people report for cash benefits, SNAP and energy help.
+                    Housing help, school lunch, WIC and broadband count as $0.
                   </p>
                 )}
                 {spec.tax_model === "policyengine" && (
@@ -1513,11 +1517,11 @@ export default function App() {
                 )}
                 {spec.transfer_source === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
-                    Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
+                    SNAP, SSI, TANF, WIC &amp; school lunch calculated with{" "}
                     <code>policyengine-us {versions.policyengine_us}</code>{" "}
-                    (2024–2025, reported take-up among CPS ASEC reporters PolicyEngine US models as eligible; CPS
-                    ASEC omits rent &amp; assets, so the SNAP shelter deduction covers at most
-                    utilities and every unit passes asset tests; keeps CPS housing, LIHEAP &amp; ACP).
+                    (2024–2025), starting from the benefits families report and checking who is
+                    eligible. Some SSI, some other cash aid, and all other benefits keep their
+                    CPS ASEC values.
                   </p>
                 )}
                   </>
@@ -2472,7 +2476,7 @@ export default function App() {
             {auditTotals(summary.microdata_audits, YEARS).arithmetic.toLocaleString()} arithmetic mismatches)
           </h2>
           <p className="chart-sub">
-            {figuresAsOf(versions, DATA_VERSION.figures)}
+            {figuresAsOf(versions, DATA_VERSION)}
           </p>
           <p className="chart-sub">
             We reconstructed the results from

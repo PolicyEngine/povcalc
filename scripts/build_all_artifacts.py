@@ -20,8 +20,12 @@ Usage:
 For changes confined to preset evaluation or reference tables, use
 --presets-only to refresh the receipt, summary and reference from the
 same verified inputs without rebuilding units, overlays or decompositions.
-After a new historical receipt or comparability note, use --historical-only
-to refresh ``historical_series`` alone. It reads no microdata.
+
+After a new historical receipt or comparability note, use --historical-only.
+After correcting KNOWN_LIMITS in build_policyengine_overlays.py, use
+--limits-only. Either one rewrites the receipt and summary with today's
+``historical_series`` and limits. Neither reads microdata, changes a
+2018-2025 figure or touches ``reference.json``.
 """
 
 from __future__ import annotations
@@ -31,7 +35,10 @@ import datetime
 import hashlib
 import json
 import math
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from povcalc import (
     ASEC_RELEASES,
@@ -60,6 +67,7 @@ from povcalc.engine import (
 from povcalc.export import build_web_reference
 from povcalc.historical import HISTORICAL_YEARS
 from povcalc.reference import load_trend_comparability
+from scripts.build_policyengine_overlays import KNOWN_LIMITS
 
 FIPS_TO_STATE = {
     1: ("AL", "Alabama"),
@@ -276,14 +284,47 @@ def historical_series() -> dict:
     }
 
 
+def publish_limits(versions: dict) -> dict:
+    """Publish today's known limits in place of the build record's copy.
+
+    A build record keeps the limits as its run wrote them, so a correction
+    made since then would otherwise appear beside the text it corrects.
+    """
+    build = dict(versions["policyengine_us_build"])
+    build.pop("known_limits", None)
+    return {
+        **versions,
+        "policyengine_us_build": build,
+        "policyengine_us_known_limits": KNOWN_LIMITS,
+    }
+
+
 def write_summary(payload: dict) -> None:
-    """Write the 2018-2025 receipt's values, then the 2009-2017 series."""
+    """Write the receipt and summary.json, the two files with the limits.
+
+    The summary also carries the 2009-2017 series, which has its own receipt.
+    """
+    # Check the historical receipt before replacing either file.
+    history = historical_series()
+    payload = {**payload, "versions": publish_limits(payload["versions"])}
+    RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
+    RECEIPT_OUT.write_text(
+        json.dumps(payload, indent=1) + "\n", encoding="utf-8"
+    )
+
     WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
     (WEB_DATA_DIR / "summary.json").write_text(
         json.dumps(
-            {**payload, HISTORICAL_KEY: historical_series()},
-            separators=(",", ":"),
+            {**payload, HISTORICAL_KEY: history}, separators=(",", ":")
         ),
+        encoding="utf-8",
+    )
+
+
+def write_aggregates(payload: dict) -> None:
+    write_summary(payload)
+    (WEB_DATA_DIR / "reference.json").write_text(
+        json.dumps(build_web_reference(), separators=(",", ":")),
         encoding="utf-8",
     )
 
@@ -298,20 +339,6 @@ def read_aggregates() -> dict:
     if payload != summary:
         raise ValueError("Receipt and summary differ. Run the full build.")
     return payload
-
-
-def write_aggregates(payload: dict) -> None:
-    RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
-    RECEIPT_OUT.write_text(
-        json.dumps(payload, indent=1) + "\n", encoding="utf-8"
-    )
-
-    # Write compact web summary & reference tables
-    write_summary(payload)
-    (WEB_DATA_DIR / "reference.json").write_text(
-        json.dumps(build_web_reference(), separators=(",", ":")),
-        encoding="utf-8",
-    )
 
 
 def refresh_presets() -> None:
@@ -347,11 +374,12 @@ def main() -> None:
     only = parser.add_mutually_exclusive_group()
     only.add_argument("--presets-only", action="store_true")
     only.add_argument("--historical-only", action="store_true")
+    only.add_argument("--limits-only", action="store_true")
     args = parser.parse_args()
     if args.presets_only:
         refresh_presets()
         return
-    if args.historical_only:
+    if args.historical_only or args.limits_only:
         write_summary(read_aggregates())
         return
     pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))

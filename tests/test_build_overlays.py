@@ -13,6 +13,7 @@ from test_pe_inputs import POLICY
 
 from povcalc import pe_inputs as pe
 from povcalc.engine import TAX_OVERLAY_COLUMNS, TRANSFER_OVERLAY_COLUMNS
+from scripts import build_all_artifacts as artifacts
 from scripts import build_policyengine_overlays as build
 from scripts.build_all_artifacts import check_overlays
 
@@ -413,6 +414,49 @@ def test_claimed_output(tmp_path, monkeypatch, capsys):
         build.main(["--out", str(tmp_path)])
     assert "Another build has claimed --out" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == [claim]
+
+
+@pytest.mark.parametrize("option", ["--limits-only", "--historical-only"])
+def test_published_limits_are_current(tmp_path, monkeypatch, option):
+    receipt, folder = artifacts.RECEIPT_OUT, artifacts.WEB_DATA_DIR
+    published = json.loads(receipt.read_text())
+    summary = json.loads((folder / "summary.json").read_text())
+    history = {artifacts.HISTORICAL_KEY: summary["historical_series"]}
+    assert summary == {**published, **history}
+    versions = published["versions"]
+    # Run build_all_artifacts.py --limits-only after correcting the list.
+    assert versions["policyengine_us_known_limits"] == build.KNOWN_LIMITS
+    assert "known_limits" not in versions["policyengine_us_build"]
+
+    # That option changes the list and nothing else, and --historical-only
+    # doesn't lose it. Both keep the 2009-2017 series and leave the reference
+    # tables alone even when today's code would write different ones.
+    old = {**versions, "policyengine_us_known_limits": ["Old limit."]}
+    old["policyengine_us_build"] = {
+        **versions["policyengine_us_build"],
+        "known_limits": ["Old limit."],
+    }
+    monkeypatch.setattr(artifacts, "RECEIPT_OUT", tmp_path / "receipt.json")
+    monkeypatch.setattr(artifacts, "WEB_DATA_DIR", tmp_path)
+    monkeypatch.setattr(artifacts, "load_asec_microdata", pytest.fail)
+    for name, extra in (("receipt.json", {}), ("summary.json", history)):
+        text = json.dumps({**published, "versions": old, **extra})
+        (tmp_path / name).write_text(text)
+    reference = tmp_path / "reference.json"
+    reference.write_text("An earlier build's tables.")
+    monkeypatch.setattr("sys.argv", ["build_all_artifacts.py", option])
+    artifacts.main()
+    assert reference.read_text() == "An earlier build's tables."
+    assert {path.name for path in tmp_path.iterdir()} == {
+        "receipt.json",
+        "summary.json",
+        "reference.json",
+    }
+    for name, source in (
+        ("receipt.json", receipt),
+        ("summary.json", folder / "summary.json"),
+    ):
+        assert (tmp_path / name).read_bytes() == source.read_bytes(), name
 
 
 @pytest.fixture

@@ -319,6 +319,7 @@ async function modelText(versions) {
   const tree = await until((t) => select(t, "Tax model"), "model controls");
   const labels = (label) => select(tree, label).props.options.map((o) => o.label);
   const [tip] = find(tree, (n) => n.props?.title === "Tax microsimulation model");
+  const [help] = find(tree, (n) => n.props?.title === "Where benefit amounts come from");
   click(/^Verification$/)(tree);
   const audit = await until((t) => text(t).includes("Figures as of"), "figure date");
   const lines = find(audit, (n) => n.type === "p" && text(n).includes("Figures as of"));
@@ -328,12 +329,13 @@ async function modelText(versions) {
     tax: labels("Tax model"),
     transfer: labels("Transfer source"),
     method: tip.props.method,
+    help: help.props,
     line: text(lines[0]),
   };
 }
 
 test("model labels, help and figure date use the summary's recorded builds", async () => {
-  const { tax, transfer, method, line } = await modelText({
+  const { tax, transfer, method, help, line } = await modelText({
     povcalc: "test-package",
     taxsim_repo: "example/taxsim",
     taxsim_commit: "550e194",
@@ -353,7 +355,15 @@ test("model labels, help and figure date use the summary's recorded builds", asy
   ]);
   assert.equal(transfer[2], "PolicyEngine US test-release+ (4 Sep 2026, 2024–2025, full take-up)");
   assert.match(method, /example\/taxsim commit 550e194, federal and state law through 2023/);
-  assert.match(line, /^Figures as of 22 December 2026 \(data version 2026-12-22-v1\)/);
+  // Someone who has never heard of the survey reads this help.
+  assert.match(help.method, /“PolicyEngine US”, a computer model of benefit rules \(version test-release, 2024–2025\)/);
+  assert.match(help.method, /starts from the benefits families report and checks who is eligible/);
+  // Savings can still cost a family benefits through the interest they earn.
+  assert.match(help.method, /everyone passes the limits on savings\. Interest on savings can still count/);
+  // InfoTip would otherwise read "How Where benefit amounts come from works" aloud.
+  assert.equal(help.label, help.title);
+  assert.doesNotMatch(help.concept + help.method, /SPM_|[A-Z]VAL\b/);
+  assert.match(line, /^Figures as of 22 December 2026 \(data version 2026-12-22-v2\)/);
   assert.match(line, /povcalc test-package, NBER TAXSIM 35 version test-build/);
   assert.match(line, /example\/taxsim commit 550e194, committed 6 December 2026/);
   assert.match(line, /policyengine-us test-release \(PyPI release on 4 September 2026\)/);
@@ -1490,6 +1500,8 @@ test("the data table and the CSV carry the breaks", async (t) => {
     assert.equal(basket[2] === "", query !== "");
     assert.ok(lines.some((l) => l.startsWith('"Source","2009 to 2017"') &&
       l.includes(HISTORY.versions.povcalc_commit.slice(0, 7))));
+    assert.ok(lines.some((l) => l.startsWith('"Source","2018 to 2025"') &&
+      l.includes("Figures as of 22 December 2026 (data version 2026-12-22-v2)")));
     page.unmount();
   }
 });
