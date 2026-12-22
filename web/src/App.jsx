@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
+  PE_TAX_OVERLAY_YEARS,
+  PE_TRANSFER_OVERLAY_YEARS,
   SPM_POOLING,
   defaultSpecForPreset,
   effectiveEquivalenceScale,
@@ -33,20 +35,38 @@ import {
 import { CeChoiceControls } from "./components/CeChoices.jsx";
 import { isCeRatioDocument } from "./lib/ceChoices.js";
 import { InfoTip } from "./components/InfoTip.jsx";
+import { TrendNotes } from "./components/TrendNotes.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
 import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
 import {
+  dateLabel,
   figuresAsOf,
   modelOptions,
   summaryVersions,
   takeUp,
+  taxsimCoverage,
   taxsimMethod,
   transferHelp,
 } from "./lib/modelVersions.js";
 import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
 import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
+import {
+  anchorThresholdNote,
+  customBreaks,
+  historicalMeasure,
+  joinNames,
+  layOutTrend,
+  measureBreaks,
+  spmComparisonNote,
+  trendBreaks,
+  trendCautions,
+  trendCsv,
+  usesPublishedSpmThresholds,
+  yearList,
+  yearSpan,
+} from "./lib/trendHistory.js";
 import {
   ANCHOR_INFO,
   ANCHORED_SUBSIDIES,
@@ -62,10 +82,10 @@ import {
 } from "./lib/variantPresets.js";
 
 // `figures` changes whenever a data file does, which expires cached copies.
-// `asOf` is the day the figures were last computed, so a release that only
-// corrects text in the data files leaves it alone. A paper-only revision
+// `asOf` is the latest day any of the figures were computed, so a release that
+// only corrects text in the data files leaves it alone. A paper-only revision
 // changes the paper links and neither of the others.
-const DATA_VERSION = { figures: "2026-12-22-v1", asOf: "2026-12-21", paperRevision: 1 };
+const DATA_VERSION = { figures: "2026-12-22-v2", asOf: "2026-12-22", paperRevision: 1 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -117,6 +137,18 @@ const TOP_TO_SUMMARY_KEY = {
   fpl: "fpl_100pct",
   hipm: "hipm",
 };
+
+// Where the summary holds each preset, with the preset's spec.
+function summaryPresetSpecs(refData) {
+  return [
+    ...Object.entries(TOP_TO_SUMMARY_KEY).map(([preset, key]) => [
+      ["presets", key], defaultSpecForPreset(preset, refData),
+    ]),
+    ...Object.entries(VARIANT_TO_SUMMARY_KEY).map(([variant, location]) => [
+      location, VARIANT_PRESETS[variant].apply(refData),
+    ]),
+  ];
+}
 
 function lookupSummaryResult(
   summary,
@@ -194,6 +226,7 @@ export default function App() {
   const [copyLinkStatus, setCopyLinkStatus] = useState("idle");
   const [breakdown, setBreakdown] = useState("overall");
   const [showDataTable, setShowDataTable] = useState(false);
+  const [showTrendNotes, setShowTrendNotes] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => new Set());
   const toggleGroup = (k) =>
     setOpenGroups((prev) => {
@@ -719,6 +752,26 @@ export default function App() {
     "include_child_support_received",
   ];
 
+  // The earlier rates cover four measures, for everyone and by age. Any
+  // other line starts with the survey records the page can compute from.
+  const history = summary.historical_series ?? null;
+  const selectedMeasure = dataset === "cps"
+    ? historicalMeasure(history, spec, summaryPresetSpecs(refData))
+    : null;
+  const selectedBreaks = dataset !== "cps"
+    ? []
+    : selectedMeasure
+      ? measureBreaks(history, selectedMeasure)
+      : customBreaks(history, spec, refData.methods);
+  // ``field`` names the historical rate that continues a selected line.
+  const selectedLine = (field = null) => ({
+    measure: selectedMeasure,
+    field,
+    breaks: selectedBreaks,
+    publishedThresholds:
+      dataset === "cps" && usesPublishedSpmThresholds(spec, refData.methods),
+  });
+
   const chartSeries =
     breakdown === "overall"
       ? [
@@ -727,12 +780,18 @@ export default function App() {
             color: "#94a3b8",
             dashed: true,
             values: YEARS.map((yr) => summary.presets[String(yr)].opm.all_pct),
+            measure: "opm",
+            field: "all_pct",
+            breaks: measureBreaks(history, "opm"),
           },
           {
             name: "Official SPM",
             color: "#0ea5e9",
             dashed: true,
             values: YEARS.map((yr) => summary.presets[String(yr)].spm.all_pct),
+            measure: "spm",
+            field: "all_pct",
+            breaks: measureBreaks(history, "spm"),
           },
           {
             name:
@@ -741,6 +800,7 @@ export default function App() {
                 : "Selected measure",
             color: "#2c7a7b",
             values: liveSeries,
+            ...selectedLine("all_pct"),
           },
         ]
       : breakdown === "age"
@@ -749,16 +809,19 @@ export default function App() {
               name: "Children (<18)",
               color: "#2c7a7b",
               values: liveYearResults.map((r) => (r ? r.child_pct : null)),
+              ...selectedLine("child_pct"),
             },
             {
               name: "Working-age (18–64)",
               color: "#0ea5e9",
               values: liveYearResults.map((r) => (r ? r.working_age_pct : null)),
+              ...selectedLine("working_age_pct"),
             },
             {
               name: "Older adults (65+)",
               color: "#d97706",
               values: liveYearResults.map((r) => (r ? r.older_adult_pct : null)),
+              ...selectedLine("older_adult_pct"),
             },
           ]
         : breakdown === "race"
@@ -767,26 +830,31 @@ export default function App() {
                 name: "Black (NH)",
                 color: "#b91c1c",
                 values: liveYearResults.map((r) => (r ? r.black_pct : null)),
+                ...selectedLine(),
               },
               {
                 name: "Hispanic",
                 color: "#d97706",
                 values: liveYearResults.map((r) => (r ? r.hispanic_pct : null)),
+                ...selectedLine(),
               },
               {
                 name: "AIAN/NHPI/Multi (NH)",
                 color: "#7c3aed",
                 values: liveYearResults.map((r) => (r ? r.other_race_pct : null)),
+                ...selectedLine(),
               },
               {
                 name: "Asian (NH)",
                 color: "#0ea5e9",
                 values: liveYearResults.map((r) => (r ? r.asian_pct : null)),
+                ...selectedLine(),
               },
               {
                 name: "White (NH)",
                 color: "#2c7a7b",
                 values: liveYearResults.map((r) => (r ? r.white_pct : null)),
+                ...selectedLine(),
               },
             ]
           : breakdown === "metro"
@@ -795,11 +863,13 @@ export default function App() {
                   name: "Non-metro",
                   color: "#d97706",
                   values: liveYearResults.map((r) => (r ? r.nonmetro_pct : null)),
+                  ...selectedLine(),
                 },
                 {
                   name: "Metro",
                   color: "#2c7a7b",
                   values: liveYearResults.map((r) => (r ? r.metro_pct : null)),
+                  ...selectedLine(),
                 },
               ]
             : breakdown === "housing"
@@ -808,6 +878,7 @@ export default function App() {
                 name: "Renters",
                 color: "#b91c1c",
                 values: liveYearResults.map((r) => (r ? r.renter_pct : null)),
+                ...selectedLine(),
               },
               {
                 name: "Owners (mortgage)",
@@ -815,6 +886,7 @@ export default function App() {
                 values: liveYearResults.map((r) =>
                   r ? r.owner_with_mortgage_pct : null,
                 ),
+                ...selectedLine(),
               },
               {
                 name: "Owners (no mortgage)",
@@ -822,6 +894,7 @@ export default function App() {
                 values: liveYearResults.map((r) =>
                   r ? r.owner_without_mortgage_pct : null,
                 ),
+                ...selectedLine(),
               },
             ]
           : [
@@ -829,13 +902,99 @@ export default function App() {
                 name: "Uninsured",
                 color: "#b91c1c",
                 values: liveYearResults.map((r) => (r ? r.uninsured_pct : null)),
+                ...selectedLine(),
               },
               {
                 name: "Insured",
                 color: "#2c7a7b",
                 values: liveYearResults.map((r) => (r ? r.insured_pct : null)),
+                ...selectedLine(),
               },
             ];
+
+  // Microcosm covers recent years only, so its chart keeps the page's years.
+  const trend = layOutTrend(
+    dataset === "cps" ? history : null, chartSeries, YEARS, displayYrs,
+  );
+  const gaps = trendBreaks(trend);
+  const anchorNote = dataset === "cps"
+    ? anchorThresholdNote(history, spec, refData.methods)
+    : null;
+  // Microcosm's breakdowns hold no survey rates, so no survey change applies.
+  const cautions = displayYrs === YEARS
+    ? [...trendCautions(history, trend), ...(anchorNote ? [anchorNote] : [])]
+    : [];
+  const trendSpan = yearSpan(trend.years);
+  const reachesBack = trend.years[0] < YEARS[0];
+  const peStart = Math.max(...peOverlays.map((kind) =>
+    (kind === "tax" ? PE_TAX_OVERLAY_YEARS : PE_TRANSFER_OVERLAY_YEARS)[0]));
+  const startNote = (() => {
+    if (!history || dataset !== "cps") return null;
+    const { first_year: firstYear } = history.comparability.custom_measures;
+    if (selectedMeasure) {
+      return ["overall", "age"].includes(breakdown)
+        ? null
+        : `This breakdown starts in ${firstYear}: for earlier years we have rates only for everyone and by age.`;
+    }
+    if (peOverlays.length) {
+      const source = PE_TRANSFER_OVERLAY_YEARS[0] === peStart && peOverlays.includes("transfer")
+        ? "transfers"
+        : "taxes";
+      return `Your line starts in ${peStart}, the first year with PolicyEngine ${source}.`;
+    }
+    return `Your line starts in ${firstYear}, because the Explorer has survey records only from ${firstYear} on.`;
+  })();
+  // A year whose records failed to download leaves no rate, and the line runs
+  // on past it. Years before PolicyEngine's first aren't missing.
+  const missingYears = activeYears.filter((yr) =>
+    yr >= peStart && !liveYearResults[YEARS.indexOf(yr)] &&
+    bundleState(yr, activeBundles, activeBundleErrors) === "failed");
+  const missingNote = missingYears.length
+    ? `The ${joinNames(missingYears)} data didn't download, so your measure has no ` +
+      (missingYears.length === 1
+        ? "rate for that year. Select it to try again."
+        : "rates for those years. Select one to try again.")
+    : null;
+  const measureNote = reachesBack && history.measures[selectedMeasure]?.note
+    ? history.measures[selectedMeasure]
+    : null;
+  const pastSpan = reachesBack ? yearSpan(history.reference_years) : null;
+  const provenance = reachesBack
+    ? `The ${pastSpan} rates come from CPS ASEC public-use files and Census's SPM research files. ` +
+      `We computed them on ${dateLabel(history.generated_on)} with povcalc commit ${history.versions.povcalc_commit.slice(0, 7)}` +
+      `${selectedMeasure === "spm_taxsim"
+        ? ` and ${history.versions.taxsim_repo} commit ${history.versions.taxsim_commit}`
+        : ""}.`
+    : null;
+
+  const downloadTrendCsv = () => {
+    const [selected] = chartSeries.slice(-1);
+    // The basket describes the selected line, so it covers that line's years.
+    const basket = spec.threshold_structure === "component_basket"
+      ? [["CE basket", trend.years.map((yr) =>
+          yr >= YEARS[0] || (selected.measure && selected.field)
+            ? ceShareLabel(spec, refData, yr)
+            : "")]]
+      : [];
+    const csv = trendCsv(trend, {
+      extraRows: basket,
+      notes: [
+        ...(missingNote ? [["Missing", yearList(missingYears), missingNote]] : []),
+        ...cautions.map((c) => [
+          "Caution", c.when, [c.label, c.note].filter(Boolean).join(": "),
+        ]),
+        ...(measureNote ? [[measureNote.label, "", measureNote.note]] : []),
+        ...(provenance ? [["Source", pastSpan, provenance]] : []),
+        ...(dataset === "cps" ? [["Source", yearSpan(YEARS), figuresAsOf(versions, DATA_VERSION)]] : []),
+      ],
+    });
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `povcalc_${dataset}_${breakdown}_${year}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const breakdownStats = !liveResult
     ? []
@@ -1319,7 +1478,7 @@ export default function App() {
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Simulates federal, state, and payroll taxes plus EITC and ACTC on CPS ASEC tax units."
-                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). ${taxsimMethod(versions)} covers 2018–2025. PolicyEngine US ${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (it covers income tax in DC and every state that has one; PE US splits interest, dividends & capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor & disability pay by CPS source codes).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (0 diffs). ${taxsimMethod(versions)} ${taxsimCoverage(versions)}. PolicyEngine US ${versions.policyengine_us} covers 2021–2025 on identical TAX_ID units (it covers income tax in DC and every state that has one; PE US splits interest, dividends & capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor & disability pay by CPS source codes).`}
                     />
                   </label>
                   <PeSelect
@@ -1836,7 +1995,7 @@ export default function App() {
                   }}
                 >
                   <h2 style={{ margin: 0 }}>
-                    2018–2025 Poverty Rate
+                    {trendSpan} poverty rate
                   </h2>
                   <div className="segment sm" role="tablist" aria-label="Chart breakdown">
                     {[
@@ -1861,31 +2020,42 @@ export default function App() {
                 </div>
                 <p className="chart-sub">
                   {breakdown === "overall"
-                    ? "Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC (2018–2025). Click any year to inspect."
-                    : breakdown === "age"
-                      ? "Selected measure broken down by age group across CPS ASEC (2018–2025)."
-                      : breakdown === "race"
-                        ? "Selected measure broken down by mutually exclusive Census P60 race/ethnicity groups (100% population partition, 2018–2025)."
-                        : breakdown === "metro"
-                          ? "Selected measure broken down by metropolitan vs. non-metropolitan residence (GTMETSTA, 2018–2025)."
-                          : breakdown === "housing"
-                            ? "Selected measure broken down by housing tenure across CPS ASEC (2018–2025)."
-                            : "Selected measure broken down by health insurance coverage across CPS ASEC (2018–2025)."}
+                    ? `Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC (${trendSpan}). ${
+                        trend.years[0] < activeYears[0]
+                          ? `Click any year from ${activeYears[0]} on to inspect it.`
+                          : "Click any year to inspect."}`
+                    : `Selected measure broken down by ${{
+                        age: "age group",
+                        race: "mutually exclusive Census P60 race/ethnicity groups",
+                        metro: "metropolitan vs. non-metropolitan residence",
+                        housing: "housing tenure",
+                        health: "health insurance coverage",
+                      }[breakdown]} across ${
+                        dataset === "microcosm" ? "Microcosm US" : "CPS ASEC"} (${{
+                        race: "100% population partition, ",
+                        metro: "GTMETSTA, ",
+                      }[breakdown] ?? ""}${trendSpan}).`}
                 </p>
                 <TrendChart
-                  years={displayYrs}
-                  series={
-                    dataset === "microcosm" && breakdown !== "overall"
-                      ? chartSeries.map((s) => ({
-                          ...s,
-                          values: MICROCOSM_YEARS.map((my) => s.values[YEARS.indexOf(my)]),
-                        }))
-                      : chartSeries
-                  }
+                  years={trend.years}
+                  series={trend.series}
+                  breakMarks={gaps}
+                  selectableYears={activeYears}
                   selectedYear={year}
                   onSelectYear={(yr) => {
                     if (activeYears.includes(yr)) setYear(yr);
                   }}
+                />
+                <TrendNotes
+                  startNote={startNote}
+                  missingNote={missingNote}
+                  breaks={gaps}
+                  cautions={cautions}
+                  measureNote={measureNote}
+                  provenance={provenance}
+                  sources={history?.comparability.sources ?? {}}
+                  open={showTrendNotes}
+                  onToggle={() => setShowTrendNotes((v) => !v)}
                 />
                 <div style={{ display: "flex", gap: 12, marginTop: 8, alignItems: "center" }}>
                   <button
@@ -1899,30 +2069,7 @@ export default function App() {
                   <button
                     type="button"
                     className="text-btn"
-                    onClick={() => {
-                      const header = ["Series", ...displayYrs].join(",");
-                      const rows = chartSeries.map((s) => {
-                        const vals = displayYrs.map((dy) => {
-                          const v = s.values[YEARS.indexOf(dy)];
-                          return v == null ? "" : v.toFixed(2);
-                        });
-                        return [`"${s.name}"`, ...vals].join(",");
-                      });
-                      if (spec.threshold_structure === "component_basket") {
-                        rows.push(["CE basket", ...displayYrs.map((yr) =>
-                          `"${ceShareLabel(spec, refData, yr)}"`
-                        )].join(","));
-                      }
-                      const blob = new Blob([[header, ...rows].join("\n")], {
-                        type: "text/csv;charset=utf-8",
-                      });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = `povcalc_${dataset}_${breakdown}_${year}.csv`;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                    }}
+                    onClick={downloadTrendCsv}
                   >
                     Download CSV ↓
                   </button>
@@ -1933,21 +2080,42 @@ export default function App() {
                       <thead>
                         <tr>
                           <th>Series</th>
-                          {displayYrs.map((dy) => (
-                            <th className="num" key={dy}>{dy}</th>
-                          ))}
+                          {trend.years.map((yr) => {
+                            const gap = gaps.find((g) => g.to === yr);
+                            return (
+                              <React.Fragment key={yr}>
+                                {gap && (
+                                  <th
+                                    className="trend-gap"
+                                    title={`${gap.from}–${gap.to}: ${gap.label}`}
+                                  >
+                                    {gap.letter}
+                                  </th>
+                                )}
+                                <th className="num">{yr}</th>
+                              </React.Fragment>
+                            );
+                          })}
                         </tr>
                       </thead>
                       <tbody>
-                        {chartSeries.map((s) => (
+                        {trend.series.map((s) => (
                           <tr key={s.name}>
                             <td><strong>{s.name}</strong></td>
-                            {displayYrs.map((dy) => {
-                              const v = s.values[YEARS.indexOf(dy)];
+                            {trend.years.map((yr, i) => {
+                              const gap = gaps.find((g) => g.to === yr);
+                              const v = s.values[i];
                               return (
-                                <td className="num" key={dy}>
-                                  {v == null ? "—" : `${v.toFixed(2)}%`}
-                                </td>
+                                <React.Fragment key={yr}>
+                                  {gap && (
+                                    <td className="trend-gap">
+                                      {gap.lines.includes(s.name) ? "break" : ""}
+                                    </td>
+                                  )}
+                                  <td className="num">
+                                    {v == null ? "—" : `${v.toFixed(2)}%`}
+                                  </td>
+                                </React.Fragment>
                               );
                             })}
                           </tr>
@@ -2031,7 +2199,7 @@ export default function App() {
                 ) : (
                   <>
                     Computed with <code>povcalc {versions.povcalc}</code> from CPS ASEC
-                    public-use microdata (2018–2025; 0 row-level arithmetic mismatches).
+                    public-use microdata ({trendSpan}; 0 row-level arithmetic mismatches).
                     {peOverlays.length > 0 && (
                       <>
                         {" "}
@@ -2040,9 +2208,11 @@ export default function App() {
                         <code>policyengine-us {versions.policyengine_us}</code>.
                       </>
                     )}{" "}
-                    Rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census
-                    P60 report (2018 SPM: revised P60-268) due to public-use disclosure protections
-                    (top-coding, geographic masking, and rounding).
+                    {yearSpan(YEARS)} rates may differ slightly (~0.0–0.1 pp) from the rates
+                    published in each Census P60 report (2018 SPM: revised P60-268) due to
+                    public-use disclosure protections (top-coding, geographic masking, and
+                    rounding).
+                    {pastSpan && ` Our ${pastSpan} official (OPM) and supplemental (SPM) poverty rates for all people are within 0.1 percentage points of the ones in the historical tables of Census's 2023 poverty report (P60-283, Tables A-3 and B-2). That report's SPM rates for 2009, 2014 and 2015 differ by 0.2–0.3 points from the ones in the annual SPM reports Census published in 2011, 2015 and 2016.`}
                   </>
                 )}
               </p>
@@ -2147,6 +2317,7 @@ export default function App() {
                   : "2022_to_2025";
             const td = summary.trend_divergence[key];
             const field = `${decompAge}_pp`;
+            const comparison = spmComparisonNote(history, td.from_year, td.to_year);
             return (
               <div>
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
@@ -2158,6 +2329,7 @@ export default function App() {
                 <p className="chart-sub">
                   Shapley difference-in-differences explaining why SPM and OPM diverged.
                 </p>
+                {comparison && <p className="chart-sub">{comparison}</p>}
                 <DivergingBarChart
                   items={td.drivers.map((d) => ({ label: d.label, value: d[field] }))}
                 />

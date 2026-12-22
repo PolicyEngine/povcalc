@@ -19,7 +19,7 @@ import {
   shownValue,
 } from "../lib/ceChoices.js";
 import { ANCHOR_INFO, ANCHORED_SUBSIDIES, CE_SHARE_INFO, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
-import { modelOptions, takeUp, taxsimMethod, transferHelp } from "../lib/modelVersions.js";
+import { modelOptions, takeUp, taxsimCoverage, taxsimMethod, transferHelp } from "../lib/modelVersions.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -786,7 +786,7 @@ export function Wizard({
           <div className="wiz-step-body">
             <p className="wiz-subtitle">
               Pick a standard measure as your baseline. Every choice updates the
-              2018–2025 chart live.
+              chart live.
             </p>
             <div className="wiz-card-stack">
               {STARTING_CARDS.map((card) => {
@@ -1101,7 +1101,7 @@ export function Wizard({
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Because CPS ASEC does not ask respondents for their tax returns, taxes and refundable credits (EITC, ACTC) are simulated by a tax model."
-                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). ${taxsimMethod(versions)} covers 2018–2025 on TAX_ID units. PolicyEngine US (${peVer}) covers 2021–2025 on TAX_ID units (it covers income tax in DC and every state that has one; splits interest, dividends, and capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor, and disability pay by CPS source codes).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). ${taxsimMethod(versions)} ${taxsimCoverage(versions)}. PolicyEngine US (${peVer}) covers 2021–2025 on TAX_ID units (it covers income tax in DC and every state that has one; splits interest, dividends, and capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor, and disability pay by CPS source codes).`}
                     />
                   </span>
                   <div className="wiz-chip-group">

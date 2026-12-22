@@ -21,10 +21,21 @@ from povcalc.historical import (
     reconstruct_legacy_tax_units,
     verify_historical_identities,
 )
+from povcalc.reference import (
+    load_inflation_indices,
+    load_spm_base_thresholds,
+)
 from scripts import build_historical_2009_2017 as build_hist
 
 REPO = Path(__file__).resolve().parents[1]
 DATA = REPO / "povcalc" / "data"
+SERIES = (
+    "opm",
+    "official_plus_file_flag",
+    "spm",
+    "spm_taxsim",
+    "spm_anchored_2019_cpi_u",
+)
 
 
 def _person_row(**overrides) -> dict:
@@ -56,6 +67,7 @@ def _person_row(**overrides) -> dict:
         RET_VAL1=0,
         RET_SC2=0,
         RET_VAL2=0,
+        RTM_VAL=0,
         SUR_SC1=0,
         SUR_VAL1=0,
         SUR_SC2=0,
@@ -305,86 +317,117 @@ def test_reconstruct_legacy_tax_units_matches_census_rules_and_validates():
         )
 
 
-def test_verify_historical_identities_checks_totval_ferp_and_mwp():
-    base = HISTORICAL_SPM_BASE_THRESHOLDS[2009][3]
-    df = pd.DataFrame(
-        [
-            dict(
-                reference_year=2009,
-                SPM_ID=101,
-                PTOTVAL=12000.0,
-                SPM_TOTVAL=20000.0,
-                SPM_FEDTAX=-1400.0,
-                SPM_FEDTAXBC=500.0,
-                SPM_EITC=1000.0,
-                SPM_ACTC=500.0,
-                SPM_MWP=400.0,
-                FERP_VAL=250.0,
-                SPM_STTAX=100.0,
-                SPM_FICA=1500.0,
-                SPM_CAPWKCCXPNS=800.0,
-                SPM_MEDXPNS=600.0,
-                SPM_CHILDSUPPD=0.0,
-                SPM_SNAPSUB=2400.0,
-                SPM_WICVAL=0.0,
-                SPM_SCHLUNCH=400.0,
-                SPM_CAPHOUSESUB=0.0,
-                SPM_ENGVAL=200.0,
-                # 20000 - (-1400) - 100 - 1500 - 800 - 600 + 2400 + 400 + 200 + 250 = 21650
-                SPM_RESOURCES=21650.0,
-                SPM_TENMORTSTATUS=3,
-                SPM_EQUIVSCALE=1.0,
-                SPM_GEOADJ=1.0,
-                SPM_POVTHRESHOLD=base,
-                SPM_POOR=1,
-                FTOTVAL=20000.0,
-                FPOVCUT=21954.0,
-                OPM_PLUS_POOR=1,
-            ),
-            dict(
-                reference_year=2009,
-                SPM_ID=101,
-                PTOTVAL=8000.0,
-                SPM_TOTVAL=20000.0,
-                SPM_FEDTAX=-1400.0,
-                SPM_FEDTAXBC=500.0,
-                SPM_EITC=1000.0,
-                SPM_ACTC=500.0,
-                SPM_MWP=400.0,
-                FERP_VAL=250.0,
-                SPM_STTAX=100.0,
-                SPM_FICA=1500.0,
-                SPM_CAPWKCCXPNS=800.0,
-                SPM_MEDXPNS=600.0,
-                SPM_CHILDSUPPD=0.0,
-                SPM_SNAPSUB=2400.0,
-                SPM_WICVAL=0.0,
-                SPM_SCHLUNCH=400.0,
-                SPM_CAPHOUSESUB=0.0,
-                SPM_ENGVAL=200.0,
-                SPM_RESOURCES=21650.0,
-                SPM_TENMORTSTATUS=3,
-                SPM_EQUIVSCALE=1.0,
-                SPM_GEOADJ=1.0,
-                SPM_POVTHRESHOLD=base,
-                SPM_POOR=1,
-                FTOTVAL=20000.0,
-                FPOVCUT=21954.0,
-                OPM_PLUS_POOR=1,
-            ),
-        ]
+def _verified_unit(year: int = 2009) -> pd.DataFrame:
+    """Return a made-up renter unit of two that passes every identity."""
+    base = HISTORICAL_SPM_BASE_THRESHOLDS[year][3]
+    unit = dict(
+        reference_year=year,
+        SPM_ID=101,
+        SPM_TOTVAL=20000.0,
+        SPM_FEDTAX=-1400.0,
+        SPM_FEDTAXBC=500.0,
+        SPM_EITC=1000.0,
+        SPM_ACTC=500.0,
+        SPM_MWP=400.0,
+        FERP_VAL=250.0,
+        SPM_STTAX=100.0,
+        SPM_FICA=1500.0,
+        SPM_CAPWKCCXPNS=800.0,
+        SPM_MEDXPNS=600.0,
+        SPM_CHILDSUPPD=0.0,
+        SPM_SNAPSUB=2400.0,
+        SPM_WICVAL=0.0,
+        SPM_SCHLUNCH=400.0,
+        SPM_CAPHOUSESUB=0.0,
+        SPM_ENGVAL=200.0,
+        # 20000 - (-1400) - 100 - 1500 - 800 - 600 + 2400 + 400 + 200 + 250 = 21650
+        SPM_RESOURCES=21650.0,
+        SPM_TENMORTSTATUS=3,
+        SPM_EQUIVSCALE=1.0,
+        SPM_GEOADJ=1.0,
+        SPM_POVTHRESHOLD=base,
+        SPM_POOR=1,
+        FTOTVAL=20000.0,
+        FPOVCUT=21954.0,
+        OPM_PLUS_POOR=1,
+        spm_weight=1050.0,
+        opm_weight=1000.0,
+        spm_unit_weight=1050.0,
+        A_AGE=40,
+        POV_UNIV=1,
+        PERLIS=1,
+        GESTFIPS=6,
+        SPM_CHILDCAREXPNS=0.0,
     )
+    return pd.DataFrame(
+        [{**unit, "PTOTVAL": 12000.0}, {**unit, "PTOTVAL": 8000.0}]
+    )
+
+
+def _mismatches(df: pd.DataFrame) -> dict:
     audit = verify_historical_identities(df)
+    found = {
+        key: value
+        for key, value in audit.to_dict().items()
+        if key.endswith("_mismatches") and value
+    }
+    assert audit.all_core_zero is (not found and not audit.incomplete_rows)
+    return found
+
+
+def test_verify_historical_identities_checks_totval_ferp_and_mwp():
+    audit = verify_historical_identities(_verified_unit())
     assert audit.all_core_zero
     assert audit.spm_totval_max_diff == 0.0
     assert audit.spm_resources_max_diff == 0.0
     assert audit.spm_fedtax_max_diff == 0.0
 
-    broken = df.copy()
-    broken.loc[0, "PTOTVAL"] += 5.0
-    bad = verify_historical_identities(broken)
-    assert not bad.all_core_zero
-    assert bad.spm_totval_mismatches == 2
+
+@pytest.mark.parametrize(
+    ("column", "value", "failure"),
+    [
+        ("PTOTVAL", 12005.0, "spm_totval_mismatches"),
+        ("SPM_SNAPSUB", 2401.0, "spm_resources_mismatches"),
+        ("SPM_POOR", 0, "spm_poor_mismatches"),
+        ("SPM_POVTHRESHOLD", 23900.0, "spm_threshold_mismatches"),
+        ("SPM_TENMORTSTATUS", 4, "spm_threshold_mismatches"),
+        ("SPM_FEDTAXBC", 500.5, "spm_fedtax_mismatches"),
+        ("OPM_PLUS_POOR", 0, "opm_plus_mismatches"),
+    ],
+)
+def test_audit_fails_each_broken_identity(column, value, failure):
+    df = _verified_unit()
+    df[column] = df[column].astype(float)
+    df.loc[0, column] = value
+    # A unit's income is one sum, so both of its members show a mismatch.
+    rows = 2 if column == "PTOTVAL" else 1
+    assert _mismatches(df) == {failure: rows}
+
+
+@pytest.mark.parametrize("missing", [float("nan"), float("inf")])
+@pytest.mark.parametrize(
+    "column", [c for c in _verified_unit() if c != "reference_year"]
+)
+def test_audit_fails_on_a_missing_or_infinite_number(column, missing):
+    df = _verified_unit()
+    df[column] = df[column].astype(float)
+    df.loc[0, column] = missing
+    audit = verify_historical_identities(df)
+    assert not audit.all_core_zero
+    assert audit.incomplete_rows == 1
+
+
+@pytest.mark.parametrize("year", HISTORICAL_YEARS)
+def test_audit_allows_a_dollar_of_federal_tax_rounding_in_two_years(year):
+    def gap(dollars: float) -> dict:
+        df = _verified_unit(year)
+        df["SPM_FEDTAXBC"] += dollars
+        return _mismatches(df)
+
+    failure = {"spm_fedtax_mismatches": 2}
+    assert gap(0.005) == {}
+    assert gap(0.99) == ({} if year in (2012, 2013) else failure)
+    assert gap(1.01) == failure
 
 
 def test_build_historical_taxsim_inputs_legacy_sources_ancestors_joint_and_split():
@@ -523,7 +566,30 @@ def test_build_historical_taxsim_inputs_legacy_sources_ancestors_joint_and_split
     assert dep_ret["pwages"] == 400
 
 
-def test_load_historical_asec_microdata_synthetic(tmp_path, monkeypatch):
+def test_retirement_income_above_its_two_sources_counts_as_a_pension():
+    def pensions(**income) -> tuple:
+        df = pd.DataFrame([_person_row(WSAL_VAL=1, **income)])
+        out = build_historical_taxsim_inputs(df, 2014).loc[0]
+        return out["pensions"], out["gssi"]
+
+    company = dict(RET_SC1=1, RET_VAL1=1000)
+    railroad = dict(RET_SC1=5, RET_VAL1=1000)
+    assert pensions(**company, RTM_VAL=1000) == (1000, 0)
+    assert pensions(**company, RTM_VAL=1400) == (1400, 0)
+    assert pensions(**railroad, RTM_VAL=1400) == (400, 1000)
+    # The total never takes away an amount that a source reports.
+    assert pensions(**company, RTM_VAL=900) == (1000, 0)
+
+
+@pytest.mark.parametrize(
+    ("year", "official_weight"),
+    # Census's official series moves to 2010 Census population counts in 2010,
+    # and the SPM file carries the revised weight (P60-283 Table A-3, note 6).
+    [(2009, 1000.0), (2010, 1050.0), (2011, 1000.0)],
+)
+def test_load_historical_asec_microdata_synthetic(
+    tmp_path, monkeypatch, year, official_weight
+):
     # Exercise load_historical_asec_microdata end-to-end on a tiny synthetic cache
     dd_path = tmp_path / "syn.dd.txt"
     p_cols = [
@@ -559,6 +625,7 @@ def test_load_historical_asec_microdata_synthetic(tmp_path, monkeypatch):
         ("RET_VAL2", 6),
         ("RET_SC1", 1),
         ("RET_SC2", 1),
+        ("RTM_VAL", 6),
         ("SUR_SC1", 2),
         ("SUR_SC2", 2),
         ("SUR_VAL1", 6),
@@ -647,7 +714,7 @@ def test_load_historical_asec_microdata_synthetic(tmp_path, monkeypatch):
                 pppos=41,
                 spmu_id=101,
                 spmu_poor=0,
-                spmu_povthreshold=HISTORICAL_SPM_BASE_THRESHOLDS[2010][3],
+                spmu_povthreshold=HISTORICAL_SPM_BASE_THRESHOLDS[year][3],
                 spmu_equivscale=1.0,
                 spmu_geoadj=1.0,
                 spmu_numper=1,
@@ -691,9 +758,9 @@ def test_load_historical_asec_microdata_synthetic(tmp_path, monkeypatch):
 
     monkeypatch.setitem(
         HISTORICAL_RELEASES,
-        2010,
+        year,
         {
-            "survey_year": 2011,
+            "survey_year": year + 1,
             "asec_file": asec_path.name,
             "asec_url": "https://example.invalid/syn.dat.gz",
             "asec_sha256": _sha(asec_path),
@@ -705,12 +772,12 @@ def test_load_historical_asec_microdata_synthetic(tmp_path, monkeypatch):
             "spm_sha256": _sha(spm_path),
         },
     )
-    df = load_historical_asec_microdata(2010, cache_dir=tmp_path)
+    df = load_historical_asec_microdata(year, cache_dir=tmp_path)
     assert len(df) == 1
     assert df["POV_UNIV"].iloc[0] == 1
     assert df["ALM_VAL"].iloc[0] == 1200
     assert df["spm_weight"].iloc[0] == pytest.approx(1050.0)
-    assert df["opm_weight"].iloc[0] == pytest.approx(1000.0)
+    assert df["opm_weight"].iloc[0] == pytest.approx(official_weight)
     assert verify_historical_identities(df).all_core_zero
 
 
@@ -767,6 +834,105 @@ def test_build_taxsim_overlay_year_recovers_2009_making_work_pay(monkeypatch):
     assert ov.loc[1, "fedtax_bc"] == 0.0
 
 
+@pytest.mark.parametrize("missing", [float("nan"), float("inf")])
+def test_overlay_stops_when_taxsim_returns_a_missing_number(
+    monkeypatch, missing
+):
+    columns = ["v22", "v24", "v25", "v27", "v28", "actc", "fiitax", "siitax"]
+    result = pd.DataFrame([{**dict.fromkeys(columns, 0.0), "tfica": missing}])
+    monkeypatch.setattr(build_hist, "_run_taxsim", lambda *_: result)
+    df = pd.DataFrame([_person_row(WSAL_VAL=50000)])
+    with pytest.raises(ValueError, match="missing or infinite"):
+        build_hist.build_taxsim_overlay_year(df, 2014, Path("/fake/taxsim"))
+
+
+def test_anchored_line_rounds_its_threshold_to_whole_dollars():
+    cpi_u = load_inflation_indices()["cpi_u"]["values"]
+    rounded_up = {}
+    for tenure, base in load_spm_base_thresholds()[2019].items():
+        raw = base * cpi_u["2014"] / cpi_u["2019"]
+        rounded = round(raw)
+        assert raw != rounded
+        family = pd.DataFrame(
+            dict(
+                SPM_TENMORTSTATUS=tenure,
+                SPM_EQUIVSCALE=1.0,
+                SPM_GEOADJ=1.0,
+                # Between the two thresholds, then a dollar either side.
+                SPM_RESOURCES=[(raw + rounded) / 2, rounded - 1, rounded + 1],
+            )
+        )
+        poor = build_hist.anchored_spm_poor(family, 2014).tolist()
+        rounded_up[tenure] = rounded > raw
+        assert poor == [rounded > raw, True, False]
+    # The three made-up families cover rounding up and rounding down.
+    assert set(rounded_up.values()) == {True, False}
+
+
+def test_build_writes_every_series_with_its_own_weight(tmp_path, monkeypatch):
+    receipt, _, build = _run_build(monkeypatch, tmp_path, [""])
+    # A poor pair, and a pair that food benefits lift out of SPM poverty. The
+    # last person, an unrelated child, is outside the official universe.
+    poor = _verified_unit(2010)
+    lifted = poor.assign(
+        SPM_ID=102, SPM_SNAPSUB=22400.0, SPM_RESOURCES=41650.0, SPM_POOR=0
+    )
+    df = pd.concat([poor, lifted], ignore_index=True).assign(
+        A_AGE=[70, 40, 10, 10],
+        POV_UNIV=[1, 1, 1, 0],
+        PERLIS=[1, 4, 4, 1],
+        opm_weight=[300.0, 100.0, 100.0, 500.0],
+        spm_weight=[100.0, 100.0, 300.0, 300.0],
+        OPM_PLUS_POOR=[1, 0, 0, 1],
+        FTOTVAL=[20000.0, 30000.0, 30000.0, 20000.0],
+    )
+    taxes = ["fedtax_bc", "eitc", "actc", "other_credits", "sttax", "fica"]
+    overlay = pd.DataFrame(0.0, index=range(4), columns=taxes)
+    monkeypatch.setattr(build_hist, "HISTORICAL_YEARS", (2010,))
+    monkeypatch.setattr(
+        build_hist, "load_historical_asec_microdata", lambda *_, **__: df
+    )
+    monkeypatch.setattr(
+        build_hist, "build_taxsim_overlay_year", lambda *_: overlay
+    )
+    build()
+    series = json.loads(receipt.read_text(encoding="utf-8"))["series"]["2010"]
+    assert list(series) == [*SERIES, "tax_aggregates_billions"]
+    # The other weight, or everyone in the official universe, would give
+    # other rates.
+    assert {key: series[key]["all_pct"] for key in SERIES} == {
+        "opm": 60.0,
+        "official_plus_file_flag": 50.0,
+        "spm": 25.0,
+        "spm_taxsim": 25.0,
+        "spm_anchored_2019_cpi_u": 25.0,
+    }
+
+
+def test_taxsim_line_rounds_each_units_taxes_to_whole_dollars(
+    tmp_path, monkeypatch
+):
+    receipt, _, build = _run_build(monkeypatch, tmp_path, [""])
+    df = _verified_unit(2014)
+    before_tax = df["SPM_RESOURCES"] + df["SPM_FEDTAX"]
+    before_tax = (before_tax + df["SPM_STTAX"] + df["SPM_FICA"]).iloc[0]
+    # Taxes of 40 cents more than the unit can pay and stay out of poverty.
+    taxes = ["fedtax_bc", "eitc", "actc", "other_credits", "sttax"]
+    overlay = pd.DataFrame(0.0, index=range(2), columns=taxes)
+    room = before_tax - df["SPM_POVTHRESHOLD"].iloc[0]
+    overlay["fica"] = [room + 0.4, 0.0]
+    monkeypatch.setattr(build_hist, "HISTORICAL_YEARS", (2014,))
+    monkeypatch.setattr(
+        build_hist, "load_historical_asec_microdata", lambda *_, **__: df
+    )
+    monkeypatch.setattr(
+        build_hist, "build_taxsim_overlay_year", lambda *_: overlay
+    )
+    build()
+    series = json.loads(receipt.read_text(encoding="utf-8"))["series"]["2014"]
+    assert series["spm_taxsim"]["all_pct"] == 0.0
+
+
 def test_historical_receipt_2009_2017_valid_and_zero_diff():
     receipt_path = DATA / "historical_receipt_2009_2017.json"
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
@@ -782,16 +948,107 @@ def test_historical_receipt_2009_2017_valid_and_zero_diff():
         assert audit["spm_totval_mismatches"] == 0
         assert receipt["inputs"][key] == HISTORICAL_RELEASES[year]
         yr_series = receipt["series"][key]
-        for series_key in (
-            "opm",
-            "opm_plus",
-            "spm",
-            "spm_taxsim",
-            "spm_anchored_2019_cpi_u",
-        ):
+        for series_key in SERIES:
             assert 0.0 < yr_series[series_key]["all_pct"] < 30.0
         # TAXSIM tracks Census SPM within 0.25 pp across every historical year
         diff = abs(
             yr_series["spm_taxsim"]["all_pct"] - yr_series["spm"]["all_pct"]
         )
         assert diff < 0.25, (year, diff)
+
+
+# Census P60-283, "Poverty in the United States: 2023", Table A-3, all races:
+# people and people in poverty (thousands), then the poverty rate for everyone
+# and for ages under 18, 18 to 64, and 65 and over. 2013 is the row that asked
+# the older income questions (note 5), and 2017 the row from the older
+# processing system (no note).
+TABLE_A3 = {
+    2009: (303_800, 43_570, 14.3, 20.7, 12.9, 8.9),
+    2010: (306_100, 46_340, 15.1, 22.0, 13.8, 8.9),
+    2011: (308_500, 46_250, 15.0, 21.9, 13.7, 8.7),
+    2012: (310_600, 46_500, 15.0, 21.8, 13.7, 9.1),
+    2013: (313_000, 45_320, 14.5, 19.9, 13.6, 9.5),
+    2014: (315_800, 46_660, 14.8, 21.1, 13.5, 10.0),
+    2015: (318_500, 43_120, 13.5, 19.7, 12.4, 8.8),
+    2016: (319_900, 40_620, 12.7, 18.0, 11.6, 9.3),
+    2017: (322_500, 39_700, 12.3, 17.5, 11.2, 9.2),
+}
+
+
+@pytest.mark.parametrize("year", HISTORICAL_YEARS)
+def test_official_rates_match_census_table_a3(year):
+    receipt = json.loads(
+        (DATA / "historical_receipt_2009_2017.json").read_text("utf-8")
+    )
+    opm = receipt["series"][str(year)]["opm"]
+    poor = opm["poor_thousands"]
+    # The file has no population count. Its rate, to four decimals, gives one
+    # to about a thousand people, and Census prints it to a hundred thousand.
+    people = poor / opm["all_pct"] * 100
+    ages = ("all_pct", "child_pct", "working_age_pct", "senior_pct")
+    assert (
+        *(float(f"{count:.4g}") for count in (people, poor)),
+        *(round(opm[age], 1) for age in ages),
+    ) == TABLE_A3[year]
+
+
+def _run_build(monkeypatch, tmp_path, statuses, commits=("a" * 40,)):
+    """Run main() on no years, with git answering ``statuses`` in turn."""
+    binary = tmp_path / "taxsim" / "build" / "taxsim"
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b"synthetic")
+    statuses, commits = list(statuses), list(commits)
+    asked = []
+
+    def fake_git(repo: Path, *args: str) -> str:
+        if repo != build_hist.REPO:
+            return "" if args[0] == "status" else "b" * 40
+        asked.append(args)
+        answers = statuses if args[0] == "status" else commits
+        return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    monkeypatch.setattr(build_hist, "_git", fake_git)
+    monkeypatch.setattr(build_hist, "HISTORICAL_YEARS", ())
+    receipt = tmp_path / "receipt.json"
+    args = ["--receipt-out", str(receipt), "--taxsim-bin", str(binary)]
+    return receipt, asked, lambda: build_hist.main(args)
+
+
+def test_receipt_build_refuses_uncommitted_changes(tmp_path, monkeypatch):
+    receipt, asked, build = _run_build(
+        monkeypatch, tmp_path, ["M povcalc/historical.py"]
+    )
+    monkeypatch.setattr(build_hist, "HISTORICAL_YEARS", HISTORICAL_YEARS)
+    monkeypatch.setattr(
+        build_hist, "load_historical_asec_microdata", pytest.fail
+    )
+    with pytest.raises(SystemExit, match="Uncommitted changes in povcalc/"):
+        build()
+    assert not receipt.exists()
+    # Untracked files count, and the check covers both source folders.
+    assert asked == [
+        ("status", "--porcelain", "-u", "--", "povcalc", "scripts")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("statuses", "commits", "message"),
+    [
+        (["", "?? scripts/new.py"], ["a" * 40], "Uncommitted changes"),
+        ([""], ["a" * 40, "c" * 40], "commit changed during the build"),
+    ],
+)
+def test_receipt_build_rechecks_the_code_before_writing(
+    tmp_path, monkeypatch, statuses, commits, message
+):
+    receipt, _, build = _run_build(monkeypatch, tmp_path, statuses, commits)
+    with pytest.raises(SystemExit, match=message):
+        build()
+    assert not receipt.exists()
+
+
+def test_receipt_build_records_the_clean_commit(tmp_path, monkeypatch):
+    receipt, _, build = _run_build(monkeypatch, tmp_path, [""])
+    build()
+    versions = json.loads(receipt.read_text(encoding="utf-8"))["versions"]
+    assert versions["povcalc_commit"] == "a" * 40

@@ -407,6 +407,78 @@ select.clean-select {
   margin: 0 0 16px;
 }
 
+/* Note under the trend chart: one row for each lettered gap */
+.trend-notes {
+  margin-top: 10px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--color-gray-700);
+}
+
+.trend-notes p {
+  margin: 0 0 6px;
+}
+
+.trend-notes-key {
+  list-style: none;
+  margin: 0 0 2px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.trend-notes-key li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.trend-notes-letter {
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 4px;
+  background: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.trend-notes-effect {
+  display: block;
+  color: var(--muted-foreground);
+}
+
+.trend-notes-toggle {
+  min-height: 36px;
+  padding-left: 0;
+}
+
+.trend-notes-full {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+
+.trend-notes-sources ul {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.trend-notes-sources a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.clean-table th.trend-gap,
+.clean-table td.trend-gap {
+  padding: 10px 6px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
 /* Collapsible code drawer */
 .drawer {
   border-top: 1px solid var(--border);

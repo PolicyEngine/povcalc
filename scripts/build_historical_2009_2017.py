@@ -3,11 +3,13 @@
 Runs across reference years 2009-2017 (1,708,741 person records):
 - Verifies row-by-row diff == 0 on SPM_TOTVAL (cross-file PTOTVAL sum),
   SPM_RESOURCES, SPM_POOR, SPM_POVTHRESHOLD, and OPM_PLUS_POOR
-  (FTOTVAL < FPOVCUT), plus SPM_FEDTAX within $1.00 whole-dollar rounding in
-  2012-2013
+  (FTOTVAL < FPOVCUT), plus SPM_FEDTAX within a cent, or within $1.00
+  whole-dollar rounding in 2012-2013. Fails on any missing number.
 - Builds person-level TAXSIM 35 overlays (`taxsim_2009..2017.csv.gz`) and
   `taxsim_historical_build.json` into `--out` (if provided)
-- Writes verified summary receipt `povcalc/data/historical_receipt_2009_2017.json`
+- Writes verified summary receipt `povcalc/data/historical_receipt_2009_2017.json`,
+  which names the povcalc commit that produced it, so the build stops if
+  `povcalc/` or `scripts/` has uncommitted changes
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from povcalc.asec import _sha256_file
+from povcalc.engine import _align_and_sum_overlay
 from povcalc.historical import (
     HISTORICAL_RELEASES,
     HISTORICAL_YEARS,
@@ -65,6 +68,13 @@ def _git(repo: Path, *args: str) -> str:
     ).strip()
 
 
+def _povcalc_commit() -> str:
+    """Return HEAD, or stop if povcalc's code differs from it."""
+    if _git(REPO, "status", "--porcelain", "-u", "--", "povcalc", "scripts"):
+        raise SystemExit("Uncommitted changes in povcalc/ or scripts/")
+    return _git(REPO, "rev-parse", "HEAD")
+
+
 def build_taxsim_overlay_year(
     df: pd.DataFrame, reference_year: int, taxsim_bin: Path
 ) -> pd.DataFrame:
@@ -76,8 +86,9 @@ def build_taxsim_overlay_year(
         # TAXSIM subtracts the 2009-2010 refundable Making Work Pay credit
         # (IRC § 36A) inside fiitax without an idtl=2 column. Recover it from
         # tax after nonrefundable credits minus (fiitax + eitc + actc), capped
-        # at the statutory $400 single / $800 joint ceiling so rare senior
-        # Schedule R elderly credits remain in fedtax_bc.
+        # at the statutory $400 single / $800 joint ceiling. The split between
+        # this credit and fedtax_bc is approximate, because another credit can
+        # fit under the cap. Together they always equal TAXSIM's federal tax.
         earny_pos = (
             ts_in["pwages"]
             + ts_in["swages"]
@@ -109,10 +120,31 @@ def build_taxsim_overlay_year(
             "sttax": siitax,
             "fica": ts_out["tfica"],
         }
-    ).reindex(range(len(df)), fill_value=0.0)
+    )
+    if not np.isfinite(out.to_numpy(float)).all():
+        raise ValueError(
+            f"TAXSIM returned a missing or infinite tax for {reference_year}"
+        )
+    out = out.reindex(range(len(df)), fill_value=0.0)
     return pd.concat(
         [df[["PH_SEQ", "P_SEQ"]].reset_index(drop=True), out.round(2)], axis=1
     )
+
+
+def anchored_spm_poor(df: pd.DataFrame, reference_year: int) -> pd.Series:
+    """Compare SPM resources with the 2019 threshold at this year's prices.
+
+    Like the 2018-2025 Explorer's anchored line, this moves the 2019 threshold
+    by CPI-U and rounds it to whole dollars (`povcalc/engine.py`).
+    """
+    cpi_u = load_inflation_indices()["cpi_u"]["values"]
+    threshold = (
+        df["SPM_TENMORTSTATUS"].map(load_spm_base_thresholds()[2019])
+        * df["SPM_EQUIVSCALE"].astype(float)
+        * df["SPM_GEOADJ"].astype(float)
+        * (cpi_u[str(reference_year)] / cpi_u["2019"])
+    )
+    return df["SPM_RESOURCES"].astype(float) < np.round(threshold)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -141,6 +173,7 @@ def main(argv: list[str] | None = None) -> None:
         help="Download missing pinned CPS ASEC and SPM Research files.",
     )
     args = parser.parse_args(argv)
+    povcalc_commit = _povcalc_commit()
 
     raw_bin = (
         args.taxsim_bin
@@ -167,10 +200,7 @@ def main(argv: list[str] | None = None) -> None:
         raise RuntimeError(f"Uncommitted changes under {taxsim_repo / 'src'}")
     taxsim_commit = _git(taxsim_repo, "rev-parse", "HEAD")
     taxsim_sha256 = _sha256_file(binary)
-    povcalc_commit = _git(REPO, "rev-parse", "HEAD")
 
-    cpi_u = load_inflation_indices()["cpi_u"]["values"]
-    base_2019 = load_spm_base_thresholds()[2019]
     audits: Dict[str, object] = {}
     series: Dict[str, object] = {}
     overlay_hashes: Dict[str, str] = {}
@@ -205,13 +235,19 @@ def main(argv: list[str] | None = None) -> None:
         w_spm = df["spm_weight"].to_numpy(float)
         w_opm = df["opm_weight"].to_numpy(float)
 
-        # Official OPM (on POV_UNIV == 1 with original CPS ASEC weight)
+        # Official OPM (on POV_UNIV == 1 with the official series' weight)
         opm_u = (df["POV_UNIV"] == 1).to_numpy()
         opm_poor = (df.loc[opm_u, "PERLIS"] == 1).to_numpy(float)
         opm_rates = _rates(opm_poor, ages[opm_u], w_opm[opm_u])
 
-        # Official+ OPM (SPM universe, FTOTVAL < FPOVCUT)
-        opm_plus_rates = _rates(
+        # The research file's own official poverty flag, which also covers
+        # unrelated children under 15. It is not the Explorer's OPM+ preset,
+        # and it changes definition in 2014: through 2013 the files count each
+        # of those children as poor, and from 2014 they give them the
+        # household reference person's status. The SPM technical documentation,
+        # section 4.1.1, describes both rules, and the files show the year. So
+        # this is no trend, and the site leaves it out.
+        file_flag_rates = _rates(
             df["OPM_PLUS_POOR"].to_numpy(float), ages, w_spm
         )
 
@@ -219,15 +255,12 @@ def main(argv: list[str] | None = None) -> None:
         spm_rates = _rates(df["SPM_POOR"].to_numpy(float), ages, w_spm)
 
         # TAXSIM SPM
-        p_fed = (
-            ov["fedtax_bc"] - ov["eitc"] - ov["actc"] - ov["other_credits"]
-        ).to_numpy(float)
-        p_st = ov["sttax"].to_numpy(float)
-        p_fica = ov["fica"].to_numpy(float)
-        spm_id = df["SPM_ID"].reset_index(drop=True)
-        u_fed = pd.Series(p_fed).groupby(spm_id).transform("sum").to_numpy()
-        u_st = pd.Series(p_st).groupby(spm_id).transform("sum").to_numpy()
-        u_fica = pd.Series(p_fica).groupby(spm_id).transform("sum").to_numpy()
+        # As in 2018-2025, each unit's taxes round to whole dollars.
+        taxes = ["fedtax_bc", "eitc", "actc", "other_credits", "sttax", "fica"]
+        unit = _align_and_sum_overlay(df, ov, df["SPM_ID"], taxes)
+        u_fed = unit["fedtax_bc"] - unit["eitc"] - unit["actc"]
+        u_fed = u_fed - unit["other_credits"]
+        u_st, u_fica = unit["sttax"], unit["fica"]
         res_ts = (
             df["SPM_RESOURCES"].to_numpy(float)
             + df["SPM_FEDTAX"].to_numpy(float)
@@ -238,19 +271,9 @@ def main(argv: list[str] | None = None) -> None:
         thr = df["SPM_POVTHRESHOLD"].to_numpy(float)
         ts_rates = _rates((res_ts < thr).astype(float), ages, w_spm)
 
-        # CPI-U anchored SPM from 2019 (consistent with 2018-2025 Explorer anchor)
-        # Reconstruct 2019 base threshold deflated by CPI-U(ry) / CPI-U(2019)
-        cpi_ratio = cpi_u[str(ry)] / cpi_u["2019"]
-        thr_anch19 = (
-            df["SPM_TENMORTSTATUS"].map(base_2019).to_numpy(float)
-            * df["SPM_EQUIVSCALE"].to_numpy(float)
-            * df["SPM_GEOADJ"].to_numpy(float)
-            * cpi_ratio
-        )
+        # SPM anchored to the 2019 threshold
         anch19_rates = _rates(
-            (df["SPM_RESOURCES"].to_numpy(float) < thr_anch19).astype(float),
-            ages,
-            w_spm,
+            anchored_spm_poor(df, ry).to_numpy(float), ages, w_spm
         )
 
         # Weighted tax aggregates ($B, unit-level using spm_unit_weight)
@@ -279,7 +302,7 @@ def main(argv: list[str] | None = None) -> None:
 
         series[str(ry)] = {
             "opm": opm_rates,
-            "opm_plus": opm_plus_rates,
+            "official_plus_file_flag": file_flag_rates,
             "spm": spm_rates,
             "spm_taxsim": ts_rates,
             "spm_anchored_2019_cpi_u": anch19_rates,
@@ -292,6 +315,8 @@ def main(argv: list[str] | None = None) -> None:
             f"Anch19={anch19_rates['all_pct']:.2f}%"
         )
 
+    if _povcalc_commit() != povcalc_commit:
+        raise SystemExit("povcalc's commit changed during the build")
     payload = {
         "generated_by": "scripts/build_historical_2009_2017.py",
         "generated_on": datetime.date.today().isoformat(),

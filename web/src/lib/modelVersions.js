@@ -9,7 +9,7 @@ const COMMIT_DATES = {
 
 const missing = "not recorded";
 
-function dateLabel(iso, month = "long") {
+export function dateLabel(iso, month = "long") {
   if (!iso) return "date not recorded";
   const date = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return "date not recorded";
@@ -19,6 +19,7 @@ function dateLabel(iso, month = "long") {
 
 export function summaryVersions(summary) {
   const v = summary.versions || {};
+  const history = summary.historical_series;
   return {
     povcalc: v.povcalc || missing,
     policyengine_us: v.policyengine_us || v.policyengine_us_build?.version || missing,
@@ -27,6 +28,7 @@ export function summaryVersions(summary) {
     taxsim_commit: v.taxsim_commit || missing,
     taxsim_compile_date: v.taxsim_compile_date || missing,
     taxsim_law_through: v.taxsim_law_through || missing,
+    taxsim_trend_start: history?.measures.spm_taxsim ? history.reference_years[0] : null,
     microcosm_release: v.microcosm_release || summary.microcosm?.release || missing,
     microcosm_build: v.microcosm_build || summary.microcosm?.build || missing,
   };
@@ -44,6 +46,13 @@ export function taxsimMethod(versions) {
     ? `federal and state law through ${year}`
     : "law year not recorded";
   return `NBER TAXSIM 35 (${taxsimSource(versions)}, ${law})`;
+}
+
+/** The TAXSIM years a reader can choose, and how far back the chart goes. */
+export function taxsimCoverage(versions) {
+  const start = versions.taxsim_trend_start;
+  return "covers 2018–2025 on Census's tax units" +
+    (start ? `, and the trend chart takes the SPM with TAXSIM taxes back to ${start}` : "");
 }
 
 // The selector, the help and the notes all read the build's take-up setting here.

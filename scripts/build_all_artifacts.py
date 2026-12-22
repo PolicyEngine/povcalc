@@ -9,6 +9,10 @@ Runs across CPS ASEC reference years 2018-2025 (survey years 2019-2026):
 - Writes ``povcalc/data/receipt_2021_2025.json``
 - Writes ``web/public/data/summary.json``, ``web/public/data/reference.json``,
   and compact gzipped unit bundles ``web/public/data/units_YYYY.json.gz``
+- Adds the 2009-2017 rates to ``summary.json`` under ``historical_series``,
+  from ``povcalc/data/historical_receipt_2009_2017.json`` (which
+  ``scripts/build_historical_2009_2017.py`` writes) and
+  ``povcalc/data/trend_comparability.json``
 
 Usage:
     python scripts/build_all_artifacts.py
@@ -17,8 +21,11 @@ For changes confined to preset evaluation or reference tables, use
 --presets-only to refresh the receipt, summary and reference from the
 same verified inputs without rebuilding units, overlays or decompositions.
 
+After a new historical receipt or comparability note, use --historical-only.
 After correcting KNOWN_LIMITS in build_policyengine_overlays.py, use
---limits-only to publish the new text without changing any figure.
+--limits-only. Either one rewrites the receipt and summary with today's
+``historical_series`` and limits. Neither reads microdata, changes a
+2018-2025 figure or touches ``reference.json``.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -57,6 +65,8 @@ from povcalc.engine import (
     load_cached_overlays,
 )
 from povcalc.export import build_web_reference
+from povcalc.historical import HISTORICAL_YEARS
+from povcalc.reference import load_trend_comparability
 from scripts.build_policyengine_overlays import KNOWN_LIMITS
 
 FIPS_TO_STATE = {
@@ -115,6 +125,18 @@ FIPS_TO_STATE = {
 
 REPO = Path(__file__).resolve().parent.parent
 RECEIPT_OUT = REPO / "povcalc" / "data" / "receipt_2021_2025.json"
+HISTORICAL_IN = REPO / "povcalc" / "data" / "historical_receipt_2009_2017.json"
+HISTORICAL_KEY = "historical_series"
+# Receipt rate names, and the names the 2018-2025 presets use for them.
+HISTORICAL_RATES = {
+    "all_pct": "all_pct",
+    "child_pct": "child_pct",
+    "working_age_pct": "working_age_pct",
+    "senior_pct": "older_adult_pct",
+    "poor_thousands": "poor_thousands",
+}
+# What the receipt also holds for each year and the site leaves out.
+UNPUBLISHED_HISTORICAL = {"official_plus_file_flag", "tax_aggregates_billions"}
 PE_BUILD_IN = REPO / "povcalc" / "data" / "policyengine_us_build.json"
 TAXSIM_BUILD_IN = REPO / "povcalc" / "data" / "taxsim_build.json"
 
@@ -177,6 +199,91 @@ def check_overlays(
         raise ValueError("\n".join(problems))
 
 
+def _is_finite_number(value: object) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def check_historical_numbers(receipt: dict, measures: dict) -> None:
+    """Stop unless the receipt holds every number the site shows, and no more.
+
+    The chart joins the years on either side of a missing rate, so a gap here
+    would reach readers as a drawn line.
+    """
+    years = [str(year) for year in HISTORICAL_YEARS]
+    shown = {measure["receipt_key"] for measure in measures.values()}
+    series, audits = receipt["series"], receipt["microdata_audits"]
+    problems = [
+        f"unknown year {year}"
+        for year in dict.fromkeys([*series, *audits])
+        if year not in years
+    ]
+    for year in years:
+        rates = series.get(year, {})
+        problems += [
+            f"unknown measure {key} in {year}"
+            for key in rates
+            if key not in shown | UNPUBLISHED_HISTORICAL
+        ]
+        numbers = {
+            f"{key} {field}": rates.get(key, {}).get(field)
+            for key in sorted(shown)
+            for field in HISTORICAL_RATES
+        }
+        numbers["n_persons"] = audits.get(year, {}).get("n_persons")
+        problems += [
+            f"{name} in {year} is {value!r}"
+            for name, value in numbers.items()
+            if not _is_finite_number(value)
+        ]
+    if problems:
+        raise ValueError(
+            "The historical receipt has missing or unexpected values: "
+            + "; ".join(problems)
+        )
+
+
+def historical_series() -> dict:
+    """Return the 2009-2017 rates and comparability notes for the site.
+
+    Each year's rates use the 2018-2025 presets' field names, so the site
+    reads both spans the same way.
+    """
+    raw = HISTORICAL_IN.read_bytes()
+    receipt = json.loads(raw)
+    notes = load_trend_comparability()
+    if not receipt["all_years_core_zero"]:
+        raise ValueError("The historical receipt has identity mismatches")
+    if receipt["reference_years"] != list(HISTORICAL_YEARS):
+        raise ValueError("The historical receipt covers other years")
+    check_historical_numbers(receipt, notes["measures"])
+    return {
+        "generated_by": receipt["generated_by"],
+        "generated_on": receipt["generated_on"],
+        "receipt": HISTORICAL_IN.relative_to(REPO).as_posix(),
+        "receipt_sha256": hashlib.sha256(raw).hexdigest(),
+        "versions": receipt["versions"],
+        "reference_years": receipt["reference_years"],
+        "person_records": {
+            year: audit["n_persons"]
+            for year, audit in receipt["microdata_audits"].items()
+        },
+        "measures": notes["measures"],
+        "series": {
+            year: {
+                key: {
+                    name: rates[measure["receipt_key"]][field]
+                    for field, name in HISTORICAL_RATES.items()
+                }
+                for key, measure in notes["measures"].items()
+            }
+            for year, rates in receipt["series"].items()
+        },
+        "comparability": {
+            key: value for key, value in notes.items() if key != "measures"
+        },
+    }
+
+
 def publish_limits(versions: dict) -> dict:
     """Publish today's known limits in place of the build record's copy.
 
@@ -193,7 +300,12 @@ def publish_limits(versions: dict) -> dict:
 
 
 def write_summary(payload: dict) -> None:
-    """Write the receipt and its web copy, the two files with the limits."""
+    """Write the receipt and summary.json, the two files with the limits.
+
+    The summary also carries the 2009-2017 series, which has its own receipt.
+    """
+    # Check the historical receipt before replacing either file.
+    history = historical_series()
     payload = {**payload, "versions": publish_limits(payload["versions"])}
     RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
     RECEIPT_OUT.write_text(
@@ -202,7 +314,10 @@ def write_summary(payload: dict) -> None:
 
     WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
     (WEB_DATA_DIR / "summary.json").write_text(
-        json.dumps(payload, separators=(",", ":")), encoding="utf-8"
+        json.dumps(
+            {**payload, HISTORICAL_KEY: history}, separators=(",", ":")
+        ),
+        encoding="utf-8",
     )
 
 
@@ -215,8 +330,12 @@ def write_aggregates(payload: dict) -> None:
 
 
 def read_aggregates() -> dict:
+    """Return the receipt, or stop if the summary holds other values."""
     payload = json.loads(RECEIPT_OUT.read_text(encoding="utf-8"))
-    summary = json.loads((WEB_DATA_DIR / "summary.json").read_text())
+    summary = json.loads(
+        (WEB_DATA_DIR / "summary.json").read_text(encoding="utf-8")
+    )
+    summary.pop(HISTORICAL_KEY, None)
     if payload != summary:
         raise ValueError("Receipt and summary differ. Run the full build.")
     return payload
@@ -254,18 +373,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     only = parser.add_mutually_exclusive_group()
     only.add_argument("--presets-only", action="store_true")
+    only.add_argument("--historical-only", action="store_true")
     only.add_argument("--limits-only", action="store_true")
     args = parser.parse_args()
     if args.presets_only:
         refresh_presets()
         return
-    if args.limits_only:
+    if args.historical_only or args.limits_only:
         write_summary(read_aggregates())
         return
     pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
     taxsim_build = json.loads(TAXSIM_BUILD_IN.read_text(encoding="utf-8"))
     cache = default_overlay_cache_dir()
     check_overlays(cache, pe_build, taxsim_build)
+    historical_series()  # Stop now if the historical receipt is unusable.
     audits = {}
     bridges = {}
     shapleys = {}
