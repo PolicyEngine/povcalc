@@ -3,7 +3,7 @@
  "generated_on": "2026-12-21",
  "versions": {
   "povcalc": "0.1.0",
-  "povcalc_commit": "abf83d171ca51945eeea05140f7634eca3bd6e42",
+  "povcalc_commit": "77c98c0a510eaa404c34b570bed0da16e610e6ee",
   "taxsim_repo": "PolicyEngine/taxsim",
   "taxsim_commit": "1e9dc85",
   "taxsim_commit_full": "1e9dc850fbc107ecbd0bddd179c735b852d4890e",
