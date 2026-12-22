@@ -425,7 +425,8 @@ def test_published_limits_are_current(tmp_path, monkeypatch):
     assert versions["policyengine_us_known_limits"] == build.KNOWN_LIMITS
     assert "known_limits" not in versions["policyengine_us_build"]
 
-    # That option changes the list and nothing else.
+    # That option changes the list and nothing else. It leaves the reference
+    # tables alone even when today's code would write different ones.
     old = {**versions, "policyengine_us_known_limits": ["Old limit."]}
     old["policyengine_us_build"] = {
         **versions["policyengine_us_build"],
@@ -436,14 +437,21 @@ def test_published_limits_are_current(tmp_path, monkeypatch):
     for name in ("receipt.json", "summary.json"):
         text = json.dumps({**published, "versions": old})
         (tmp_path / name).write_text(text)
+    reference = tmp_path / "reference.json"
+    reference.write_text("An earlier build's tables.")
     monkeypatch.setattr(
         "sys.argv", ["build_all_artifacts.py", "--limits-only"]
     )
     artifacts.main()
+    assert reference.read_text() == "An earlier build's tables."
+    assert {path.name for path in tmp_path.iterdir()} == {
+        "receipt.json",
+        "summary.json",
+        "reference.json",
+    }
     for name, source in (
         ("receipt.json", receipt),
         ("summary.json", folder / "summary.json"),
-        ("reference.json", folder / "reference.json"),
     ):
         assert (tmp_path / name).read_bytes() == source.read_bytes(), name
 

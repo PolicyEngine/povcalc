@@ -68,6 +68,29 @@ export function modelOptions(versions = {}) {
   };
 }
 
+// The help beside "Transfer source" in the wizard and All controls, for readers
+// who don't know the survey. The paper names the survey's columns.
+export function transferHelp(versions) {
+  return {
+    title: "Where benefit amounts come from",
+    label: "Where benefit amounts come from",
+    concept: "Sets the dollar value of benefits such as food aid and housing help.",
+    method:
+      "Every option starts from the Census Bureau's yearly income survey, CPS ASEC. " +
+      "“Reported receipt” counts the cash benefits people report, plus Census's values for food, " +
+      "housing, energy and internet help. " +
+      "“Reported dollars only” counts just the dollars people report for cash benefits, SNAP " +
+      "and energy help. " +
+      `“PolicyEngine US”, a computer model of benefit rules (version ${versions.policyengine_us || missing}, ` +
+      "2024–2025), starts from the benefits families report and checks who is eligible " +
+      "(“reported take-up”). It calculates SNAP and WIC food aid, school lunch, and SSI and TANF " +
+      "cash aid, as if people took part all year (the school year for lunch). Some cash aid and " +
+      "all other benefits keep their survey values. The public file leaves out rent and savings, " +
+      "so SNAP doesn't count rent, and everyone passes the limits on savings. Interest on " +
+      "savings can still count as income.",
+  };
+}
+
 function upstreamChanges(build) {
   const extra = build.extra_commits;
   const upstream = build.upstream_commit;

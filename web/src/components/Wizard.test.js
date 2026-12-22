@@ -26,6 +26,7 @@ import {
   withCeShare,
   YEARS,
 } from "../lib/variantPresets.js";
+import { transferHelp } from "../lib/modelVersions.js";
 
 const refData = JSON.parse(
   readFileSync(
@@ -306,6 +307,16 @@ test("the Wizard explains both CE baskets, local rents and Census's subsidy cap"
   assert.match(basket, /first published for 2018 and 2019.*\(FCSU\).*telephone in utilities and no internet/);
   const geography = tip("Geographic cost-of-living adjustment").method;
   assert.match(geography, /housing shares Census used/);
+});
+
+test("the Wizard's transfer help is the shared text, without survey field names", () => {
+  const session = guidedSession();
+  session.app.step = 2;
+  const help = transferHelp({});
+  const [tip] = find(session.render(), (n) => n.props?.title === help.title);
+  assert.equal(tip.props.concept, help.concept);
+  assert.equal(tip.props.method, help.method);
+  assert.doesNotMatch(help.concept + help.method, /SPM_|[A-Z]VAL\b|<code>/);
 });
 
 test("the Wizard offers whole shares from 78% to 83% and defaults to Census", () => {

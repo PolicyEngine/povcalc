@@ -19,7 +19,7 @@ import {
   shownValue,
 } from "../lib/ceChoices.js";
 import { ANCHOR_INFO, ANCHORED_SUBSIDIES, CE_SHARE_INFO, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
-import { modelOptions, taxsimMethod } from "../lib/modelVersions.js";
+import { modelOptions, taxsimMethod, transferHelp } from "../lib/modelVersions.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -1101,7 +1101,7 @@ export function Wizard({
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Because CPS ASEC does not ask respondents for their tax returns, taxes and refundable credits (EITC, ACTC) are simulated by a tax model."
-                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). ${taxsimMethod(versions)} covers 2018–2025 on TAX_ID units. PolicyEngine US (${peVer}) covers 2021–2025 on TAX_ID units (50-state tax rules validated against TAXSIM; splits interest, dividends, and capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor, and disability pay by CPS source codes).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). ${taxsimMethod(versions)} covers 2018–2025 on TAX_ID units. PolicyEngine US (${peVer}) covers 2021–2025 on TAX_ID units (it covers income tax in DC and every state that has one; splits interest, dividends, and capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor, and disability pay by CPS source codes).`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -1126,11 +1126,7 @@ export function Wizard({
                 <div className="wiz-subsection">
                   <span className="wiz-label pov-label-tip">
                     Transfer source
-                    <InfoTip
-                      title="Transfer valuation & take-up source"
-                      concept="Chooses where benefit amounts come from: Census, only the dollars people report, or PolicyEngine US, which calculates SNAP, SSI, TANF, WIC, and school lunch for people the CPS ASEC survey records as receiving them (reported take-up)."
-                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (${peVer}, 2024–2025) counts benefits for every month it finds recipients eligible. It can also pay for school lunch in families that paid full price or got only Summer EBT. SSI that includes payments for a child, cash assistance reported without TANF, and all other benefits keep their CPS ASEC values. CPS ASEC omits rent and assets, so the SNAP shelter deduction covers at most utilities and every unit passes asset tests. The paper has the details.`}
-                    />
+                    <InfoTip {...transferHelp(versions)} />
                   </span>
                   <div className="wiz-chip-group">
                     {transferSources.map(({ value, label }) => (
@@ -1145,16 +1141,17 @@ export function Wizard({
                   </div>
                   {spec.transfer_source === "reported_dollars_only" && (
                     <p className="wiz-note">
-                      Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP
-                      (HENGVAL); sets yes/no-only Census-valued housing, lunch,
-                      WIC &amp; broadband to $0.
+                      Counts the dollars people report for cash benefits, SNAP
+                      and energy help. Housing help, school lunch, WIC and
+                      broadband count as $0.
                     </p>
                   )}
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
                       SNAP, SSI, TANF, WIC &amp; school lunch calculated with{" "}
-                      <code>policyengine-us {peVer}</code> (2024–2025) for people
-                      CPS ASEC records as receiving them. Some SSI and other
+                      <code>policyengine-us {peVer}</code> (2024–2025), starting
+                      from the benefits families report and checking who is
+                      eligible. Some SSI, some other cash aid, and all other
                       benefits keep their CPS ASEC values.
                     </p>
                   )}

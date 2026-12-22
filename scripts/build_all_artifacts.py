@@ -192,18 +192,22 @@ def publish_limits(versions: dict) -> dict:
     }
 
 
-def write_aggregates(payload: dict) -> None:
+def write_summary(payload: dict) -> None:
+    """Write the receipt and its web copy, the two files with the limits."""
     payload = {**payload, "versions": publish_limits(payload["versions"])}
     RECEIPT_OUT.parent.mkdir(parents=True, exist_ok=True)
     RECEIPT_OUT.write_text(
         json.dumps(payload, indent=1) + "\n", encoding="utf-8"
     )
 
-    # Write compact web summary & reference tables
     WEB_DATA_DIR.mkdir(parents=True, exist_ok=True)
     (WEB_DATA_DIR / "summary.json").write_text(
         json.dumps(payload, separators=(",", ":")), encoding="utf-8"
     )
+
+
+def write_aggregates(payload: dict) -> None:
+    write_summary(payload)
     (WEB_DATA_DIR / "reference.json").write_text(
         json.dumps(build_web_reference(), separators=(",", ":")),
         encoding="utf-8",
@@ -256,7 +260,7 @@ def main() -> None:
         refresh_presets()
         return
     if args.limits_only:
-        write_aggregates(read_aggregates())
+        write_summary(read_aggregates())
         return
     pe_build = json.loads(PE_BUILD_IN.read_text(encoding="utf-8"))
     taxsim_build = json.loads(TAXSIM_BUILD_IN.read_text(encoding="utf-8"))

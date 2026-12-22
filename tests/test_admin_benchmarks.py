@@ -177,7 +177,11 @@ def test_paper_prose_uses_the_generated_figures():
         )
     }
     # The build record says how much of SSI and cash assistance the model
-    # calculated. The rest of each total keeps CPS ASEC's dollars.
+    # calculated. The rest of each total keeps CPS ASEC's dollars. The record
+    # weights cash assistance by SPM unit head, while the published totals
+    # weight it by person, so its split is approximate. The figures agree at
+    # the precision the paper prints. An exact split needs a rebuild that
+    # records both parts with the published weights.
     programs = json.loads(PE_BUILD.read_text())["checks"]["2024"]["programs"]
 
     def calculated(key):
@@ -204,6 +208,7 @@ def test_paper_prose_uses_the_generated_figures():
         money(nslp_total),
         money(eitc_total),
         f"\\${lunch['summer_ebt_per_child_dollars']:,.0f}",
+        "\\$0",
     }
     found_money = set(re.findall(r"\\\$[\d,]+(?:\.\d+)?B?", item3))
     assert found_money == expected_money, found_money ^ expected_money
@@ -227,7 +232,8 @@ def test_paper_prose_uses_the_generated_figures():
         "other reported assistance" in item3
     )
     assert (
-        f"the model pays every tax unit it finds eligible, for "
+        "the model assumes everyone eligible claims it, though the credit "
+        "can still come to \\$0. The credit it calculates totals "
         f"{pe_money('eitc')}, against {cps_money('eitc')} in the Census Tax "
         "Model" in item3
     )
@@ -237,26 +243,54 @@ def test_paper_prose_uses_the_generated_figures():
     assert "~\\$" not in text
 
 
+def _abstract() -> str:
+    front = PAPER.read_text().split("\n---\n", 1)[0]
+    return " ".join(front.split("\nabstract: |\n", 1)[1].split())
+
+
 def test_abstract_model_gaps_match_the_summary():
     """The abstract's two gaps are the largest tax gap and the transfer gap."""
     summary = json.loads(SUMMARY.read_text())
+    runs = summary["model_comparisons"]
+    years = {
+        name: [y for y in sorted(runs) if name in runs[y]]
+        for name in (
+            "spm_taxsim",
+            "spm_policyengine_tax",
+            "spm_policyengine_transfers",
+        )
+    }
+    assert years == {
+        "spm_taxsim": [str(y) for y in range(2018, 2026)],
+        "spm_policyengine_tax": [str(y) for y in range(2021, 2026)],
+        "spm_policyengine_transfers": ["2024", "2025"],
+    }
     tax_gaps, transfer_gaps = [], set()
-    for year, models in summary["model_comparisons"].items():
+    for year, models in runs.items():
         rate = {name: run["all_pct"] for name, run in models.items()}
         census = summary["presets"][year]["spm"]["all_pct"]
         taxes = [census, rate["spm_taxsim"]]
-        if "spm_policyengine_tax" in rate:
+        if year in years["spm_policyengine_tax"]:
             taxes.append(rate["spm_policyengine_tax"])
         tax_gaps.append(max(taxes) - min(taxes))
-        if "spm_policyengine_transfers" in rate:
+        if year in years["spm_policyengine_transfers"]:
             gap = rate["spm_policyengine_transfers"] - census
             transfer_gaps.add(f"{gap:.1f}")
     (transfer_gap,) = transfer_gaps
-    text = " ".join(PAPER.read_text().split())
-    assert f"stay within about {max(tax_gaps):.2f} pp of each other" in text
+    version = summary["versions"]["policyengine_us"]
+    abstract = _abstract()
     assert (
-        f"receiving them (2024–2025) raises the rate by about {transfer_gap} pp"
-    ) in text
+        "SPM rates under the Census Tax Model (2018–2025), NBER TAXSIM 35 "
+        "(2018–2025), and PolicyEngine US taxes (`policyengine-us` "
+        f"{version}; 2021–2025) stay within about {max(tax_gaps):.2f} pp of "
+        "each other." in abstract
+    )
+    assert (
+        "Using PolicyEngine US to calculate SNAP, SSI, TANF, WIC, and school "
+        "lunch (2024–2025), starting from the benefits families report and "
+        "checking who is eligible, raises the rate by about "
+        f"{transfer_gap} pp." in abstract
+    )
 
 
 def test_explorer_note_is_the_plain_caption():

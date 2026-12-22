@@ -50,8 +50,9 @@ abstract: |
   poverty by a further 0.32–0.49 pp. SPM rates under the Census Tax Model
   (2018–2025), NBER TAXSIM 35 (2018–2025), and PolicyEngine US taxes
   (`policyengine-us` 2.239.12; 2021–2025) stay within about 0.15 pp of each
-  other. Swapping in PolicyEngine US transfers for people CPS ASEC records as
-  receiving them (2024–2025) raises the rate by about 0.5 pp. A 2024 comparison
+  other. Using PolicyEngine US to calculate SNAP, SSI, TANF, WIC, and school
+  lunch (2024–2025), starting from the benefits families report and checking who
+  is eligible, raises the rate by about 0.5 pp. A 2024 comparison
   with administrative totals finds CPS ASEC aggregates for SNAP, WIC, SSI, and
   Social Security below those totals, gaps consistent with underreported
   receipt that also include differences in timing, coverage, and valuation the
@@ -129,7 +130,7 @@ The contribution is fourfold:
 4. **Zero-backend interactive workbench and reproducible code export.** The
    web app evaluates arbitrary toggle combinations client-side in under 5 ms
    per year (matching Python within 0.003 pp), pairs a 5-step Guided Wizard and
-   full All Controls rail with inline `?` formula tooltips on every control,
+   full All Controls rail with inline `?` help on many controls,
    encodes custom measures in shareable URLs, and generates reproducible Python
    and Stata `.do` scripts (both native Stata with `assert == 0` checks and
    Stata 16+ `python:` bridges).
@@ -240,21 +241,30 @@ measure-specific field names in the core schema:
    NBER TAXSIM 35 (`PolicyEngine/taxsim` commit `1e9dc85`, compile date
    `2026120313`, implementing federal and state law through 2025 and FICA
    through 2026) [@feenberg1993taxsim], and PolicyEngine US (gated to
-   2021–2025 where all 50 states + DC have income tax rules validated against
-   TAXSIM)—and three transfer sources: CPS ASEC reported
-   receipt (2018–2025), survey-reported dollars only (`HFDVAL`/`HENGVAL`,
+   2021–2025, when it covers income tax in DC and every state that has
+   one)—and three transfer sources: CPS ASEC reported
+   receipt (2018–2025: reported cash benefits plus the Census values in
+   `SPM_SNAPSUB`, `SPM_CAPHOUSESUB`, `SPM_SCHLUNCH`, `SPM_ENGVAL`,
+   `SPM_WICVAL`, and `SPM_BBSUBVAL`), survey-reported dollars only (`HFDVAL`/`HENGVAL`,
    2018–2025), and PolicyEngine US (2024–2025 only, excluding 2021–2023
    because of the pandemic school-meal waivers and pre-FY2024 WIC
    cash-value-benefit gaps), which calculates SNAP, SSI, TANF, WIC, and
-   school lunch for people CPS ASEC records as receiving them, which we call
-   reported take-up. It assumes they take part all year and pays \$0 for months
-   when it finds them ineligible. One WIC report covers every child under 5 in
-   the unit. School lunch counts what USDA pays for a free or reduced-price
-   lunch beyond what it pays for a full-price one. In a unit with a Census lunch
-   value, the option pays that amount for every child aged 5 to 17 whom the
-   model finds eligible. Census also gives a lunch value to families that paid
-   full price or got only Summer EBT, so the option pays some units that
-   reported no free or reduced-price lunch. SSI that includes payments for a
+   school lunch. The PolicyEngine US option starts from the benefits families
+   report and checks who is eligible, which we call reported take-up. Many who
+   report a benefit get \$0, because the model finds them ineligible or
+   calculates no payment. Where the survey can't show a condition, such as an
+   SSI disability finding or a SNAP work exemption, the model takes the report as
+   proof. Reported SNAP or TANF also meets the income tests for free school lunch
+   and WIC, even when the model calculates no SNAP or TANF. Reported Medicaid
+   meets WIC's. The option also covers children the survey doesn't record one by
+   one. In a unit that reports WIC, it pays WIC for every eligible
+   child under 5. In a unit with a Census lunch value, it pays school lunch for
+   every eligible child aged 5 to 17. Census also gives a lunch value to families
+   that paid full price or got only Summer EBT, so the option pays some units
+   that reported no free or reduced-price lunch. The model assumes people take
+   part all year, subject to each program's rules. School lunch covers the
+   school year and counts what USDA pays for a free or reduced-price lunch
+   beyond what it pays for a full-price one. SSI that includes payments for a
    child, cash assistance reported without TANF, housing subsidies, LIHEAP, and
    broadband keep their CPS ASEC values. The PolicyEngine US overlays ran on
    `policyengine-us` 2.239.12 (published to PyPI on 2026-12-20) with
@@ -735,7 +745,7 @@ IRS refundable credit outlays [@irs2024afr]).
 | 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.40% |
 | 2025 | 14.11% | 13.11% | 13.02% | 13.06% | 13.55% |
 
-: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (where all 50 states + DC have income tax schedules validated against TAXSIM) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch for people CPS ASEC records as receiving them (reported take-up), for every month it finds them eligible. School lunch counts what USDA pays for a free or reduced-price lunch beyond what it pays for a full-price one, including for some units that reported no free or reduced-price lunch. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. {#tbl-crossmodel}
+: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (when the model covers income tax in DC and every state that has one) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch, starting from the benefits families report and checking who is eligible (reported take-up). School lunch counts what USDA pays for a free or reduced-price lunch beyond what it pays for a full-price one, including for some units that reported no free or reduced-price lunch. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. {#tbl-crossmodel}
 
 {{< include _generated/table7.md >}}
 
@@ -788,13 +798,14 @@ IRS refundable credit outlays [@irs2024afr]).
    include afterschool snacks and exclude Summer EBT. The Census Tax Model's
    estimate of the full EITC (\$42.8B) comes to about 61% of the \$70.6B in
    EITC that IRS counts on tax-year 2024 returns [@irs2026eitcstats].
-   The PolicyEngine US column in Table 7 gives transfers only to people CPS
-   ASEC records as receiving them, not to everyone eligible. Its SSI total
-   (\$39.9B, against \$58.7B in CPS ASEC) is \$37.1B the model calculates plus
-   \$2.8B kept as reported, and its cash assistance total (\$5.2B) is \$2.3B of
-   calculated TANF plus \$2.9B of other reported assistance. The EITC needs no
-   survey report: the model pays every tax unit it finds eligible, for \$44.7B,
-   against \$42.8B in the Census Tax Model.
+   The "PolicyEngine US on CPS ASEC" column in Table 7 starts from the benefits
+   families report and checks who is eligible. Its SSI total (\$39.9B, against
+   \$58.7B in CPS ASEC) is \$37.1B the model calculates plus \$2.8B kept as
+   reported. Its cash assistance total (\$5.2B) is \$2.3B of calculated TANF
+   plus \$2.9B of other reported assistance. The EITC needs no survey report:
+   the model assumes everyone eligible claims it, though the credit can still
+   come to \$0. The credit it calculates totals \$44.7B, against \$42.8B in the
+   Census Tax Model.
 
 # Interactive workbench and reproducible code export
 
@@ -805,9 +816,9 @@ every capability of `povcalc` directly in the browser without a server backend:
   5-step Guided Wizard (*Start → Unit → Income → Expenses → Threshold*) with
   one-click reset, or switch to the full All Controls sidebar for granular
   controls over programs, the share of median spending, the other-needs
-  multiplier, the tenure split, equivalence scales, and indexing. Every
-  option displays an inline `?` methodology popover detailing both its
-  conceptual role and exact CPS ASEC variable formula.
+  multiplier, the tenure split, equivalence scales, and indexing. Many
+  controls have an inline `?` popover that explains what they do. Some popovers
+  also name the CPS ASEC variables behind an option.
 - **Five integrated views:** *Explore* (2018–2025 trends by overall, age,
   5-group race/ethnicity, housing tenure, health insurance, and metro status,
   with CSV download and data table), *OPM → SPM* (Shapley, 10-step waterfall,
