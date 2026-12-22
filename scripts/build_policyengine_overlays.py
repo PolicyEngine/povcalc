@@ -219,7 +219,7 @@ def _round_tax(p, tax, fica):
         tax[name] = (rows[name] + _on_filer(p, residual[name])).round(2)
 
 
-def overlay_frames(persons, results, year, transfer_results=None):
+def overlay_frames(persons, households, results, year, transfer_results=None):
     p = persons.reset_index(drop=True)
     q, t = results.entities["person"], results.entities["tax_unit"]
     before = t.income_tax_before_refundable_credits.astype(float)
@@ -262,7 +262,9 @@ def overlay_frames(persons, results, year, transfer_results=None):
     tq, s = tr.entities["person"], tr.entities["spm_unit"]
     first = ~p.SPM_ID.duplicated()
     ssi = tq[tr.variables["ssi"]].astype(float).sum(axis=1, skipna=False)
-    meals = s[MEALS].astype(float).sum(axis=1, skipna=False)
+    lunch = pe.school_lunch(p, households, year)
+    meals = s[MEALS].astype(float).sum(axis=1, skipna=False).to_numpy()
+    meals = meals * lunch.share + lunch.kept
     transfer = p[KEYS].assign(
         ssi=ssi.where(p.SSI_VAL > 0, 0).mask(pe._child_ssi(p), p.SSI_VAL),
         tanf=_first(p.SPM_ID, s.tanf) + p.PAW_VAL.where(p.PAW_TYP == 2, 0),
@@ -276,7 +278,7 @@ def overlay_frames(persons, results, year, transfer_results=None):
     return tax, transfer.round(2)
 
 
-def _check_programs(p, results, policy, checks, report):
+def _check_programs(p, lunch, results, policy, checks, report):
     q, s = results.entities["person"], results.entities["spm_unit"]
     units = p.groupby("SPM_ID", sort=False)
     weight = p.MARSUPWT / 100
@@ -293,10 +295,10 @@ def _check_programs(p, results, policy, checks, report):
         total = float(np.dot(amount, weights)) / 1e9
         return total if np.isfinite(total) else None
 
-    def program(name, raw, cps, reporters, **groups):
+    def program(name, raw, cps, reporters, scale=1.0, **groups):
         for column in raw:
             report(f"Unreported {column}", ~reporters & (raw[column] != 0))
-        amount = raw.sum(axis=1, skipna=False)
+        amount = raw.sum(axis=1, skipna=False) * scale
         paid = amount > 0
         shares = {}
         for label, group in groups.items():
@@ -325,9 +327,42 @@ def _check_programs(p, results, policy, checks, report):
     for name, columns, cps in (
         ("snap", ["snap"], units.SPM_SNAPSUB.max()),
         ("tanf", ["tanf"], cash.groupby(p.SPM_ID, sort=False).sum()),
-        ("school_lunch", MEALS, units.SPM_SCHLUNCH.max()),
     ):
         program(name, s[columns], cps, cps.to_numpy() > 0, **groups)
+    program(
+        "school_lunch",
+        s[MEALS],
+        (lunch.census - lunch.kept).where(lunch.modeled, 0),
+        lunch.modeled.to_numpy(),
+        lunch.share.to_numpy(),
+        **groups,
+    )
+    # What the Census lunch value paid for. The model replaces the lunches in
+    # the first two groups. The overlay keeps all of the third and, in years
+    # with a rule to separate it, the Summer EBT in the fourth.
+    census = lunch.census
+    checks["census_school_lunch"] = {
+        name: dict(
+            units=int((amount > 0).sum()),
+            cps_billions=billions(amount, unit_weight),
+        )
+        for name, amount in (
+            ("free_or_reduced", census.where(lunch.modeled, 0)),
+            ("full_price", census.where(lunch.ate & ~lunch.modeled, 0)),
+            ("summer_ebt_only", census.where(~lunch.ate, 0)),
+            (
+                "lunches_and_summer_ebt",
+                census.where(lunch.ate & lunch.summer_ebt, 0),
+            ),
+            ("kept", lunch.kept),
+        )
+    }
+    unexplained = (census > 0) & ~lunch.ate & ~lunch.summer_ebt
+    report("Kept lunch value without Summer EBT", unexplained)
+    # The rule has to give the whole value where no child ate a school lunch
+    # and fit within it elsewhere. Years without a rule compare as false.
+    unlike = (lunch.rule > census) | (~lunch.ate & (lunch.rule < census))
+    report("Summer EBT unlike Census's rule", unlike)
     wic_cps = units.SPM_WICVAL.max()
     program("wic", q[["wic"]], wic_cps, wic, child=young, older=~young)
     aged = p.A_AGE >= policy["aged"]
@@ -342,6 +377,8 @@ def _check_programs(p, results, policy, checks, report):
 
 def check_year(
     persons,
+    households,
+    year,
     tables,
     results,
     frames,
@@ -405,7 +442,8 @@ def check_year(
 
     tr = results if benefit_results is None else benefit_results
     if "ssi" in tr.variables:
-        _check_programs(p, tr, policy, checks, report)
+        lunch = pe.school_lunch(p, households, year)
+        _check_programs(p, lunch, tr, policy, checks, report)
     for kind, frame in zip(("tax", "transfer"), frames):
         if frame is None:
             continue
@@ -471,7 +509,9 @@ def build_year(year, out, chunks):
                 return pd.read_csv(f, usecols=lambda c: c in wanted)
 
         persons = read("pp", columns)
-        households = read("hh", pe.CPS_HOUSEHOLD_COLUMNS)
+        households = read(
+            "hh", (*pe.CPS_HOUSEHOLD_COLUMNS, *pe.CPS_LUNCH_COLUMNS)
+        )
 
     policy = pe.read_policy(system, year)
     tables = pe.build_tables(persons, households, policy, mode="tax")
@@ -490,11 +530,13 @@ def build_year(year, out, chunks):
             chunks,
         )
     frames = overlay_frames(
-        persons, results, year, transfer_results=benefit_results
+        persons, households, results, year, transfer_results=benefit_results
     )
     counties = county_helpers.load_county_fips_dataset().county_fips
     part["failed_checks"] = check_year(
         persons,
+        households,
+        year,
         tables,
         results,
         frames,

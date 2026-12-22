@@ -12,6 +12,24 @@ from .asec import PERSON_INCOME_COLUMNS, dependent_ancestors
 
 _DISABILITY = "PEDISDRS PEDISEAR PEDISEYE PEDISOUT PEDISPHY PEDISREM".split()
 CPS_HOUSEHOLD_COLUMNS = ("H_SEQ", "GESTFIPS", "GTCO", "HSUP_WGT")
+# Whether children usually ate a school lunch, whether any got it free or at
+# a reduced price, how many did, and whether the household got Summer EBT or
+# SNAP. Only the benefit pass reads these. The 2025 survey added HESEBT_YN.
+CPS_LUNCH_COLUMNS = ("HHOTLUN", "HFLUNCH", "HFLUNNO", "HESEBT_YN", "HFOODSP")
+# What Census adds to SPM_SCHLUNCH for Summer EBT, by reference year. Its
+# 2024 poverty report (P60-287, appendix B, "School Lunch Methodology" and
+# endnote 3) gives the amount per child and says it goes to households that
+# report Summer EBT but not SNAP in participating states, Oklahoma included.
+# The report doesn't list the states. In the 2025 survey file, no such
+# household has it in AL, AK, FL, GA, IA, SC, TX, UT or WY. The file doesn't
+# settle ID, MS and SD, which are assumed not to have participated.
+# To separate another year's, add its amount and states from Census's report.
+SUMMER_EBT = {
+    2024: dict(
+        per_child=120,
+        states_without=(1, 2, 12, 13, 16, 19, 28, 45, 46, 48, 49, 56),
+    )
+}
 CPS_PERSON_COLUMNS = (
     *PERSON_INCOME_COLUMNS,
     *_DISABILITY,
@@ -172,6 +190,9 @@ def _income_and_expenses(p, shares, retirement_age, mode="tax"):
         # stays untaxed federally while counting in Michigan resources without
         # the $300 gift exclusion.
         income["estate_income"] = sur_estates + oi_estates
+        # The EITC's investment income limit counts the passive part, which
+        # CPS doesn't record. Count all of it, as the TAXSIM option does.
+        income["passive_estate_income"] = income["estate_income"]
         income["tax_exempt_private_pension_income"] = (
             untaxed_pen_dst + oi_pension
         )
@@ -182,6 +203,7 @@ def _income_and_expenses(p, shares, retirement_age, mode="tax"):
         # SSI, SNAP, WIC, school meals and state TANF (including CO, DC, IL,
         # MA, MT, NC and SC without rental-loss netting) all count them.
         income["estate_income"] = pd.Series(0.0, index=p.index)
+        income["passive_estate_income"] = pd.Series(0.0, index=p.index)
         income["tax_exempt_private_pension_income"] = (
             untaxed_pen_dst
             + oi_pension
@@ -244,6 +266,64 @@ def _child_ssi(p):
     return p.RESNSSI1.isin([3, 4]) | p.RESNSSI2.isin([3, 4])
 
 
+def schoolchildren(p):
+    """The ages the model counts as in school from kindergarten on."""
+    return p.A_AGE.between(5, 17)
+
+
+def _lunch_units(p, households):
+    """Each SPM unit's Census lunch value and its household's answers."""
+    units = p.groupby("SPM_ID", sort=False)
+    home = units.PH_SEQ.first()
+    answers = households.drop_duplicates("H_SEQ").set_index("H_SEQ")
+    out = answers.reindex(home).set_axis(home.index)
+    out["PH_SEQ"] = home
+    out["census"] = units.SPM_SCHLUNCH.max().astype(float)
+    # Units in a household where a child got a free or reduced-price lunch.
+    out["modeled"] = (out.census > 0) & (out.HFLUNCH == 1)
+    return out
+
+
+def school_lunch(persons, households, year):
+    """Split each SPM unit's Census school lunch value by what it pays for.
+
+    SPM_SCHLUNCH values free, reduced-price and full-price lunches, and adds
+    Summer EBT for households without SNAP. The model pays the value of free
+    and reduced-price lunches above the paid rate, for every schoolchild in
+    the unit, and has no Summer EBT. So:
+
+    - modeled: units in a household where a child got a free or reduced-price
+      lunch. The model's amount replaces the lunches in the Census value.
+    - share: the share of the household's schoolchildren who got one, which
+      scales the model's amount. HFLUNNO covers the household, so its SPM
+      units get the same share.
+    - kept: the Summer EBT in the Census value. That is all of it where no
+      child usually ate a school lunch. Where one did, it is the amount
+      SUMMER_EBT gives, or nothing in a year SUMMER_EBT leaves out.
+    - rule: the amount SUMMER_EBT gives, for every unit, to check.
+    """
+    p, u = persons, _lunch_units(persons, households)
+    children = u.PH_SEQ.map(schoolchildren(p).groupby(p.PH_SEQ).sum())
+    share = (u.HFLUNNO / children.replace(0, np.nan)).clip(upper=1).fillna(0)
+    ate = u.HHOTLUN == 1
+    summer_ebt = (u.HESEBT_YN == 1) & (u.HFOODSP != 1)
+    rule = pd.Series(np.nan, index=u.index)
+    if year in SUMMER_EBT:
+        census = SUMMER_EBT[year]
+        # The survey asks about Summer EBT for children aged 5 to 18, and
+        # Census counts each one, whether or not they ate a school lunch.
+        young = p.A_AGE.between(5, 18).groupby(p.SPM_ID, sort=False).sum()
+        pays = summer_ebt & ~u.GESTFIPS.isin(census["states_without"])
+        rule = (census["per_child"] * young).where(pays, 0).astype(float)
+    return u[["census", "modeled"]].assign(
+        share=share.where(u.modeled, 0.0),
+        kept=u.census.where(~ate, np.minimum(rule.fillna(0), u.census)),
+        rule=rule,
+        ate=ate,
+        summer_ebt=summer_ebt,
+    )
+
+
 def build_tables(persons, households, policy, mode="tax"):
     """Keep people in source order and units in order of first appearance.
 
@@ -252,9 +332,10 @@ def build_tables(persons, households, policy, mode="tax"):
     mode="tax" builds inputs for tax overlays; mode="benefit" builds inputs
     for transfer overlays (SNAP, TANF, SSI, WIC and school meals).
     """
+    lunch_columns = CPS_LUNCH_COLUMNS if mode == "benefit" else ()
     for frame, columns in (
         (persons, CPS_PERSON_COLUMNS),
-        (households, CPS_HOUSEHOLD_COLUMNS),
+        (households, (*CPS_HOUSEHOLD_COLUMNS, *lunch_columns)),
     ):
         missing = set(columns) - set(frame)
         if missing:
@@ -318,7 +399,7 @@ def build_tables(persons, households, policy, mode="tax"):
     # Preserve the model's K–12 imputation and extend it to older dependents
     # still in high school. Keep filers' student status unchanged.
     person["is_full_time_student"] = (
-        p.A_AGE.between(5, 17)
+        schoolchildren(p)
         | person.is_full_time_college_student
         | (student_age & (p.A_HSCOL == 1) & (p.A_FTPT == 1))
     )
@@ -344,6 +425,10 @@ def build_tables(persons, households, policy, mode="tax"):
     units = p.groupby("SPM_ID", sort=False)
     care = units.SPM_CHILDCAREXPNS.first().to_numpy(float)
     spm["spm_unit_pre_subsidy_childcare_expenses"] = care
+    if mode == "tax":
+        # CPS records what parents paid after any subsidy. Before 2024 the
+        # model would subtract its own subsidy from that again.
+        spm["child_care_subsidies"] = 0.0
     cash = p.SSI_VAL.where(child_ssi, 0).groupby(p.SPM_ID, sort=False).sum()
     spm["snap_reported_unit_cash_assistance"] = cash.to_numpy(float)
     tanf = (p.PAW_VAL > 0) & p.PAW_TYP.isin([1, 3])
@@ -353,8 +438,11 @@ def build_tables(persons, households, policy, mode="tax"):
     snap = p.SPM_ID.map(snap_units)
     spm["receives_snap"] = snap_units.to_numpy()
     spm["takes_up_snap_if_eligible"] = spm.receives_snap
+    # Taxes don't read school meals, so the tax pass skips the lunch answers.
     spm["takes_up_school_meals_if_eligible"] = (
-        units.SPM_SCHLUNCH.max().to_numpy() > 0
+        _lunch_units(p, households).modeled.to_numpy()
+        if mode == "benefit"
+        else units.SPM_SCHLUNCH.max().to_numpy() > 0
     )
     spm["receives_housing_assistance"] = (
         units.SPM_CAPHOUSESUB.max().to_numpy() > 0
@@ -474,6 +562,8 @@ def check_income_conserved(persons, tables, policy, mode="tax"):
             [
                 ("interest_income", p.TRDINT_VAL + investment),
                 ("estate_income", sur_estates + oi_estates),
+                # Classifies estate_income, so _PERSON_INCOMES leaves it out.
+                ("passive_estate_income", sur_estates + oi_estates),
                 (
                     "tax_exempt_private_pension_income",
                     untaxed_pen_dst + oi_pension,
@@ -495,6 +585,7 @@ def check_income_conserved(persons, tables, policy, mode="tax"):
                     p.DIV_VAL + p.OI_VAL.where(p.OI_OFF == 6, 0),
                 ),
                 ("estate_income", zeros),
+                ("passive_estate_income", zeros),
                 ("strike_benefits", zeros),
                 ("pfml_benefits", zeros),
                 (
