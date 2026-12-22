@@ -377,7 +377,7 @@ test("model labels, help and figure date use the summary's recorded builds", asy
   // InfoTip would otherwise read "How Where benefit amounts come from works" aloud.
   assert.equal(help.label, help.title);
   assert.doesNotMatch(help.concept + help.method, /SPM_|[A-Z]VAL\b/);
-  assert.match(line, /^Figures as of 22 December 2026 \(data version 2026-12-22-v2\)/);
+  assert.match(line, /^Figures as of 22 December 2026 \(data version 2026-12-22-v3\)/);
   assert.match(line, /povcalc test-package, NBER TAXSIM 35 version test-build/);
   assert.match(line, /example\/taxsim commit 550e194, committed 6 December 2026/);
   assert.match(line, /policyengine-us test-release \(PyPI release on 4 September 2026\)/);
@@ -1520,7 +1520,7 @@ test("the data table and the CSV carry the breaks", async (t) => {
     assert.ok(lines.some((l) => l.startsWith('"Source","2009 to 2017"') &&
       l.includes(HISTORY.versions.povcalc_commit.slice(0, 7))));
     assert.ok(lines.some((l) => l.startsWith('"Source","2018 to 2025"') &&
-      l.includes("Figures as of 22 December 2026 (data version 2026-12-22-v2)")));
+      l.includes("Figures as of 22 December 2026 (data version 2026-12-22-v3)")));
     page.unmount();
   }
 });

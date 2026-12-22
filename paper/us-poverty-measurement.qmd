@@ -64,7 +64,7 @@ abstract: |
   comparison does not measure.
 ---
 
-**Figures as of 22 December 2026** (data version `2026-12-22-v2`). We used
+**Figures as of 22 December 2026** (data version `2026-12-22-v3`). We used
 `povcalc` 0.1.0, NBER TAXSIM 35 version `2026120313` (`PolicyEngine/taxsim`
 commit `1e9dc85`, 20 December 2026) and `policyengine-us` 2.239.12 (PyPI release
 on 20 December 2026).
@@ -703,7 +703,7 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
 | Work/childcare & child support paid | +0.84 pp | -0.59 pp | -0.51 pp | +0.01 pp | +0.18 pp |
 | Medical out-of-pocket (MOOP) | +1.69 pp | -0.35 pp | -0.24 pp | +0.15 pp | +0.23 pp |
 | SPM threshold (CE + tenure + geoadj) | +3.75 pp | **+2.10 pp** | **+2.08 pp** | **+2.15 pp** | **+2.72 pp** |
-| **Total (SPM minus OPM)** | **+2.91 pp** | **+1.95 pp** | **+1.66 pp** | **+6.70 pp** | **+10.08 pp** |
+| **Total (SPM minus OPM)** | **+2.91 pp** | **+1.95 pp** | **+1.66 pp** | **+6.70 pp** | **+10.09 pp** |
 
 : Hybrid domain-first + 64-coalition Shapley attribution of the 2025 OPM–SPM level gap and 2018–2025, 2019–2025, and 2021–2025 trend divergences. {#tbl-decomposition}
 
@@ -778,7 +778,7 @@ Shelter has the largest weight. The weights have no published source.
 We did not estimate them from a CE sample. They stay fixed every year,
 and the composite omits internet.
 
-Switching from CPI-U to chained CPI-U trims 2025 poverty by -0.15 pp on OPM
+Switching from CPI-U to chained CPI-U trims 2025 poverty by -0.16 pp on OPM
 and -0.27 pp on 2019-anchored SPM; switching to BEA PCE trims it by **-0.32 pp**
 (OPM) and **-0.49 pp** (2019-anchored SPM, down to 9.76%). The category
 sub-indices show how sensitive anchored rates are to the choice of deflator;
@@ -839,7 +839,7 @@ Three patterns stand out:
 1. **The metropolitan–non-metropolitan gap reverses between OPM and SPM:**
    Under OPM,
    non-metropolitan poverty (13.25%) exceeds metropolitan poverty (9.72%) by
-   3.53 pp; under SPM, metropolitan poverty (13.30%) exceeds non-metropolitan
+   3.54 pp; under SPM, metropolitan poverty (13.30%) exceeds non-metropolitan
    poverty (12.12%). The SPM changes resources, thresholds, and the
    geographic housing adjustment at once, so this comparison does not isolate
    the adjustment's effect. Moving from OPM to SPM raises Hispanic (+6.12 pp)
@@ -876,8 +876,8 @@ IRS refundable credit outlays [@irs2024afr]).
 | 2021 | 8.72% | 7.77% | 7.79% | 7.82% | — |
 | 2022 | 13.73% | 12.39% | 12.33% | 12.48% | — |
 | 2023 | 14.19% | 12.93% | 12.91% | 12.93% | — |
-| 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.40% |
-| 2025 | 14.11% | 13.11% | 13.02% | 13.06% | 13.55% |
+| 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.43% |
+| 2025 | 14.11% | 13.11% | 13.02% | 13.06% | 13.62% |
 
 : Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (when the model covers income tax in DC and every state that has one) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch, starting from the benefits families report and checking who is eligible (reported take-up). The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students. The overlay counts lunches only for households that reported free or reduced-price ones. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. So does the Summer EBT in Census's lunch value, except in 2025 if a child in the household usually ate school lunches. {#tbl-crossmodel}
 
@@ -891,8 +891,8 @@ IRS refundable credit outlays [@irs2024afr]).
    from TAXSIM's state tax but not from PolicyEngine US's).
 2. **Transfer accounting drives much larger shifts than tax models:** In 2025,
    transfer assumptions span 1.00 pp—from 14.11% using raw survey-reported
-   dollars only (`HFDVAL`/`HENGVAL`) to 13.55% under PolicyEngine US taxes and
-   reported-take-up transfers (13.57% swapping transfers alone)
+   dollars only (`HFDVAL`/`HENGVAL`) to 13.62% under PolicyEngine US's
+   reported-take-up transfers (with either Census's taxes or PolicyEngine US's)
    down to 13.11% under Census SPM reported receipt.
 3. **CPS ASEC totals for SNAP, WIC, SSI, and Social Security fall short of
    administrative totals:** In Table 7, CPS ASEC totals come to under half of
