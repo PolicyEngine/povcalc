@@ -9,6 +9,7 @@ REPO = Path(__file__).resolve().parents[1]
 BENCH = REPO / "povcalc" / "data" / "admin_benchmarks_2024.json"
 WEB_BENCH = REPO / "web" / "public" / "data" / "admin_benchmarks_2024.json"
 SUMMARY = REPO / "web" / "public" / "data" / "summary.json"
+PE_BUILD = REPO / "povcalc" / "data" / "policyengine_us_build.json"
 TABLE = REPO / "paper" / "_generated" / "table7.md"
 PAPER = REPO / "paper" / "us-poverty-measurement.qmd"
 APP = REPO / "web" / "src" / "App.jsx"
@@ -175,7 +176,28 @@ def test_paper_prose_uses_the_generated_figures():
             "eitc",
         )
     }
-    expected_money |= {pe_money("ssi"), pe_money("eitc")}
+    # The build record says how much of SSI and cash assistance the model
+    # calculated. The rest of each total keeps CPS ASEC's dollars.
+    programs = json.loads(PE_BUILD.read_text())["checks"]["2024"]["programs"]
+
+    def calculated(key):
+        return f"\\${programs[key]['model_billions']:,.1f}B"
+
+    def kept(key):
+        rest = pe[key] - programs[key]["model_billions"]
+        reported = cps[key] - programs[key]["cps_billions"]
+        assert abs(rest - reported) < 0.02, key
+        return f"\\${rest:,.1f}B"
+
+    expected_money |= {
+        pe_money("ssi"),
+        calculated("ssi"),
+        kept("ssi"),
+        pe_money("tanf"),
+        calculated("tanf"),
+        kept("tanf"),
+        pe_money("eitc"),
+    }
     expected_money |= {
         money(snap["calendar_2024_dollars"]),
         money(lunch["value_dollars"]),
@@ -194,16 +216,47 @@ def test_paper_prose_uses_the_generated_figures():
     }
     found_pct = set(re.findall(r"\d+(?:\.\d+)?%", item3))
     assert found_pct == expected_pct, found_pct ^ expected_pct
-    assert pe["ssi"] < cps["ssi"] and pe["eitc"] > cps["eitc"]
     assert (
-        f"simulated SSI ({pe_money('ssi')}) falls below CPS ASEC "
-        f"({cps_money('ssi')}) while simulated EITC ({pe_money('eitc')}) "
-        f"exceeds the Census Tax Model estimate ({cps_money('eitc')})" in item3
+        f"SSI total ({pe_money('ssi')}, against {cps_money('ssi')} in CPS "
+        f"ASEC) is {calculated('ssi')} the model calculates plus "
+        f"{kept('ssi')} kept as reported" in item3
+    )
+    assert (
+        f"cash assistance total ({pe_money('tanf')}) is "
+        f"{calculated('tanf')} of calculated TANF plus {kept('tanf')} of "
+        "other reported assistance" in item3
+    )
+    assert (
+        f"the model pays every tax unit it finds eligible, for "
+        f"{pe_money('eitc')}, against {cps_money('eitc')} in the Census Tax "
+        "Model" in item3
     )
     words = {v: k for k, v in _builder().NUMBER_WORDS.items()}
     nations = words[lunch["summer_ebt_oklahoma_tribal_nations"]]
     assert f"where {nations} tribal nations participated" in item3
     assert "~\\$" not in text
+
+
+def test_abstract_model_gaps_match_the_summary():
+    """The abstract's two gaps are the largest tax gap and the transfer gap."""
+    summary = json.loads(SUMMARY.read_text())
+    tax_gaps, transfer_gaps = [], set()
+    for year, models in summary["model_comparisons"].items():
+        rate = {name: run["all_pct"] for name, run in models.items()}
+        census = summary["presets"][year]["spm"]["all_pct"]
+        taxes = [census, rate["spm_taxsim"]]
+        if "spm_policyengine_tax" in rate:
+            taxes.append(rate["spm_policyengine_tax"])
+        tax_gaps.append(max(taxes) - min(taxes))
+        if "spm_policyengine_transfers" in rate:
+            gap = rate["spm_policyengine_transfers"] - census
+            transfer_gaps.add(f"{gap:.1f}")
+    (transfer_gap,) = transfer_gaps
+    text = " ".join(PAPER.read_text().split())
+    assert f"stay within about {max(tax_gaps):.2f} pp of each other" in text
+    assert (
+        f"receiving them (2024–2025) raises the rate by about {transfer_gap} pp"
+    ) in text
 
 
 def test_explorer_note_is_the_plain_caption():

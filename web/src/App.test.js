@@ -351,7 +351,7 @@ test("model labels, help and figure date use the summary's recorded builds", asy
   ]);
   assert.equal(transfer[2], "PolicyEngine US test-release+ (4 Sep 2026, 2024–2025, full take-up)");
   assert.match(method, /example\/taxsim commit 550e194, federal and state law through 2023/);
-  assert.match(line, /^Figures as of 21 December 2026 \(data version 2026-12-21-v1\)/);
+  assert.match(line, /^Figures as of 21 December 2026 \(data version 2026-12-22-v1\)/);
   assert.match(line, /povcalc test-package, NBER TAXSIM 35 version test-build/);
   assert.match(line, /example\/taxsim commit 550e194, committed 6 December 2026/);
   assert.match(line, /policyengine-us test-release \(PyPI release on 4 September 2026\)/);

@@ -84,14 +84,14 @@ function upstreamChanges(build) {
 }
 
 export function figuresAsOf(versions, dataVersion) {
-  const asOf = dateLabel(dataVersion.slice(0, 10));
+  const asOf = dateLabel(dataVersion.asOf);
   const taxsimDate = COMMIT_DATES.taxsim[versions.taxsim_commit];
   const committed = taxsimDate ? `committed ${dateLabel(taxsimDate)}` : "date not recorded";
   const build = versions.policyengine_us_build || {};
   const published = build.published_to_pypi_on
     ? `on ${dateLabel(build.published_to_pypi_on)}`
     : "date not recorded";
-  return `Figures as of ${asOf} (data version ${dataVersion}). We used povcalc ${versions.povcalc}, ` +
+  return `Figures as of ${asOf} (data version ${dataVersion.figures}). We used povcalc ${versions.povcalc}, ` +
     `NBER TAXSIM 35 version ${versions.taxsim_compile_date} (${taxsimSource(versions)}, ${committed}) ` +
     `and policyengine-us ${build.version || versions.policyengine_us} (PyPI release ${published})${upstreamChanges(build)}.`;
 }

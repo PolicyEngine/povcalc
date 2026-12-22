@@ -1131,10 +1131,13 @@ def caption(bench: dict) -> str:
         "2024 aggregate weighted program dollars (\\$B) in CPS ASEC survey year 2025 "
         "(reported receipt; "
         "EITC and ACTC from the Census Tax Model, summed over SPM units with SPM unit "
-        "weights), PolicyEngine US simulated on CPS ASEC "
-        "inputs (SNAP, SSI, TANF, WIC, and school meals among CPS ASEC reporters "
-        "PolicyEngine US models as eligible, i.e., reported take-up; EITC and ACTC "
-        "computed; CPS housing subsidies "
+        "weights), PolicyEngine US on CPS ASEC inputs (SNAP, SSI, TANF, WIC, and "
+        "school lunch calculated for people CPS ASEC records as receiving them; "
+        "lunch counts what USDA pays for a free or reduced-price lunch beyond what it "
+        "pays for a full-price one, including for some units that reported no free or "
+        "reduced-price lunch, and leaves out breakfast; SSI that includes payments for "
+        "a child and cash assistance reported without TANF kept as "
+        "reported; EITC and ACTC calculated for everyone eligible; CPS housing subsidies "
         "and Social Security passed through unchanged), and administrative totals for the "
         "period shown: SNAP benefits [@usda2026snap]; federally administered SSI payments, "
         "including federally administered state supplements, and OASDI benefits paid to "
@@ -1204,7 +1207,11 @@ def render_table(bench: dict, summary: dict) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--cache", type=Path, default=None)
-    ap.add_argument("--table-only", action="store_true")
+    ap.add_argument(
+        "--table-only",
+        action="store_true",
+        help="rewrite the table and its caption from the committed benchmarks",
+    )
     ap.add_argument(
         "--check",
         action="store_true",
@@ -1262,13 +1269,14 @@ def main() -> None:
         return
     if args.table_only:
         bench = json.loads(OUT_JSON.read_text())
+        bench["explorer_note"] = plain(caption(bench))
     else:
         cache = args.cache or Path(tempfile.mkdtemp(prefix="povcalc-bench-"))
         cache.mkdir(parents=True, exist_ok=True)
         bench = build(cache)
-        text = json.dumps(bench, indent=2) + "\n"
-        OUT_JSON.write_text(text)
-        WEB_JSON.write_text(text)
+    text = json.dumps(bench, indent=2) + "\n"
+    OUT_JSON.write_text(text)
+    WEB_JSON.write_text(text)
     TABLE_MD.parent.mkdir(parents=True, exist_ok=True)
     TABLE_MD.write_text(render_table(bench, summary))
     for key, label in TABLE_ROWS:

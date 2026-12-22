@@ -1128,8 +1128,8 @@ export function Wizard({
                     Transfer source
                     <InfoTip
                       title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or PolicyEngine US modeled amounts for CPS reporters."
-                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (${peVer}, 2024–2025) models SNAP, SSI, TANF, WIC, and school meals for CPS ASEC reporters (paying ineligible reporters $0 and valuing school lunch above the paid rate) while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction covers at most utilities and every unit passes asset tests.`}
+                      concept="Chooses where benefit amounts come from: Census, only the dollars people report, or PolicyEngine US, which calculates SNAP, SSI, TANF, WIC, and school lunch for people the CPS ASEC survey records as receiving them (reported take-up)."
+                      method={`Reported receipt starts with CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (${peVer}, 2024–2025) counts benefits for every month it finds recipients eligible. It can also pay for school lunch in families that paid full price or got only Summer EBT. SSI that includes payments for a child, cash assistance reported without TANF, and all other benefits keep their CPS ASEC values. CPS ASEC omits rent and assets, so the SNAP shelter deduction covers at most utilities and every unit passes asset tests. The paper has the details.`}
                     />
                   </span>
                   <div className="wiz-chip-group">
@@ -1152,14 +1152,10 @@ export function Wizard({
                   )}
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
-                      Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
-                      <code>policyengine-us {peVer}</code> (2024–2025, reported
-                      take-up among CPS ASEC reporters PolicyEngine US models as
-                      eligible, paying ineligible reporters $0 and valuing
-                      school lunch above the paid rate; CPS ASEC omits rent
-                      &amp; assets, so the SNAP shelter deduction covers at most
-                      utilities and every unit passes asset tests; keeps CPS
-                      ASEC housing, LIHEAP &amp; broadband).
+                      SNAP, SSI, TANF, WIC &amp; school lunch calculated with{" "}
+                      <code>policyengine-us {peVer}</code> (2024–2025) for people
+                      CPS ASEC records as receiving them. Some SSI and other
+                      benefits keep their CPS ASEC values.
                     </p>
                   )}
                 </div>

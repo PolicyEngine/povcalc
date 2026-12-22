@@ -54,9 +54,11 @@ import {
   withCeShare,
 } from "./lib/variantPresets.js";
 
-// A paper-only revision changes the paper links without redating the figures
-// or expiring the browser's cached microdata.
-const DATA_VERSION = { figures: "2026-12-21-v1", paperRevision: 1 };
+// `figures` changes whenever a data file does, which expires cached copies.
+// `asOf` is the day the figures were last computed, so a release that only
+// corrects text in the data files leaves it alone. A paper-only revision
+// changes the paper links and neither of the others.
+const DATA_VERSION = { figures: "2026-12-22-v1", asOf: "2026-12-21", paperRevision: 1 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -1327,8 +1329,8 @@ export default function App() {
                     Transfer source
                     <InfoTip
                       title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net benefits use Census SPM columns, raw dollar survey responses only, or PolicyEngine US modeled amounts for CPS reporters."
-                      method={`Reported receipt starts with CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (${versions.policyengine_us}, 2024–2025) models SNAP, SSI, TANF, WIC & school meals for CPS ASEC reporters (paying ineligible reporters $0 and valuing school lunch above the paid rate) while keeping CPS housing, LIHEAP & broadband. Because public-use CPS ASEC omits rent paid and liquid assets, overlays pass $0 rent and $0 assets, so the SNAP shelter deduction covers at most utilities and every unit passes asset tests.`}
+                      concept="Chooses where benefit amounts come from: Census, only the dollars people report, or PolicyEngine US, which calculates SNAP, SSI, TANF, WIC, and school lunch for people the CPS ASEC survey records as receiving them (reported take-up)."
+                      method={`Reported receipt starts with CPS ASEC SPM columns. Reported dollars only uses HFDVAL/HENGVAL and zeroes yes/no-only programs. PolicyEngine US (${versions.policyengine_us}, 2024–2025) counts benefits for every month it finds recipients eligible. It can also pay for school lunch in families that paid full price or got only Summer EBT. SSI that includes payments for a child, cash assistance reported without TANF, and all other benefits keep their CPS ASEC values. CPS ASEC omits rent and assets, so the SNAP shelter deduction covers at most utilities and every unit passes asset tests. The paper has the details.`}
                     />
                   </label>
                   <PeSelect
@@ -1354,11 +1356,10 @@ export default function App() {
                 )}
                 {spec.transfer_source === "policyengine" && (
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "2px 0 0" }}>
-                    Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
+                    SNAP, SSI, TANF, WIC &amp; school lunch calculated with{" "}
                     <code>policyengine-us {versions.policyengine_us}</code>{" "}
-                    (2024–2025, reported take-up among CPS ASEC reporters PolicyEngine US models as eligible; CPS
-                    ASEC omits rent &amp; assets, so the SNAP shelter deduction covers at most
-                    utilities and every unit passes asset tests; keeps CPS housing, LIHEAP &amp; ACP).
+                    (2024–2025) for people CPS ASEC records as receiving them. Some SSI and other
+                    benefits keep their CPS ASEC values.
                   </p>
                 )}
                   </>
@@ -2300,7 +2301,7 @@ export default function App() {
             {auditTotals(summary.microdata_audits, YEARS).arithmetic.toLocaleString()} arithmetic mismatches)
           </h2>
           <p className="chart-sub">
-            {figuresAsOf(versions, DATA_VERSION.figures)}
+            {figuresAsOf(versions, DATA_VERSION)}
           </p>
           <p className="chart-sub">
             We reconstructed the results from
