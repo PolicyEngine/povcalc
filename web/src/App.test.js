@@ -320,6 +320,10 @@ async function modelText(versions) {
   const labels = (label) => select(tree, label).props.options.map((o) => o.label);
   const [tip] = find(tree, (n) => n.props?.title === "Tax microsimulation model");
   const [help] = find(tree, (n) => n.props?.title === "Where benefit amounts come from");
+  select(tree, "Transfer source").props.onValueChange("policyengine");
+  const isNote = (n) => n.type === "p" && /^SNAP, SSI, TANF, WIC/.test(text(n));
+  const withNote = await until((t) => find(t, isNote).length, "PolicyEngine transfer note");
+  const [note] = find(withNote, isNote);
   click(/^Verification$/)(tree);
   const audit = await until((t) => text(t).includes("Figures as of"), "figure date");
   const lines = find(audit, (n) => n.type === "p" && text(n).includes("Figures as of"));
@@ -330,12 +334,13 @@ async function modelText(versions) {
     transfer: labels("Transfer source"),
     method: tip.props.method,
     help: help.props,
+    note: text(note),
     line: text(lines[0]),
   };
 }
 
 test("model labels, help and figure date use the summary's recorded builds", async () => {
-  const { tax, transfer, method, help, line } = await modelText({
+  const { tax, transfer, method, help, note, line } = await modelText({
     povcalc: "test-package",
     taxsim_repo: "example/taxsim",
     taxsim_commit: "550e194",
@@ -357,9 +362,17 @@ test("model labels, help and figure date use the summary's recorded builds", asy
   assert.match(method, /example\/taxsim commit 550e194, federal and state law through 2023/);
   // Someone who has never heard of the survey reads this help.
   assert.match(help.method, /“PolicyEngine US”, a computer model of benefit rules \(version test-release, 2024–2025\)/);
-  assert.match(help.method, /starts from the benefits families report and checks who is eligible/);
+  // This build records no take-up setting, as builds with full take-up did.
+  for (const shown of [help.method, note]) {
+    assert.match(shown, /counts everyone eligible as taking part/);
+    assert.doesNotMatch(shown, /reported take-up|benefits families report/);
+  }
+  assert.match(help.method, /“full take-up”/);
   // Savings can still cost a family benefits through the interest they earn.
-  assert.match(help.method, /everyone passes the limits on savings\. Interest on savings can still count/);
+  assert.match(help.method, /everyone passes limits on savings\. Interest can still count/);
+  // A lower threshold can cut the housing help the Explorer counts.
+  assert.match(help.method, /all other benefits start from their survey values\. Changing the poverty threshold/);
+  assert.match(note, /all other benefits start from their CPS ASEC values/);
   // InfoTip would otherwise read "How Where benefit amounts come from works" aloud.
   assert.equal(help.label, help.title);
   assert.doesNotMatch(help.concept + help.method, /SPM_|[A-Z]VAL\b/);
@@ -394,6 +407,11 @@ test("missing builds and unfamiliar commits never inherit a version or date", as
     reported.transfer[2],
     "PolicyEngine US 2.239.12 (20 Dec 2026, 2024–2025, reported take-up)"
   );
+  for (const shown of [reported.help.method, reported.note]) {
+    assert.match(shown, /starts from the benefits families report and checks who is eligible/);
+    assert.doesNotMatch(shown, /full take-up|everyone eligible/);
+  }
+  assert.match(reported.help.method, /“reported take-up”/);
 
   const changed = await modelText({
     taxsim_commit: "abc1234",

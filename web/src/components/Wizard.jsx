@@ -19,7 +19,7 @@ import {
   shownValue,
 } from "../lib/ceChoices.js";
 import { ANCHOR_INFO, ANCHORED_SUBSIDIES, CE_SHARE_INFO, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
-import { modelOptions, taxsimCoverage, taxsimMethod, transferHelp } from "../lib/modelVersions.js";
+import { modelOptions, takeUp, taxsimCoverage, taxsimMethod, transferHelp } from "../lib/modelVersions.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -1149,10 +1149,9 @@ export function Wizard({
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
                       SNAP, SSI, TANF, WIC &amp; school lunch calculated with{" "}
-                      <code>policyengine-us {peVer}</code> (2024–2025), starting
-                      from the benefits families report and checking who is
-                      eligible. Some SSI, some other cash aid, and all other
-                      benefits keep their CPS ASEC values.
+                      <code>policyengine-us {peVer}</code> (2024–2025), which{" "}
+                      {takeUp(versions).rule}. Some SSI, some other cash aid,
+                      and all other benefits start from their CPS ASEC values.
                     </p>
                   )}
                 </div>
@@ -1766,7 +1765,7 @@ export function WizardSummary({
               {dataset === "microcosm"
                 ? "PolicyEngine US (calibrated)"
                 : spec.transfer_source === "policyengine"
-                  ? `policyengine-us ${peVer} (modeled, reported take-up)`
+                  ? `policyengine-us ${peVer} (modeled, ${takeUp(versions).label})`
                   : transferSources.find((o) => o.value === spec.transfer_source)?.label ||
                     spec.transfer_source}
             </strong>

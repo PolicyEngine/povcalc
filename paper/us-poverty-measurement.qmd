@@ -264,23 +264,25 @@ measure-specific field names in the core schema:
    school lunch. The PolicyEngine US option starts from the benefits families
    report and checks who is eligible, which we call reported take-up. Many who
    report a benefit get \$0, because the model finds them ineligible or
-   calculates no payment. Where the survey can't show a condition, such as an
-   SSI disability finding or a SNAP work exemption, the model takes the report as
-   proof. Reported SNAP or TANF also meets the income tests for free school lunch
-   and WIC, even when the model calculates no SNAP or TANF. Reported Medicaid
-   meets WIC's. The option also covers children the survey doesn't record one by
-   one. In a unit that reports WIC, it pays WIC for every eligible
-   child under 5. In a unit with a Census lunch value, it pays school lunch for
-   every eligible child aged 5 to 17. Census also gives a lunch value to families
-   that paid full price or got only Summer EBT, so the option pays some units
-   that reported no free or reduced-price lunch. The model assumes people take
-   part all year, subject to each program's rules. School lunch covers the
-   school year and counts what USDA pays for a free or reduced-price lunch
-   beyond what it pays for a full-price one. SSI that includes payments for a
-   child, cash assistance reported without TANF, housing subsidies, LIHEAP, and
-   broadband keep their CPS ASEC values. The PolicyEngine US overlays ran on
-   `policyengine-us` 2.239.12 (published to PyPI on 2026-12-20) with
-   `policyengine-core` 3.49.32. The build records are
+   calculates no payment. For some conditions the survey can't show, such as
+   an SSI disability finding or a SNAP work exemption, the model takes the
+   report as proof. Reported SNAP or TANF also meets the income tests for free
+   school lunch and WIC, even when the model calculates no SNAP or TANF.
+   Reported Medicaid meets WIC's for the person covered and sometimes for the
+   whole unit. The option also covers children the survey doesn't record one
+   by one. In a unit with a Census WIC value above \$0, the model counts every
+   eligible child under 5 as taking part. In a unit with a Census lunch value,
+   it pays school lunch for every eligible child aged 5 to 17. Census also
+   gives a lunch value to families that paid full price or got only Summer
+   EBT, so the option pays some units that reported no free or reduced-price
+   lunch. The model assumes people take part all year, subject to each
+   program's rules. School lunch covers the school year. The model values a
+   lunch at USDA's rate for a free or reduced-price lunch minus its rate for a
+   full-price one, including lunches a state makes free for all students. SSI
+   that includes payments for a child, cash assistance reported without TANF,
+   housing subsidies, LIHEAP, and broadband start from their CPS ASEC values.
+   The PolicyEngine US overlays ran on `policyengine-us` 2.239.12 (published to
+   PyPI on 2026-12-20) with `policyengine-core` 3.49.32. The build records are
    `povcalc/data/policyengine_us_build.json` and
    `povcalc/data/taxsim_build.json`.
 
@@ -874,7 +876,7 @@ IRS refundable credit outlays [@irs2024afr]).
 | 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.40% |
 | 2025 | 14.11% | 13.11% | 13.02% | 13.06% | 13.55% |
 
-: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (when the model covers income tax in DC and every state that has one) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch, starting from the benefits families report and checking who is eligible (reported take-up). School lunch counts what USDA pays for a free or reduced-price lunch beyond what it pays for a full-price one, including for some units that reported no free or reduced-price lunch. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. {#tbl-crossmodel}
+: Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (when the model covers income tax in DC and every state that has one) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch, starting from the benefits families report and checking who is eligible (reported take-up). The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students and lunches for some units that reported no free or reduced-price lunch. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. {#tbl-crossmodel}
 
 {{< include _generated/table7.md >}}
 
