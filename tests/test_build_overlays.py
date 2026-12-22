@@ -103,6 +103,7 @@ def sample():
         columns=["tanf", "snap", *build.MEALS],
     )
     s.loc[0] = [32, 85, 20, 4]
+    s["spm_unit_id"] = tables["spm_unit"].spm_unit_id
     r = build.Results(dict(person=q, tax_unit=t, spm_unit=s), variables, [])
     frames = overlay(p, r, 2024)
     return p, tables, r, frames
@@ -269,15 +270,16 @@ def test_counties_and_conservation(sample):
 
 
 def test_full_take_up(sample):
-    p, _, r, _ = sample
+    p, tables, r, _ = sample
     for entity, names in (
         ("person", ["wic", *r.variables["ssi"]]),
         ("spm_unit", ["tanf", "snap", *build.MEALS]),
     ):
         r.entities[entity][names] = 1
-    _, tr = overlay(p, r, 2024)
+    tax, tr = overlay(p, r, 2024)
     assert tr.ssi[1] == 0 and tr.ssi[3] == 45
-    assert {issue.split()[1] for issue in problems(sample)} == {
+    found = problems((p, tables, r, (tax, tr)))
+    assert {issue.split()[1] for issue in found} == {
         name + ":"
         for name in ("wic", "ssi", "supplement", "snap", "tanf", *build.MEALS)
     }
@@ -350,11 +352,15 @@ def test_school_lunch_follows_household_answers(
         return dict(units=units, cps_billions=dollars * 7 / 1e9)
 
     none = counted(0, units=0)
+    # Without Census's rule for 2025, the record counts only the answers.
+    both = "lunches_and_summer_ebt"
+    if year == 2025:
+        both = "lunches_and_reported_summer_ebt_without_snap"
     assert checks["census_school_lunch"] == {
         "free_or_reduced": none,
         "full_price": none,
         "summer_ebt_only": none,
-        "lunches_and_summer_ebt": counted(census) if mixed else none,
+        both: counted(census) if mixed else none,
         "kept": counted(kept) if kept else none,
         group: counted(census),
     }
@@ -364,6 +370,143 @@ def test_school_lunch_follows_household_answers(
     # The model replaces only the lunches.
     assert program["cps_billions"] == modeled * (census - kept) * 7 / 1e9
     assert program["model_billions"] == pytest.approx(amount * 7 / 1e9)
+
+
+def test_summer_ebt_count_leaves_out_other_states(sample):
+    """Census adds no 2024 Summer EBT where the state didn't take part."""
+    p, *_ = sample
+    p.loc[:2, "SPM_SCHLUNCH"] = 260
+    # Both homes report free lunches and Summer EBT, and no SNAP.
+    p.loc[3, "A_AGE"] = 9
+    p.loc[3:4, "SPM_SCHLUNCH"] = 140
+    h = homes(p, (1, 1, 1, 1, 2)).set_index("H_SEQ")
+    california, florida = 6, 12
+    h.loc[8, "GESTFIPS"] = california
+    h.loc[2, "GESTFIPS"] = florida
+    h = h.reset_index()
+
+    # The Californian unit's head has a weight of 7, the Floridian's 1.
+    groups = build.census_school_lunch(p, h, 2024)
+    assert groups["free_or_reduced"] == dict(
+        units=2, cps_billions=(260 * 7 + 140) / 1e9
+    )
+    assert groups["lunches_and_summer_ebt"] == dict(
+        units=1, cps_billions=260 * 7 / 1e9
+    )
+    assert groups["kept"] == dict(units=1, cps_billions=120 * 7 / 1e9)
+
+    # The 2025 states aren't known, so that count is of reports alone.
+    groups = build.census_school_lunch(p, h, 2025)
+    assert "lunches_and_summer_ebt" not in groups
+    reported = groups["lunches_and_reported_summer_ebt_without_snap"]
+    assert reported == groups["free_or_reduced"]
+    assert groups["kept"] == dict(units=0, cps_billions=0)
+
+
+@pytest.mark.parametrize("subsidy", [None, 300, np.nan])
+def test_childcare_subsidy_must_be_zero(sample, subsidy):
+    p, tables, *_ = sample
+    spm = tables["spm_unit"]
+    if subsidy is None:
+        del spm["child_care_subsidies"]
+    else:
+        spm.loc[0, "child_care_subsidies"] = subsidy
+    units = p.SPM_ID.nunique() if subsidy is None else 1
+    assert problems(sample) == [f"Nonzero child_care_subsidies: {units}"]
+
+
+@pytest.mark.parametrize(
+    "lunch, census, due",
+    [
+        # The model pays $24 for the one schoolchild.
+        ((1, 1, 1, 2, 2), 20, 24),
+        ((1, 1, 1, 1, 2), 260, 144),
+        ((1, 2, 0, 1, 2), 260, 120),
+        ((1, 2, 0, 2, 2), 20, 0),
+        ((2, 0, 0, 1, 2), 120, 120),
+    ],
+)
+def test_final_lunch_payment_is_checked(sample, lunch, census, due):
+    p, tables, r, _ = sample
+    p.loc[:2, "SPM_SCHLUNCH"] = census
+    if lunch[1] != 1:
+        r.entities["spm_unit"].loc[0, build.MEALS] = 0
+    h = homes(p, lunch)
+    frames = build.overlay_frames(p, h, r, 2024)
+    paid = frames[1].school_lunch
+    assert paid.sum() == due
+    assert not problems((p, tables, r, frames), h=h)
+
+    def wrong(amounts, units):
+        frames[1]["school_lunch"] = amounts
+        expected = [f"Wrong school_lunch payment: {units}"] * bool(units)
+        assert problems((p, tables, r, frames), h=h) == expected
+
+    first = ~p.SPM_ID.duplicated()
+    wrong(0.0, int(due > 0))
+    wrong(np.where(first, 777.0, 0.0), int(first.sum()))
+    wrong(777.0, int(first.sum()))
+    wrong(paid.shift(3, fill_value=0.0), 2 * int(due > 0))
+    wrong(paid + 0.02 * (paid.index == 0), 1)
+    # A second row in the unit would double the amount.
+    wrong(paid + paid.shift(1, fill_value=0.0), int(due > 0))
+
+
+@pytest.mark.parametrize(
+    "column, value", [("share", 1.0), ("kept", 0.0), ("kept", 260.0)]
+)
+def test_lunch_check_does_not_trust_the_split(
+    sample, monkeypatch, column, value
+):
+    """An error in pe.school_lunch itself reaches the overlay and the check."""
+    p, tables, r, _ = sample
+    p.loc[2, "A_AGE"] = 7
+    p.loc[:2, "SPM_SCHLUNCH"] = 260
+    r.entities["person"].loc[2, "wic"] = 0
+    h = homes(p, (1, 1, 1, 1, 2))
+    split = pe.school_lunch
+    frames = build.overlay_frames(p, h, r, 2024)
+    assert not problems((p, tables, r, frames), h=h)
+
+    def broken(*args):
+        lunch = split(*args)
+        lunch.loc[lunch.census > 0, column] = value
+        return lunch
+
+    monkeypatch.setattr(pe, "school_lunch", broken)
+    frames = build.overlay_frames(p, h, r, 2024)
+    assert problems((p, tables, r, frames), h=h) == [
+        "Wrong school_lunch payment: 1"
+    ]
+
+
+@pytest.mark.parametrize(
+    "youngest, due",
+    [
+        # One of the two children aged 5 to 17 got lunches, so each unit gets
+        # half the model's amount. Summer EBT also covers the 18-year-old.
+        (5, [24 / 2 + 240, 30 / 2 + 120]),
+        # A 4-year-old counts for neither.
+        (4, [24 + 120, 30 + 120]),
+    ],
+)
+def test_lunch_check_counts_children(sample, youngest, due):
+    """Lunches are shared across the household, Summer EBT within the unit."""
+    p, _, r, _ = sample
+    # Two SPM units share a household.
+    p.loc[3:4, "PH_SEQ"] = 8
+    p.loc[3:4, "A_LINENO"] = [4, 5]
+    p.loc[[0, 2, 3, 4], "A_AGE"] = [youngest, 18, 17, 19]
+    p.loc[:2, "SPM_SCHLUNCH"] = 300
+    p.loc[3:4, "SPM_SCHLUNCH"] = 200
+    r.entities["person"].loc[2, "wic"] = 0
+    r.entities["spm_unit"].loc[1, "free_school_meals"] = 30
+    h = homes(p, (1, 1, 1, 1, 2))
+    tables = pe.build_tables(p, h, POLICY)
+    frames = build.overlay_frames(p, h, r, 2024)
+    paid = frames[1].school_lunch.groupby(p.SPM_ID, sort=False).sum()
+    assert paid.loc[[80, 20]].tolist() == due
+    assert not problems((p, tables, r, frames), h=h)
 
 
 def test_lunch_paid_to_units_that_did_not_report_it(sample):

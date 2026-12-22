@@ -668,9 +668,20 @@ def test_lunch_only(benefit_model):
 @pytest.mark.parametrize("year", [2024, 2025])
 def test_school_lunch_families(year):
     """The model pays only for reported free and reduced-price lunches."""
-    kids = [dict(A_AGE=a, DEP_STAT=1, PEPAR1=1) for a in (9, 7, 12)]
+
+    def child(age):
+        # Someone of 17 or 18 can still be in high school.
+        pupil = dict(A_HSCOL=1, A_FTPT=1) if age > 16 else {}
+        return dict(A_AGE=age, DEP_STAT=1, PEPAR1=1) | pupil
+
+    kids = [child(age) for age in (9, 7, 12)]
     adult = dict(SPM_SCHLUNCH=900)
     two = [adult, *kids[:2]]
+    # Too much income for free or reduced-price lunches.
+    rich = adult | dict(WSAL_VAL=300_000)
+    all_free, one_free = (1, 1, 2, 2, 2), (1, 1, 1, 2, 2)
+    minnesota = 27
+    states = {"high income, free for all students": minnesota}
     # Census adds $120 of Summer EBT a child in 2024. Its 2025 amount isn't
     # recorded, so only a value with no lunches in it is kept.
     ebt = 240 if year == 2024 else 0
@@ -684,10 +695,33 @@ def test_school_lunch_families(year):
         "both and summer ebt": (two, (1, 1, 2, 1, 2), 2, ebt),
         "full price and summer ebt": (two, (1, 2, 0, 1, 2), 0, ebt),
         "summer ebt and snap": (two, (1, 1, 2, 1, 1), 2, 0),
+        "high income": ([rich, *kids[:2]], all_free, 0, 0),
+        # Reported SNAP qualifies the children at any income.
+        "high income and snap": (
+            [rich | dict(SPM_SNAPSUB=2_000), *kids[:2]],
+            (1, 1, 2, 2, 1),
+            2,
+            0,
+        ),
+        "high income, free for all students": (
+            [rich, *kids[:2]],
+            all_free,
+            2,
+            0,
+        ),
+        # The model pays for ages 5 to 17. A child outside them gets nothing
+        # and doesn't dilute the share of a brother or sister inside them.
+        "aged 4": ([adult, child(4)], one_free, 0, 0),
+        "aged 5": ([adult, child(5)], one_free, 1, 0),
+        "aged 17": ([adult, child(17)], one_free, 1, 0),
+        "aged 18": ([adult, child(18)], one_free, 0, 0),
+        "aged 4 and 9": ([adult, child(4), child(9)], one_free, 1, 0),
+        "aged 18 and 9": ([adult, child(18), child(9)], one_free, 1, 0),
     }
     persons, households = _cps([members for members, *_ in families.values()])
     answers = [answers for _, answers, *_ in families.values()]
     households[list(pe.CPS_LUNCH_COLUMNS)] = answers
+    households["GESTFIPS"] = [states.get(name, 39) for name in families]
     policy = pe.read_policy(system, year)
     tables = pe.build_tables(persons, households, policy, mode="benefit")
     variables = build.model_variables(system, year, mode="benefit")
@@ -711,7 +745,8 @@ def test_school_lunch_families(year):
         lunches * lunch + kept for *_, lunches, kept in families.values()
     ]
     paid = transfer.groupby(persons.PH_SEQ).school_lunch.sum()
-    assert paid.tolist() == pytest.approx(expected, abs=0.01)
+    paid = dict(zip(families, paid))
+    assert paid == pytest.approx(dict(zip(families, expected)), abs=0.01)
 
 
 def test_adjusted_gross_income(model):

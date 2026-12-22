@@ -181,8 +181,8 @@
        "cps_billions": 0.0727103856
       },
       "lunches_and_summer_ebt": {
-       "units": 1068,
-       "cps_billions": 3.2814094928999995
+       "units": 1002,
+       "cps_billions": 3.1210712608
       },
       "kept": {
        "units": 1190,
@@ -307,7 +307,7 @@
        "units": 138,
        "cps_billions": 0.069310536
       },
-      "lunches_and_summer_ebt": {
+      "lunches_and_reported_summer_ebt_without_snap": {
        "units": 929,
        "cps_billions": 3.11839973368
       },
@@ -472,7 +472,8 @@
    "parameter_pin": {
     "version": "2.184.2",
     "commit": null
-   }
+   },
+   "recounted": "On 2026-12-22, after the build, census_school_lunch() in scripts/build_policyengine_overlays.py recounted census_school_lunch in checks.2024 and checks.2025 from the same survey files."
   },
   "taxsim_repo": "PolicyEngine/taxsim",
   "taxsim_commit": "1e9dc85",
@@ -540,6 +541,7 @@
    "For some conditions CPS can't show, such as an SSI disability finding or a SNAP work exemption, the model takes the report as proof. Reported SNAP or TANF also meets the income tests for free school lunch and WIC, even when the model calculates no SNAP or TANF. Reported Medicaid meets WIC's for the person covered and sometimes for the whole unit.",
    "In a unit with a Census WIC value above $0, the model counts every eligible child under 5 as taking part. CPS counts the children in a household who got free or reduced-price school lunches but doesn't say which ones. In a unit with a Census lunch value above $0, the model's amount for eligible children aged 5 to 17 is multiplied by that count over the household's children aged 5 to 17, up to 1. If nobody got one, the unit gets no lunch amount.",
    "The transfer option keeps the Summer EBT in Census's lunch value, except in 2025 if a child in the household usually ate school lunches. Census's documentation for 2025 doesn't give the amount per child or the states covered.",
+   "The model calculates no school lunch amount for anyone outside ages 5 to 17, including high school students aged 18.",
    "The model assumes people take part all year, subject to each program's rules. School lunch covers the school year.",
    "The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students. Census counts the full reimbursement.",
    "Social Security received for a child counts as the payee's own income for SSI, which can lower SSI for the payee or the payee's spouse.",

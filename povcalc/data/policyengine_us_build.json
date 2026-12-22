@@ -205,8 +205,8 @@
      "cps_billions": 0.0727103856
     },
     "lunches_and_summer_ebt": {
-     "units": 1068,
-     "cps_billions": 3.2814094928999995
+     "units": 1002,
+     "cps_billions": 3.1210712608
     },
     "kept": {
      "units": 1190,
@@ -331,7 +331,7 @@
      "units": 138,
      "cps_billions": 0.069310536
     },
-    "lunches_and_summer_ebt": {
+    "lunches_and_reported_summer_ebt_without_snap": {
      "units": 929,
      "cps_billions": 3.11839973368
     },
@@ -496,5 +496,6 @@
  "parameter_pin": {
   "version": "2.184.2",
   "commit": null
- }
+ },
+ "recounted": "On 2026-12-22, after the build, census_school_lunch() in scripts/build_policyengine_overlays.py recounted census_school_lunch in checks.2024 and checks.2025 from the same survey files."
 }
