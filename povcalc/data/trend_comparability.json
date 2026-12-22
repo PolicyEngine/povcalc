@@ -23,7 +23,7 @@
     "model_comparisons",
     "spm_taxsim"
    ],
-   "note": "This line replaces the taxes in Census's SPM files with TAXSIM's. The 2009 to 2017 files don't identify tax units, the people who share one tax return. We rebuild them from each person's spouse, filing status and the person who claims them. Some people whom Census gives a child tax credit end up with no child in our unit. When the person who claims a dependent is also a dependent, no return in our data claims the first one. Census's own unit numbers from 2018 work the same way. Before 2018 the files don't separate interest earned inside retirement accounts and don't report capital gains, so we tax all interest and no gains. From 2018 we leave out retirement interest and include reported gains. We don't model dependents' own state income tax in any year. TAXSIM lowers the 2009 and 2010 Making Work Pay credit for anyone with Social Security income, as if they had received the one-time federal recovery payment that reduced it."
+   "note": "This line replaces the taxes in Census's SPM files with TAXSIM's. The 2009 to 2017 files don't identify tax units, the people who share one tax return. We rebuild them from each person's spouse, filing status and the person who claims them. Some people whom Census gives a child tax credit end up with no child in our unit. When the person who claims a dependent is also a dependent, no return in our data claims the first one. Census's own unit numbers from 2018 work the same way. Before 2018 the files don't separate interest earned inside retirement accounts and don't report capital gains, so we tax all interest and no gains. From 2018 we leave out retirement interest and include reported gains. In the 2009 to 2017 files, Census's payroll-tax amount also includes what federal employees pay toward their own retirement. TAXSIM's payroll tax leaves those contributions out, so this line doesn't subtract them from income. We don't model dependents' own state income tax in any year. TAXSIM lowers the 2009 and 2010 Making Work Pay credit for anyone with Social Security income, as if they had received the one-time federal recovery payment that reduced it."
   },
   "spm_anchored_2019_cpi_u": {
    "label": "Anchored SPM (2019 threshold, adjusted by CPI-U)",
@@ -179,6 +179,13 @@
    "label": "Corrected SPM thresholds",
    "from_year": 2024,
    "to_year": 2025,
+   "first_published_thresholds": [
+    2020,
+    2021,
+    2022,
+    2023,
+    2024
+   ],
    "measures": [
     "spm",
     "spm_taxsim"
@@ -259,8 +266,8 @@
     "id": "spm_method_2020",
     "from_year": 2019,
     "to_year": 2020,
-    "applies_unless": "cash_income_against_official_or_guideline_thresholds",
-    "note": "The revised SPM method changed the thresholds and the value of noncash benefits. A measure that counts only cash income against the official thresholds or the federal poverty guidelines uses neither, so its line doesn't break."
+    "applies_when": "yearly_spm_threshold_rent_index_noncash_benefits_or_health_insurance",
+    "note": "Census revised its Supplemental Poverty Measure (SPM) method starting with the 2020 rates. The revision changed the SPM's poverty thresholds, the local rent adjustment to them and the value of noncash benefits. Your measure uses at least one of these, or health insurance, which we treat like a noncash benefit, so its line breaks here."
    }
   ],
   "note": "The Explorer computes custom measures from 2018 on."

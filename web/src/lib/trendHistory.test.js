@@ -6,12 +6,19 @@ import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 
-import { defaultSpecForPreset } from "../engine/povEngine.js";
 import {
+  PE_TAX_OVERLAY_YEARS,
+  PE_TRANSFER_OVERLAY_YEARS,
+  defaultSpecForPreset,
+  evaluateBundle,
+} from "../engine/povEngine.js";
+import {
+  anchorThresholdNote,
   customBreaks,
   historicalMeasure,
   layOutTrend,
   measureBreaks,
+  spmComparisonNote,
   trendBreaks,
   trendCautions,
   trendCsv,
@@ -107,18 +114,61 @@ test("custom lines break where the data's conditions say", () => {
     assert.deepEqual(at(variant(key)), [], key);
   }
   assert.deepEqual(at(fpl), []);
-  // One departure from cash income or from the plain thresholds is enough.
+  // Any one part of the revised SPM method is enough to break the line.
   for (const change of [
     { include_snap: true },
-    { include_payroll_tax: true },
-    { deduct_medical_oop: true },
-    { deduct_work_and_childcare: true },
-    { deduct_child_support_paid: true },
+    { include_wic: true },
     { include_health_insurance_benefit: true },
     { include_health_insurance_need: true },
     { geographic_adjustment: "acs_rent_index" },
+    { threshold_structure: "component_basket" },
   ]) {
-    assert.deepEqual(at({ ...opm, ...change }), [method], JSON.stringify(change));
+    for (const base of [opm, fpl]) {
+      assert.deepEqual(at({ ...base, ...change }), [method], JSON.stringify(change));
+    }
+  }
+  // A threshold that keeps one method across 2019 and 2020 doesn't: a base
+  // year's, moved by prices, or one rebuilt from BLS's components each year.
+  const cash = {
+    geographic_adjustment: "none",
+    ...Object.fromEntries(Object.keys(spm)
+      .filter((k) => /^include_(snap|housing|school|liheap|wic|broadband)/.test(k))
+      .map((k) => [k, false])),
+  };
+  assert.equal(Object.keys(cash).length, 7);
+  const anchored = { ...variant("spm_anchored_cpi_u"), ...cash };
+  const rebuilt = { ...variant("spm_consistent_2026"), ...cash };
+  assert.deepEqual(at(anchored), []);
+  assert.deepEqual(at(rebuilt), [components]);
+  assert.deepEqual(at({ ...rebuilt, anchor_year: 2019 }), []);
+  assert.deepEqual(at({ ...spm, ...cash }), [method]);
+  for (const base of [anchored, { ...rebuilt, anchor_year: 2019 }]) {
+    for (const change of [
+      { include_snap: true },
+      { include_health_insurance_benefit: true },
+      { include_health_insurance_need: true },
+      { geographic_adjustment: "acs_rent_index" },
+    ]) assert.deepEqual(at({ ...base, ...change }), [method], JSON.stringify(change));
+  }
+  // The revision left taxes and subtracted costs alone, so they don't break it.
+  const costs = [
+    "include_federal_income_tax", "include_eitc", "include_refundable_ctc",
+    "include_other_refundable_credits", "include_state_income_tax", "include_payroll_tax",
+    "deduct_medical_oop", "deduct_work_and_childcare", "deduct_child_support_paid",
+  ];
+  for (const base of [opm, fpl]) {
+    for (const cost of costs) assert.deepEqual(at({ ...base, [cost]: true }), [], cost);
+    assert.deepEqual(at({ ...base, ...Object.fromEntries(costs.map((c) => [c, true])) }), []);
+  }
+});
+
+test("the note under a custom line's 2019-2020 gap says why that line breaks", () => {
+  const rule = history.comparability.custom_measures.breaks.at(-1);
+  assert.match(rule.note, /^Census revised its Supplemental Poverty Measure \(SPM\) method/);
+  assert.match(rule.note, /so its line breaks here\.$/);
+  assert.doesNotMatch(rule.note, /doesn't break/);
+  for (const spec of [variant("spm_anchored_cpi_u"), { ...opm, include_snap: true }]) {
+    assert.deepEqual(customBreaks(history, spec, refData.methods).at(-1).notes, [rule.note]);
   }
 });
 
@@ -126,7 +176,7 @@ test("a condition the page doesn't know breaks the line", () => {
   const changed = structuredClone(history);
   changed.comparability.custom_measures.breaks = [
     { id: "a", from_year: 2018, to_year: 2019, applies_when: "unheard_of", note: "" },
-    { id: "b", from_year: 2021, to_year: 2022, applies_unless: "unheard_of", note: "" },
+    { id: "b", from_year: 2021, to_year: 2022, note: "" },
   ];
   assert.deepEqual(pairs(customBreaks(changed, opm, refData.methods)), [
     [2018, 2019], [2021, 2022],
@@ -151,6 +201,75 @@ test("a selection matches a historical measure by its spec", () => {
   assert.equal(match(variant("opm_plus")), null);
   assert.equal(match({ ...spm, pool_household: true }), null);
   assert.equal(historicalMeasure(null, spm, presets), null);
+  // The official measure counts no tax and no noncash benefit, so neither the
+  // tax model nor the survey's way of valuing benefits changes it.
+  for (const tax_model of ["taxsim", "policyengine"]) {
+    assert.equal(match({ ...opm, tax_model }), "opm", tax_model);
+  }
+  assert.equal(match({ ...opm, transfer_source: "reported_dollars_only" }), "opm");
+  assert.equal(match({ ...opm, tax_model: "taxsim", include_eitc: true }), null);
+  assert.equal(match({ ...opm, transfer_source: "policyengine" }), null);
+  assert.equal(match({ ...spm, transfer_source: "reported_dollars_only" }), null);
+  assert.equal(match({ ...spm, tax_model: "policyengine" }), null);
+});
+
+// One made-up bundle for each year, without PolicyEngine's amounts in the
+// years it doesn't cover. Census, TAXSIM and PolicyEngine amounts all differ.
+const madeUpYears = (() => {
+  const { bundle } = JSON.parse(readFileSync(
+    new URL("../../../tests/fixtures/household_bundle.json", import.meta.url), "utf8"));
+  const taxes = ["fedtax_bc", "eitc", "actc", "oth_cred", "sttax", "fica"].map((k) => `pe_${k}`);
+  return YEARS.map((year) => {
+    const copy = { ...structuredClone(bundle), reference_year: year };
+    for (const units of [copy.cohabiting, copy.related, copy.split_related]) {
+      for (const key of Object.keys(units).filter((k) => k.startsWith("pe_"))) {
+        const years = taxes.includes(key) ? PE_TAX_OVERLAY_YEARS : PE_TRANSFER_OVERLAY_YEARS;
+        if (!years.includes(year)) delete units[key];
+      }
+    }
+    return copy;
+  });
+})();
+const ratesOf = (spec) => JSON.stringify(madeUpYears.map((bundle) => {
+  const { elapsed_ms: _, ...result } =
+    evaluateBundle(bundle, refData, spec, { includeUnitResults: true });
+  return result;
+}));
+
+test("measures that match give the same 2018-2025 resources, thresholds and rates", () => {
+  const same = (a, b) => historicalMeasure(history, a, [[["presets", "opm"], b]]) === "opm";
+  const models = ["census_tax_model", "taxsim", "policyengine"].flatMap((tax_model) =>
+    ["reported_receipt", "reported_dollars_only", "policyengine"].map(
+      (transfer_source) => ({ tax_model, transfer_source })));
+  const flags = Object.keys(opm).filter((k) => /^(include|deduct)_/.test(k));
+  const only = (pattern) => Object.fromEntries(
+    flags.filter((k) => pattern.test(k)).map((k) => [k, false]));
+  const taxes = /_tax$|_eitc$|_ctc$|_credits$/;
+  const noncash = /_snap$|_housing_|_lunch$|_liheap$|_wic$|_broadband_/;
+  const cash = /_ssi$|_tanf$/;
+  let matched = 0;
+  let differed = 0;
+  for (const base of [opm, spm, fpl, variant("spm_anchored_2019_cpi_u")]) {
+    for (const change of [
+      {}, only(taxes), only(noncash), only(cash),
+      { ...only(taxes), ...only(noncash) },
+      { ...only(taxes), ...only(noncash), ...only(cash) },
+      ...flags.map((k) => ({ [k]: !base[k] })),
+    ]) {
+      const specs = models.map((m) => ({ ...base, ...change, ...m }));
+      const rates = specs.map(ratesOf);
+      for (const [i, a] of specs.entries()) {
+        for (const [j, b] of specs.entries()) {
+          if (i === j) continue;
+          if (rates[i] !== rates[j]) differed += 1;
+          if (!same(a, b)) continue;
+          matched += 1;
+          assert.equal(rates[i], rates[j], JSON.stringify([change, models[i], models[j]]));
+        }
+      }
+    }
+  }
+  assert.ok(matched > 100 && differed > 100, `${matched} ${differed}`);
 });
 
 test("a run never crosses a break, even when the years beside it are missing", () => {
@@ -359,6 +478,50 @@ test("published thresholds are the ones no anchor or rebuilt basket replaces", (
     opm, fpl, variant("spm_consistent_2026"), variant("spm_anchored_2019_pce"),
     { ...spm, ce_reference_share: 0.79 },
   ]) assert.equal(uses(spec), false);
+});
+
+test("a measure anchored to a threshold BLS corrected says so", () => {
+  const { sources, first_published_thresholds: years } = history.comparability.breaks
+    .find((b) => b.kind === "threshold_correction");
+  assert.deepEqual(years, [2020, 2021, 2022, 2023, 2024]);
+  const note = (spec) => anchorThresholdNote(history, spec, refData.methods);
+  for (const year of YEARS) {
+    const found = note({ ...spm, anchor_year: year });
+    if (!years.includes(year)) {
+      assert.equal(found, null, `${year}`);
+      continue;
+    }
+    assert.equal(found.when, `${year} threshold`);
+    assert.equal(found.note,
+      `Your measure starts from the ${year} Supplemental Poverty Measure (SPM) threshold as first ` +
+      "published, before the Bureau of Labor Statistics (BLS) corrected it in July 2026.");
+    assert.deepEqual(found.sources, sources);
+  }
+  // No base year, corrected components, or an official or guideline threshold.
+  for (const spec of [
+    spm,
+    { ...variant("spm_consistent_2026"), anchor_year: 2021 },
+    { ...spm, anchor_year: 2021, ce_include_inkind: false },
+    variant("opm_plus"),
+    { ...fpl, anchor_year: 2021 },
+  ]) assert.equal(note(spec), null);
+  assert.equal(anchorThresholdNote(null, { ...spm, anchor_year: 2021 }, refData.methods), null);
+});
+
+test("two years of the SPM come with what changed between them", () => {
+  const note = (from, to) => spmComparisonNote(history, from, to);
+  const name = (year) => `The ${year} Supplemental Poverty Measure (SPM)`;
+  const early = (year) => `${name(year)} uses poverty thresholds as first published, ` +
+    "before the Bureau of Labor Statistics (BLS) corrected them in July 2026. " +
+    "The 2025 SPM uses the corrected method.";
+  assert.equal(note(2019, 2025),
+    `${name(2019)} uses Census's original method, and the 2025 SPM uses the revised one.`);
+  assert.equal(note(2021, 2025), early(2021));
+  assert.equal(note(2022, 2025),
+    `${early(2022)} The correction lowers the 2022 rate for all people from 12.4% to 12.1%.`);
+  // Both years on the same method and the same thresholds need no note.
+  assert.equal(note(2021, 2024), null);
+  assert.equal(spmComparisonNote(null, 2019, 2025), null);
 });
 
 test("a list of years leaves out the missing ones", () => {

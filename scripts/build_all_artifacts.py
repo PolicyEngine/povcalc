@@ -30,6 +30,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 from pathlib import Path
 
 from povcalc import (
@@ -126,6 +127,8 @@ HISTORICAL_RATES = {
     "senior_pct": "older_adult_pct",
     "poor_thousands": "poor_thousands",
 }
+# What the receipt also holds for each year and the site leaves out.
+UNPUBLISHED_HISTORICAL = {"official_plus_file_flag", "tax_aggregates_billions"}
 PE_BUILD_IN = REPO / "povcalc" / "data" / "policyengine_us_build.json"
 TAXSIM_BUILD_IN = REPO / "povcalc" / "data" / "taxsim_build.json"
 
@@ -188,6 +191,49 @@ def check_overlays(
         raise ValueError("\n".join(problems))
 
 
+def _is_finite_number(value: object) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def check_historical_numbers(receipt: dict, measures: dict) -> None:
+    """Stop unless the receipt holds every number the site shows, and no more.
+
+    The chart joins the years on either side of a missing rate, so a gap here
+    would reach readers as a drawn line.
+    """
+    years = [str(year) for year in HISTORICAL_YEARS]
+    shown = {measure["receipt_key"] for measure in measures.values()}
+    series, audits = receipt["series"], receipt["microdata_audits"]
+    problems = [
+        f"unknown year {year}"
+        for year in dict.fromkeys([*series, *audits])
+        if year not in years
+    ]
+    for year in years:
+        rates = series.get(year, {})
+        problems += [
+            f"unknown measure {key} in {year}"
+            for key in rates
+            if key not in shown | UNPUBLISHED_HISTORICAL
+        ]
+        numbers = {
+            f"{key} {field}": rates.get(key, {}).get(field)
+            for key in sorted(shown)
+            for field in HISTORICAL_RATES
+        }
+        numbers["n_persons"] = audits.get(year, {}).get("n_persons")
+        problems += [
+            f"{name} in {year} is {value!r}"
+            for name, value in numbers.items()
+            if not _is_finite_number(value)
+        ]
+    if problems:
+        raise ValueError(
+            "The historical receipt has missing or unexpected values: "
+            + "; ".join(problems)
+        )
+
+
 def historical_series() -> dict:
     """Return the 2009-2017 rates and comparability notes for the site.
 
@@ -201,6 +247,7 @@ def historical_series() -> dict:
         raise ValueError("The historical receipt has identity mismatches")
     if receipt["reference_years"] != list(HISTORICAL_YEARS):
         raise ValueError("The historical receipt covers other years")
+    check_historical_numbers(receipt, notes["measures"])
     return {
         "generated_by": receipt["generated_by"],
         "generated_on": receipt["generated_on"],

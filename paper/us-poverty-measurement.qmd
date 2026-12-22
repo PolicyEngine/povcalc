@@ -3,7 +3,7 @@ title: "Unbundling poverty measurement"
 author:
   - name: "Max Ghenis"
     affiliation: "PolicyEngine"
-date: "December 10, 2026"
+date: "December 22, 2026"
 bibliography: references.bib
 abstract: |
   Public debates over US poverty routinely cite divergent numbers because the
@@ -43,7 +43,7 @@ abstract: |
   split, and geographic adjustment; +2.10 pp over 2018–2025, +2.08 pp over
   2019–2025) exceeds the whole pre-pandemic-to-2025 SPM–OPM divergence;
   holding the 2019 SPM threshold fixed in real CPI-U terms turns the 2019–2025
-  SPM trend from a +1.40 pp rise (11.71% to 13.11%) into a -1.46 pp decline
+  SPM trend from a +1.40 pp rise (11.71% to 13.11%) into a -1.47 pp decline
   (11.71% to 10.25%). Both trends cross Census's 2020 change in SPM method.
   Before the local rent adjustment, the anchored threshold tracks prices alone.
   Official
@@ -82,8 +82,12 @@ expansions—from 12.8 percent in 2018 and 11.7 percent in 2019 down to 9.1
 percent in 2020 and 7.8 percent in 2021—before rising to 13.1 percent in 2025,
 exceeding its pre-pandemic level, with older-adult poverty reaching 15.4
 percent [@census2019p60268; @census2020p60272; @census2021p60275;
-@census2026poverty2025]. Meanwhile, administrative guidelines (HHS FPL),
-inflation-anchored SPM series, and the Health-Inclusive Poverty Measure (HIPM)
+@census2026poverty2025]. Census revised the SPM's method starting with the
+2020 rates; the revision alone moved the 2019 rate from
+{{< var historical.census_spm_2019_old >}} to
+{{< var historical.census_spm_2019_new >}} percent [@census2024p60283, Table B-2].
+Meanwhile, administrative guidelines (HHS FPL), inflation-anchored SPM series,
+and the Health-Inclusive Poverty Measure (HIPM)
 each yield distinct headline levels, demographic gradients, and state rankings
 [@korenman2016hipm; @remler2017hipm; @creamer2024hipm2022;
 @creamer2024hipm2023; @creamer2025hipm2024].
@@ -327,9 +331,15 @@ From these files we compute rates for four measures, for all people and by age:
 - **SPM:** the resources, thresholds, and poverty status in the research files,
   which follow the original SPM method Census used through 2019. Census's
   historical table prints rates to one decimal [@census2024p60283, Table B-2].
-  Ours round to the same figure in {{< var historical.census_spm_same >}} of the
-  {{< var historical.census_spm_years >}} years, and the largest gap is
-  {{< var historical.census_spm_gap >}} pp. Our numbers of people in SPM poverty match, to
+  For all people, our rates round to the same figure in
+  {{< var historical.census_spm_same >}} of the {{< var historical.census_spm_years >}} years,
+  and the largest gap is {{< var historical.census_spm_gap >}} pp. For children,
+  they do so in {{< var historical.census_spm_same_children >}} of the
+  {{< var historical.census_spm_years >}}, and the largest gap is
+  {{< var historical.census_spm_gap_children >}} pp. Census computes its published
+  rates from internal files. The public files we use top-code some incomes and
+  expenses: they hide the highest amounts.
+  Our numbers of people in SPM poverty match, to
   the nearest thousand, the public-use counts in Table 1 of
   [Census's README for the research files](https://www2.census.gov/programs-surveys/supplemental-poverty-measure/datasets/spm/readme.pdf).
 - **Anchored SPM:** the same resources against the 2019 SPM threshold, moved by
@@ -352,6 +362,10 @@ The TAXSIM series rests on these choices and limits:
   include reported gains.
 - **Dependents' state tax:** We do not model dependents' own state income tax in
   any year.
+- **Federal employees' retirement contributions:** In the 2009–2017 files,
+  Census's payroll-tax amount also includes what federal employees pay
+  toward their own retirement. TAXSIM's payroll tax leaves those contributions
+  out, so this series does not subtract them from income.
 - **Making Work Pay:** TAXSIM lowers this credit, which ran in 2009 and 2010,
   for anyone with Social Security income, as if they had received the one-time
   federal recovery payment that reduced it. The IRS says most of those
@@ -604,18 +618,21 @@ in every line at items 2 and 3, and in the SPM lines at item 4:
    on BLS's July 17, 2026 thresholds (11.7, 9.1, 7.7, 12.1, 12.7, and 13.0
    percent for 2019–2024) [@creamer2026spmcorrected]; the Harmonized
    SPM preset tracks it within 0.091 pp.
-5. **March 2020 (RY2019) COVID-19 nonresponse bias:** Reference year 2019 was
+5. **COVID-19 nonresponse (2019, 2020, and 2021):** Reference year 2019 was
    fielded in March 2020 during pandemic lockdowns, when response rates fell ~10
    percentage points and nonresponse bias depressed measured 2019 poverty
-   [@rothbaum2020covid]. Adding reference year **2018** (fielded March 2019,
-   under the same redesigned processing system) provides a pre-pandemic
+   [@rothbaum2020covid]. Census advises caution when comparing 2019, 2020, and
+   2021 with other years, because the pandemic affected interviews and response
+   rates [@census2025asecdoc, Appendix H]. Adding reference year **2018**
+   (fielded March 2019, under the same redesigned processing system) provides a pre-pandemic
    baseline free of March 2020 lockdown nonresponse, although its published
    thresholds, like 2019's, follow BLS's original method (item 4).
 6. **2020 Census population controls (2020 to 2021):** The survey files use
    them from RY2021. Census's historical tables have since applied them to
    2020 too, so they print 11.5 percent for the official rate and 9.2 percent
    for the SPM [@census2024p60283, Tables A-3 and B-2]. Our 2020 rates keep the
-   survey file's weights and come to 11.44 and 9.13 percent.
+   survey file's weights and come to {{< var historical.opm_2020 >}} and
+   {{< var historical.spm_2020 >}} percent.
 7. **October 2025 CPI-U annual average:** BLS's 2025 CPI-U annual index
    reflects the 11-month published average due to the October 2025 federal data
    gap. The CPI-U column in BLS's FCSUti table differs from this average
@@ -676,7 +693,7 @@ $\phi_j(t_1) - \phi_j(t_0)$ across distinct yearly income distributions. Table
   distribution near the thresholds and, for 2018–2019, BLS's original threshold
   method, we also report the anchored series, whose threshold moves only with
   prices before the local rent adjustment: holding the 2019 SPM threshold fixed in real CPI-U terms turns the
-  2019–2025 SPM trend from a +1.40 pp rise into a **-1.46 pp decline**
+  2019–2025 SPM trend from a +1.40 pp rise into a **-1.47 pp decline**
   (11.71% to **10.25%**). The anchored series starts from the as-published
   2019 threshold, which also follows the original method, so its gap from the
   official SPM trend carries that method change too (2019: 11.71% as
@@ -912,7 +929,9 @@ four series beside their 2018–2025 rates.
 No break divides the years within an unbroken stretch of a line, but the
 cautions in our list of series breaks still apply there. The official rate moves
 to new population counts in 2010, and the 2013 rates rest on five-eighths of the
-sample. After 2017, nonresponse affects the 2019 rates, the population counts
+sample. Census advises caution when comparing 2019, 2020, and 2021 with other
+years, because the pandemic affected interviews and response rates
+[@census2025asecdoc, Appendix H]. The population counts
 change again in 2021, and the SPM moves from uncorrected thresholds in 2020–2024
 to corrected ones in 2025. With the older income
 questions, the official rate was {{< var historical.opm_2009 >}} percent in 2009 and
@@ -927,8 +946,11 @@ in 2018, mixes a change in poverty with a change in how Census measured it.
 
 The SPM and the anchored SPM count the same resources in each year, so a gap
 between them comes from their thresholds. Swapping Census's taxes for TAXSIM's
-moves the SPM rate by at most {{< var historical.taxsim_gap >}} pp in any year from
-2009 to 2017 and {{< var historical.taxsim_gap_later >}} pp from 2018 to 2025. To
+moves the SPM rate for all people by at most {{< var historical.taxsim_gap >}} pp
+in any year from 2009 to 2017 and {{< var historical.taxsim_gap_later >}} pp from
+2018 to 2025. It moves the rate for children by at most
+{{< var historical.taxsim_gap_children >}} pp from 2009 to 2017 and
+{{< var historical.taxsim_gap_children_later >}} pp from 2018 to 2025. To
 keep the lines legible, @fig-historical leaves that series out.
 
 # Interactive workbench and reproducible code export

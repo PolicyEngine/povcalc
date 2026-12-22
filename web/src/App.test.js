@@ -1170,7 +1170,8 @@ test("any other measure starts in 2018 beside official lines from 2009, and says
     assert.match(byAge.text, new RegExp(`${start}–2025 poverty rate`));
   }
   const pe = await trendOf("?variant=spm_pe_tax");
-  assert.match(pe.notes.startNote, new RegExp(`^Your line starts in ${firstYear(pe.trend)}, the first year with PolicyEngine results`));
+  assert.equal(pe.notes.startNote,
+    `Your line starts in ${firstYear(pe.trend)}, the first year with PolicyEngine taxes.`);
   const race = await trendOf("?breakdown=race");
   assert.equal(race.trend.years[0], start);
   assert.match(race.notes.startNote, /^This breakdown starts in 2018/);
@@ -1214,7 +1215,7 @@ const rated = (tree, year) => {
 test("a PolicyEngine line names its first year before and after its data arrives", async () => {
   const [first] = PE_TAX_OVERLAY_YEARS;
   const query = "?tax_model=policyengine&deduct_medical_oop=false";
-  const starts = `Your line starts in ${first}, the first year with PolicyEngine results.`;
+  const starts = `Your line starts in ${first}, the first year with PolicyEngine taxes.`;
   for (const failing of [null, first]) {
     const { page, until } = open(query, (year) => (year === failing ? null : peBundle(year)));
     const seen = new Set();
@@ -1239,7 +1240,11 @@ test("a PolicyEngine line names its first year before and after its data arrives
   page.unmount();
   const both = await trendOf("?variant=spm_pe_all");
   assert.equal(firstYear(both.trend), PE_TRANSFER_OVERLAY_YEARS[0]);
-  assert.match(both.notes.startNote, new RegExp(`^Your line starts in ${PE_TRANSFER_OVERLAY_YEARS[0]},`));
+  // Taxes start earlier, so the transfers set this line's first year.
+  const transfers =
+    `Your line starts in ${PE_TRANSFER_OVERLAY_YEARS[0]}, the first year with PolicyEngine transfers.`;
+  assert.equal(both.notes.startNote, transfers);
+  assert.equal((await trendOf("?transfer_source=policyengine")).notes.startNote, transfers);
 });
 
 test("a year that failed to download is named on the page and in the CSV", async (t) => {
@@ -1286,6 +1291,129 @@ test("a custom line on Census's thresholds keeps the note on their correction", 
   }
   for (const query of ["variant=spm_consistent_2026", "variant=spm_anchored_2019_pce", "preset=fpl", "variant=opm_200pct"]) {
     assert.equal(await note(`?${query}&breakdown=age`), undefined, query);
+  }
+});
+
+test("a line anchored to a corrected threshold says so in every view", async (t) => {
+  let csv;
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    csv = blob.text();
+    return "blob:test";
+  });
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  t.after(() => { delete globalThis.document; });
+  const sentence = "Your measure starts from the 2021 Supplemental Poverty Measure (SPM) threshold as first " +
+    "published, before the Bureau of Labor Statistics (BLS) corrected it in July 2026.";
+  for (const breakdown of ["overall", "age", "race", "metro", "housing", "health"]) {
+    const { page, until } = open(`?variant=spm_anchored_cpi_u&breakdown=${breakdown}`);
+    const tree = await until(trendIn, breakdown);
+    const said = notesIn(tree).cautions.filter((c) => c.id === "anchor_threshold");
+    assert.deepEqual(said.map((c) => c.note), [sentence], breakdown);
+    click(/^Download CSV/)(tree);
+    assert.equal((await csv).split(sentence).length, 2, breakdown);
+    page.unmount();
+  }
+  for (const query of ["", "?variant=spm_anchored_2019_cpi_u", "?variant=spm_anchored_2019_pce", "?variant=opm_plus"]) {
+    const { notes } = await trendOf(query);
+    assert.ok(!notes.cautions.some((c) => c.id === "anchor_threshold"), query);
+  }
+});
+
+test("the official measure keeps its early years when a control it ignores changes", async () => {
+  const early = HISTORY.reference_years.length;
+  for (const [control, value, starts] of [
+    ["Tax model", "taxsim", null],
+    ["Transfer source", "reported_dollars_only", null],
+    ["Transfer source", "policyengine",
+      `Your line starts in ${PE_TRANSFER_OVERLAY_YEARS[0]}, the first year with PolicyEngine transfers.`],
+  ]) {
+    const { page, until } = open("?preset=opm");
+    click(/^All controls$/)(await until(trendIn, "the chart"));
+    const select = (tree) => find(tree, (n) => n.props?.ariaLabel === control)[0];
+    select(await until(select, control)).props.onValueChange(value);
+    const tree = await until((t) => select(t).props.value === value, value);
+    const [official, , selected] = trendIn(tree).series;
+    assert.equal(notesIn(tree).startNote, starts, value);
+    assert.deepEqual(
+      selected.values.slice(0, early),
+      starts ? Array(early).fill(null) : official.values.slice(0, early), value);
+    assert.equal(selected.breaks.length, starts ? 0 : official.breaks.length, value);
+    page.unmount();
+  }
+});
+
+// Percent of all people in Census's P60-283 (September 2024), Tables A-3 and
+// B-2, 2009 to 2017: the rows for the older income questions (2013) and the
+// old processing system (2017).
+const CENSUS = {
+  opm: [14.3, 15.1, 15.0, 15.0, 14.5, 14.8, 13.5, 12.7, 12.3],
+  spm: [15.1, 15.9, 16.1, 16.0, 15.5, 15.6, 14.5, 14.0, 13.9],
+};
+// The SPM rates in the annual reports of November 2011 (P60-241), September
+// 2015 (P60-254) and September 2016 (P60-258). They aren't all the first ones:
+// a 2011 working paper (SEHSD-WP2011-20) had already put 2009 at 15.8%.
+const ANNUAL_REPORT_SPM = { 2009: 15.3, 2014: 15.3, 2015: 14.3 };
+
+test("the footnote gives each span of years its own distance from Census", async () => {
+  const footnote = async (query) => {
+    const { page, until } = open(query);
+    const tree = await until(trendIn, query);
+    const [note] = find(tree, (n) => n.props?.className === "pov-pumf-note");
+    page.unmount();
+    return text(note).replace(/\s+/g, " ");
+  };
+  const recent = "2018–2025 rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census P60 report";
+  const early = "Our 2009–2017 official (OPM) and supplemental (SPM) poverty rates for all people are " +
+    "within 0.1 percentage points of the ones in the historical tables of Census's 2023 poverty report " +
+    "(P60-283, Tables A-3 and B-2). That report's SPM rates for 2009, 2014 and 2015 differ by " +
+    "0.2–0.3 points from the ones in the annual SPM reports Census published in 2011, 2015 and 2016.";
+  for (const query of ["", "?preset=fpl", "?variant=spm_taxsim&breakdown=age"]) {
+    const shown = await footnote(query);
+    assert.ok(shown.includes("(2009–2025; 0 row-level"), query);
+    assert.ok(shown.includes(recent) && shown.endsWith(early), query);
+  }
+  for (const query of ["?breakdown=race", "?preset=fpl&breakdown=age"]) {
+    const shown = await footnote(query);
+    assert.ok(shown.includes("(2018–2025; 0 row-level"), query);
+    assert.ok(shown.includes(recent) && !shown.includes("P60-283"), query);
+  }
+  HISTORY.reference_years.forEach((year, i) => {
+    for (const key of ["opm", "spm"]) {
+      const gap = Math.abs(HISTORY.series[year][key].all_pct - CENSUS[key][i]);
+      assert.ok(gap <= 0.1, `${key} ${year}: ${gap}`);
+    }
+    if (ANNUAL_REPORT_SPM[year]) {
+      const gap = Math.abs(CENSUS.spm[i] - ANNUAL_REPORT_SPM[year]).toFixed(1);
+      assert.ok(["0.2", "0.3"].includes(gap), `${year}: ${gap}`);
+    }
+  });
+});
+
+test("the page's descriptions promise decompositions from 2018 and trends from 2009", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const summary = JSON.parse(DATA["summary.json"]);
+  const years = Object.keys(summary.opm_to_spm_bridges).map(Number);
+  const phrase = `Census survey data (CPS ASEC) for ${Math.min(...years)}–${Math.max(...years)}, with trends ` +
+    `in the official (OPM) and supplemental (SPM) measures from ${HISTORY.reference_years[0]}.`;
+  assert.equal(html.split(phrase).length - 1, 2);
+  assert.equal(html.split("CPS ASEC").length - 1, 2);
+});
+
+test("each OPM to SPM trend says what changed between its two years", async () => {
+  const name = (year) => `The ${year} Supplemental Poverty Measure (SPM)`;
+  const published = "uses poverty thresholds as first published, before the Bureau of Labor Statistics (BLS) " +
+    "corrected them in July 2026. The 2025 SPM uses the corrected method.";
+  for (const [view, expected] of [
+    ["trend_19", `${name(2019)} uses Census's original method, and the 2025 SPM uses the revised one.`],
+    ["trend_21", `${name(2021)} ${published}`],
+    ["trend_22", `${name(2022)} ${published} The correction lowers the 2022 rate for all people from 12.4% to 12.1%.`],
+    ["shapley", null], ["waterfall", null], ["marginal", null],
+  ]) {
+    const { page, until } = open(`?tab=decompose&decomp=${view}`);
+    const tree = await until(loaded, view);
+    const said = find(tree, (n) => n.type === "p" && /first published|original method/.test(text(n)));
+    assert.deepEqual(said.map(text), expected ? [expected] : [], view);
+    page.unmount();
   }
 });
 

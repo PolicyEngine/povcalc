@@ -15,11 +15,21 @@ export function yearSpan(years) {
   return first === last ? String(first) : `${first}–${last}`;
 }
 
-// The price index does nothing without a base year, so two specs that differ
-// only there give the same measure.
+// Without a noncash benefit, the survey's two ways of counting transfers read
+// the same cash. PolicyEngine's transfers never match them: they also replace
+// cash benefits, and a year without them has no rate.
+const surveyCashOnly = (spec) =>
+  !usesAnyInkind(spec) &&
+  ["reported_receipt", "reported_dollars_only"].includes(spec.transfer_source);
+
+// Two specs give the same measure when they differ only in a setting neither
+// reads: the price index without a base year, the tax model without a tax,
+// or the survey's transfer source without a noncash benefit.
 function sameMeasure(a, b) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   if (!a.anchor_year && !b.anchor_year) keys.delete("inflation_index");
+  if (!usesAnyTax(a) && !usesAnyTax(b)) keys.delete("tax_model");
+  if (surveyCashOnly(a) && surveyCashOnly(b)) keys.delete("transfer_source");
   return [...keys].every((k) => (a[k] ?? null) === (b[k] ?? null));
 }
 
@@ -42,22 +52,19 @@ export function historicalMeasure(history, spec, presetSpecs) {
   return null;
 }
 
-// Census's SPM local price adjustment changes with its method, so official
-// or guideline thresholds that use it are not the official or guideline
-// thresholds the rule names.
-function cashAgainstOfficialOrGuideline(spec) {
+// What a measure can take from the SPM method Census revised in 2020. Taxes
+// and the costs a measure subtracts aren't among them: the revision left them
+// alone, so counting one leaves the line whole. So does a threshold that keeps
+// one method across 2019 and 2020: one year's, moved only by prices, or one
+// rebuilt each year from BLS's components, which follow the revised method from
+// 2019.
+function usesRevisedSpmMethod(spec, methods) {
   return (
-    ["orshansky_food_multiplier", "administrative_guideline"].includes(
-      spec.threshold_structure,
-    ) &&
-    spec.geographic_adjustment !== "acs_rent_index" &&
-    !usesAnyInkind(spec) &&
-    !usesAnyTax(spec) &&
-    !spec.deduct_medical_oop &&
-    !spec.deduct_work_and_childcare &&
-    !spec.deduct_child_support_paid &&
-    !spec.include_health_insurance_benefit &&
-    !spec.include_health_insurance_need
+    usesPublishedSpmThresholds(spec, methods) ||
+    spec.geographic_adjustment === "acs_rent_index" ||
+    usesAnyInkind(spec) ||
+    Boolean(spec.include_health_insurance_benefit) ||
+    Boolean(spec.include_health_insurance_need)
   );
 }
 
@@ -65,8 +72,8 @@ function cashAgainstOfficialOrGuideline(spec) {
 const CONDITIONS = {
   yearly_threshold_from_spending_components: (spec, methods) =>
     !spec.anchor_year && usesHarmonizedCe(spec, methods),
-  cash_income_against_official_or_guideline_thresholds: (spec) =>
-    cashAgainstOfficialOrGuideline(spec),
+  yearly_spm_threshold_rent_index_noncash_benefits_or_health_insurance:
+    usesRevisedSpmMethod,
 };
 
 /**
@@ -81,16 +88,66 @@ export function usesPublishedSpmThresholds(spec, methods) {
   );
 }
 
+/**
+ * The note on a measure that carries one year's Census threshold to every
+ * year, when BLS has since corrected that threshold, or null.
+ */
+export function anchorThresholdNote(history, spec, methods) {
+  const { anchor_year: year } = spec;
+  if (!history || !year || spec.threshold_structure !== "component_basket" ||
+    usesHarmonizedCe(spec, methods)) return null;
+  const correction = thresholdCorrection(history, year);
+  if (!correction) return null;
+  return {
+    id: "anchor_threshold",
+    when: `${year} threshold`,
+    note: `Your measure starts from the ${year} Supplemental Poverty Measure (SPM) threshold as first ` +
+      "published, before the Bureau of Labor Statistics (BLS) corrected it in July 2026.",
+    sources: correction.sources,
+  };
+}
+
+// The correction that came after Census first used ``year``'s thresholds.
+function thresholdCorrection(history, year) {
+  return history.comparability.breaks.find(
+    (b) => b.first_published_thresholds?.includes(year),
+  );
+}
+
+/**
+ * What to know before comparing the SPM in ``from`` and ``to``: whether its
+ * method or its thresholds changed between them.
+ */
+export function spmComparisonNote(history, from, to) {
+  if (!history) return null;
+  const revised = history.comparability.breaks.some(
+    (b) => b.kind === "spm_method" && from <= b.from_year && b.to_year <= to,
+  );
+  const name = `The ${from} Supplemental Poverty Measure (SPM)`;
+  const notes = revised
+    ? [`${name} uses Census's original method, and the ${to} SPM uses the revised one.`]
+    : [];
+  const correction = thresholdCorrection(history, from);
+  if (correction && !correction.first_published_thresholds.includes(to)) {
+    notes.push(`${name} uses poverty thresholds as first published, before the Bureau of Labor ` +
+      `Statistics (BLS) corrected them in July 2026. The ${to} SPM uses the corrected method.`);
+    const effect = correction.published_effects.find(
+      (e) => e.measure === "spm" && e.year === from,
+    );
+    if (effect) {
+      const verb = effect.new_pct < effect.old_pct ? "lowers" : "raises";
+      notes.push(`The correction ${verb} the ${from} rate for all people from ` +
+        `${effect.old_pct.toFixed(1)}% to ${effect.new_pct.toFixed(1)}%.`);
+    }
+  }
+  return notes.join(" ") || null;
+}
+
 // An unfamiliar condition breaks the line: a gap we can't rule out beats a
 // joined line we can't defend.
 function customBreakApplies(rule, spec, methods) {
-  if (rule.applies_when) {
-    return CONDITIONS[rule.applies_when]?.(spec, methods) ?? true;
-  }
-  if (rule.applies_unless) {
-    return !(CONDITIONS[rule.applies_unless]?.(spec, methods) ?? false);
-  }
-  return true;
+  if (!rule.applies_when) return true;
+  return CONDITIONS[rule.applies_when]?.(spec, methods) ?? true;
 }
 
 function lineBreak(entry, notes) {

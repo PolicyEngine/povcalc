@@ -46,11 +46,13 @@ import {
 import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
 import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
 import {
+  anchorThresholdNote,
   customBreaks,
   historicalMeasure,
   joinNames,
   layOutTrend,
   measureBreaks,
+  spmComparisonNote,
   trendBreaks,
   trendCautions,
   trendCsv,
@@ -906,8 +908,13 @@ export default function App() {
     dataset === "cps" ? history : null, chartSeries, YEARS, displayYrs,
   );
   const gaps = trendBreaks(trend);
+  const anchorNote = dataset === "cps"
+    ? anchorThresholdNote(history, spec, refData.methods)
+    : null;
   // Microcosm's breakdowns hold no survey rates, so no survey change applies.
-  const cautions = displayYrs === YEARS ? trendCautions(history, trend) : [];
+  const cautions = displayYrs === YEARS
+    ? [...trendCautions(history, trend), ...(anchorNote ? [anchorNote] : [])]
+    : [];
   const trendSpan = yearSpan(trend.years);
   const reachesBack = trend.years[0] < YEARS[0];
   const peStart = Math.max(...peOverlays.map((kind) =>
@@ -921,7 +928,10 @@ export default function App() {
         : `This breakdown starts in ${firstYear}: for earlier years we have rates only for everyone and by age.`;
     }
     if (peOverlays.length) {
-      return `Your line starts in ${peStart}, the first year with PolicyEngine results.`;
+      const source = PE_TRANSFER_OVERLAY_YEARS[0] === peStart && peOverlays.includes("transfer")
+        ? "transfers"
+        : "taxes";
+      return `Your line starts in ${peStart}, the first year with PolicyEngine ${source}.`;
     }
     return `Your line starts in ${firstYear}, because the Explorer has survey records only from ${firstYear} on.`;
   })();
@@ -2194,9 +2204,11 @@ export default function App() {
                         <code>policyengine-us {versions.policyengine_us}</code>.
                       </>
                     )}{" "}
-                    Rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census
-                    P60 report (2018 SPM: revised P60-268) due to public-use disclosure protections
-                    (top-coding, geographic masking, and rounding).
+                    {yearSpan(YEARS)} rates may differ slightly (~0.0–0.1 pp) from the rates
+                    published in each Census P60 report (2018 SPM: revised P60-268) due to
+                    public-use disclosure protections (top-coding, geographic masking, and
+                    rounding).
+                    {pastSpan && ` Our ${pastSpan} official (OPM) and supplemental (SPM) poverty rates for all people are within 0.1 percentage points of the ones in the historical tables of Census's 2023 poverty report (P60-283, Tables A-3 and B-2). That report's SPM rates for 2009, 2014 and 2015 differ by 0.2–0.3 points from the ones in the annual SPM reports Census published in 2011, 2015 and 2016.`}
                   </>
                 )}
               </p>
@@ -2301,6 +2313,7 @@ export default function App() {
                   : "2022_to_2025";
             const td = summary.trend_divergence[key];
             const field = `${decompAge}_pp`;
+            const comparison = spmComparisonNote(history, td.from_year, td.to_year);
             return (
               <div>
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
@@ -2312,6 +2325,7 @@ export default function App() {
                 <p className="chart-sub">
                   Shapley difference-in-differences explaining why SPM and OPM diverged.
                 </p>
+                {comparison && <p className="chart-sub">{comparison}</p>}
                 <DivergingBarChart
                   items={td.drivers.map((d) => ({ label: d.label, value: d[field] }))}
                 />

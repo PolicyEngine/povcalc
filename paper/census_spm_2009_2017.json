@@ -1,9 +1,14 @@
 {
- "about": "Census's own SPM figures for all people, 2009 to 2017, on the methods our rates use. scripts/build_historical_paper.py compares our rates with them.",
+ "about": "Census's own SPM figures, 2009 to 2017, on the methods our rates use: rates for all people and three age groups, and counts for all people. scripts/build_historical_paper.py compares our rates with them.",
  "rate_pct": {
-  "source": "Census Bureau, Poverty in the United States: 2023 (P60-283), September 2024, Table B-2, all races, all people, percent below poverty. For 2013 the row with note 7 (the older income questions); for 2017 the row without a note (the old processing system).",
+  "source": "Census Bureau, Poverty in the United States: 2023 (P60-283), September 2024, Table B-2, all races, percent below poverty, for all people and for each age column (under 18, 18 to 64, 65 and over). The keys are the names web/public/data/summary.json gives these groups. For 2013 the row with note 7 (the older income questions); for 2017 the row without a note (the old processing system).",
   "url": "https://www2.census.gov/library/publications/2024/demo/p60-283.pdf",
-  "values": {"2009": 15.1, "2010": 15.9, "2011": 16.1, "2012": 16.0, "2013": 15.5, "2014": 15.6, "2015": 14.5, "2016": 14.0, "2017": 13.9}
+  "values": {
+   "all_pct": {"2009": 15.1, "2010": 15.9, "2011": 16.1, "2012": 16.0, "2013": 15.5, "2014": 15.6, "2015": 14.5, "2016": 14.0, "2017": 13.9},
+   "child_pct": {"2009": 17.0, "2010": 17.9, "2011": 18.0, "2012": 18.0, "2013": 16.4, "2014": 17.1, "2015": 16.2, "2016": 15.2, "2017": 15.6},
+   "working_age_pct": {"2009": 14.4, "2010": 15.2, "2011": 15.5, "2012": 15.5, "2013": 15.4, "2014": 15.3, "2015": 14.1, "2016": 13.3, "2017": 13.2},
+   "older_adult_pct": {"2009": 14.9, "2010": 15.8, "2011": 15.1, "2012": 14.8, "2013": 14.6, "2014": 14.4, "2015": 13.7, "2016": 14.5, "2017": 14.1}
+  }
  },
  "poor_thousands": {
   "source": "Census Bureau, READ ME File for the SPM research files (PDF created 2026-09-08), Table 1, Weighted and Unweighted Poverty Counts Using the SPM, weighted public-use count, read 2026-12-22. For 2013 the row for the traditional income questions; for 2017 the row for the legacy processing system.",
