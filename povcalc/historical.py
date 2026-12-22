@@ -242,7 +242,7 @@ HISTORICAL_PERSON_FIELDS: Tuple[str, ...] = tuple(
     A_AGE A_SEX A_HSCOL A_FTPT
     A_FAMTYP A_FAMREL PERRP FAMREL POV_UNIV PERLIS PTOTVAL PEARNVAL POTHVAL
     WSAL_VAL SEMP_VAL FRSE_VAL UC_VAL WC_VAL SS_VAL SSI_VAL PAW_VAL VET_VAL
-    SRVS_VAL DSAB_VAL RET_VAL1 RET_VAL2 RET_SC1 RET_SC2 SUR_SC1 SUR_SC2
+    SRVS_VAL DSAB_VAL RET_VAL1 RET_VAL2 RET_SC1 RET_SC2 RTM_VAL SUR_SC1 SUR_SC2
     SUR_VAL1 SUR_VAL2 DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2 INT_VAL DIV_VAL
     RNT_VAL ED_VAL CSP_VAL ALM_VAL FIN_VAL OI_VAL OI_OFF RESNSS1 RESNSS2
     DEP_STAT FILESTAT FEDTAX_AC FEDTAX_BC EIT_CRED ACTC_CRD STATETAX_AC
@@ -469,9 +469,10 @@ def reconstruct_legacy_tax_units(df: pd.DataFrame) -> pd.Series:
     claiming filer line (`DEP_STAT`, 0 for nondependents). Joint filers
     (`FILESTAT` in {1, 2, 3}) pair only with a reciprocal joint-filing
     nondependent spouse (anchored on the spouse with lower `P_SEQ`, or lower
-    `A_LINENO` if `P_SEQ` is absent); dependents resolve 1-hop via `DEP_STAT`
-    to match Census's published `TAX_ID` exactly (0/1,221,597 mismatches across
-    2018-2025).
+    `A_LINENO` if `P_SEQ` is absent); dependents resolve 1-hop via `DEP_STAT`.
+    On the 2018-2025 files, which publish `TAX_ID`, these rules give all
+    1,221,587 people the ID that Census does. The 2009-2017 files have no
+    `TAX_ID` to check against.
     """
     ph_seq = _id_values(df["PH_SEQ"], HOUSEHOLD_NUMBER_LIMIT)
     lineno = _id_values(df["A_LINENO"], FAMILY_NUMBER_LIMIT)
@@ -671,19 +672,40 @@ def load_historical_asec_microdata(
     df["reference_year"] = int(reference_year)
     # In 2009-2010, SPM Research files carry 2010-Census-control revised weights
     # (`marsupwt`), while legacy ASEC carries original 2000-Census weights
-    # (`MARSUPWT`). Preserve both explicitly; `weight` uses the SPM Research
-    # weight so weighted SPM counts match Census README Table 1 exactly.
+    # (`MARSUPWT`). `weight` uses the SPM Research weight so weighted SPM
+    # counts match Census README Table 1 exactly. Census's SPM series uses the
+    # 2010 controls from its first year, 2009, and its official series from
+    # 2010 (P60-283 Table B-2, note 8, and Table A-3, note 6). From 2011 the
+    # two weights are the same.
     df["spm_weight"] = df["marsupwt"].astype(float) / 100.0
-    df["opm_weight"] = df["MARSUPWT"].astype(float) / 100.0
+    official = "marsupwt" if reference_year == 2010 else "MARSUPWT"
+    df["opm_weight"] = df[official].astype(float) / 100.0
     df["weight"] = df["spm_weight"]
     df["spm_unit_weight"] = df["spmu_weight"].astype(float) / 100.0
     return df
+
+
+# Every number the identities and the published rates rest on. The fixed-width
+# parser stops at a blank income amount, so TAXSIM's income inputs, apart from
+# child care and state, are not repeated here.
+AUDITED_COLUMNS: Tuple[str, ...] = tuple(
+    """
+    SPM_ID PTOTVAL SPM_TOTVAL SPM_RESOURCES SPM_POVTHRESHOLD SPM_POOR
+    SPM_TENMORTSTATUS SPM_EQUIVSCALE SPM_GEOADJ
+    SPM_FEDTAX SPM_FEDTAXBC SPM_EITC SPM_ACTC SPM_MWP SPM_STTAX SPM_FICA
+    SPM_CAPWKCCXPNS SPM_MEDXPNS SPM_CHILDSUPPD
+    SPM_SNAPSUB SPM_WICVAL SPM_SCHLUNCH SPM_CAPHOUSESUB SPM_ENGVAL FERP_VAL
+    FTOTVAL FPOVCUT OPM_PLUS_POOR spm_weight opm_weight spm_unit_weight
+    A_AGE POV_UNIV PERLIS GESTFIPS SPM_CHILDCAREXPNS
+    """.split()
+)
 
 
 @dataclass
 class HistoricalAudit:
     reference_year: int
     n_persons: int
+    incomplete_rows: int
     spm_totval_mismatches: int
     spm_totval_max_diff: float
     spm_resources_mismatches: int
@@ -698,7 +720,8 @@ class HistoricalAudit:
     @property
     def all_core_zero(self) -> bool:
         return (
-            self.spm_totval_mismatches == 0
+            self.incomplete_rows == 0
+            and self.spm_totval_mismatches == 0
             and self.spm_resources_mismatches == 0
             and self.spm_poor_mismatches == 0
             and self.spm_threshold_mismatches == 0
@@ -713,6 +736,8 @@ class HistoricalAudit:
 def verify_historical_identities(df: pd.DataFrame) -> HistoricalAudit:
     """Verify row-by-row 2009-2017 OPM/SPM identities (<= $1 fedtax rounding in 2012-2013)."""
     ry = int(df["reference_year"].iloc[0])
+    # A missing number compares as equal below, so count those rows first.
+    finite = np.isfinite(df[list(AUDITED_COLUMNS)].astype(float))
     totval_calc = (
         df["PTOTVAL"].astype(float).groupby(df["SPM_ID"]).transform("sum")
     )
@@ -739,7 +764,7 @@ def verify_historical_identities(df: pd.DataFrame) -> HistoricalAudit:
         df["SPM_RESOURCES"].astype(float)
         < df["SPM_POVTHRESHOLD"].astype(float)
     ).astype(int)
-    poor_mis = int((poor_calc != df["SPM_POOR"].astype(int)).sum())
+    poor_mis = int((poor_calc != df["SPM_POOR"]).sum())
 
     base = df["SPM_TENMORTSTATUS"].map(HISTORICAL_SPM_BASE_THRESHOLDS[ry])
     thr_calc = (
@@ -760,22 +785,23 @@ def verify_historical_identities(df: pd.DataFrame) -> HistoricalAudit:
     opm_plus_calc = (
         df["FTOTVAL"].astype(float) < df["FPOVCUT"].astype(float)
     ).astype(int)
-    opm_plus_mis = int(
-        (opm_plus_calc != df["OPM_PLUS_POOR"].astype(int)).sum()
-    )
+    opm_plus_mis = int((opm_plus_calc != df["OPM_PLUS_POOR"]).sum())
+    # 2012-2013 research files round SPMu_FedTaxBC to whole dollars (<= $1)
+    ft_tolerance = 1.0 + 1e-6 if ry in (2012, 2013) else 0.01
 
     return HistoricalAudit(
         reference_year=ry,
         n_persons=len(df),
+        incomplete_rows=int((~finite.all(axis=1)).sum()),
         spm_totval_mismatches=int((totval_diff > 1e-4).sum()),
         spm_totval_max_diff=float(totval_diff.max()),
         spm_resources_mismatches=int((res_diff > 1e-4).sum()),
         spm_resources_max_diff=float(res_diff.max()),
         spm_poor_mismatches=poor_mis,
-        spm_threshold_mismatches=int((thr_diff > 1e-3).sum()),
+        # An unknown tenure code has no base threshold and counts here.
+        spm_threshold_mismatches=int((~(thr_diff <= 1e-3)).sum()),
         spm_threshold_max_diff=float(thr_diff.max()),
-        # 2012-2013 research files round SPMu_FedTaxBC to whole dollars (<= $1)
-        spm_fedtax_mismatches=int((ft_diff > 1.0 + 1e-6).sum()),
+        spm_fedtax_mismatches=int((ft_diff > ft_tolerance).sum()),
         spm_fedtax_max_diff=float(ft_diff.max()),
         opm_plus_mismatches=opm_plus_mis,
     )
@@ -807,6 +833,9 @@ def build_historical_taxsim_inputs(
     # 3=military, 4=state/local, 5=US railroad retirement (taxed as SS),
     # 6=annuities/paid insurance, 7=IRA/Keogh/401k, 8=other.
     railroad = paid("RET", 5) + paid("SUR", 5) + paid("DIS", 6)
+    # Census's retirement total sometimes exceeds its two sources. Treat the
+    # rest like source 8, other.
+    other_ret = (pp["RTM_VAL"] - pp["RET_VAL1"] - pp["RET_VAL2"]).clip(lower=0)
     alimony = pp["ALM_VAL"] if "ALM_VAL" in pp else 0
     income = pd.DataFrame(
         {
@@ -817,6 +846,7 @@ def build_historical_taxsim_inputs(
             "intrec": pp["INT_VAL"],
             "ltcg": 0,
             "pensions": paid("RET", 1, 2, 3, 4, 6, 7, 8)
+            + other_ret
             + paid("SUR", 1, 2, 3, 4, 9, 10)
             + paid("DIS", 2, 3, 4, 5, 9, 10)
             - earned_dis

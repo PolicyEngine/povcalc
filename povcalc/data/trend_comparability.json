@@ -1,0 +1,297 @@
+{
+ "measures": {
+  "opm": {
+   "label": "Official Poverty Measure (OPM)",
+   "receipt_key": "opm",
+   "continues": [
+    "presets",
+    "opm"
+   ]
+  },
+  "spm": {
+   "label": "Supplemental Poverty Measure (SPM)",
+   "receipt_key": "spm",
+   "continues": [
+    "presets",
+    "spm"
+   ]
+  },
+  "spm_taxsim": {
+   "label": "SPM with TAXSIM taxes",
+   "receipt_key": "spm_taxsim",
+   "continues": [
+    "model_comparisons",
+    "spm_taxsim"
+   ],
+   "note": "This line replaces the taxes in Census's SPM files with TAXSIM's. The 2009 to 2017 files don't identify tax units, the people who share one tax return. We rebuild them from each person's spouse, filing status and the person who claims them. Some people whom Census gives a child tax credit end up with no child in our unit. When the person who claims a dependent is also a dependent, no return in our data claims the first one. Census's own unit numbers from 2018 work the same way. Before 2018 the files don't separate interest earned inside retirement accounts and don't report capital gains, so we tax all interest and no gains. From 2018 we leave out retirement interest and include reported gains. In the 2009 to 2017 files, Census's payroll-tax amount also includes what federal employees pay toward their own retirement. TAXSIM's payroll tax leaves those contributions out, so this line doesn't subtract them from income. We don't model dependents' own state income tax in any year. TAXSIM lowers the 2009 and 2010 Making Work Pay credit for anyone with Social Security income, as if they had received the one-time federal recovery payment that reduced it."
+  },
+  "spm_anchored_2019_cpi_u": {
+   "label": "Anchored SPM (2019 threshold, adjusted by CPI-U)",
+   "receipt_key": "spm_anchored_2019_cpi_u",
+   "continues": [
+    "presets",
+    "spm_anchored_2019_cpi_u"
+   ]
+  }
+ },
+ "breaks": [
+  {
+   "id": "population_controls_2010",
+   "kind": "population_controls",
+   "label": "New population counts for the official measure",
+   "from_year": 2009,
+   "to_year": 2010,
+   "measures": [
+    "opm"
+   ],
+   "line_break": false,
+   "note": "Census's official rates use population counts based on the 2000 Census for 2009 and on the 2010 Census for 2010. Its SPM rates use counts based on the 2010 Census for both years.",
+   "sources": [
+    "p60_283_table_a3",
+    "p60_283_table_b2"
+   ]
+  },
+  {
+   "id": "income_questions_2014",
+   "kind": "survey_questions",
+   "label": "Redesigned income questions",
+   "from_year": 2013,
+   "to_year": 2014,
+   "measures": [
+    "opm",
+    "spm",
+    "spm_taxsim",
+    "spm_anchored_2019_cpi_u"
+   ],
+   "line_break": true,
+   "note": "Census redesigned the survey's income questions. The 2013 rates here use the older questions, and the 2014 rates use the new ones. Census published 2013 both ways: the official rate was 14.5% with the older questions and 14.8% with the new ones, and the SPM rate was 15.5% and 15.9%.",
+   "published_effects": [
+    {
+     "measure": "opm",
+     "year": 2013,
+     "old_pct": 14.5,
+     "new_pct": 14.8,
+     "source": "p60_283_table_a3"
+    },
+    {
+     "measure": "spm",
+     "year": 2013,
+     "old_pct": 15.5,
+     "new_pct": 15.9,
+     "source": "p60_283_table_b2"
+    }
+   ],
+   "sources": [
+    "spm_technical_documentation",
+    "p60_283_table_a3",
+    "p60_283_table_b2"
+   ]
+  },
+  {
+   "id": "processing_system_2018",
+   "kind": "processing_system",
+   "label": "New processing system",
+   "from_year": 2017,
+   "to_year": 2018,
+   "measures": [
+    "opm",
+    "spm",
+    "spm_taxsim",
+    "spm_anchored_2019_cpi_u"
+   ],
+   "line_break": true,
+   "note": "Census changed how it processes survey answers, starting with the 2018 rates. It published 2017 both ways: the SPM rate was 13.9% on the old system, which the 2017 rates here use, and 13.0% on the new one. The official rate was 12.3% on both. Census says to compare 2018 and later years with the new system's 2017 rate.",
+   "published_effects": [
+    {
+     "measure": "opm",
+     "year": 2017,
+     "old_pct": 12.3,
+     "new_pct": 12.3,
+     "source": "p60_283_table_a3"
+    },
+    {
+     "measure": "spm",
+     "year": 2017,
+     "old_pct": 13.9,
+     "new_pct": 13.0,
+     "source": "p60_283_table_b2"
+    }
+   ],
+   "sources": [
+    "spm_technical_documentation",
+    "p60_283_table_a3",
+    "p60_283_table_b2"
+   ]
+  },
+  {
+   "id": "spm_method_2020",
+   "kind": "spm_method",
+   "label": "Revised SPM method",
+   "from_year": 2019,
+   "to_year": 2020,
+   "measures": [
+    "spm",
+    "spm_taxsim",
+    "spm_anchored_2019_cpi_u"
+   ],
+   "line_break": true,
+   "note": "The SPM rates use Census's original method through 2019 and its revised method from 2020. The revision changed the thresholds and the value of noncash benefits. Census first published the 2019 rate as 11.7% on the original method and later as 11.8% on the revised one.",
+   "measure_notes": {
+    "spm_anchored_2019_cpi_u": "The anchored line starts from the original 2019 thresholds in every year and moves them by CPI-U. The revision still changes its resources, and it changes the local rent adjustment to its thresholds, because Census's files use a different housing share from 2020."
+   },
+   "published_effects": [
+    {
+     "measure": "spm",
+     "year": 2019,
+     "old_pct": 11.7,
+     "new_pct": 11.8,
+     "source": "sehsd_wp2026_17"
+    }
+   ],
+   "sources": [
+    "spm_technical_documentation",
+    "sehsd_wp2026_17"
+   ]
+  },
+  {
+   "id": "population_controls_2021",
+   "kind": "population_controls",
+   "label": "New population counts",
+   "from_year": 2020,
+   "to_year": 2021,
+   "measures": [
+    "opm",
+    "spm",
+    "spm_taxsim",
+    "spm_anchored_2019_cpi_u"
+   ],
+   "line_break": false,
+   "note": "Census weights the survey to the 2010 Census through 2020 and, from 2021, to counts that draw on the 2020 Census. Its historical tables have since moved 2020 to the newer counts, so they print 11.5% for the official rate and 9.2% for the SPM. The 2020 rates here keep the survey file's weights and come to 11.4% and 9.1%.",
+   "sources": [
+    "cps_asec_2025_documentation",
+    "p60_283_table_a3",
+    "p60_283_table_b2"
+   ]
+  },
+  {
+   "id": "spm_threshold_correction_2025",
+   "kind": "threshold_correction",
+   "label": "Corrected SPM thresholds",
+   "from_year": 2024,
+   "to_year": 2025,
+   "first_published_thresholds": [
+    2020,
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "measures": [
+    "spm",
+    "spm_taxsim"
+   ],
+   "line_break": false,
+   "note": "In July 2026 BLS corrected errors in its SPM thresholds for 2019 to 2024. The 2020 to 2024 SPM rates here use the thresholds as first published, and the 2025 rate uses the corrected method. The correction would move the 2022 rate most, from 12.4% to 12.1%.",
+   "published_effects": [
+    {
+     "measure": "spm",
+     "year": 2022,
+     "old_pct": 12.4,
+     "new_pct": 12.1,
+     "source": "sehsd_wp2026_17"
+    },
+    {
+     "measure": "spm",
+     "year": 2024,
+     "old_pct": 12.9,
+     "new_pct": 13.0,
+     "source": "sehsd_wp2026_17"
+    }
+   ],
+   "sources": [
+    "spm_technical_documentation",
+    "sehsd_wp2026_17"
+   ]
+  }
+ ],
+ "year_notes": [
+  {
+   "id": "sample_2013",
+   "kind": "sample",
+   "year": 2013,
+   "measures": [
+    "opm",
+    "spm",
+    "spm_taxsim",
+    "spm_anchored_2019_cpi_u"
+   ],
+   "sample_share": [
+    5,
+    8
+   ],
+   "note": "The 2013 rates rest on five-eighths of the sample, the part Census assigned the older income questions.",
+   "sources": [
+    "spm_technical_documentation"
+   ]
+  },
+  {
+   "id": "nonresponse_2019",
+   "kind": "nonresponse",
+   "year": 2019,
+   "through_year": 2021,
+   "measures": [
+    "opm",
+    "spm",
+    "spm_taxsim",
+    "spm_anchored_2019_cpi_u"
+   ],
+   "note": "Census collected the 2019 data around March 2020, as the pandemic began. The response rate for its basic monthly household survey, which this supplement goes with, fell to 73% that March from 82% a year earlier. Census advises caution when comparing 2019, 2020 and 2021 with other years.",
+   "sources": [
+    "cps_asec_2025_documentation"
+   ]
+  }
+ ],
+ "custom_measures": {
+  "first_year": 2018,
+  "breaks": [
+   {
+    "id": "component_method_2019",
+    "label": "Revised threshold method",
+    "from_year": 2018,
+    "to_year": 2019,
+    "applies_when": "yearly_threshold_from_spending_components",
+    "note": "The threshold method changes between 2018 and 2019 for measures that rebuild each year's threshold from BLS's spending components: BLS's earlier method in 2018, and its revised one from 2019. Measures anchored to one year's threshold don't change method here."
+   },
+   {
+    "id": "spm_method_2020",
+    "from_year": 2019,
+    "to_year": 2020,
+    "applies_when": "yearly_spm_threshold_rent_index_noncash_benefits_or_health_insurance",
+    "note": "Census revised its Supplemental Poverty Measure (SPM) method starting with the 2020 rates. The revision changed the SPM's poverty thresholds, the local rent adjustment to them and the value of noncash benefits. Your measure uses at least one of these, or health insurance, which we treat like a noncash benefit, so its line breaks here."
+   }
+  ],
+  "note": "The Explorer computes custom measures from 2018 on."
+ },
+ "sources": {
+  "spm_technical_documentation": {
+   "title": "Census Bureau, Supplemental Poverty Measure: Technical Documentation, September 15, 2026, sections 3.1 and 3.2.1 and Table 3",
+   "url": "https://www2.census.gov/programs-surveys/supplemental-poverty-measure/datasets/spm/spm_techdoc.pdf"
+  },
+  "p60_283_table_a3": {
+   "title": "Census Bureau, Poverty in the United States: 2023 (P60-283), Table A-3, the official series",
+   "url": "https://www2.census.gov/library/publications/2024/demo/p60-283.pdf"
+  },
+  "p60_283_table_b2": {
+   "title": "Census Bureau, Poverty in the United States: 2023 (P60-283), Table B-2, the SPM series",
+   "url": "https://www2.census.gov/library/publications/2024/demo/p60-283.pdf"
+  },
+  "cps_asec_2025_documentation": {
+   "title": "Census Bureau, 2025 CPS ASEC technical documentation, Source and Accuracy Statement",
+   "url": "https://www2.census.gov/programs-surveys/cps/techdocs/cpsmar25.pdf"
+  },
+  "sehsd_wp2026_17": {
+   "title": "Census Bureau, SEHSD Working Paper 2026-17, Tables 1, 2 and 4",
+   "url": "https://www2.census.gov/library/working-papers/2026/demo/sehsd-wp2026-17.pdf"
+  }
+ }
+}

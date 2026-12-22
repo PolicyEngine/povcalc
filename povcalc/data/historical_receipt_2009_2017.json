@@ -1,9 +1,9 @@
 {
  "generated_by": "scripts/build_historical_2009_2017.py",
- "generated_on": "2026-12-21",
+ "generated_on": "2026-12-22",
  "versions": {
   "povcalc": "0.1.0",
-  "povcalc_commit": "abf83d171ca51945eeea05140f7634eca3bd6e42",
+  "povcalc_commit": "90c693d8cf0b446c94cf58d9523b1ffe4acb71cf",
   "taxsim_repo": "PolicyEngine/taxsim",
   "taxsim_commit": "1e9dc85",
   "taxsim_commit_full": "1e9dc850fbc107ecbd0bddd179c735b852d4890e",
@@ -136,6 +136,7 @@
   "2009": {
    "reference_year": 2009,
    "n_persons": 209802,
+   "incomplete_rows": 0,
    "spm_totval_mismatches": 0,
    "spm_totval_max_diff": 0.0,
    "spm_resources_mismatches": 0,
@@ -151,6 +152,7 @@
   "2010": {
    "reference_year": 2010,
    "n_persons": 204983,
+   "incomplete_rows": 0,
    "spm_totval_mismatches": 0,
    "spm_totval_max_diff": 0.0,
    "spm_resources_mismatches": 0,
@@ -166,6 +168,7 @@
   "2011": {
    "reference_year": 2011,
    "n_persons": 201398,
+   "incomplete_rows": 0,
    "spm_totval_mismatches": 0,
    "spm_totval_max_diff": 0.0,
    "spm_resources_mismatches": 0,
@@ -181,6 +184,7 @@
   "2012": {
    "reference_year": 2012,
    "n_persons": 202634,
+   "incomplete_rows": 0,
    "spm_totval_mismatches": 0,
    "spm_totval_max_diff": 0.0,
    "spm_resources_mismatches": 0,
@@ -196,6 +200,7 @@
   "2013": {
    "reference_year": 2013,
    "n_persons": 139415,
+   "incomplete_rows": 0,
    "spm_totval_mismatches": 0,
    "spm_totval_max_diff": 0.0,
    "spm_resources_mismatches": 0,
@@ -211,6 +216,7 @@
   "2014": {
    "reference_year": 2014,
    "n_persons": 199024,
+   "incomplete_rows": 0,
    "spm_totval_mismatches": 0,
    "spm_totval_max_diff": 0.0,
    "spm_resources_mismatches": 0,
@@ -226,6 +232,7 @@
   "2015": {
    "reference_year": 2015,
    "n_persons": 185487,
+   "incomplete_rows": 0,
    "spm_totval_mismatches": 0,
    "spm_totval_max_diff": 0.0,
    "spm_resources_mismatches": 0,
@@ -241,6 +248,7 @@
   "2016": {
    "reference_year": 2016,
    "n_persons": 185914,
+   "incomplete_rows": 0,
    "spm_totval_mismatches": 0,
    "spm_totval_max_diff": 0.0,
    "spm_resources_mismatches": 0,
@@ -256,6 +264,7 @@
   "2017": {
    "reference_year": 2017,
    "n_persons": 180084,
+   "incomplete_rows": 0,
    "spm_totval_mismatches": 0,
    "spm_totval_max_diff": 0.0,
    "spm_resources_mismatches": 0,
@@ -279,7 +288,7 @@
     "poor_thousands": 43569.0,
     "unweighted_poor": 29772
    },
-   "opm_plus": {
+   "official_plus_file_flag": {
     "all_pct": 14.5062,
     "child_pct": 21.2188,
     "working_age_pct": 13.0375,
@@ -313,23 +322,23 @@
    },
    "tax_aggregates_billions": {
     "census_fed_billions": 813.31,
-    "taxsim_fed_billions": 852.25,
+    "taxsim_fed_billions": 852.34,
     "census_state_billions": 216.81,
-    "taxsim_state_billions": 235.93,
+    "taxsim_state_billions": 235.95,
     "census_fica_billions": 473.79,
     "taxsim_fica_billions": 469.66
    }
   },
   "2010": {
    "opm": {
-    "all_pct": 15.1068,
-    "child_pct": 22.0166,
-    "working_age_pct": 13.6751,
-    "senior_pct": 8.9857,
-    "poor_thousands": 46179.7,
+    "all_pct": 15.1384,
+    "child_pct": 22.046,
+    "working_age_pct": 13.7669,
+    "senior_pct": 8.946,
+    "poor_thousands": 46343.2,
     "unweighted_poor": 30216
    },
-   "opm_plus": {
+   "official_plus_file_flag": {
     "all_pct": 15.2555,
     "child_pct": 22.4898,
     "working_age_pct": 13.7669,
@@ -363,9 +372,9 @@
    },
    "tax_aggregates_billions": {
     "census_fed_billions": 812.48,
-    "taxsim_fed_billions": 855.87,
+    "taxsim_fed_billions": 855.97,
     "census_state_billions": 216.38,
-    "taxsim_state_billions": 234.65,
+    "taxsim_state_billions": 234.67,
     "census_fica_billions": 476.24,
     "taxsim_fica_billions": 473.05
    }
@@ -379,7 +388,7 @@
     "poor_thousands": 46247.1,
     "unweighted_poor": 29503
    },
-   "opm_plus": {
+   "official_plus_file_flag": {
     "all_pct": 15.0953,
     "child_pct": 22.2723,
     "working_age_pct": 13.7116,
@@ -404,16 +413,16 @@
     "unweighted_poor": 30399
    },
    "spm_anchored_2019_cpi_u": {
-    "all_pct": 16.4099,
+    "all_pct": 16.4097,
     "child_pct": 18.4169,
     "working_age_pct": 15.7707,
-    "senior_pct": 15.802,
-    "poor_thousands": 50678.1,
-    "unweighted_poor": 31298
+    "senior_pct": 15.8007,
+    "poor_thousands": 50677.6,
+    "unweighted_poor": 31296
    },
    "tax_aggregates_billions": {
     "census_fed_billions": 919.88,
-    "taxsim_fed_billions": 979.19,
+    "taxsim_fed_billions": 979.23,
     "census_state_billions": 225.11,
     "taxsim_state_billions": 249.56,
     "census_fica_billions": 379.81,
@@ -429,7 +438,7 @@
     "poor_thousands": 46496.0,
     "unweighted_poor": 29872
    },
-   "opm_plus": {
+   "official_plus_file_flag": {
     "all_pct": 15.0947,
     "child_pct": 22.2957,
     "working_age_pct": 13.6829,
@@ -463,9 +472,9 @@
    },
    "tax_aggregates_billions": {
     "census_fed_billions": 931.25,
-    "taxsim_fed_billions": 1010.2,
+    "taxsim_fed_billions": 1010.22,
     "census_state_billions": 241.16,
-    "taxsim_state_billions": 258.88,
+    "taxsim_state_billions": 258.89,
     "census_fica_billions": 389.01,
     "taxsim_fica_billions": 382.13
    }
@@ -479,7 +488,7 @@
     "poor_thousands": 45318.3,
     "unweighted_poor": 20304
    },
-   "opm_plus": {
+   "official_plus_file_flag": {
     "all_pct": 14.5977,
     "child_pct": 20.375,
     "working_age_pct": 13.5649,
@@ -513,7 +522,7 @@
    },
    "tax_aggregates_billions": {
     "census_fed_billions": 938.99,
-    "taxsim_fed_billions": 1042.42,
+    "taxsim_fed_billions": 1042.5,
     "census_state_billions": 244.05,
     "taxsim_state_billions": 263.04,
     "census_fica_billions": 523.47,
@@ -529,7 +538,7 @@
     "poor_thousands": 46657.0,
     "unweighted_poor": 29270
    },
-   "opm_plus": {
+   "official_plus_file_flag": {
     "all_pct": 14.7707,
     "child_pct": 21.0809,
     "working_age_pct": 13.5168,
@@ -554,18 +563,18 @@
     "unweighted_poor": 29473
    },
    "spm_anchored_2019_cpi_u": {
-    "all_pct": 17.2774,
-    "child_pct": 19.2256,
-    "working_age_pct": 16.7541,
+    "all_pct": 17.2805,
+    "child_pct": 19.2327,
+    "working_age_pct": 16.7564,
     "senior_pct": 16.3796,
-    "poor_thousands": 54625.7,
-    "unweighted_poor": 33094
+    "poor_thousands": 54635.5,
+    "unweighted_poor": 33100
    },
    "tax_aggregates_billions": {
     "census_fed_billions": 1160.82,
-    "taxsim_fed_billions": 1132.16,
+    "taxsim_fed_billions": 1133.31,
     "census_state_billions": 231.1,
-    "taxsim_state_billions": 278.62,
+    "taxsim_state_billions": 278.8,
     "census_fica_billions": 544.45,
     "taxsim_fica_billions": 541.31
    }
@@ -579,7 +588,7 @@
     "poor_thousands": 43123.3,
     "unweighted_poor": 25631
    },
-   "opm_plus": {
+   "official_plus_file_flag": {
     "all_pct": 13.5455,
     "child_pct": 19.6827,
     "working_age_pct": 12.3764,
@@ -613,9 +622,9 @@
    },
    "tax_aggregates_billions": {
     "census_fed_billions": 1292.76,
-    "taxsim_fed_billions": 1223.47,
+    "taxsim_fed_billions": 1224.71,
     "census_state_billions": 271.1,
-    "taxsim_state_billions": 289.51,
+    "taxsim_state_billions": 289.7,
     "census_fica_billions": 578.21,
     "taxsim_fica_billions": 576.7
    }
@@ -629,7 +638,7 @@
     "poor_thousands": 40616.1,
     "unweighted_poor": 24268
    },
-   "opm_plus": {
+   "official_plus_file_flag": {
     "all_pct": 12.706,
     "child_pct": 18.0205,
     "working_age_pct": 11.5681,
@@ -646,12 +655,12 @@
     "unweighted_poor": 25246
    },
    "spm_taxsim": {
-    "all_pct": 13.9288,
-    "child_pct": 15.2068,
+    "all_pct": 13.9284,
+    "child_pct": 15.2063,
     "working_age_pct": 13.3082,
-    "senior_pct": 14.4902,
-    "poor_thousands": 44624.1,
-    "unweighted_poor": 25234
+    "senior_pct": 14.488,
+    "poor_thousands": 44622.6,
+    "unweighted_poor": 25231
    },
    "spm_anchored_2019_cpi_u": {
     "all_pct": 15.1202,
@@ -663,9 +672,9 @@
    },
    "tax_aggregates_billions": {
     "census_fed_billions": 1291.63,
-    "taxsim_fed_billions": 1339.94,
+    "taxsim_fed_billions": 1341.54,
     "census_state_billions": 298.25,
-    "taxsim_state_billions": 311.24,
+    "taxsim_state_billions": 311.52,
     "census_fica_billions": 594.86,
     "taxsim_fica_billions": 595.74
    }
@@ -679,7 +688,7 @@
     "poor_thousands": 39697.9,
     "unweighted_poor": 22589
    },
-   "opm_plus": {
+   "official_plus_file_flag": {
     "all_pct": 12.3174,
     "child_pct": 17.4607,
     "working_age_pct": 11.2101,
@@ -696,12 +705,12 @@
     "unweighted_poor": 24238
    },
    "spm_taxsim": {
-    "all_pct": 13.859,
+    "all_pct": 13.8597,
     "child_pct": 15.4666,
-    "working_age_pct": 13.2062,
+    "working_age_pct": 13.2074,
     "senior_pct": 14.063,
-    "poor_thousands": 44786.1,
-    "unweighted_poor": 24160
+    "poor_thousands": 44788.5,
+    "unweighted_poor": 24161
    },
    "spm_anchored_2019_cpi_u": {
     "all_pct": 14.7042,
@@ -713,9 +722,9 @@
    },
    "tax_aggregates_billions": {
     "census_fed_billions": 1360.02,
-    "taxsim_fed_billions": 1438.54,
+    "taxsim_fed_billions": 1439.82,
     "census_state_billions": 324.7,
-    "taxsim_state_billions": 328.27,
+    "taxsim_state_billions": 328.47,
     "census_fica_billions": 625.68,
     "taxsim_fica_billions": 626.81
    }

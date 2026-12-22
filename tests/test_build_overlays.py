@@ -17,6 +17,7 @@ from povcalc.engine import (
     TRANSFER_OVERLAY_COLUMNS,
     _align_and_sum_overlay,
 )
+from scripts import build_all_artifacts as artifacts
 from scripts import build_policyengine_overlays as build
 from scripts.build_all_artifacts import check_overlays
 
@@ -542,6 +543,49 @@ def test_claimed_output(tmp_path, monkeypatch, capsys):
     assert list(tmp_path.iterdir()) == [claim]
 
 
+@pytest.mark.parametrize("option", ["--limits-only", "--historical-only"])
+def test_published_limits_are_current(tmp_path, monkeypatch, option):
+    receipt, folder = artifacts.RECEIPT_OUT, artifacts.WEB_DATA_DIR
+    published = json.loads(receipt.read_text())
+    summary = json.loads((folder / "summary.json").read_text())
+    history = {artifacts.HISTORICAL_KEY: summary["historical_series"]}
+    assert summary == {**published, **history}
+    versions = published["versions"]
+    # Run build_all_artifacts.py --limits-only after correcting the list.
+    assert versions["policyengine_us_known_limits"] == build.KNOWN_LIMITS
+    assert "known_limits" not in versions["policyengine_us_build"]
+
+    # That option changes the list and nothing else, and --historical-only
+    # doesn't lose it. Both keep the 2009-2017 series and leave the reference
+    # tables alone even when today's code would write different ones.
+    old = {**versions, "policyengine_us_known_limits": ["Old limit."]}
+    old["policyengine_us_build"] = {
+        **versions["policyengine_us_build"],
+        "known_limits": ["Old limit."],
+    }
+    monkeypatch.setattr(artifacts, "RECEIPT_OUT", tmp_path / "receipt.json")
+    monkeypatch.setattr(artifacts, "WEB_DATA_DIR", tmp_path)
+    monkeypatch.setattr(artifacts, "load_asec_microdata", pytest.fail)
+    for name, extra in (("receipt.json", {}), ("summary.json", history)):
+        text = json.dumps({**published, "versions": old, **extra})
+        (tmp_path / name).write_text(text)
+    reference = tmp_path / "reference.json"
+    reference.write_text("An earlier build's tables.")
+    monkeypatch.setattr("sys.argv", ["build_all_artifacts.py", option])
+    artifacts.main()
+    assert reference.read_text() == "An earlier build's tables."
+    assert {path.name for path in tmp_path.iterdir()} == {
+        "receipt.json",
+        "summary.json",
+        "reference.json",
+    }
+    for name, source in (
+        ("receipt.json", receipt),
+        ("summary.json", folder / "summary.json"),
+    ):
+        assert (tmp_path / name).read_bytes() == source.read_bytes(), name
+
+
 @pytest.fixture
 def fake_build(monkeypatch):
     monkeypatch.setattr(build, "_environment", lambda: ENV)
@@ -568,8 +612,8 @@ def test_failed_years(tmp_path, fake_build, capsys):
     limits = " ".join(record["known_limits"])
     assert "OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed" in limits
     assert "AL, AR, GA, MI, MS, NH, NM, OH and OK" in limits
-    assert "OI_OFF 2, 5 and 6" in limits
-    assert "childcare subsidies" in limits
+    assert "childcare subsidies" not in limits
+    assert "except in 2025 if a child in the household" in limits
     assert "separate PolicyEngine passes" in limits
     assert "Ohio SNAP" in limits
     assert "policyengine-us#12523" in limits

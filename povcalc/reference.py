@@ -306,6 +306,22 @@ def lookup_ce_choice_ratios(
     return ratios
 
 
+@lru_cache(maxsize=1)
+def load_trend_comparability() -> Dict[str, object]:
+    """Return what a reader needs to compare poverty rates across years.
+
+    ``measures`` maps each 2009-2017 series to its key in the historical
+    receipt and to the 2018-2025 summary series it ``continues``. ``breaks``
+    lists changes between two consecutive years. A true ``line_break`` marks
+    a year Census published both ways, before and after the change, so the
+    chart doesn't join the two years. ``year_notes`` lists cautions about
+    one year, ``custom_measures`` says how a reader's own measure behaves, and
+    ``sources`` holds the citations.
+    """
+    path = DATA_DIR / "trend_comparability.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def lookup_opm_thresholds(
     nper: np.ndarray,
     kids: np.ndarray,

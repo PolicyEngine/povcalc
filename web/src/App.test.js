@@ -17,6 +17,8 @@ import {
   ceChoiceRatios,
   defaultSpecForPreset,
   evaluateBundle,
+  PE_TAX_OVERLAY_YEARS,
+  PE_TRANSFER_OVERLAY_YEARS,
   exportRefusalNotice,
 } from "./engine/povEngine.js";
 
@@ -317,6 +319,11 @@ async function modelText(versions) {
   const tree = await until((t) => select(t, "Tax model"), "model controls");
   const labels = (label) => select(tree, label).props.options.map((o) => o.label);
   const [tip] = find(tree, (n) => n.props?.title === "Tax microsimulation model");
+  const [help] = find(tree, (n) => n.props?.title === "Where benefit amounts come from");
+  select(tree, "Transfer source").props.onValueChange("policyengine");
+  const isNote = (n) => n.type === "p" && /^SNAP, SSI, TANF, WIC/.test(text(n));
+  const withNote = await until((t) => find(t, isNote).length, "PolicyEngine transfer note");
+  const [note] = find(withNote, isNote);
   click(/^Verification$/)(tree);
   const audit = await until((t) => text(t).includes("Figures as of"), "figure date");
   const lines = find(audit, (n) => n.type === "p" && text(n).includes("Figures as of"));
@@ -326,12 +333,14 @@ async function modelText(versions) {
     tax: labels("Tax model"),
     transfer: labels("Transfer source"),
     method: tip.props.method,
+    help: help.props,
+    note: text(note),
     line: text(lines[0]),
   };
 }
 
 test("model labels, help and figure date use the summary's recorded builds", async () => {
-  const { tax, transfer, method, line } = await modelText({
+  const { tax, transfer, method, help, note, line } = await modelText({
     povcalc: "test-package",
     taxsim_repo: "example/taxsim",
     taxsim_commit: "550e194",
@@ -351,7 +360,24 @@ test("model labels, help and figure date use the summary's recorded builds", asy
   ]);
   assert.equal(transfer[2], "PolicyEngine US test-release+ (4 Sep 2026, 2024–2025, full take-up)");
   assert.match(method, /example\/taxsim commit 550e194, federal and state law through 2023/);
-  assert.match(line, /^Figures as of 21 December 2026 \(data version 2026-12-21-v1\)/);
+  // Someone who has never heard of the survey reads this help.
+  assert.match(help.method, /“PolicyEngine US”, a computer model of benefit rules \(version test-release, 2024–2025\)/);
+  // This build records no take-up setting, as builds with full take-up did.
+  for (const shown of [help.method, note]) {
+    assert.match(shown, /counts everyone eligible as taking part/);
+    assert.doesNotMatch(shown, /reported take-up|benefits families report/);
+  }
+  assert.match(help.method, /“full take-up”/);
+  // Savings can still cost a family benefits through the interest they earn.
+  assert.match(help.method, /everyone passes limits on savings\. Interest can still count/);
+  // A lower threshold can cut the housing help the Explorer counts.
+  // Builds with full take-up calculated all SSI and left out Summer EBT.
+  assert.match(help.method, /\(the school year for lunch\)\. Housing, energy and internet help start from their survey values\. Changing the poverty threshold can lower the housing help counted\./);
+  assert.match(note, /as taking part\. Housing, energy and internet help start from their CPS ASEC values\./);
+  // InfoTip would otherwise read "How Where benefit amounts come from works" aloud.
+  assert.equal(help.label, help.title);
+  assert.doesNotMatch(help.concept + help.method, /SPM_|[A-Z]VAL\b/);
+  assert.match(line, /^Figures as of 22 December 2026 \(data version 2026-12-22-v2\)/);
   assert.match(line, /povcalc test-package, NBER TAXSIM 35 version test-build/);
   assert.match(line, /example\/taxsim commit 550e194, committed 6 December 2026/);
   assert.match(line, /policyengine-us test-release \(PyPI release on 4 September 2026\)/);
@@ -382,6 +408,11 @@ test("missing builds and unfamiliar commits never inherit a version or date", as
     reported.transfer[2],
     "PolicyEngine US 2.239.12 (20 Dec 2026, 2024–2025, reported take-up)"
   );
+  for (const shown of [reported.help.method, reported.note]) {
+    assert.match(shown, /starts from the benefits families report and checks who is eligible/);
+    assert.doesNotMatch(shown, /full take-up|everyone eligible/);
+  }
+  assert.match(reported.help.method, /“reported take-up”/);
 
   const changed = await modelText({
     taxsim_commit: "abc1234",
@@ -1090,5 +1121,406 @@ test("Inflation discloses Census caps once on every SPM sweep", async () => {
         page.unmount();
       }
     }
+  }
+});
+
+const HISTORY = JSON.parse(DATA["summary.json"]).historical_series;
+const trendIn = (tree) => find(tree, (n) => n.type?.name === "TrendChart")[0]?.props;
+const notesIn = (tree) => find(tree, (n) => n.type?.name === "TrendNotes")[0]?.props;
+const firstYear = ({ years, series }) =>
+  years[series.at(-1).values.findIndex((v) => v != null)];
+
+async function trendOf(query, bundle, files) {
+  const { page, until } = open(query, bundle, standard, files);
+  const tree = await until(trendIn, query);
+  const seen = { trend: trendIn(tree), notes: notesIn(tree), text: text(tree) };
+  page.unmount();
+  return seen;
+}
+
+test("the four standard measures reach back to 2009 with the summary's rates", async () => {
+  const summary = JSON.parse(DATA["summary.json"]);
+  const years = [...HISTORY.reference_years, ...Object.keys(summary.presets).map(Number)];
+  for (const [query, key] of [
+    ["?preset=opm&year=2025", "opm"],
+    ["", "spm"],
+    ["?variant=spm_taxsim", "spm_taxsim"],
+    ["?variant=spm_anchored_2019_cpi_u", "spm_anchored_2019_cpi_u"],
+  ]) {
+    const [section, name] = HISTORY.measures[key].continues;
+    for (const [breakdown, fields] of [
+      ["overall", ["all_pct"]],
+      ["age", ["child_pct", "working_age_pct", "older_adult_pct"]],
+    ]) {
+      const { trend, notes, text: shown } = await trendOf(
+        `${query || "?"}${query ? "&" : ""}breakdown=${breakdown}`,
+      );
+      assert.deepEqual(trend.years, years, key);
+      assert.match(shown, /2009–2025 poverty rate/);
+      const lines = trend.series.slice(-fields.length);
+      fields.forEach((field, i) => {
+        assert.deepEqual(
+          lines[i].values,
+          years.map((y) => (HISTORY.series[y]?.[key] ?? summary[section][y][name])[field]),
+          `${key} ${field}`,
+        );
+        assert.deepEqual(
+          lines[i].breaks.map((b) => [b.from, b.to]),
+          HISTORY.comparability.breaks
+            .filter((b) => b.line_break && b.measures.includes(key))
+            .map((b) => [b.from_year, b.to_year]),
+        );
+      });
+      assert.equal(notes.startNote, null);
+      assert.equal(notes.measureNote?.note, HISTORY.measures[key].note);
+    }
+  }
+});
+
+test("any other measure starts in 2018 beside official lines from 2009, and says why", async () => {
+  const start = HISTORY.comparability.custom_measures.first_year;
+  for (const [query, breaks] of [
+    ["?variant=spm_consistent_2026", 2],
+    ["?variant=spm_no_moop", 1],
+    ["?preset=fpl", 0],
+    ["?variant=opm_plus", 1],
+  ]) {
+    const { trend, notes } = await trendOf(query);
+    assert.equal(trend.years[0], HISTORY.reference_years[0], query);
+    assert.equal(firstYear(trend), start, query);
+    assert.equal(trend.series.at(-1).breaks.length, breaks, query);
+    assert.ok(trend.series.slice(0, 2).every((s) => s.values[0] != null));
+    assert.equal(
+      notes.startNote,
+      `Your line starts in ${start}, because the Explorer has survey records only from ${start} on.`,
+    );
+    const byAge = await trendOf(`${query}&breakdown=age`);
+    assert.equal(byAge.trend.years[0], start, query);
+    assert.match(byAge.text, new RegExp(`${start}–2025 poverty rate`));
+  }
+  const pe = await trendOf("?variant=spm_pe_tax");
+  assert.equal(pe.notes.startNote,
+    `Your line starts in ${firstYear(pe.trend)}, the first year with PolicyEngine taxes.`);
+  const race = await trendOf("?breakdown=race");
+  assert.equal(race.trend.years[0], start);
+  assert.match(race.notes.startNote, /^This breakdown starts in 2018/);
+  assert.deepEqual(race.trend.breakMarks.map((b) => [b.from, b.to]), [[2019, 2020]]);
+});
+
+test("a measure the page computes itself starts in 2018 with the official lines intact", async () => {
+  const { page, until } = open(
+    "?deduct_medical_oop=false",
+    (year) => ({ ...fixture.bundle, reference_year: year }),
+  );
+  const tree = await until(
+    (t) => trendIn(t)?.series.at(-1).values.filter((v) => v != null).length === 8,
+    "all eight live years",
+  );
+  assert.equal(firstYear(trendIn(tree)), 2018);
+  assert.match(notesIn(tree).startNote, /^Your line starts in 2018/);
+  page.unmount();
+});
+
+// The fixture's units with Census's taxes standing in for PolicyEngine's in
+// the years its tax overlay covers.
+function peBundle(year) {
+  const bundle = structuredClone(fixture.bundle);
+  bundle.reference_year = year;
+  for (const units of [bundle.cohabiting, bundle.related, bundle.split_related]) {
+    if (!units) continue;
+    for (const key of Object.keys(units)) if (key.startsWith("pe_")) delete units[key];
+    if (!PE_TAX_OVERLAY_YEARS.includes(year)) continue;
+    for (const key of ["fedtax_bc", "eitc", "actc", "oth_cred", "sttax", "fica"]) {
+      units[`pe_${key}`] = units[key];
+    }
+  }
+  return bundle;
+}
+const rated = (tree, year) => {
+  const trend = trendIn(tree);
+  return trend?.series.at(-1).values[trend.years.indexOf(year)] != null;
+};
+
+test("a PolicyEngine line names its first year before and after its data arrives", async () => {
+  const [first] = PE_TAX_OVERLAY_YEARS;
+  const query = "?tax_model=policyengine&deduct_medical_oop=false";
+  const starts = `Your line starts in ${first}, the first year with PolicyEngine taxes.`;
+  for (const failing of [null, first]) {
+    const { page, until } = open(query, (year) => (year === failing ? null : peBundle(year)));
+    const seen = new Set();
+    const tree = await until((t) => {
+      if (notesIn(t)) seen.add(notesIn(t).startNote);
+      return trendIn(t) && rated(t, failing ? first + 1 : first) &&
+        (!failing || notesIn(t).missingNote);
+    }, "the PolicyEngine years");
+    assert.deepEqual([...seen], [starts]);
+    assert.equal(
+      notesIn(tree).missingNote,
+      failing && `The ${first} data didn't download, so your measure has no rate for that year. Select it to try again.`,
+    );
+    page.unmount();
+  }
+  // A failed year before PolicyEngine's first isn't missing from its line.
+  const { page, requests, until } = open(query, (year) => (year < first ? null : peBundle(year)));
+  await until(() => requests.some((p) => p.includes("units_2018")), "the last download");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(rated(page.tree, first));
+  assert.equal(notesIn(page.tree).missingNote, null);
+  page.unmount();
+  const both = await trendOf("?variant=spm_pe_all");
+  assert.equal(firstYear(both.trend), PE_TRANSFER_OVERLAY_YEARS[0]);
+  // Taxes start earlier, so the transfers set this line's first year.
+  const transfers =
+    `Your line starts in ${PE_TRANSFER_OVERLAY_YEARS[0]}, the first year with PolicyEngine transfers.`;
+  assert.equal(both.notes.startNote, transfers);
+  assert.equal((await trendOf("?transfer_source=policyengine")).notes.startNote, transfers);
+});
+
+test("a year that failed to download is named on the page and in the CSV", async (t) => {
+  let csv;
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    csv = blob.text();
+    return "blob:test";
+  });
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  t.after(() => { delete globalThis.document; });
+  const serve = (...failing) => (year) =>
+    failing.includes(year) ? null : { ...fixture.bundle, reference_year: year };
+  const { page, until } = open("?deduct_medical_oop=false", serve(2021));
+  const tree = await until((n) => rated(n, 2018) && notesIn(n).missingNote, "every other year");
+  click(/^Download CSV/)(tree);
+  const lines = (await csv).split("\n");
+  assert.ok(lines.some((l) => l.startsWith('"Selected measure","2020, 2022 to 2025"')));
+  assert.ok(lines.some((l) =>
+    l.startsWith('"Missing","2021"') && l.includes(notesIn(tree).missingNote)));
+  // Selecting the year offers the retry the note promises.
+  trendIn(tree).onSelectYear(2021);
+  await until((n) => buttons(n, /Retry/).length > 0, "the retry");
+  page.unmount();
+
+  const two = open("?deduct_medical_oop=false", serve(2020, 2021));
+  const notes = notesIn(await two.until(
+    (n) => rated(n, 2018) && /2020 and 2021/.test(notesIn(n).missingNote), "both missing years"));
+  assert.match(notes.missingNote, /no rates for those years/);
+  two.page.unmount();
+  // A measure the summary holds needs no bundle, so nothing is missing.
+  assert.equal((await trendOf("")).notes.missingNote, null);
+});
+
+test("a custom line on Census's thresholds keeps the note on their correction", async () => {
+  const correction = HISTORY.comparability.breaks.find((b) => b.kind === "threshold_correction");
+  const note = async (query) =>
+    (await trendOf(query)).notes.cautions.find((c) => c.id === correction.id)?.note;
+  const shared = `${correction.note} Your measure builds on the same thresholds.`;
+  for (const breakdown of ["overall", "age", "race"]) {
+    for (const key of ["spm_deep_50pct", "spm_no_moop", "spm_nas", "spm_pe_all"]) {
+      assert.equal(await note(`?variant=${key}&breakdown=${breakdown}`), shared, `${key} ${breakdown}`);
+    }
+    assert.equal(await note(`?breakdown=${breakdown}`), correction.note);
+  }
+  for (const query of ["variant=spm_consistent_2026", "variant=spm_anchored_2019_pce", "preset=fpl", "variant=opm_200pct"]) {
+    assert.equal(await note(`?${query}&breakdown=age`), undefined, query);
+  }
+});
+
+test("a line anchored to a corrected threshold says so in every view", async (t) => {
+  let csv;
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    csv = blob.text();
+    return "blob:test";
+  });
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  t.after(() => { delete globalThis.document; });
+  const sentence = "Your measure starts from the 2021 Supplemental Poverty Measure (SPM) threshold as first " +
+    "published, before the Bureau of Labor Statistics (BLS) corrected it in July 2026.";
+  for (const breakdown of ["overall", "age", "race", "metro", "housing", "health"]) {
+    const { page, until } = open(`?variant=spm_anchored_cpi_u&breakdown=${breakdown}`);
+    const tree = await until(trendIn, breakdown);
+    const said = notesIn(tree).cautions.filter((c) => c.id === "anchor_threshold");
+    assert.deepEqual(said.map((c) => c.note), [sentence], breakdown);
+    click(/^Download CSV/)(tree);
+    assert.equal((await csv).split(sentence).length, 2, breakdown);
+    page.unmount();
+  }
+  for (const query of ["", "?variant=spm_anchored_2019_cpi_u", "?variant=spm_anchored_2019_pce", "?variant=opm_plus"]) {
+    const { notes } = await trendOf(query);
+    assert.ok(!notes.cautions.some((c) => c.id === "anchor_threshold"), query);
+  }
+});
+
+test("the official measure keeps its early years when a control it ignores changes", async () => {
+  const early = HISTORY.reference_years.length;
+  for (const [control, value, starts] of [
+    ["Tax model", "taxsim", null],
+    ["Transfer source", "reported_dollars_only", null],
+    ["Transfer source", "policyengine",
+      `Your line starts in ${PE_TRANSFER_OVERLAY_YEARS[0]}, the first year with PolicyEngine transfers.`],
+  ]) {
+    const { page, until } = open("?preset=opm");
+    click(/^All controls$/)(await until(trendIn, "the chart"));
+    const select = (tree) => find(tree, (n) => n.props?.ariaLabel === control)[0];
+    select(await until(select, control)).props.onValueChange(value);
+    const tree = await until((t) => select(t).props.value === value, value);
+    const [official, , selected] = trendIn(tree).series;
+    assert.equal(notesIn(tree).startNote, starts, value);
+    assert.deepEqual(
+      selected.values.slice(0, early),
+      starts ? Array(early).fill(null) : official.values.slice(0, early), value);
+    assert.equal(selected.breaks.length, starts ? 0 : official.breaks.length, value);
+    page.unmount();
+  }
+});
+
+// Percent of all people in Census's P60-283 (September 2024), Tables A-3 and
+// B-2, 2009 to 2017: the rows for the older income questions (2013) and the
+// old processing system (2017).
+const CENSUS = {
+  opm: [14.3, 15.1, 15.0, 15.0, 14.5, 14.8, 13.5, 12.7, 12.3],
+  spm: [15.1, 15.9, 16.1, 16.0, 15.5, 15.6, 14.5, 14.0, 13.9],
+};
+// The SPM rates in the annual reports of November 2011 (P60-241), September
+// 2015 (P60-254) and September 2016 (P60-258). They aren't all the first ones:
+// a 2011 working paper (SEHSD-WP2011-20) had already put 2009 at 15.8%.
+const ANNUAL_REPORT_SPM = { 2009: 15.3, 2014: 15.3, 2015: 14.3 };
+
+test("the footnote gives each span of years its own distance from Census", async () => {
+  const footnote = async (query) => {
+    const { page, until } = open(query);
+    const tree = await until(trendIn, query);
+    const [note] = find(tree, (n) => n.props?.className === "pov-pumf-note");
+    page.unmount();
+    return text(note).replace(/\s+/g, " ");
+  };
+  const recent = "2018–2025 rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census P60 report";
+  const early = "Our 2009–2017 official (OPM) and supplemental (SPM) poverty rates for all people are " +
+    "within 0.1 percentage points of the ones in the historical tables of Census's 2023 poverty report " +
+    "(P60-283, Tables A-3 and B-2). That report's SPM rates for 2009, 2014 and 2015 differ by " +
+    "0.2–0.3 points from the ones in the annual SPM reports Census published in 2011, 2015 and 2016.";
+  for (const query of ["", "?preset=fpl", "?variant=spm_taxsim&breakdown=age"]) {
+    const shown = await footnote(query);
+    assert.ok(shown.includes("(2009–2025; 0 row-level"), query);
+    assert.ok(shown.includes(recent) && shown.endsWith(early), query);
+  }
+  for (const query of ["?breakdown=race", "?preset=fpl&breakdown=age"]) {
+    const shown = await footnote(query);
+    assert.ok(shown.includes("(2018–2025; 0 row-level"), query);
+    assert.ok(shown.includes(recent) && !shown.includes("P60-283"), query);
+  }
+  HISTORY.reference_years.forEach((year, i) => {
+    for (const key of ["opm", "spm"]) {
+      const gap = Math.abs(HISTORY.series[year][key].all_pct - CENSUS[key][i]);
+      assert.ok(gap <= 0.1, `${key} ${year}: ${gap}`);
+    }
+    if (ANNUAL_REPORT_SPM[year]) {
+      const gap = Math.abs(CENSUS.spm[i] - ANNUAL_REPORT_SPM[year]).toFixed(1);
+      assert.ok(["0.2", "0.3"].includes(gap), `${year}: ${gap}`);
+    }
+  });
+});
+
+test("the page's descriptions promise decompositions from 2018 and trends from 2009", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const summary = JSON.parse(DATA["summary.json"]);
+  const years = Object.keys(summary.opm_to_spm_bridges).map(Number);
+  const phrase = `Census survey data (CPS ASEC) for ${Math.min(...years)}–${Math.max(...years)}, with trends ` +
+    `in the official (OPM) and supplemental (SPM) measures from ${HISTORY.reference_years[0]}.`;
+  assert.equal(html.split(phrase).length - 1, 2);
+  assert.equal(html.split("CPS ASEC").length - 1, 2);
+});
+
+test("each OPM to SPM trend says what changed between its two years", async () => {
+  const name = (year) => `The ${year} Supplemental Poverty Measure (SPM)`;
+  const published = "uses poverty thresholds as first published, before the Bureau of Labor Statistics (BLS) " +
+    "corrected them in July 2026. The 2025 SPM uses the corrected method.";
+  for (const [view, expected] of [
+    ["trend_19", `${name(2019)} uses Census's original method, and the 2025 SPM uses the revised one.`],
+    ["trend_21", `${name(2021)} ${published}`],
+    ["trend_22", `${name(2022)} ${published} The correction lowers the 2022 rate for all people from 12.4% to 12.1%.`],
+    ["shapley", null], ["waterfall", null], ["marginal", null],
+  ]) {
+    const { page, until } = open(`?tab=decompose&decomp=${view}`);
+    const tree = await until(loaded, view);
+    const said = find(tree, (n) => n.type === "p" && /first published|original method/.test(text(n)));
+    assert.deepEqual(said.map(text), expected ? [expected] : [], view);
+    page.unmount();
+  }
+});
+
+test("the TAXSIM help gives the years a reader can choose and the chart's reach", async () => {
+  const { page, until } = open("");
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const tree = await until(
+    (t) => find(t, (n) => n.props?.title === "Tax microsimulation model").length, "the help");
+  const [tip] = find(tree, (n) => n.props?.title === "Tax microsimulation model");
+  assert.ok(tip.props.method.includes(
+    `covers 2018–2025 on Census's tax units, and the trend chart takes the SPM with TAXSIM taxes back to ${HISTORY.reference_years[0]}.`,
+  ));
+  page.unmount();
+});
+
+test("moving a break in the data moves it on the chart", async () => {
+  const summary = JSON.parse(DATA["summary.json"]);
+  for (const b of summary.historical_series.comparability.breaks) {
+    if (b.line_break) { b.from_year -= 2; b.to_year -= 2; }
+  }
+  const { trend } = await trendOf("", undefined, {
+    ...DATA, "summary.json": JSON.stringify(summary),
+  });
+  assert.deepEqual(
+    trend.breakMarks.map((b) => [b.from, b.to]),
+    HISTORY.comparability.breaks
+      .filter((b) => b.line_break)
+      .map((b) => [b.from_year - 2, b.to_year - 2]),
+  );
+});
+
+test("only 2018 on can be picked from the chart", async () => {
+  const { page, until } = open("");
+  const chart = trendIn(await until(trendIn, "the chart"));
+  assert.equal(chart.selectableYears[0], 2018);
+  chart.onSelectYear(2012);
+  chart.onSelectYear(2019);
+  await until((t) => trendIn(t).selectedYear === 2019, "2019");
+  assert.equal(window.location.search, "?year=2019");
+  page.unmount();
+});
+
+test("the data table and the CSV carry the breaks", async (t) => {
+  let csv;
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    csv = blob.text();
+    return "blob:test";
+  });
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  t.after(() => { delete globalThis.document; });
+  for (const [query, breaks] of [["", [2, 3, 3]], ["?variant=spm_consistent_2026", [2, 3, 2]]]) {
+    const { page, until } = open(query);
+    click(/^View data table/)(await until(trendIn, "the chart"));
+    const tree = await until((n) => find(n, (x) => x.type === "table").length, "the table");
+    const table = find(tree, (n) => n.type === "table")[0];
+    const heads = find(table, (n) => n.type === "th").map(text);
+    assert.equal(heads.filter((h) => /^\d{4}$/.test(h)).length, 17);
+    const rows = find(table, (n) => n.type === "tr").slice(1)
+      .map((row) => find(row, (n) => n.type === "td").map(text));
+    for (const row of rows) assert.equal(row.length, heads.length);
+    assert.deepEqual(rows.map((r) => r.filter((c) => c === "break").length), breaks);
+
+    click(/^Download CSV/)(tree);
+    const lines = (await csv).split("\n");
+    const header = lines[0].split(",");
+    assert.equal(header.filter((h) => /^\d{4}$/.test(h)).length, 17);
+    assert.deepEqual(
+      ["Official OPM", "Official SPM", "Selected measure"].map(
+        (name) => lines.filter((l) => l.startsWith(`"${name}"`)).length),
+      breaks.map((n) => n + 1),
+    );
+    const basket = lines.find((l) => l.startsWith("CE basket,")).split(",");
+    // A custom basket has no rate before 2018, so it claims none there.
+    assert.equal(basket[2] === "", query !== "");
+    assert.ok(lines.some((l) => l.startsWith('"Source","2009 to 2017"') &&
+      l.includes(HISTORY.versions.povcalc_commit.slice(0, 7))));
+    assert.ok(lines.some((l) => l.startsWith('"Source","2018 to 2025"') &&
+      l.includes("Figures as of 22 December 2026 (data version 2026-12-22-v2)")));
+    page.unmount();
   }
 });

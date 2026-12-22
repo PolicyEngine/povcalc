@@ -26,6 +26,7 @@ import {
   withCeShare,
   YEARS,
 } from "../lib/variantPresets.js";
+import { transferHelp } from "../lib/modelVersions.js";
 
 const refData = JSON.parse(
   readFileSync(
@@ -81,6 +82,7 @@ export default { createElement, Fragment, useMemo, useRef, useState };
 
 const {
   Wizard,
+  WizardSummary,
   buildScenarioQuery,
   parseScenarioQuery,
   renderWith,
@@ -89,7 +91,7 @@ const {
   const result = await build({
     stdin: {
       contents:
-        'export { Wizard, buildScenarioQuery, parseScenarioQuery, MICROCOSM_LINK_NOTICE } from "./Wizard.jsx";\n' +
+        'export { Wizard, WizardSummary, buildScenarioQuery, parseScenarioQuery, MICROCOSM_LINK_NOTICE } from "./Wizard.jsx";\n' +
         'export { renderWith } from "react";',
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
     },
@@ -146,7 +148,12 @@ const variantPresets = {
   },
 };
 
-function guidedSession() {
+const VERSIONS = {
+  policyengine_us: "9.8.7-wizard",
+  policyengine_us_build: { version: "9.8.7-wizard", take_up: "reported" },
+};
+
+function guidedSession(versions = VERSIONS) {
   const app = {
     spec: defaultSpecForPreset("spm", refData),
     activePreset: "spm",
@@ -171,7 +178,7 @@ function guidedSession() {
     years: refData.reference_years,
     year: 2025,
     refData,
-    versions: {},
+    versions,
     selectTopPreset: (preset) => {
       app.variantSelect = "";
       app.activePreset = preset;
@@ -306,6 +313,56 @@ test("the Wizard explains both CE baskets, local rents and Census's subsidy cap"
   assert.match(basket, /first published for 2018 and 2019.*\(FCSU\).*telephone in utilities and no internet/);
   const geography = tip("Geographic cost-of-living adjustment").method;
   assert.match(geography, /housing shares Census used/);
+});
+
+test("the Wizard's transfer help is the shared text, without survey field names", () => {
+  const session = guidedSession();
+  session.app.step = 2;
+  const help = transferHelp(VERSIONS);
+  const [tip] = find(session.render(), (n) => n.props?.title === help.title);
+  assert.match(tip.props.method, /version 9\.8\.7-wizard,/);
+  assert.equal(tip.props.concept, help.concept);
+  assert.equal(tip.props.method, help.method);
+  assert.doesNotMatch(help.concept + help.method, /SPM_|[A-Z]VAL\b|<code>/);
+});
+
+test("the Wizard's transfer choice, help, note and summary read one take-up setting", () => {
+  for (const [take_up, own, other] of [
+    ["reported", /reported take-up/, /full take-up|everyone eligible/],
+    ["full", /full take-up/, /reported take-up|benefits families report/],
+  ]) {
+    const versions = {
+      ...VERSIONS,
+      policyengine_us_build: { ...VERSIONS.policyengine_us_build, take_up },
+    };
+    const session = guidedSession(versions);
+    session.app.step = 2;
+    session.app.spec = { ...session.app.spec, transfer_source: "policyengine" };
+    const tree = session.render();
+    const [tip] = find(tree, (n) => n.props?.title === "Where benefit amounts come from");
+    const [note] = find(tree, (n) => n.props?.className === "wiz-note" && /SNAP, SSI/.test(text(n)));
+    const summary = renderWith({ slots: [] }, () => WizardSummary({
+      spec: session.app.spec, activePreset: "spm", variantPresets, refData, versions,
+    }));
+    assert.match(tip.props.method, own);
+    for (const shown of [tip.props.method, text(tree), text(note), text(summary)]) {
+      assert.doesNotMatch(shown, other);
+    }
+    assert.match(text(tree), own);
+    assert.match(text(summary), own);
+    const rule = take_up === "reported"
+      ? "starts from the benefits families report and checks who is eligible"
+      : "counts everyone eligible as taking part";
+    assert.ok(tip.props.method.includes(rule));
+    // Builds with full take-up calculated all SSI and left out Summer EBT.
+    const kept = take_up === "reported"
+      ? "Some SSI, cash aid and Summer EBT, and all other benefits,"
+      : "Housing, energy and internet help";
+    assert.ok(tip.props.method.includes(`${kept} start from their survey values.`));
+    assert.ok(text(note).includes(
+      `(2024–2025), which ${rule}. ${kept} start from their CPS ASEC values.`,
+    ));
+  }
 });
 
 test("the Wizard offers whole shares from 78% to 83% and defaults to Census", () => {

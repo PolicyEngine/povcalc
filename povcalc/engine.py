@@ -92,8 +92,8 @@ def load_cached_overlays(
     """Load supported precomputed TAXSIM / PolicyEngine overlays for ``reference_year``.
 
     TAXSIM 35 covers 2018-2025, PolicyEngine US tax overlays are gated to
-    2021-2025 (50-state tax coverage verified via policyengine-taxsim), and
-    PolicyEngine US transfer overlays are gated to 2024-2025.
+    2021-2025 (when it covers income tax in DC and every state that has one),
+    and PolicyEngine US transfer overlays are gated to 2024-2025.
     """
     base = (
         default_overlay_cache_dir() if cache_dir is None else Path(cache_dir)
