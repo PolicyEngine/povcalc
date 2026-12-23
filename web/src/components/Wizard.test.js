@@ -1179,13 +1179,15 @@ test("the household card offers Retry when its bundle failed", () => {
   retries[0].props.onClick();
   assert.equal(retried, 1);
 
-  // Still loading, or loaded: nothing to retry.
-  for (const extra of [
-    { householdNote: "Household pooling requires the CPS ASEC bundle." },
-    { onRetryHousehold: () => {} },
-  ]) {
-    assert.equal(unitStep(extra).retries.length, 0);
-  }
+  // No failed download: the card is open, and there is nothing to retry.
+  const open = unitStep({ onRetryHousehold: () => {} });
+  assert.equal(open.card.props.disabledNote, undefined);
+  assert.equal(open.retries.length, 0);
+  // A bundle without households closes the card, and a retry can't help.
+  const without = "Household pooling is unavailable in this year's bundle.";
+  const closed = unitStep({ householdNote: without });
+  assert.equal(closed.card.props.disabledNote, without);
+  assert.equal(closed.retries.length, 0);
 });
 
 test("the base-year notice names the years the tables cover", () => {

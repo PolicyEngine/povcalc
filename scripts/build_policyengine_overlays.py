@@ -345,7 +345,7 @@ def _check_childcare(tables, report):
     spm = tables["spm_unit"]
     missing = pd.Series(np.nan, index=spm.index)
     subsidies = spm.get("child_care_subsidies", missing)
-    report("Nonzero child_care_subsidies", subsidies.ne(0))
+    report("Nonzero child_care_subsidies", subsidies.ne(0).fillna(True))
 
 
 def _lunch_due(p, households, year, meals):
@@ -384,10 +384,13 @@ def _lunch_due(p, households, year, meals):
 def _check_lunch_paid(p, households, year, meals, transfer, report):
     """Compare each SPM unit's final payment with what it should get."""
     due = _lunch_due(p, households, year, meals)
-    paid = transfer.reindex(p.index).school_lunch.groupby(p.SPM_ID).sum()
-    # The overlay rounds to cents. A missing model amount compares as different.
-    wrong = ~np.isclose(paid, due, atol=0.01, rtol=0)
-    report("Wrong school_lunch payment", wrong)
+    lunches = transfer.school_lunch.reset_index(drop=True).reindex(p.index)
+    paid = lunches.groupby(p.SPM_ID).sum()
+    # The overlay rounds to cents, so a right payment is within half a cent.
+    # Rounding due instead could differ by a cent when it ends in half a cent.
+    # A missing model amount compares as wrong.
+    right = (paid - due).abs() <= 0.005 + 1e-6
+    report("Wrong school_lunch payment", ~right)
 
 
 def _check_programs(p, lunch, results, policy, checks, report):

@@ -835,24 +835,107 @@ const canvasRetry = (t) => {
 };
 const FAILED_NOTE = /bundle for 2025 did not download/;
 
-// Guided: choose the SPM, then go to the sharing-unit step, which starts the
-// downloads. The 2025 bundle fails until its third request.
+const HOUSEHOLD_CARD = "Whole household";
+// The Wizard's own function, called with the props the page gives it, so a
+// test can press its cards and buttons. Its state starts afresh each time.
+const wizardTree = (t) => {
+  const wizard = wizardIn(t);
+  return standard.mount(() => wizard.type(wizard.props)).tree;
+};
+const householdCard = (t) =>
+  find(wizardTree(t), (n) => n.props?.title === HOUSEHOLD_CARD)[0];
+
+test("the guided steps download no survey records until a custom choice", async () => {
+  const { page, requests, until } = open("", (year) => ({
+    ...fixture.bundle,
+    reference_year: year,
+  }));
+  const units = () =>
+    requests.filter((p) => p.includes("units_")).map((p) => p.match(/\d{4}/)[0]);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  let tree = await until(wizardIn, "the wizard");
+  let offered = false;
+  // Press Next on every step, up to the summary that follows the last one.
+  for (let step = 0; wizardIn(tree); step += 1) {
+    assert.ok(step < 20, "the guided steps end");
+    assert.equal(wizardIn(tree).props.step, step);
+    const card = householdCard(tree);
+    if (card) {
+      offered = true;
+      assert.equal(card.props.disabledNote, undefined);
+    }
+    const [next] = buttons(wizardTree(tree), /^(Next|Review summary)/);
+    assert.ok(next, `step ${step} has a way on`);
+    next.props.onClick();
+    tree = await until(
+      (t) => wizardIn(t)?.props.step !== step,
+      `the step after ${step}`,
+    );
+    await settle();
+    assert.deepEqual(units(), []);
+  }
+  assert.ok(offered, "a step offers the household card");
+  page.unmount();
+});
+
+test("choosing the household loads the selected year first", async () => {
+  const { page, requests, until } = open("", (year) => ({
+    ...fixture.bundle,
+    reference_year: year,
+  }));
+  const units = () => requests.filter((p) => p.includes("units_"));
+  const pickYear = (t) =>
+    find(t, (n) => n.props?.ariaLabel === "Reference year")[0];
+  let tree = await until(wizardIn, "the wizard");
+  pickYear(tree).props.onValueChange("2022");
+  wizardIn(tree).props.setStep(1);
+  tree = await until(
+    (t) => pickYear(t).props.value === "2022" && householdCard(t),
+    "the sharing-unit step for 2022",
+  );
+  assert.deepEqual(units(), []);
+  householdCard(tree).props.onClick();
+  tree = await until(
+    (t) =>
+      wizardIn(t).props.spec.pool_household &&
+      find(t, (n) => n.props?.className === "hero-number").length === 1,
+    "the household rate",
+  );
+  assert.match(units()[0], /units_2022\.json\.gz$/);
+  const reference = JSON.parse(DATA["reference.json"]);
+  const rate = evaluateBundle(
+    { ...fixture.bundle, reference_year: 2022 },
+    reference,
+    wizardIn(tree).props.spec,
+  ).all_pct;
+  const [hero] = find(tree, (n) => n.props?.className === "hero-number");
+  assert.equal(text(hero), `${rate.toFixed(2)}%`);
+  page.unmount();
+});
+
+// Guided: a custom choice starts the downloads, and then the SPM preset takes
+// its rate from the summary. The 2025 bundle fails until its third request.
 async function failedGuidedDownload() {
   const session = open("", (year, attempt) =>
     year === 2025 && attempt >= 3 ? fixture.bundle : null,
   );
   const { requests, until } = session;
   let wizard = wizardIn(await until(wizardIn, "the wizard"));
-  wizard.props.selectTopPreset("spm");
-  wizard = wizardIn(await until(wizardIn, "the wizard"));
   wizard.props.setStep(1);
+  wizard.props.updateToggle("deduct_medical_oop", false);
   session.tries = () =>
     requests.filter((p) => p.endsWith("units_2025.json.gz")).length;
   session.failedAfter = (n) => (t) =>
     session.tries() === n &&
     !downloading(t) &&
     FAILED_NOTE.test(wizardIn(t)?.props.householdNote ?? "");
-  session.tree = await until(session.failedAfter(1), "the failed bundle");
+  wizard = wizardIn(await until(session.failedAfter(1), "the failed bundle"));
+  wizard.props.selectTopPreset("spm");
+  session.tree = await until(
+    (t) =>
+      session.failedAfter(1)(t) && wizardIn(t).props.activePreset === "spm",
+    "the SPM preset",
+  );
   return session;
 }
 

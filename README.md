@@ -12,7 +12,7 @@ Composable US poverty measurement engine, microdata verifier, OPM→SPM deconstr
   - **Over-time trend divergence** (`ΔSPM − ΔOPM` over `2021→2025` and `2022→2025`).
   - Census P60 marginal element effects (P60-290 Tables 5 and 6; Tables B-6 and B-7 in P60-283 and P60-287).
 - **Reproducible Stata `.do` export:** Emits either pure native Stata scripts (with `assert ... == 0` guards) or Stata 16+ `python:` bridge scripts.
-- **Zero-backend interactive web app (`web/`):** Evaluates any toggle combination across all ~55,400 SPM units (~60,000 OPM units) directly in the browser in **<5 ms** from compact ~3.2 MB gzipped unit bundles.
+- **Zero-backend interactive web app (`web/`):** Evaluates any toggle combination across all ~55,400 SPM units (~60,000 OPM units) directly in the browser in **<5 ms** from gzipped unit bundles of 10–12 MB a year. It loads them only for a custom measure; presets use precomputed rates.
 
 ## Quickstart
 

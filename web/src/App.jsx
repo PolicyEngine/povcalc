@@ -312,11 +312,10 @@ export default function App() {
     };
   }, []);
 
-  const needsCpsBundles = dataset === "cps" && (
-      (!activePreset && !variantSelect) ||
-      (tab === "explore" && configMode === "guided" &&
-        !wizardComplete && wizardStep === 1)
-  );
+  // The summary holds every preset's rates, so only a custom measure needs
+  // the survey records, about 11 MB a year.
+  const needsCpsBundles =
+    dataset === "cps" && !activePreset && !variantSelect;
 
   useEffect(() => {
     if (needsCpsBundles && cpsBundleStartYear === null) {
@@ -455,13 +454,14 @@ export default function App() {
   const yearBundleFailed =
     bundleState(year, activeBundles, activeBundleErrors) === "failed";
   const householdAvailable = Array.isArray(bundles[year]?.cohabiting?.hh);
-  const householdNote = householdAvailable
-    ? undefined
-    : bundles[year]
+  // Every published bundle supports household pooling, so the page offers it
+  // before a bundle loads, and choosing it starts the download.
+  const householdNote =
+    bundles[year] && !householdAvailable
       ? "Household pooling is unavailable in this year's bundle."
-      : bundleErrors[year]
+      : bundleState(year, bundles, bundleErrors) === "failed"
         ? `The CPS ASEC bundle for ${year} did not download, so household pooling is unavailable.`
-        : "Household pooling requires the CPS ASEC bundle.";
+        : undefined;
   const availableVariantPresets = useMemo(() => {
     if (!refData) return {};
     const snapPercent = Math.round(
