@@ -150,6 +150,10 @@ function summaryPresetSpecs(refData) {
   ];
 }
 
+function sameSpec(a, b) {
+  return Object.keys({ ...a, ...b }).every((key) => Object.is(a[key], b[key]));
+}
+
 function lookupSummaryResult(
   summary,
   yr,
@@ -512,16 +516,22 @@ export default function App() {
     if (!summary || !refData) return YEARS.map(() => null);
     return YEARS.map((yr) => {
       if (dataset === "microcosm" && !MICROCOSM_YEARS.includes(yr)) return null;
-      if (activeBundles[yr]) return evaluateBundle(activeBundles[yr], refData, spec);
-      if (spec.pool_household) return null;
-      const cached = lookupSummaryResult(summary, yr, activePreset, variantSelect, dataset);
-      if (!cached) return null;
-      return {
-        ...cached,
-        tax_model_available: true,
-        transfer_source_available: true,
-        from_summary: true,
-      };
+      // A preset always shows its published rates, whether or not the year's
+      // records have loaded. The two can round differently in the last digit.
+      const published = spec.pool_household
+        ? null
+        : lookupSummaryResult(summary, yr, activePreset, variantSelect, dataset);
+      if (published) {
+        return {
+          ...published,
+          tax_model_available: true,
+          transfer_source_available: true,
+          from_summary: true,
+        };
+      }
+      return activeBundles[yr]
+        ? evaluateBundle(activeBundles[yr], refData, spec)
+        : null;
     });
   }, [activeBundles, refData, spec, summary, activePreset, variantSelect, dataset]);
   const headlineEvaluation = yearEvaluations[YEARS.indexOf(year)];
@@ -536,31 +546,40 @@ export default function App() {
     [liveYearResults],
   );
 
-  const updateToggle = (key, value) => {
+  const setSpecBulk = (updater) => {
+    const update = (prev) => {
+      const next = updater(prev);
+      // The engine computes full SPM units for such a spec, so store the
+      // whole SPM sharing unit, related subfamilies included, or the
+      // exports would refuse it (#37).
+      return requiresCohabitingUnit(next) ? { ...next, ...SPM_POOLING } : next;
+    };
+    // Choosing the option already in use leaves a preset as it is, so it
+    // keeps its published rates and downloads no records.
+    if (sameSpec(update(spec), spec)) return;
     setVariantSelect("");
     setActivePreset(null);
+    setSpec(update);
+  };
+
+  const updateToggle = (key, value) => {
     if (key === "tax_model" && value === "policyengine" && year < 2021) {
       setYear(2025);
     }
     if (key === "transfer_source" && value === "policyengine" && year < 2024) {
       setYear(2025);
     }
-    setSpec((prev) => {
+    setSpecBulk((prev) =>
       // Leaving the HHS structure replaces the HHS guideline scale with the
       // linear per-person scale for the component basket; the Orshansky
       // structure uses its family matrix whatever the scale.
       // Leaving the component basket restores BLS's CE choices.
-      const next = normalizeCeChoices(
+      normalizeCeChoices(
         normalizeEquivalenceScale({ ...prev, [key]: value }),
         refData.ce_choice_ratios,
         CE_CHOICES_LIVE,
-      );
-      // The engine computes full SPM units for such a spec, so store the
-      // whole SPM sharing unit, related subfamilies included, or the
-      // exports would refuse it (#37).
-      if (requiresCohabitingUnit(next)) Object.assign(next, SPM_POOLING);
-      return next;
-    });
+      ),
+    );
   };
 
   // A preset or a reset starts from its own defaults, so the All controls
@@ -596,19 +615,6 @@ export default function App() {
       setYear(2025);
     }
     setSpec(nextSpec);
-  };
-
-  const setSpecBulk = (updater) => {
-    setVariantSelect("");
-    setActivePreset(null);
-    setSpec((prev) => {
-      const next = typeof updater === "function" ? updater(prev) : updater;
-      // The engine computes full SPM units for such a spec, so store the
-      // whole SPM sharing unit, related subfamilies included, or the
-      // exports would refuse it (#37).
-      if (requiresCohabitingUnit(next)) Object.assign(next, SPM_POOLING);
-      return next;
-    });
   };
 
   useEffect(() => {
@@ -1123,10 +1129,7 @@ export default function App() {
                     className="w-[220px] max-w-full"
                     value={variantSelect}
                     placeholder="More presets…"
-                    onValueChange={(k) => {
-                      if (k) selectVariantPreset(k);
-                      else setVariantSelect("");
-                    }}
+                    onValueChange={selectVariantPreset}
                     options={Object.entries(availableVariantPresets).map(([k, v]) => ({
                       value: k,
                       label: v.label,

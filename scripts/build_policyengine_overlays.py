@@ -367,7 +367,8 @@ def _lunch_due(p, households, year, meals):
     # Children beyond those the model pays for can't raise its amount.
     got = home.HFLUNNO.where(home.HFLUNCH == 1, 0)
     got = np.minimum(got, pupils).where(value > 0, 0)
-    due = p.SPM_ID.map(meals) * got / pupils.clip(lower=1)
+    # Multiply in overlay_frames' order, so both round the same way.
+    due = p.SPM_ID.map(meals) * (got / pupils.clip(lower=1))
     rule = pe.SUMMER_EBT.get(year, dict(per_child=0, states_without=()))
     eligible = (
         p.A_AGE.isin(range(5, 19))
@@ -386,10 +387,8 @@ def _check_lunch_paid(p, households, year, meals, transfer, report):
     due = _lunch_due(p, households, year, meals)
     lunches = transfer.school_lunch.reset_index(drop=True).reindex(p.index)
     paid = lunches.groupby(p.SPM_ID).sum()
-    # The overlay rounds to cents, so a right payment is within half a cent.
-    # Rounding due instead could differ by a cent when it ends in half a cent.
-    # A missing model amount compares as wrong.
-    right = (paid - due).abs() <= 0.005 + 1e-6
+    # The overlay rounds to cents. A missing model amount compares as wrong.
+    right = (paid - due.round(2)).abs() <= 1e-6
     report("Wrong school_lunch payment", ~right)
 
 

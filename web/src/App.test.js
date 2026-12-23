@@ -21,6 +21,7 @@ import {
   PE_TRANSFER_OVERLAY_YEARS,
   exportRefusalNotice,
 } from "./engine/povEngine.js";
+import { VARIANT_PRESETS } from "./lib/variantPresets.js";
 
 const data = (name) =>
   readFileSync(new URL(`../public/data/${name}`, import.meta.url), "utf8");
@@ -842,27 +843,27 @@ const wizardTree = (t) => {
   const wizard = wizardIn(t);
   return standard.mount(() => wizard.type(wizard.props)).tree;
 };
-const householdCard = (t) =>
-  find(wizardTree(t), (n) => n.props?.title === HOUSEHOLD_CARD)[0];
+const card = (t, title) =>
+  find(wizardTree(t), (n) => n.props?.title === title)[0];
+const householdCard = (t) => card(t, HOUSEHOLD_CARD);
+const unitsFor = (year) => ({ ...fixture.bundle, reference_year: year });
+const unitRequests = (requests) => requests.filter((p) => p.includes("units_"));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const heroRate = (t) =>
+  find(t, (n) => n.props?.className === "hero-number").map(text)[0];
 
 test("the guided steps download no survey records until a custom choice", async () => {
-  const { page, requests, until } = open("", (year) => ({
-    ...fixture.bundle,
-    reference_year: year,
-  }));
-  const units = () =>
-    requests.filter((p) => p.includes("units_")).map((p) => p.match(/\d{4}/)[0]);
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const { page, requests, until } = open("", unitsFor);
   let tree = await until(wizardIn, "the wizard");
   let offered = false;
   // Press Next on every step, up to the summary that follows the last one.
   for (let step = 0; wizardIn(tree); step += 1) {
     assert.ok(step < 20, "the guided steps end");
     assert.equal(wizardIn(tree).props.step, step);
-    const card = householdCard(tree);
-    if (card) {
+    const household = householdCard(tree);
+    if (household) {
       offered = true;
-      assert.equal(card.props.disabledNote, undefined);
+      assert.equal(household.props.disabledNote, undefined);
     }
     const [next] = buttons(wizardTree(tree), /^(Next|Review summary)/);
     assert.ok(next, `step ${step} has a way on`);
@@ -872,44 +873,98 @@ test("the guided steps download no survey records until a custom choice", async 
       `the step after ${step}`,
     );
     await settle();
-    assert.deepEqual(units(), []);
+    assert.deepEqual(unitRequests(requests), []);
   }
   assert.ok(offered, "a step offers the household card");
   page.unmount();
 });
 
+test("choosing what a preset already uses keeps the preset and downloads nothing", async () => {
+  const { page, requests, until } = open("", unitsFor);
+  let tree = await until(wizardIn, "the wizard");
+  wizardIn(tree).props.setStep(1);
+  tree = await until((t) => householdCard(t), "the sharing-unit step");
+  card(tree, "Extended sharing unit (SPM)").props.onClick();
+  await settle();
+  assert.equal(wizardIn(page.tree).props.activePreset, "spm");
+
+  // Every setting of every preset, set again to the value it has.
+  const named = (t) => {
+    const { activePreset, variantSelect } = wizardIn(t).props;
+    return variantSelect || activePreset;
+  };
+  for (const name of ["opm", "spm", "fpl", "hipm", ...Object.keys(VARIANT_PRESETS)]) {
+    const { selectTopPreset, selectVariantPreset } = wizardIn(page.tree).props;
+    (VARIANT_PRESETS[name] ? selectVariantPreset : selectTopPreset)(name);
+    tree = await until((t) => named(t) === name, name);
+    const { spec, updateToggle } = wizardIn(tree).props;
+    for (const [key, value] of Object.entries(spec)) {
+      updateToggle(key, value);
+      await Promise.resolve();
+      assert.equal(named(page.tree), name, `${name} ${key}`);
+    }
+    assert.deepEqual(wizardIn(page.tree).props.spec, spec, name);
+  }
+  await settle();
+  assert.deepEqual(unitRequests(requests), []);
+  page.unmount();
+});
+
+test("a preset shows its published rates before and after records load", async () => {
+  const { page, requests, until } = open("?preset=hipm&breakdown=health", unitsFor);
+  const shown = (t) => ({
+    hero: heroRate(t),
+    stats: find(t, (n) => n.props?.className === "stat-line").map(text),
+    trend: trendIn(t).series,
+  });
+  let tree = await until(heroRate, "the HIPM rate");
+  const before = shown(tree);
+  assert.deepEqual(unitRequests(requests), []);
+  click(/^All controls$/)(tree);
+  const geography = (t) =>
+    find(t, (n) => n.props?.ariaLabel === "Geography")[0];
+  tree = await until(geography, "all controls");
+  geography(tree).props.onValueChange("none");
+  await until(
+    (t) => unitRequests(requests).length === 8 && !downloading(t) &&
+      rated(t, 2018) && heroRate(t) !== before.hero,
+    "a custom measure's rates",
+  );
+  await settle();
+  click(/^HIPM$/)(page.tree);
+  tree = await until((t) => heroRate(t) === before.hero, "the HIPM rate again");
+  assert.deepEqual(shown(tree), before);
+  page.unmount();
+});
+
 test("choosing the household loads the selected year first", async () => {
-  const { page, requests, until } = open("", (year) => ({
-    ...fixture.bundle,
-    reference_year: year,
-  }));
-  const units = () => requests.filter((p) => p.includes("units_"));
+  // At twice the threshold, pooling the fixture's households moves its rate.
+  const { page, requests, until } = open("?variant=spm_200pct", unitsFor);
   const pickYear = (t) =>
     find(t, (n) => n.props?.ariaLabel === "Reference year")[0];
-  let tree = await until(wizardIn, "the wizard");
+  let tree = await until(loaded, "the page");
+  const [summary] = find(tree, (n) => n.type?.name === "WizardSummary");
+  summary.props.onEditStep(1);
   pickYear(tree).props.onValueChange("2022");
-  wizardIn(tree).props.setStep(1);
-  tree = await until(
-    (t) => pickYear(t).props.value === "2022" && householdCard(t),
-    "the sharing-unit step for 2022",
-  );
-  assert.deepEqual(units(), []);
-  householdCard(tree).props.onClick();
   tree = await until(
     (t) =>
-      wizardIn(t).props.spec.pool_household &&
-      find(t, (n) => n.props?.className === "hero-number").length === 1,
+      wizardIn(t) && pickYear(t).props.value === "2022" && householdCard(t),
+    "the sharing-unit step for 2022",
+  );
+  assert.deepEqual(unitRequests(requests), []);
+  householdCard(tree).props.onClick();
+  tree = await until(
+    (t) => wizardIn(t).props.spec.pool_household && heroRate(t),
     "the household rate",
   );
-  assert.match(units()[0], /units_2022\.json\.gz$/);
+  assert.match(unitRequests(requests)[0], /units_2022\.json\.gz$/);
   const reference = JSON.parse(DATA["reference.json"]);
-  const rate = evaluateBundle(
-    { ...fixture.bundle, reference_year: 2022 },
-    reference,
-    wizardIn(tree).props.spec,
-  ).all_pct;
-  const [hero] = find(tree, (n) => n.props?.className === "hero-number");
-  assert.equal(text(hero), `${rate.toFixed(2)}%`);
+  const { spec } = wizardIn(tree).props;
+  const rate = (pooled) =>
+    evaluateBundle(unitsFor(2022), reference, { ...spec, pool_household: pooled })
+      .all_pct.toFixed(2);
+  assert.notEqual(rate(true), rate(false));
+  assert.equal(heroRate(tree), `${rate(true)}%`);
   page.unmount();
 });
 
@@ -939,8 +994,8 @@ async function failedGuidedDownload() {
   return session;
 }
 
-// Retry loads the bundle: the household card and the bundle's SPM rate
-// come back, and no Retry is left.
+// Retry loads the bundle: the household card comes back, no Retry is left,
+// and the preset keeps its published rate.
 async function assertRecovered(session) {
   const tree = await session.until(
     (t) =>
@@ -950,14 +1005,8 @@ async function assertRecovered(session) {
   assert.equal(session.tries(), 3);
   assert.equal(wizardIn(tree).props.onRetryHousehold, undefined);
   assert.equal(canvasRetry(tree).length, 0);
-  const reference = JSON.parse(DATA["reference.json"]);
-  const rate = evaluateBundle(
-    fixture.bundle,
-    reference,
-    defaultSpecForPreset("spm", reference),
-  ).all_pct;
-  const [hero] = find(tree, (n) => n.props?.className === "hero-number");
-  assert.equal(text(hero), `${rate.toFixed(2)}%`);
+  const { presets } = JSON.parse(DATA["summary.json"]);
+  assert.equal(heroRate(tree), `${presets["2025"].spm.all_pct.toFixed(2)}%`);
   session.page.unmount();
 }
 

@@ -462,6 +462,44 @@ def test_final_lunch_payment_is_checked(sample, lunch, census, due):
 
 
 @pytest.mark.parametrize(
+    "ate, model, paid",
+    [
+        # Three of four children: $600.26499939, just under half a cent.
+        ((3, 4), np.float32(800.35333), 600.26),
+        # One of six: $100.175, where the order of arithmetic decides.
+        ((1, 6), np.float32(601.05), None),
+    ],
+)
+def test_lunch_check_rounds_as_the_overlay_does(ate, model, paid):
+    fed, children = ate
+    p = pd.DataFrame(
+        dict(
+            PH_SEQ=1,
+            SPM_ID=10,
+            A_AGE=[40] + [7] * children,
+            SPM_SCHLUNCH=20,
+        )
+    )
+    h = homes(p, (1, 1, fed, 2, 2))
+    meals = pd.Series([float(model)], index=[10])
+    split = pe.school_lunch(p, h, 2024)
+    due = (meals.to_numpy() * split.share + split.kept).round(2).item()
+    assert paid is None or due == paid
+
+    def wrong(amount):
+        found = []
+        transfer = pd.DataFrame(dict(school_lunch=[amount] + [0.0] * children))
+        build._check_lunch_paid(
+            p, h, 2024, meals, transfer, lambda _, bad: found.append(bad.sum())
+        )
+        return found == [1]
+
+    assert not wrong(due)
+    assert wrong(due + 0.01)
+    assert wrong(due - 0.01)
+
+
+@pytest.mark.parametrize(
     "column, value", [("share", 1.0), ("kept", 0.0), ("kept", 260.0)]
 )
 def test_lunch_check_does_not_trust_the_split(
