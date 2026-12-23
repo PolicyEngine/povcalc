@@ -961,13 +961,19 @@ test("setting a menu under All controls to its own value downloads nothing", asy
   const presets = (t) =>
     find(t, (n) => n.props?.ariaLabel === "More presets")[0];
   await until(presets, "All controls");
-  for (const name of Object.keys(VARIANT_PRESETS)) {
-    presets(page.tree).props.onValueChange(name);
-    await until((t) => presets(t).props.value === name, name);
+  const TOP = { opm: /^OPM$/, spm: /^SPM$/, fpl: /^HHS FPL$/, hipm: /^HIPM$/ };
+  const active = (t, name) =>
+    TOP[name]
+      ? buttons(t, TOP[name])[0].props.className === "active"
+      : presets(t).props.value === name;
+  for (const name of PRESET_NAMES) {
+    if (TOP[name]) click(TOP[name])(page.tree);
+    else presets(page.tree).props.onValueChange(name);
+    await until((t) => active(t, name), name);
     for (const [label, press] of menus(page.tree)) {
       press();
       await Promise.resolve();
-      assert.equal(presets(page.tree).props.value, name, `${name}: ${label}`);
+      assert.ok(active(page.tree, name), `${name}: ${label}`);
     }
   }
   await settle();
