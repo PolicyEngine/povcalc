@@ -21,6 +21,7 @@ import {
   PE_TRANSFER_OVERLAY_YEARS,
   exportRefusalNotice,
 } from "./engine/povEngine.js";
+import { VARIANT_PRESETS } from "./lib/variantPresets.js";
 
 const data = (name) =>
   readFileSync(new URL(`../public/data/${name}`, import.meta.url), "utf8");
@@ -835,29 +836,273 @@ const canvasRetry = (t) => {
 };
 const FAILED_NOTE = /bundle for 2025 did not download/;
 
-// Guided: choose the SPM, then go to the sharing-unit step, which starts the
-// downloads. The 2025 bundle fails until its third request.
+const HOUSEHOLD_CARD = "Whole household";
+// The Wizard's own function, called with the props the page gives it, so a
+// test can press its cards and buttons. Its state starts afresh each time.
+const wizardTree = (t) => {
+  const wizard = wizardIn(t);
+  return standard.mount(() => wizard.type(wizard.props)).tree;
+};
+const card = (t, title) =>
+  find(wizardTree(t), (n) => n.props?.title === title)[0];
+const householdCard = (t) => card(t, HOUSEHOLD_CARD);
+const unitsFor = (year) => ({ ...fixture.bundle, reference_year: year });
+const unitRequests = (requests) => requests.filter((p) => p.includes("units_"));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const heroRate = (t) =>
+  find(t, (n) => n.props?.className === "hero-number").map(text)[0];
+
+test("the guided steps download no survey records until a custom choice", async () => {
+  const { page, requests, until } = open("", unitsFor);
+  let tree = await until(wizardIn, "the wizard");
+  let offered = false;
+  // Press Next on every step, up to the summary that follows the last one.
+  for (let step = 0; wizardIn(tree); step += 1) {
+    assert.ok(step < 20, "the guided steps end");
+    assert.equal(wizardIn(tree).props.step, step);
+    const household = householdCard(tree);
+    if (household) {
+      offered = true;
+      assert.equal(household.props.disabledNote, undefined);
+    }
+    const [next] = buttons(wizardTree(tree), /^(Next|Review summary)/);
+    assert.ok(next, `step ${step} has a way on`);
+    next.props.onClick();
+    tree = await until(
+      (t) => wizardIn(t)?.props.step !== step,
+      `the step after ${step}`,
+    );
+    await settle();
+    assert.deepEqual(unitRequests(requests), []);
+  }
+  assert.ok(offered, "a step offers the household card");
+  page.unmount();
+});
+
+// The guided controls that show a choice already made: cards and chips where
+// one option holds at a time, and menus. A chip or card that switches one
+// setting on and off is left out, since pressing it is a change.
+function chosen(t) {
+  const { step, spec } = wizardIn(t).props;
+  const view = wizardTree(t);
+  const named = (name) => find(view, (n) => n.type?.name === name);
+  const cards = step <= 1 ? named("OptionCard") : [];
+  const chips = named("ToggleChip").filter((n) =>
+    n.props.key == null
+      ? /nchored/.test(text(n))
+      : typeof spec[n.props.key] !== "boolean",
+  );
+  return [
+    ...[...cards, ...chips]
+      .filter((n) => n.props.selected)
+      .map((n) => [n.props.title ?? text(n), n.props.onClick]),
+    ...menus(view),
+  ];
+}
+const menus = (tree) =>
+  find(tree, (n) => n.type?.name === "PeSelect")
+    .filter((n) => ![undefined, null, ""].includes(n.props.value))
+    .map((n) => [
+      n.props.ariaLabel,
+      () => n.props.onValueChange(String(n.props.value)),
+    ]);
+const PRESET_NAMES = ["opm", "spm", "fpl", "hipm", ...Object.keys(VARIANT_PRESETS)];
+
+test("choosing what a preset already uses keeps the preset and downloads nothing", async () => {
+  const { page, requests, until } = open("", unitsFor);
+  await until(wizardIn, "the wizard");
+  const named = (t) => {
+    const { activePreset, variantSelect } = wizardIn(t).props;
+    return variantSelect || activePreset;
+  };
+  const pressed = new Set();
+  for (const name of PRESET_NAMES) {
+    const { selectTopPreset, selectVariantPreset } = wizardIn(page.tree).props;
+    (VARIANT_PRESETS[name] ? selectVariantPreset : selectTopPreset)(name);
+    const { spec, updateToggle } = wizardIn(
+      await until((t) => named(t) === name, name),
+    ).props;
+    const unchanged = async (label) => {
+      await Promise.resolve();
+      assert.equal(named(page.tree), name, `${name}: ${label}`);
+      assert.deepEqual(wizardIn(page.tree).props.spec, spec, `${name}: ${label}`);
+    };
+    for (const [key, value] of Object.entries(spec)) {
+      updateToggle(key, value);
+      await unchanged(key);
+    }
+    for (let step = 0; step < 5; step += 1) {
+      wizardIn(page.tree).props.setStep(step);
+      await until((t) => wizardIn(t).props.step === step, `step ${step}`);
+      for (const [label, press] of chosen(page.tree)) {
+        press();
+        pressed.add(label);
+        await unchanged(label);
+      }
+    }
+  }
+  for (const label of [
+    "Extended sharing unit (SPM)",
+    "Legal family only (OPM)",
+    "Census Tax Model",
+    "Unanchored (annual)",
+    "Share of median spending",
+  ]) {
+    assert.ok(pressed.has(label), `${label} among ${[...pressed].join("; ")}`);
+  }
+  await settle();
+  assert.deepEqual(unitRequests(requests), []);
+  page.unmount();
+});
+
+test("setting a menu under All controls to its own value downloads nothing", async () => {
+  const { page, requests, until } = open("", unitsFor);
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const presets = (t) =>
+    find(t, (n) => n.props?.ariaLabel === "More presets")[0];
+  await until(presets, "All controls");
+  const TOP = { opm: /^OPM$/, spm: /^SPM$/, fpl: /^HHS FPL$/, hipm: /^HIPM$/ };
+  const active = (t, name) =>
+    TOP[name]
+      ? buttons(t, TOP[name])[0].props.className === "active"
+      : presets(t).props.value === name;
+  for (const name of PRESET_NAMES) {
+    if (TOP[name]) click(TOP[name])(page.tree);
+    else presets(page.tree).props.onValueChange(name);
+    await until((t) => active(t, name), name);
+    for (const [label, press] of menus(page.tree)) {
+      press();
+      await Promise.resolve();
+      assert.ok(active(page.tree, name), `${name}: ${label}`);
+    }
+  }
+  await settle();
+  assert.deepEqual(unitRequests(requests), []);
+  page.unmount();
+});
+
+test("a menu with nothing chosen shows no earlier choice", async () => {
+  const names = ["Select", "SelectContent", "SelectItem", "SelectTrigger", "SelectValue"];
+  const result = await build({
+    entryPoints: [
+      fileURLToPath(new URL("./components/PeSelect.jsx", import.meta.url)),
+    ],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    jsx: "transform",
+    write: false,
+    logLevel: "silent",
+    plugins: [{
+      name: "stubs",
+      setup(b) {
+        b.onResolve({ filter: /^(react$|@policyengine\/)/ }, (a) => ({
+          path: a.path, namespace: "stub",
+        }));
+        b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({
+          loader: "js",
+          contents: a.path === "react"
+            ? "export default { createElement: (type, props) => ({ type, props }) };"
+            : names.map((n) => `export const ${n} = "${n}";`).join("\n"),
+        }));
+      },
+    }],
+  });
+  const code = Buffer.from(result.outputFiles[0].text).toString("base64");
+  const { PeSelect } = await import(`data:text/javascript;base64,${code}`);
+  // React treats an undefined value as "keep your own", so the menu went on
+  // naming a preset the page had left.
+  for (const [value, shown] of [["", ""], [null, ""], [undefined, ""], ["opm", "opm"], [2019, "2019"]]) {
+    assert.equal(PeSelect({ value, options: [] }).props.value, shown);
+  }
+});
+
+test("a preset shows its published rates before and after records load", async () => {
+  const { page, requests, until } = open("?preset=hipm&breakdown=health", unitsFor);
+  const shown = (t) => ({
+    hero: heroRate(t),
+    stats: find(t, (n) => n.props?.className === "stat-line").map(text),
+    trend: trendIn(t).series,
+  });
+  let tree = await until(heroRate, "the HIPM rate");
+  const before = shown(tree);
+  assert.deepEqual(unitRequests(requests), []);
+  click(/^All controls$/)(tree);
+  const geography = (t) =>
+    find(t, (n) => n.props?.ariaLabel === "Geography")[0];
+  tree = await until(geography, "all controls");
+  geography(tree).props.onValueChange("none");
+  await until(
+    (t) => unitRequests(requests).length === 8 && !downloading(t) &&
+      rated(t, 2018) && heroRate(t) !== before.hero,
+    "a custom measure's rates",
+  );
+  await settle();
+  click(/^HIPM$/)(page.tree);
+  tree = await until((t) => heroRate(t) === before.hero, "the HIPM rate again");
+  assert.deepEqual(shown(tree), before);
+  page.unmount();
+});
+
+test("choosing the household loads the selected year first", async () => {
+  // At twice the threshold, pooling the fixture's households moves its rate.
+  const { page, requests, until } = open("?variant=spm_200pct", unitsFor);
+  const pickYear = (t) =>
+    find(t, (n) => n.props?.ariaLabel === "Reference year")[0];
+  let tree = await until(loaded, "the page");
+  const [summary] = find(tree, (n) => n.type?.name === "WizardSummary");
+  summary.props.onEditStep(1);
+  pickYear(tree).props.onValueChange("2022");
+  tree = await until(
+    (t) =>
+      wizardIn(t) && pickYear(t).props.value === "2022" && householdCard(t),
+    "the sharing-unit step for 2022",
+  );
+  assert.deepEqual(unitRequests(requests), []);
+  householdCard(tree).props.onClick();
+  tree = await until(
+    (t) => wizardIn(t).props.spec.pool_household && heroRate(t),
+    "the household rate",
+  );
+  assert.match(unitRequests(requests)[0], /units_2022\.json\.gz$/);
+  const reference = JSON.parse(DATA["reference.json"]);
+  const { spec } = wizardIn(tree).props;
+  const rate = (pooled) =>
+    evaluateBundle(unitsFor(2022), reference, { ...spec, pool_household: pooled })
+      .all_pct.toFixed(2);
+  assert.notEqual(rate(true), rate(false));
+  assert.equal(heroRate(tree), `${rate(true)}%`);
+  page.unmount();
+});
+
+// Guided: a custom choice starts the downloads, and then the SPM preset takes
+// its rate from the summary. The 2025 bundle fails until its third request.
 async function failedGuidedDownload() {
   const session = open("", (year, attempt) =>
     year === 2025 && attempt >= 3 ? fixture.bundle : null,
   );
   const { requests, until } = session;
   let wizard = wizardIn(await until(wizardIn, "the wizard"));
-  wizard.props.selectTopPreset("spm");
-  wizard = wizardIn(await until(wizardIn, "the wizard"));
   wizard.props.setStep(1);
+  wizard.props.updateToggle("deduct_medical_oop", false);
   session.tries = () =>
     requests.filter((p) => p.endsWith("units_2025.json.gz")).length;
   session.failedAfter = (n) => (t) =>
     session.tries() === n &&
     !downloading(t) &&
     FAILED_NOTE.test(wizardIn(t)?.props.householdNote ?? "");
-  session.tree = await until(session.failedAfter(1), "the failed bundle");
+  wizard = wizardIn(await until(session.failedAfter(1), "the failed bundle"));
+  wizard.props.selectTopPreset("spm");
+  session.tree = await until(
+    (t) =>
+      session.failedAfter(1)(t) && wizardIn(t).props.activePreset === "spm",
+    "the SPM preset",
+  );
   return session;
 }
 
-// Retry loads the bundle: the household card and the bundle's SPM rate
-// come back, and no Retry is left.
+// Retry loads the bundle: the household card comes back, no Retry is left,
+// and the preset keeps its published rate.
 async function assertRecovered(session) {
   const tree = await session.until(
     (t) =>
@@ -867,14 +1112,8 @@ async function assertRecovered(session) {
   assert.equal(session.tries(), 3);
   assert.equal(wizardIn(tree).props.onRetryHousehold, undefined);
   assert.equal(canvasRetry(tree).length, 0);
-  const reference = JSON.parse(DATA["reference.json"]);
-  const rate = evaluateBundle(
-    fixture.bundle,
-    reference,
-    defaultSpecForPreset("spm", reference),
-  ).all_pct;
-  const [hero] = find(tree, (n) => n.props?.className === "hero-number");
-  assert.equal(text(hero), `${rate.toFixed(2)}%`);
+  const { presets } = JSON.parse(DATA["summary.json"]);
+  assert.equal(heroRate(tree), `${presets["2025"].spm.all_pct.toFixed(2)}%`);
   session.page.unmount();
 }
 

@@ -403,13 +403,16 @@ def test_summer_ebt_count_leaves_out_other_states(sample):
     assert groups["kept"] == dict(units=0, cps_billions=0)
 
 
-@pytest.mark.parametrize("subsidy", [None, 300, np.nan])
+@pytest.mark.parametrize("subsidy", [None, 300, np.nan, pd.NA])
 def test_childcare_subsidy_must_be_zero(sample, subsidy):
     p, tables, *_ = sample
     spm = tables["spm_unit"]
     if subsidy is None:
         del spm["child_care_subsidies"]
     else:
+        if subsidy is pd.NA:
+            amounts = spm["child_care_subsidies"].astype("Float64")
+            spm["child_care_subsidies"] = amounts
         spm.loc[0, "child_care_subsidies"] = subsidy
     units = p.SPM_ID.nunique() if subsidy is None else 1
     assert problems(sample) == [f"Nonzero child_care_subsidies: {units}"]
@@ -447,9 +450,53 @@ def test_final_lunch_payment_is_checked(sample, lunch, census, due):
     wrong(np.where(first, 777.0, 0.0), int(first.sum()))
     wrong(777.0, int(first.sum()))
     wrong(paid.shift(3, fill_value=0.0), 2 * int(due > 0))
-    wrong(paid + 0.02 * (paid.index == 0), 1)
+    wrong(paid + 0.01 * (paid.index == 0), 1)
     # A second row in the unit would double the amount.
     wrong(paid + paid.shift(1, fill_value=0.0), int(due > 0))
+
+    # The engine matches rows by CPS key, so the index must not matter: the
+    # right amounts pass and the reversed ones fail.
+    frames[1].index = frames[1].index[::-1]
+    wrong(paid.to_numpy(), 0)
+    wrong(paid.to_numpy()[::-1], 2 * int(due > 0))
+
+
+@pytest.mark.parametrize(
+    "ate, model, paid",
+    [
+        # Three of four children: $600.26499939, just under half a cent.
+        ((3, 4), np.float32(800.35333), 600.26),
+        # One of five: $120.425, where the order of arithmetic decides.
+        ((1, 5), np.float32(602.125), 120.43),
+    ],
+)
+def test_lunch_check_rounds_as_the_overlay_does(ate, model, paid):
+    fed, children = ate
+    p = pd.DataFrame(
+        dict(
+            PH_SEQ=1,
+            SPM_ID=10,
+            A_AGE=[40] + [7] * children,
+            SPM_SCHLUNCH=20,
+        )
+    )
+    h = homes(p, (1, 1, fed, 2, 2))
+    meals = pd.Series([float(model)], index=[10])
+    split = pe.school_lunch(p, h, 2024)
+    due = (meals.to_numpy() * split.share + split.kept).round(2).item()
+    assert due == paid
+
+    def wrong(amount):
+        found = []
+        transfer = pd.DataFrame(dict(school_lunch=[amount] + [0.0] * children))
+        build._check_lunch_paid(
+            p, h, 2024, meals, transfer, lambda _, bad: found.append(bad.sum())
+        )
+        return found == [1]
+
+    assert not wrong(due)
+    assert wrong(due + 0.01)
+    assert wrong(due - 0.01)
 
 
 @pytest.mark.parametrize(

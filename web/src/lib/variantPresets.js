@@ -35,6 +35,7 @@ export function ceShareLabel(spec, refData, year) {
 }
 
 export function withCeShare(spec, value, refData) {
+  if (value === ceShareValue(spec, refData)) return spec;
   if (value !== "census") {
     return { ...spec, ce_reference_share: Number(value), harmonize_ce_methodology: true };
   }

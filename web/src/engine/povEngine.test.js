@@ -83,9 +83,12 @@ const unitBundle = (year, { fips, nper, kids, adults, cash }) => {
 
 const BUNDLE_YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 for (const year of BUNDLE_YEARS) {
-  test(`the shipped ${year} rent index agrees across tenures`, () => {
+  test(`the shipped ${year} bundle has households and one rent index`, () => {
     const file = new URL(`../../public/data/units_${year}.json.gz`, import.meta.url);
-    const { fips, ten, geo10k } = JSON.parse(gunzipSync(readFileSync(file))).cohabiting;
+    const { fips, ten, geo10k, hh, hh_ref } = JSON.parse(gunzipSync(readFileSync(file))).cohabiting;
+    // The page offers household pooling before it loads a year's bundle.
+    assert.equal(hh?.length, ten.length);
+    assert.equal(hh_ref?.length, ten.length);
     const byState = new Map();
     for (let i = 0; i < ten.length; i++) {
       if (!byState.has(fips[i])) {

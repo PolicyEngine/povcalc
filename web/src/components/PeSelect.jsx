@@ -21,9 +21,10 @@ export function PeSelect({
   className = "",
   wrap = false,
 }) {
+  // An undefined value would let the select go on showing its last choice.
   return (
     <Select
-      value={value === "" || value == null ? undefined : String(value)}
+      value={String(value ?? "")}
       onValueChange={onValueChange}
     >
       <SelectTrigger
