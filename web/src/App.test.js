@@ -879,35 +879,136 @@ test("the guided steps download no survey records until a custom choice", async 
   page.unmount();
 });
 
+// The guided controls that show a choice already made: cards and chips where
+// one option holds at a time, and menus. A chip or card that switches one
+// setting on and off is left out, since pressing it is a change.
+function chosen(t) {
+  const { step, spec } = wizardIn(t).props;
+  const view = wizardTree(t);
+  const named = (name) => find(view, (n) => n.type?.name === name);
+  const cards = step <= 1 ? named("OptionCard") : [];
+  const chips = named("ToggleChip").filter((n) =>
+    n.props.key == null
+      ? /nchored/.test(text(n))
+      : typeof spec[n.props.key] !== "boolean",
+  );
+  return [
+    ...[...cards, ...chips]
+      .filter((n) => n.props.selected)
+      .map((n) => [n.props.title ?? text(n), n.props.onClick]),
+    ...menus(view),
+  ];
+}
+const menus = (tree) =>
+  find(tree, (n) => n.type?.name === "PeSelect")
+    .filter((n) => ![undefined, null, ""].includes(n.props.value))
+    .map((n) => [
+      n.props.ariaLabel,
+      () => n.props.onValueChange(String(n.props.value)),
+    ]);
+const PRESET_NAMES = ["opm", "spm", "fpl", "hipm", ...Object.keys(VARIANT_PRESETS)];
+
 test("choosing what a preset already uses keeps the preset and downloads nothing", async () => {
   const { page, requests, until } = open("", unitsFor);
-  let tree = await until(wizardIn, "the wizard");
-  wizardIn(tree).props.setStep(1);
-  tree = await until((t) => householdCard(t), "the sharing-unit step");
-  card(tree, "Extended sharing unit (SPM)").props.onClick();
-  await settle();
-  assert.equal(wizardIn(page.tree).props.activePreset, "spm");
-
-  // Every setting of every preset, set again to the value it has.
+  await until(wizardIn, "the wizard");
   const named = (t) => {
     const { activePreset, variantSelect } = wizardIn(t).props;
     return variantSelect || activePreset;
   };
-  for (const name of ["opm", "spm", "fpl", "hipm", ...Object.keys(VARIANT_PRESETS)]) {
+  const pressed = new Set();
+  for (const name of PRESET_NAMES) {
     const { selectTopPreset, selectVariantPreset } = wizardIn(page.tree).props;
     (VARIANT_PRESETS[name] ? selectVariantPreset : selectTopPreset)(name);
-    tree = await until((t) => named(t) === name, name);
-    const { spec, updateToggle } = wizardIn(tree).props;
+    const { spec, updateToggle } = wizardIn(
+      await until((t) => named(t) === name, name),
+    ).props;
+    const unchanged = async (label) => {
+      await Promise.resolve();
+      assert.equal(named(page.tree), name, `${name}: ${label}`);
+      assert.deepEqual(wizardIn(page.tree).props.spec, spec, `${name}: ${label}`);
+    };
     for (const [key, value] of Object.entries(spec)) {
       updateToggle(key, value);
-      await Promise.resolve();
-      assert.equal(named(page.tree), name, `${name} ${key}`);
+      await unchanged(key);
     }
-    assert.deepEqual(wizardIn(page.tree).props.spec, spec, name);
+    for (let step = 0; step < 5; step += 1) {
+      wizardIn(page.tree).props.setStep(step);
+      await until((t) => wizardIn(t).props.step === step, `step ${step}`);
+      for (const [label, press] of chosen(page.tree)) {
+        press();
+        pressed.add(label);
+        await unchanged(label);
+      }
+    }
+  }
+  for (const label of [
+    "Extended sharing unit (SPM)",
+    "Legal family only (OPM)",
+    "Census Tax Model",
+    "Unanchored (annual)",
+    "Share of median spending",
+  ]) {
+    assert.ok(pressed.has(label), `${label} among ${[...pressed].join("; ")}`);
   }
   await settle();
   assert.deepEqual(unitRequests(requests), []);
   page.unmount();
+});
+
+test("setting a menu under All controls to its own value downloads nothing", async () => {
+  const { page, requests, until } = open("", unitsFor);
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const presets = (t) =>
+    find(t, (n) => n.props?.ariaLabel === "More presets")[0];
+  await until(presets, "All controls");
+  for (const name of Object.keys(VARIANT_PRESETS)) {
+    presets(page.tree).props.onValueChange(name);
+    await until((t) => presets(t).props.value === name, name);
+    for (const [label, press] of menus(page.tree)) {
+      press();
+      await Promise.resolve();
+      assert.equal(presets(page.tree).props.value, name, `${name}: ${label}`);
+    }
+  }
+  await settle();
+  assert.deepEqual(unitRequests(requests), []);
+  page.unmount();
+});
+
+test("a menu with nothing chosen shows no earlier choice", async () => {
+  const names = ["Select", "SelectContent", "SelectItem", "SelectTrigger", "SelectValue"];
+  const result = await build({
+    entryPoints: [
+      fileURLToPath(new URL("./components/PeSelect.jsx", import.meta.url)),
+    ],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    jsx: "transform",
+    write: false,
+    logLevel: "silent",
+    plugins: [{
+      name: "stubs",
+      setup(b) {
+        b.onResolve({ filter: /^(react$|@policyengine\/)/ }, (a) => ({
+          path: a.path, namespace: "stub",
+        }));
+        b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({
+          loader: "js",
+          contents: a.path === "react"
+            ? "export default { createElement: (type, props) => ({ type, props }) };"
+            : names.map((n) => `export const ${n} = "${n}";`).join("\n"),
+        }));
+      },
+    }],
+  });
+  const code = Buffer.from(result.outputFiles[0].text).toString("base64");
+  const { PeSelect } = await import(`data:text/javascript;base64,${code}`);
+  // React treats an undefined value as "keep your own", so the menu went on
+  // naming a preset the page had left.
+  for (const [value, shown] of [["", ""], [null, ""], [undefined, ""], ["opm", "opm"], [2019, "2019"]]) {
+    assert.equal(PeSelect({ value, options: [] }).props.value, shown);
+  }
 });
 
 test("a preset shows its published rates before and after records load", async () => {

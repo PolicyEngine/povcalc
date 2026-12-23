@@ -684,6 +684,9 @@ export function Wizard({
         : "split_subfamilies";
 
   function applyUnitMode(mode) {
+    // The OPM presets already use this unit with a transfer source of their
+    // own, so choosing it again must not rewrite their settings.
+    if (mode === unitMode) return;
     if (mode === "extended" || mode === "household") {
       const restored = savedCohabFlagsRef.current || {};
       savedCohabFlagsRef.current = null;

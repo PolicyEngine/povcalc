@@ -466,8 +466,8 @@ def test_final_lunch_payment_is_checked(sample, lunch, census, due):
     [
         # Three of four children: $600.26499939, just under half a cent.
         ((3, 4), np.float32(800.35333), 600.26),
-        # One of six: $100.175, where the order of arithmetic decides.
-        ((1, 6), np.float32(601.05), None),
+        # One of five: $120.425, where the order of arithmetic decides.
+        ((1, 5), np.float32(602.125), 120.43),
     ],
 )
 def test_lunch_check_rounds_as_the_overlay_does(ate, model, paid):
@@ -484,7 +484,7 @@ def test_lunch_check_rounds_as_the_overlay_does(ate, model, paid):
     meals = pd.Series([float(model)], index=[10])
     split = pe.school_lunch(p, h, 2024)
     due = (meals.to_numpy() * split.share + split.kept).round(2).item()
-    assert paid is None or due == paid
+    assert due == paid
 
     def wrong(amount):
         found = []
