@@ -133,7 +133,7 @@ const STARTING_CARDS = [
       "povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health insurance need to the threshold and net health insurance value to resources in place of the SPM's MOOP deduction.",
     info: {
       concept: "Korenman–Remler / Census SEHSD framework treating health insurance as both a basic need in the threshold and a resource for the insured.",
-      method: "State-level ACA SLCSP for 51 jurisdictions (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; statutory 3-child <21 cap, applied to the NY and VT approximation too), statutory CMS Medicare Part B+D base premiums for 65+/Medicare, a full-year benefit for anyone insured during the year, actual PHIP_VAL+PEMCPREM premiums, and non-premium MOOP in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA OOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024).",
+      method: "State-level ACA SLCSP for 51 jurisdictions (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; federal 3-child <21 cap, applied to the NY and VT approximation too), statutory CMS Medicare Part B+D base premiums for 65+/Medicare, a full-year benefit for anyone insured during the year, reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM), and non-premium MOOP in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA OOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. Within 0.20 pp of the all-person rates in Census's HIPM working papers (2022–2024).",
     },
   },
   {
@@ -946,10 +946,10 @@ export function Wizard({
               <OptionCard
                 selected={unitMode === "legal_family"}
                 title="Legal family only (OPM)"
-                description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Keeps SNAP & LIHEAP via reported household dollars."
+                description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Keeps SNAP & LIHEAP: from reported household dollars, or from PolicyEngine US if you use its transfers."
                 info={{
                   concept: "Official Poverty Measure legal family (related by birth, marriage, or adoption; unrelated individuals evaluated alone).",
-                  method: "Merges CPS ASEC related subfamilies (FTYPE == 3) into primary families (FTYPE == 1) and applies POV_UNIV == 1 (excludes unrelated children <15). Taxes, MOOP, and reported-dollar SNAP/LIHEAP aggregate cleanly; Census SPM-unit-only imputed benefits & work/childcare are suspended until extended pooling is restored.",
+                  method: "Merges CPS ASEC related subfamilies (FTYPE == 3) into primary families (FTYPE == 1) and applies POV_UNIV == 1 (excludes unrelated children <15). Taxes, MOOP, SNAP, and LIHEAP are available for these families; Census SPM-unit-only imputed benefits & work/childcare are suspended until extended pooling is restored.",
                 }}
                 onClick={() => applyUnitMode("legal_family")}
               />
@@ -975,8 +975,10 @@ export function Wizard({
               <p className="wiz-note" style={{ marginTop: 8 }}>
                 In CPS ASEC, Census publishes imputed housing, school lunch, WIC, broadband,
                 work/childcare, and child support paid only at the cohabiting-unit (<code>SPM_ID</code>)
-                level. SNAP and LIHEAP switch to reported household dollars (<code>HFDVAL</code>/<code>HENGVAL</code>)
-                while SPM-unit-only fields are temporarily suspended; switching back to Extended restores them.
+                level, so those fields are suspended until you select Extended or Whole household.
+                {spec.transfer_source === "reported_dollars_only" && (
+                  <>{" "}SNAP and LIHEAP use reported household dollars (<code>HFDVAL</code>/<code>HENGVAL</code>).</>
+                )}
               </p>
             )}
           </div>
@@ -1206,8 +1208,8 @@ export function Wizard({
                   badge={spec.deduct_medical_oop ? "Deducted" : "Off"}
                   description="Subtracts insurance premiums (including Medicare Part B) and out-of-pocket medical care spending from resources."
                   info={{
-                    concept: "SPM subtracts actual out-of-pocket medical spending and insurance premiums as non-discretionary expenses.",
-                    method: "Uses exact CPS ASEC SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL) (0 diffs across 2018–2025).",
+                    concept: "SPM subtracts out-of-pocket medical spending and insurance premiums as non-discretionary expenses.",
+                    method: "For full SPM units, uses the CPS ASEC's SPM_MEDXPNS, the unit's total of PHIP_VAL, PEMCPREM, PMED_VAL, and POTC_VAL. For family units, adds up the same four amounts for the family's members. PEMCPREM is a Medicare Part B premium simulated in the CPS ASEC.",
                   }}
                   onClick={() =>
                     updateToggle("deduct_medical_oop", !spec.deduct_medical_oop)
@@ -1272,7 +1274,7 @@ export function Wizard({
                   description="povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction)."
                   info={{
                     concept: "Korenman–Remler / Census SEHSD Health-Inclusive Poverty Measure: values health insurance coverage in resources and adds basic coverage need to the threshold.",
-                    method: "51-state ACA SLCSP age-40 premiums, adjusted to other ages by CMS's default curve or the MA or DC curve, with per-person NY and VT rates in place of family tiers (statutory 3-child <21 cap, applied to the NY and VT approximation too); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; a full-year benefit for anyone insured during the year; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP, in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA MOOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for over half of CPS ASEC public-use households.",
+                    method: "51-state ACA SLCSP age-40 premiums, adjusted to other ages by CMS's default curve or the MA or DC curve, with per-person NY and VT rates in place of family tiers (federal 3-child <21 cap, applied to the NY and VT approximation too); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; a full-year benefit for anyone insured during the year; subtracts reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM) and non-premium MOOP, in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA MOOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. Within 0.20 pp of the all-person rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for over half of CPS ASEC public-use households.",
                   }}
                   onClick={() => {
                     const nextOn = !(

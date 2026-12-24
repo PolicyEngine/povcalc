@@ -85,7 +85,7 @@ import {
 // `asOf` is the latest day any of the figures were computed, so a release that
 // only corrects text in the data files leaves it alone. A paper-only revision
 // changes the paper links and neither of the others.
-const DATA_VERSION = { figures: "2026-12-22-v3", asOf: "2026-12-22", paperRevision: 1 };
+const DATA_VERSION = { figures: "2026-12-22-v3", asOf: "2026-12-22", paperRevision: 2 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -95,6 +95,10 @@ const HOUSEHOLD_OPTION_LIVE = true;
 // for them. While false the app never fetches the ratios, and a shared link
 // carrying CE choices opens with BLS's choices instead.
 const CE_CHOICES_LIVE = false;
+// Shown beside the deep and below-200% figures of a measure whose threshold
+// includes a health insurance need.
+const HEALTH_NEED_SCALING_NOTE =
+  "Census scales only the non-health part of this line, so its deep-poverty figures differ.";
 
 const TOP_PRESETS = [
   ["opm", "OPM"],
@@ -1656,8 +1660,10 @@ export default function App() {
                   <p style={{ fontSize: 11.5, color: "var(--muted-foreground)", margin: "4px 0 0", lineHeight: 1.45 }}>
                     CPS ASEC publishes imputed housing, lunch, WIC, broadband, work/childcare,
                     and child support paid only at the cohabiting-unit (<code>SPM_ID</code>) level.
-                    SNAP &amp; LIHEAP use reported dollars (<code>HFDVAL</code>/<code>HENGVAL</code>);
-                    re-checking restores prior SPM-unit toggles.
+                    {spec.transfer_source === "reported_dollars_only" && (
+                      <>{" "}SNAP &amp; LIHEAP use reported dollars (<code>HFDVAL</code>/<code>HENGVAL</code>).</>
+                    )}
+                    {" "}Re-checking restores prior SPM-unit toggles.
                   </p>
                 )}
               </Accordion>
@@ -1762,8 +1768,8 @@ export default function App() {
                   Health insurance benefit (resources)
                   <InfoTip
                     title="HIPM health insurance benefit"
-                    concept="Adds the value of coverage for insured individuals minus actual premiums paid and non-premium MOOP (capped for insured people)."
-                    method="povcalc's public-use HIPM approximation: HIB = full-year HIN for anyone insured at any time in the year (COV==1), $0 otherwise; subtracts actual PHIP_VAL+PEMCPREM premiums and PMED_VAL+POTC_VAL non-premium MOOP, in full for the uninsured and, for insured people, capped at $0 with Medicaid, CHIP, or other means-tested coverage (MCAID==1), else the CMS MA MOOP cap for 65+/Medicare or the statutory ACA OOP max. Census instead assigns zero value to unsubsidized coverage, gives part-year Medicaid enrollees part-year benefits, and caps premium spending."
+                    concept="Adds the value of coverage for insured individuals minus premiums and non-premium MOOP (capped for insured people)."
+                    method="povcalc's public-use HIPM approximation: HIB = full-year HIN for anyone insured at any time in the year (COV==1), $0 otherwise; subtracts reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM) and PMED_VAL+POTC_VAL non-premium MOOP, in full for the uninsured and, for insured people, capped at $0 with Medicaid, CHIP, or other means-tested coverage (MCAID==1), else the CMS MA MOOP cap for 65+/Medicare or the statutory ACA OOP max. Census instead assigns zero value to unsubsidized coverage, gives part-year Medicaid enrollees part-year benefits, and caps premium spending."
                   />
                 </label>
                 <label className="check-row pov-label-tip">
@@ -1778,7 +1784,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance need"
                     concept="Adds a basic health insurance benchmark to the poverty threshold."
-                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; statutory 3-child <21 cap, applied to the NY and VT approximation too) for people under 65 without Medicare; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
+                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; federal 3-child <21 cap, applied to the NY and VT approximation too) for people under 65 without Medicare; CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the all-person rates in Census's HIPM working papers (2022–2024)."
                   />
                 </label>
               </Accordion>
@@ -1896,9 +1902,12 @@ export default function App() {
                     {liveResult.deep_50_pct != null && (
                       <div className="hero-caption" style={{ marginTop: 4 }}>
                         Deep (&lt;50%): <strong>{liveResult.deep_50_pct.toFixed(2)}%</strong> ·{" "}
-                        Near (&lt;200%): <strong>{liveResult.near_200_pct.toFixed(2)}%</strong> ·{" "}
+                        Below 200%: <strong>{liveResult.near_200_pct.toFixed(2)}%</strong> ·{" "}
                         Poverty gap (FGT1): <strong>{liveResult.fgt1_pct.toFixed(2)}%</strong>
                       </div>
+                    )}
+                    {liveResult.deep_50_pct != null && spec.include_health_insurance_need && (
+                      <div className="hero-caption">{HEALTH_NEED_SCALING_NOTE}</div>
                     )}
                   </div>
                   <div className="stat-line">
@@ -2231,7 +2240,7 @@ export default function App() {
             <div className="segment">
               {[
                 ["shapley", "Shapley"],
-                ["waterfall", "10-Step Bridge"],
+                ["waterfall", "9-Step Bridge"],
                 ["trend_19", "2019→2025 Trend"],
                 ["trend_21", "2021→2025 Trend"],
                 ["trend_22", "2022→2025 Trend"],
@@ -2298,11 +2307,11 @@ export default function App() {
             return (
               <div>
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                  {year} 10-Step Sequential Bridge (OPM → SPM)
+                  {year} 9-Step Sequential Bridge (OPM → SPM)
                 </h2>
                 <p className="chart-sub">
                   Exact microdata progression from Census OPM (0 diffs) to Census SPM (0 diffs).
-                  {" "}From step 3, where they enter, housing subsidies keep the values Census capped at its own thresholds, so step 9 differs from the SPM without geographic adjustment on the Explore tab.
+                  {" "}The chart counts the OPM as step 1, so its nine steps are numbered 2 to 10. From step 3, where they enter, housing subsidies keep the values Census capped at its own thresholds, so step 9 differs from the SPM without geographic adjustment on the Explore tab.
                 </p>
                 <DivergingBarChart
                   items={br.steps.slice(1).map((s) => ({ label: s.label, value: s[deltaKey] }))}
@@ -2360,6 +2369,9 @@ export default function App() {
               </div>
             );
           })()}
+          <p className="pov-pumf-note">
+            Federal tax in these charts is before refundable credits but after nonrefundable ones.
+          </p>
         </div>
       )}
 
@@ -2558,7 +2570,7 @@ export default function App() {
                     ["Insured", "insured_pct"],
                     ["Uninsured", "uninsured_pct"],
                     ["Deep poverty (<50%)", "deep_50_pct"],
-                    ["Near poverty (<200%)", "near_200_pct"],
+                    ["Below 200% of the threshold", "near_200_pct"],
                   ].map(([lbl, k]) => {
                     const p = summary.presets[yrStr];
                     return (
@@ -2573,6 +2585,9 @@ export default function App() {
                 </tbody>
               </table>
             </div>
+            <p className="pov-pumf-note">
+              HIPM: <span>{HEALTH_NEED_SCALING_NOTE}</span>
+            </p>
           </div>
 
           <div className="section-gap">
@@ -2584,13 +2599,18 @@ export default function App() {
               Census Bureau reports (P60-266 through P60-290) and Census HIPM working papers.
               Headline OPM and SPM rates fall within 0.07 pp of the rates published in each P60
               report (2018 SPM: revised P60-268); all but the 2018 SPM round to the published
-              figure. Six marginal program-effect counts (P60-290 Table 6; Table B-7 in P60-283
-              and P60-287) fall within 0.08M, and five of the six round to the published figure.
+              figure. The six marginal program-effect counts shown here (P60-290 Table 6; Table B-7 in P60-283
+              and P60-287) fall within 0.08M, and five of the six match when both are rounded to 0.1M.
+              Some others miss by more, such as 0.16M for the 2024 refundable Child Tax Credit and
+              0.11M for 2024 medical expenses. The paper gives Census&apos;s 2023 counts for Social Security,
+              housing subsidies, and medical expenses in thousands, so its gaps for those rows differ slightly
+              from this table&apos;s.
               The 2023 refundable-credit row sums separate EITC and ACTC effects, while Census
               removes both credits together, so the count leaves it out.{" "}
               <code>povcalc</code>&apos;s public-use HIPM approximation uses 51-state ACA SLCSP
-              benchmarks, CMS Medicare Part B/D/MA schedules and actual{" "}
-              <code>PHIP_VAL+PEMCPREM</code> premiums and comes within 0.20 pp of Census&apos;s
+              benchmarks, CMS Medicare Part B/D/MA schedules, reported premiums (<code>PHIP_VAL</code>),
+              and the Medicare Part B premiums simulated in the CPS ASEC (<code>PEMCPREM</code>). It comes within
+              0.20 pp of the all-person rates in Census&apos;s
               HIPM working papers across 2022–2024 (0.08–0.14 pp against the revised 2022–2024
               series). Census links each of the 502 rating areas&apos; benchmark plans at the
               lowest public-use geography (county where identified, else metro, else state);{" "}
@@ -2682,9 +2702,9 @@ export default function App() {
             <p className="pov-pumf-note">
               *<code>povcalc</code>&apos;s public-use HIPM approximation uses 51-jurisdiction
               state-level ACA age-40 SLCSP benchmarks, adjusted to other ages by CMS&apos;s default curve or
-              the MA or DC curve, per-person NY and VT rates in place of their family tiers, the statutory ACA
-              3-child (&lt;21) rating cap (applied to the NY and VT approximation too), statutory CMS Medicare Part B + Part D base premiums, actual{" "}
-              <code>PHIP_VAL + PEMCPREM</code> premiums, the statutory ACA OOP maximum and the CMS
+              the MA or DC curve, per-person NY and VT rates in place of their family tiers, the federal
+              3-child (&lt;21) rating cap (applied to the NY and VT approximation too), CMS Medicare Part B + Part D base premiums, reported
+              premiums (<code>PHIP_VAL</code>) plus the Medicare Part B premiums simulated in the CPS ASEC (<code>PEMCPREM</code>), the statutory ACA OOP maximum and the CMS
               Medicare Advantage in-network OOP cap, and a $0 OOP cap for Medicaid, CHIP, and other
               means-tested coverage. Key differences from Census&apos;s HIPM include state rather
               than rating-area SLCSP geography; a Medicare need equal to the Part B standard

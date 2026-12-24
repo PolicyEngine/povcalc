@@ -10,7 +10,7 @@ export const AUDIT_DIFF_KEYS = [
 
 // Arithmetic mismatches across `years`, and the reference years in which
 // Census's published PERLIS flag differs from the recomputed OPM status
-// because of public-use disclosure rounding (not an arithmetic mismatch).
+// (not an arithmetic mismatch).
 export function auditTotals(audits, years) {
   let arithmetic = 0;
   const perlis = [];
@@ -18,7 +18,7 @@ export function auditTotals(audits, years) {
     const a = audits[String(yr)];
     for (const k of AUDIT_DIFF_KEYS) arithmetic += a[k];
     const d = a.opm_pumf_perlis_disclosure_diffs || 0;
-    if (d) perlis.push({ year: yr, persons: d, of: a.n_persons });
+    if (d) perlis.push({ year: yr, persons: d, of: a.n_opm_universe });
   }
   return { arithmetic, perlis };
 }
@@ -26,7 +26,7 @@ export function auditTotals(audits, years) {
 export function perlisSentence(perlis) {
   if (!perlis.length) return "";
   const parts = perlis.map(
-    (p) => `${p.persons.toLocaleString("en-US")} of ${p.of.toLocaleString("en-US")} persons in reference year ${p.year}`,
+    (p) => `${p.persons.toLocaleString("en-US")} of ${p.of.toLocaleString("en-US")} people in the official poverty universe in reference year ${p.year}`,
   );
-  return ` Public-use INT_VAL disclosure rounding makes Census's published PERLIS flag differ from the recomputed OPM status for ${parts.join(" and ")}.`;
+  return ` Census's published PERLIS flag differs from the recomputed OPM status for ${parts.join(" and ")}.`;
 }
