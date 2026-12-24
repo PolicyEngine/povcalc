@@ -3,7 +3,7 @@ title: "Unbundling poverty measurement"
 author:
   - name: "Max Ghenis"
     affiliation: "PolicyEngine"
-date: "December 22, 2026"
+date: "December 23, 2026"
 bibliography: references.bib
 abstract: |
   Public debates over US poverty routinely cite divergent numbers because the
@@ -71,7 +71,7 @@ abstract: |
   comparison does not measure.
 ---
 
-**Figures as of 22 December 2026** (data version `2026-12-22-v3`). We used
+**Figures as of 23 December 2026** (data version `2026-12-23-v1`). We used
 `povcalc` 0.1.0, NBER TAXSIM 35 version `2026120313` with later corrections in
 `PolicyEngine/taxsim` (commit `1e9dc85`, 20 December 2026), and `policyengine-us` 2.239.12 (PyPI release
 on 20 December 2026). We compute differences from unrounded rates, so they can
@@ -168,6 +168,13 @@ a needs threshold $T_u$, classifying every person $i \in u$ inside the poverty
 universe as poor if $R_u < T_u$, alongside deep poverty ($R_u < 0.5 T_u$), resources
 below 200 percent of the threshold ($R_u < 2.0 T_u$), and the normalized Foster–Greer–Thorbecke poverty
 gap $\text{FGT}(1) = \mathbb{E}[\mathbf{1}(R_u < T_u)(T_u - \max(R_u, 0))/T_u]$.
+For a measure whose threshold includes a health insurance need (item 4), the 50
+and 200 percent lines scale only the non-health part of the threshold and add
+the full need, as Census does [@creamer2025hipm2024, pp. 9–10]. Census publishes no
+poverty gap for such a measure; `povcalc` divides the shortfall by the
+non-health part and caps it at 1, so a gap above one half means deep poverty,
+as it does for the other measures.
+
 `povcalc` decomposes this comparison into six layers with no
 measure-specific field names in the core schema:
 
@@ -486,7 +493,7 @@ Agreement in 2018 checks only the reconstruction arithmetic. Whole-dollar
 Census base thresholds in `povcalc/data/spm_base_thresholds.json`, multiplied by
 the CPS ASEC's `SPM_EQUIVSCALE` and `SPM_GEOADJ`, reproduce `SPM_POVTHRESHOLD` to
 within \$0.50 rounding. Client-side JavaScript (`povEngine.js`) applies the same
-rules as Python to eight compact gzipped unit bundles (85.76 MB total), which
+rules as Python to eight compact gzipped unit bundles (85.84 MB total), which
 the site downloads only when users leave the precomputed presets.
 
 ::: {.content-visible when-meta="ce_choices_live"}
@@ -596,8 +603,10 @@ SPM series anchored to 2019 [@creamer2026anchoring, Appendix Table 3].
 | 2024 HIPM (All persons)* | Census SEHSD-WP2025-14 | 14.8% | 14.66% | -0.14 pp |
 | 2023 HIPM (All persons)* | Census SEHSD-WP-2024-24 | 14.8% | 14.72% | -0.08 pp |
 | 2022 HIPM (All persons)* | Census SEHSD-WP2024-05 | 14.0% | 14.20% | +0.20 pp |
+| 2024 HIPM: below 50% / below 200%* | Census SEHSD-WP2025-14 Appendix Table 4 | 5.5% / 42.3% | 5.28% / 42.24% | -0.22 / -0.06 pp |
+| 2023 HIPM: below 50% / below 200%* | Census SEHSD-WP-2024-24 Appendix Table 6 | 5.6% / 42.3% | 5.45% / 42.16% | -0.15 / -0.14 pp |
 
-: External validation of `povcalc` CPS ASEC outputs (2018–2025) against published Census Bureau reports and working papers. Marginal-effect rows give the number of people in SPM poverty with one element minus the number after Census or `povcalc` removes it, so a negative value means the element lowers the count. \*HIPM rows use `povcalc`'s public-use HIPM approximation: 51-state ACA SLCSP benchmarks, age-40 benchmarks adjusted to other ages by the default, MA, or DC curve, per-person NY and VT rates in place of their family tiers, the federal 3-child rating cap (applied to the NY and VT approximation too), CMS Medicare Part B + Part D base premiums, reported premiums (`PHIP_VAL`) plus the Medicare Part B premiums simulated in the CPS ASEC (`PEMCPREM`), statutory ACA OOP maximums, CMS Medicare Advantage in-network OOP caps, and a \$0 OOP cap for Medicaid, CHIP, and other means-tested coverage (`MCAID == 1`). The 2018 SPM benchmark is the 12.8% in Census's corrected P60-268; Census's 2023 HIPM paper revised 2022 HIPM to 14.3%, which puts `povcalc` 0.10 pp below it. {#tbl-external}
+: External validation of `povcalc` CPS ASEC outputs (2018–2025) against published Census Bureau reports and working papers. Marginal-effect rows give the number of people in SPM poverty with one element minus the number after Census or `povcalc` removes it, so a negative value means the element lowers the count. \*HIPM rows use `povcalc`'s public-use HIPM approximation: 51-state ACA SLCSP benchmarks, age-40 benchmarks adjusted to other ages by the default, MA, or DC curve, per-person NY and VT rates in place of their family tiers, the federal 3-child rating cap (applied to the NY and VT approximation too), CMS Medicare Part B + Part D base premiums, reported premiums (`PHIP_VAL`) plus the Medicare Part B premiums simulated in the CPS ASEC (`PEMCPREM`), statutory ACA OOP maximums, CMS Medicare Advantage in-network OOP caps, and a \$0 OOP cap for Medicaid, CHIP, and other means-tested coverage (`MCAID == 1`). The 2018 SPM benchmark is the 12.8% in Census's corrected P60-268; Census's 2023 HIPM paper revised 2022 HIPM to 14.3%, which puts `povcalc` 0.10 pp below it. The published below-200% HIPM rates are the sums of Census's rounded shares below 200 percent. {#tbl-external}
 
 Every all-person OPM and SPM rate across 2018–2025 falls within 0.07 pp of the
 rate in that year's own Census P60 report (P60-266 through P60-290, with
@@ -931,8 +940,8 @@ Table 5 partitions **100 percent** of the CPS ASEC population for reference
 year 2025 (survey year 2026) into five
 mutually exclusive race/ethnicity groups—adding **AIAN / NHPI / Multiracial
 (non-Hispanic)** alongside White, Black, Hispanic, and Asian—plus metropolitan
-vs. non-metropolitan status (`GTMETSTA`) across five measures, and poverty depth
-and the FGT(1) gap for four of them.
+vs. non-metropolitan status (`GTMETSTA`), poverty depth, and the FGT(1) gap
+across five measures.
 
 | 2025 Measure (CPS ASEC) | All | White (NH) | Black (NH) | Hispanic | Asian (NH) | AIAN/NHPI/Multi (NH) | Metro | Non-Metro | Deep (<50%) | Below 200% | FGT(1) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -940,9 +949,9 @@ and the FGT(1) gap for four of them.
 | HHS FPL (100%) | 10.15% | 7.45% | 17.18% | 13.84% | 7.42% | 12.90% | 9.67% | 13.14% | 4.91% | 24.77% | 5.26% |
 | Official SPM | 13.11% | 9.25% | 19.77% | 20.03% | 12.69% | 12.72% | 13.30% | 12.12% | 4.22% | 41.17% | 5.28% |
 | Anchored SPM (2019, CPI-U) | 10.25% | 7.42% | 15.34% | 15.36% | 9.66% | 9.65% | 10.38% | 9.48% | 3.79% | 35.46% | 4.47% |
-| Health-Inclusive (HIPM) | 14.75% | 10.02% | 21.70% | 24.27% | 13.11% | 14.39% | 14.95% | 13.67% | — | — | — |
+| Health-Inclusive (HIPM) | 14.75% | 10.02% | 21.70% | 24.27% | 13.11% | 14.39% | 14.95% | 13.67% | 5.40% | 42.13% | 6.34% |
 
-: 2025 US poverty rates by 5-group race/ethnicity and metro/non-metro status for five measures, with poverty depth and the FGT(1) gap for all but the HIPM (CPS ASEC survey year 2026). This paper reports no standard errors, so it does not test small differences between subgroups, such as the SPM rates for Hispanic (20.03%) and Black non-Hispanic (19.77%) people. The metro and non-metro columns omit people whose metropolitan status the public-use file does not identify. The OPM and HHS FPL rows exclude unrelated children under 15 (about 0.4 million people), as the official measure does; the other rows include them. `povcalc` does not yet scale the HIPM line the way Census does, multiplying only the non-health part and adding the full health need [@creamer2025hipm2024, pp. 9–10], so the table leaves out the HIPM's deep, below-200%, and FGT(1) values. {#tbl-race}
+: 2025 US poverty rates by 5-group race/ethnicity, metro/non-metro status, poverty depth, and FGT(1) gap for five measures (CPS ASEC survey year 2026). This paper reports no standard errors, so it does not test small differences between subgroups, such as the SPM rates for Hispanic (20.03%) and Black non-Hispanic (19.77%) people. The metro and non-metro columns omit people whose metropolitan status the public-use file does not identify. The OPM and HHS FPL rows exclude unrelated children under 15 (about 0.4 million people), as the official measure does; the other rows include them. The HIPM's 50 and 200 percent lines scale only the non-health part of the threshold and add the full health need, and its FGT(1) gap is a share of the non-health part. {#tbl-race}
 
 Three patterns stand out:
 
@@ -955,15 +964,19 @@ Three patterns stand out:
    the adjustment's effect. Moving from OPM to SPM raises Hispanic (+6.12 pp)
    and Asian non-Hispanic (+5.10 pp) poverty most and leaves AIAN/NHPI/Multi
    (NH) nearly unchanged (12.66% to 12.72%).
-2. **Health inclusion raises poverty most among the uninsured:** Under
+2. **Health inclusion raises deep poverty, and raises poverty most among the
+   uninsured:** Under
    `povcalc`'s public-use HIPM approximation, 2025 headline poverty is **14.75%**
    (+1.64 pp above SPM), with uninsured poverty rising from 26.33% (SPM) to
-   **42.78%** (HIPM), insured poverty from 11.95% to
-   **12.29%** (+0.34 pp), and older-adult poverty at **15.54%** vs. 15.38% SPM.
+   **43.38%** (HIPM), insured poverty rising by 0.34 pp,
+   from 12.0% to 12.3%, and older-adult poverty at **15.54%** vs. 15.38% SPM.
    Census finds the reverse for older adults, slightly lower poverty under its
-   HIPM: 14.8% vs. 15.0% in 2024 [@creamer2025hipm2024]. Our uninsured group
-   includes infants born after the reference year, whom Census leaves out of its
-   insurance groups [@creamer2025hipm2024, Appendix Table 2].
+   HIPM: 14.8% vs. 15.0% in 2024 [@creamer2025hipm2024]. Deep poverty is **5.40%**
+   under our HIPM vs. 4.22% under the SPM. Census also finds more deep poverty
+   under its HIPM: 5.5% vs. 4.2% in 2024 [@creamer2025hipm2024, Appendix Table 4].
+   Our HIPM's uninsured group leaves out infants born after the reference year, as
+   Census's does [@creamer2025hipm2024, Appendix Table 2]. The SPM rate above
+   includes them, as Census's P60 reports do; without them it is 26.58%.
 3. **3-year pooled state estimates (2023–2025):** Pooling 2023–2025 across all
    51 jurisdictions shows the highest 3-year SPM rates in Louisiana (18.88%),
    California (17.97% vs. 10.77% OPM), Florida (16.51%), Mississippi (16.45%),
@@ -1161,7 +1174,7 @@ Python package:
   link rating-area benchmark plans at the lowest public-use geography: county,
   metro, state) across 2022–2024 (0.08–0.14 pp against Census's revised
   2022–2024 series). Some group rates differ by more: in 2024, ours is about
-  0.4 pp lower for children, 0.3 pp higher for older adults, and 0.8 pp lower for
+  0.4 pp lower for children, 0.3 pp higher for older adults, and 0.2 pp lower for
   the uninsured. `povcalc/data/hipm_benchmarks.json` does not yet record a source
   for each premium, cap, and age curve. Key differences between this public-use HIPM
   approximation and Census's HIPM include state rather than rating-area SLCSP

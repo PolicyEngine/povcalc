@@ -1034,12 +1034,72 @@ def _round_half_up(values: np.ndarray) -> np.ndarray:
     return lower + (values - lower >= 0.5)
 
 
+def poverty_line(
+    base: np.ndarray,
+    with_need: Optional[np.ndarray],
+    multiplier: float,
+    multiple: float = 1.0,
+) -> np.ndarray:
+    """Return the line at ``multiple`` times the poverty threshold.
+
+    ``base`` is the threshold before any health insurance need and
+    ``with_need`` the threshold including it, or None for a measure without
+    one. Both the threshold multiplier and ``multiple`` scale only ``base``:
+    a family needs one policy whatever the line, so the full need is added
+    at every multiple (Census SEHSD-WP2025-14, pp. 9-10). Rounding to a
+    millionth of a dollar drops the floating-point error that would put
+    someone exactly on the line below it. povEngine.js does the same.
+    """
+    if with_need is None:
+        return multiple * (base * multiplier)
+    if multiple * multiplier == 1.0:
+        return with_need
+    return np.round(multiple * (base * multiplier) + (with_need - base), 6)
+
+
+def poverty_gap(
+    resources: np.ndarray,
+    base: np.ndarray,
+    with_need: Optional[np.ndarray],
+    multiplier: float,
+) -> np.ndarray:
+    """Return each unit's gap as a share of its scaled non-health threshold.
+
+    Census publishes no HIPM poverty gap, so this is povcalc's choice. With a
+    health need, dividing by the non-health threshold makes a gap over 50%
+    mean deep poverty, as it does for every other measure.
+    """
+    line = poverty_line(base, with_need, multiplier)
+    scale = base * multiplier
+    share = np.where(
+        scale > 0.0,
+        np.clip(
+            (line - np.maximum(resources, 0.0))
+            / np.where(scale > 0.0, scale, 1.0),
+            0.0,
+            1.0,
+        ),
+        0.0 if with_need is None else 1.0,
+    )
+    return np.where(resources < line, share, 0.0)
+
+
 def compute_thresholds(
     df: pd.DataFrame,
     spec: PovertyMeasure,
     ctx: Optional[Dict[str, object]] = None,
 ) -> Tuple[np.ndarray, Dict[str, object]]:
     """Compute modular unit-level thresholds and provenance metadata."""
+    base, with_need, multiplier, meta = _threshold_parts(df, spec, ctx)
+    return poverty_line(base, with_need, multiplier), meta
+
+
+def _threshold_parts(
+    df: pd.DataFrame,
+    spec: PovertyMeasure,
+    ctx: Optional[Dict[str, object]] = None,
+) -> Tuple[np.ndarray, Optional[np.ndarray], float, Dict[str, object]]:
+    """Return ``poverty_line``'s base, with_need and multiplier, and metadata."""
     ref_year = df["reference_year"].iat[0]
     multiplier, factor, ce_ratios = _check_threshold_options(spec, ref_year)
     df = _frame_for_spec(df, spec)
@@ -1183,6 +1243,7 @@ def compute_thresholds(
                 base = np.round(ref_base * eq * geo)
 
     # --- Optional orthogonal Health Insurance Need (HIPM) ---
+    with_need = None
     if spec.include_health_insurance_need:
         cfg = load_hipm_benchmarks()
         yr_cfg = cfg["years"][str(ref_year)]
@@ -1194,17 +1255,25 @@ def compute_thresholds(
                 float(anc_cfg["aca_silver_40_monthly"])
                 / float(yr_cfg["aca_silver_40_monthly"])
             ) * factor
-        base = np.round(base + np.round(ctx["hin"]) * h_scale)
+        with_need = np.round(base + np.round(ctx["hin"]) * h_scale)
 
-    return base * multiplier, meta
+    return base, with_need, multiplier, meta
 
 
 def summarize_poverty_flags(
     df: pd.DataFrame,
     poor_flag: np.ndarray,
     universe_mask: Optional[np.ndarray] = None,
+    health_need: bool = False,
 ) -> Dict[str, float]:
-    """Return weighted poverty rates (%) overall, by age, tenure, and insurance."""
+    """Return weighted poverty rates (%) overall, by age, tenure, and insurance.
+
+    The coverage question skips infants born after the reference year, so
+    their COV is 0. Census's P60 reports count them as not insured under the
+    official measure and the SPM (P60-287, Table B-4, whose official column
+    adds unrelated children under 15 to the universe used here). Its HIPM tables leave them out of both insurance
+    groups (SEHSD-WP2025-14, p. 15), as this does with ``health_need``.
+    """
     mask = (
         np.ones(len(df), dtype=bool)
         if universe_mask is None
@@ -1224,6 +1293,8 @@ def summarize_poverty_flags(
     renter = ten == 3
     insured = ins == 1
     uninsured = ins == 0
+    if health_need:
+        uninsured &= df["COV"].to_numpy(dtype=np.int64)[mask] != 0
 
     def _col_rate(col: str) -> float:
         if col not in df.columns:
@@ -1272,23 +1343,19 @@ def evaluate_measure(
     )
     ctx = _unit_context(df, spec)
     resources = compute_resources(df, spec, ctx=ctx, overlays=overlays)
-    thresholds, meta = compute_thresholds(df, spec, ctx=ctx)
-    poor = (resources < thresholds).astype(np.int64)
-    stats = summarize_poverty_flags(df, poor, mask)
-    w_m = df["weight"].to_numpy(dtype=np.float64)[mask]
-    r_m = resources[mask]
-    t_m = thresholds[mask]
-    deep_50 = (r_m < 0.5 * t_m).astype(np.float64)
-    near_200 = (r_m < 2.0 * t_m).astype(np.float64)
-    gap_norm = np.where(
-        (t_m > 0.0) & (r_m < t_m),
-        np.clip(
-            (t_m - np.maximum(r_m, 0.0)) / np.where(t_m > 0.0, t_m, 1.0),
-            0.0,
-            1.0,
-        ),
-        0.0,
+    base, with_need, multiplier, meta = _threshold_parts(df, spec, ctx=ctx)
+
+    def below(multiple: float) -> np.ndarray:
+        return resources < poverty_line(base, with_need, multiplier, multiple)
+
+    poor = below(1.0).astype(np.int64)
+    stats = summarize_poverty_flags(
+        df, poor, mask, spec.include_health_insurance_need
     )
+    w_m = df["weight"].to_numpy(dtype=np.float64)[mask]
+    deep_50 = below(0.5)[mask].astype(np.float64)
+    near_200 = below(2.0)[mask].astype(np.float64)
+    gap_norm = poverty_gap(resources, base, with_need, multiplier)[mask]
     stats["deep_50_pct"] = round(_weighted_rate(deep_50, w_m), 4)
     stats["near_200_pct"] = round(_weighted_rate(near_200, w_m), 4)
     stats["fgt1_pct"] = round(_weighted_rate(gap_norm, w_m), 4)

@@ -43,7 +43,10 @@ from povcalc.engine import (
     PE_TAX_OVERLAY_YEARS,
     PE_TRANSFER_OVERLAY_YEARS,
     _equivalence_scale_for_unit,
+    _frame_for_spec,
     _unit_context,
+    poverty_gap,
+    poverty_line,
 )
 from povcalc.export import generate_python_snippet, generate_stata_do
 from povcalc.household import (
@@ -476,6 +479,283 @@ def test_seeded_boundary_monotonicity_and_households(units, references):
         )
 
 
+NEED_BASE, NEED = 38_000, 24_000
+
+
+def _health_need_frame(units, resources, spec):
+    """One-person SPM units with a $38,000 line and a $24,000 health need."""
+    frame = units.drop_duplicates("SPM_ID").head(len(resources)).copy()
+    ids = np.arange(1, len(resources) + 1)
+    frame = frame.assign(
+        PH_SEQ=ids,
+        SPM_ID=ids,
+        opm_unit_id=ids,
+        split_unit_id=ids,
+        weight=100,
+        SPM_POVTHRESHOLD=NEED_BASE,
+        SPM_CAPHOUSESUB=0,
+        hipm_unit_hin=float(NEED),
+    )
+    frame["rec_spm_totval"] += resources - compute_resources(
+        frame, spec, overlays={}
+    )
+    return frame
+
+
+@pytest.mark.parametrize(
+    "multiplier, resources, deep, poor, near, gap",
+    [
+        (1.0, 20_000, True, True, True, 1.0),
+        (1.0, 40_000, True, True, True, 22_000 / 38_000),
+        (1.0, 43_000, False, True, True, 0.5),
+        (1.0, 62_000, False, False, True, 0.0),
+        (1.0, 99_999, False, False, True, 0.0),
+        (1.0, 100_000, False, False, False, 0.0),
+        (1.0, 105_000, False, False, False, 0.0),
+        (1.2, 46_000, True, True, True, 23_600 / 45_600),
+        (1.2, 47_000, False, True, True, 22_600 / 45_600),
+        (1.2, 70_000, False, False, True, 0.0),
+        (1.2, 116_000, False, False, False, 0.0),
+        # Someone exactly on the 50% line is not below it.
+        (0.6, 35_400, False, True, True, 0.5),
+        # At a zero multiplier only the health need is left.
+        (0.0, 23_999, True, True, True, 1.0),
+        (0.0, 24_000, False, False, False, 0.0),
+    ],
+)
+def test_health_need_is_added_whole_at_every_line(
+    units, references, multiplier, resources, deep, poor, near, gap
+):
+    """Census scales the non-health threshold, then adds the full need.
+
+    SEHSD-WP2025-14, pp. 9-10. The gap's divisor is povcalc's own choice.
+    """
+    spec = replace(PRESETS["hipm"], threshold_multiplier=multiplier)
+    frame = _health_need_frame(units, np.array([resources]), spec)
+    bundle = build_web_unit_bundle(frame, overlays={})
+    (page,) = browser(references, [(bundle, spec)])
+    line = multiplier * NEED_BASE + NEED
+    assert compute_thresholds(frame, spec)[0] == pytest.approx([line])
+    assert page["unit_results"] == [
+        {
+            "resources": resources,
+            "threshold": pytest.approx(line),
+            "poor": poor,
+        }
+    ]
+    for result in (
+        evaluate_measure(frame, spec, overlays={}),
+        evaluate_microcosm_measure(
+            YEAR, spec, {**bundle, "calculated_only": True}
+        ),
+        page,
+    ):
+        assert (
+            result["deep_50_pct"],
+            result["all_pct"],
+            result["near_200_pct"],
+        ) == (100 * deep, 100 * poor, 100 * near)
+        assert result["fgt1_pct"] == pytest.approx(100 * gap, abs=5e-5)
+
+
+def test_someone_on_the_deep_poverty_line_is_not_below_it():
+    """The need must not leave a rounding error on the 50% line."""
+    base, full = np.array([23_000.0]), np.array([28_000.0])
+    assert poverty_line(base, full, 0.6, 0.5) == [11_900]
+    assert poverty_gap(np.array([11_900.0]), base, full, 0.6) == [0.5]
+    # Every line matches exact decimal arithmetic at two-decimal multipliers.
+    base = np.arange(10_001.0, 60_000.0, 997.0)
+    need = np.arange(len(base)) * 613.0
+    for hundredths in range(0, 301):
+        for multiple in (0.5, 1.0, 2.0):
+            cents = np.rint(100 * multiple) * hundredths * base.astype(int)
+            np.testing.assert_array_equal(
+                poverty_line(base, base + need, hundredths / 100, multiple),
+                (cents + 10_000 * need) / 10_000,
+            )
+    # The 100% line is the rounded threshold itself, even at an odd base.
+    base, full = np.array([23_000.1]), np.array([28_000.0])
+    assert poverty_line(base, full, 1.0) == full
+    # With no other threshold, only the need is left.
+    zero = np.array([0.0])
+    resources = np.array([4_999.0, 5_000.0])
+    np.testing.assert_array_equal(
+        poverty_gap(resources, zero, np.array([5_000.0]), 1.0), [1, 0]
+    )
+
+
+def test_seeded_depth_agrees_across_engines_and_measures(units, references):
+    """Every engine uses one rule for the 50% and 200% lines and the gap.
+
+    Measures without a health need keep plain multiples of the threshold, to
+    the bit. With one, the 100% line is the threshold plus the need.
+    """
+    bundle = build_web_unit_bundle(units, overlays={})
+    first = ~units["SPM_ID"].duplicated().to_numpy()
+    plain = [
+        replace(PRESETS[name], threshold_multiplier=multiplier, **fields)
+        for name, fields in (
+            ("opm", {}),
+            ("spm", {}),
+            ("spm", {"anchor_year": 2019}),
+            (
+                "spm",
+                {
+                    "threshold_structure": "administrative_guideline",
+                    "geographic_adjustment": "acs_rent_index",
+                },
+            ),
+        )
+        for multiplier in (0.5, 1.0, 1.3, 2.0)
+    ]
+    needs = [
+        replace(
+            spec,
+            include_health_insurance_need=True,
+            include_health_insurance_benefit=True,
+            deduct_medical_oop=False,
+        )
+        for spec in plain
+    ]
+    pages = browser(references, [(bundle, spec) for spec in plain + needs])
+    weight = units["weight"].to_numpy(dtype=float)
+
+    def rate(values):
+        return 100 * np.dot(values, weight) / weight.sum()
+
+    for spec, page in zip(plain + needs, pages):
+        unscaled = replace(spec, threshold_multiplier=1.0)
+        without = replace(unscaled, include_health_insurance_need=False)
+        base = compute_thresholds(units, without)[0]
+        full = compute_thresholds(units, unscaled)[0]
+        resources, thresholds, poor = cps_arrays(units, spec)
+        multiplier = spec.threshold_multiplier
+        if spec.include_health_insurance_need:
+            scale = "hipm" if spec.is_full_cohabiting_unit else "opm"
+            need = units[f"{scale}_unit_hin"].to_numpy()
+            assert (need > 0).any()
+            if spec.anchor_year is None:
+                np.testing.assert_array_equal(full, np.round(base + need))
+            half = np.round(0.5 * multiplier * base + (full - base), 6)
+            twice = np.round(2.0 * multiplier * base + (full - base), 6)
+            if multiplier == 1.0:
+                np.testing.assert_array_equal(thresholds, full)
+            assert np.all((half <= thresholds) & (thresholds <= twice))
+        else:
+            np.testing.assert_array_equal(thresholds, base * multiplier)
+            half, twice = 0.5 * thresholds, 2.0 * thresholds
+        gap = np.where(
+            poor,
+            np.clip(
+                (thresholds - np.maximum(resources, 0)) / (base * multiplier),
+                0,
+                1,
+            ),
+            0,
+        )
+        expected = {
+            "all_pct": rate(poor),
+            "deep_50_pct": rate(resources < half),
+            "near_200_pct": rate(resources < twice),
+            "fgt1_pct": rate(gap),
+        }
+        stats = evaluate_measure(units, spec, overlays={})
+        for key, value in expected.items():
+            assert stats[key] == round(value, 4), (spec, key)
+            assert page[key] == pytest.approx(value, abs=1e-9), (spec, key)
+        np.testing.assert_array_equal(
+            [row["threshold"] for row in page["unit_results"]],
+            thresholds[first],
+        )
+
+
+def test_infants_count_as_uninsured_only_without_a_health_need(
+    units, references
+):
+    """COV is 0 for infants born after the year, whom the question skips.
+
+    Census's OPM and SPM tables count them as not insured (P60-287, Table
+    B-4). Its HIPM tables leave them out (SEHSD-WP2025-14, p. 15).
+    """
+    coverage = np.random.default_rng(71).integers(0, 3, len(units))
+    frame = units.assign(
+        COV=coverage,
+        is_insured=(coverage == 1).astype(int),
+        # Two sharing units to a household, so pooling adds up infants.
+        PH_SEQ=(units["SPM_ID"] + 1) // 2,
+        P_SEQ=np.arange(len(units)),
+        PERRP=np.where(
+            (units["SPM_ID"] % 2 == 1) & (units["P_SEQ"] == 1), 40, 48
+        ),
+    )
+    weight = frame["weight"].to_numpy(dtype=float)
+
+    def expected(spec, group):
+        poor = cps_arrays(_frame_for_spec(frame, spec), spec)[2]
+        return 100 * weight[group & poor].sum() / weight[group].sum()
+
+    bundle = build_web_unit_bundle(frame, overlays={})
+    for table in ("cohabiting", "related", "split_related"):
+        for column, group in (
+            ("w_ins", coverage == 1),
+            ("w_unins", coverage != 1),
+            ("w_cov0", coverage == 0),
+        ):
+            total = 100 * weight[group].sum()
+            assert sum(bundle[table][column]) == total, (table, column)
+
+    # Without a health need: OPM, SPM, and SPM by household. With one: HIPM,
+    # HIPM on official family units, and HIPM by household.
+    hipm = PRESETS["hipm"]
+    specs = [
+        PRESETS["opm"],
+        PRESETS["spm"],
+        replace(PRESETS["spm"], pool_household=True),
+        replace(PRESETS["opm"], include_health_insurance_need=True),
+        hipm,
+        replace(hipm, pool_household=True),
+    ]
+    for spec, page in zip(
+        specs, browser(references, [(bundle, spec) for spec in specs])
+    ):
+        need = spec.include_health_insurance_need
+        with_infants = expected(spec, coverage != 1)
+        without_infants = expected(spec, coverage == 2)
+        assert abs(with_infants - without_infants) > 0.1
+        results = [evaluate_measure(frame, spec, overlays={}), page]
+        if not spec.pool_household:
+            results.append(
+                evaluate_microcosm_measure(
+                    YEAR, spec, {**bundle, "calculated_only": True}
+                )
+            )
+        for result in results:
+            assert result["insured_pct"] == pytest.approx(
+                expected(spec, coverage == 1), abs=5.1e-5
+            )
+            assert result["uninsured_pct"] == pytest.approx(
+                without_infants if need else with_infants, abs=5.1e-5
+            )
+
+    # Older and Microcosm bundles lack the column and keep one group.
+    older = {
+        **bundle,
+        "cohabiting": {
+            column: values
+            for column, values in bundle["cohabiting"].items()
+            if column != "w_cov0"
+        },
+    }
+    (page,) = browser(references, [(older, hipm)])
+    model = evaluate_microcosm_measure(
+        YEAR, hipm, {**older, "calculated_only": True}
+    )
+    for result in (page, model):
+        assert result["uninsured_pct"] == pytest.approx(
+            expected(hipm, coverage != 1)
+        )
+
+
 def one_unit(nper, kids, cash):
     bundle = _microcosm_bundle(
         YEAR,
@@ -532,6 +812,24 @@ def test_same_year_anchor_moves_no_threshold(references):
         assert result["unit_results"] == [
             {"resources": 16168, "threshold": 16168, "poor": False}
         ]
+        model = evaluate_microcosm_measure(
+            YEAR, spec, {**sample, "calculated_only": True}
+        )
+        assert model["all_pct"] == 0
+
+    # With a $6,000 health need, $14,084 is exactly the 50% line.
+    sample["related"]["cash"] = [14084]
+    sample["related"]["hin"] = [6000]
+    needs = [
+        replace(spec, include_health_insurance_need=True) for spec in specs
+    ]
+    pages = browser(references, [(sample, spec) for spec in needs])
+    for spec, page in zip(needs, pages):
+        model = evaluate_microcosm_measure(
+            YEAR, spec, {**sample, "calculated_only": True}
+        )
+        for result in (page, model):
+            assert (result["deep_50_pct"], result["all_pct"]) == (0, 100)
 
 
 def test_named_opm_plus_threshold(references):

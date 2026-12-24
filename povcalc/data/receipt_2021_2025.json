@@ -1,6 +1,6 @@
 {
  "generated_by": "scripts/build_all_artifacts.py",
- "generated_on": "2026-12-22",
+ "generated_on": "2026-12-23",
  "versions": {
   "povcalc": "0.1.0",
   "policyengine_us": "2.239.12",
@@ -637,14 +637,14 @@
   }
  },
  "web_bundle_bytes": {
-  "2018": 11371041,
-  "2019": 10108724,
-  "2020": 10938667,
-  "2021": 11666991,
-  "2022": 10555768,
-  "2023": 10518225,
-  "2024": 10590830,
-  "2025": 10011967
+  "2018": 11381988,
+  "2019": 10113368,
+  "2020": 10949269,
+  "2021": 11675642,
+  "2022": 10564146,
+  "2023": 10532715,
+  "2024": 10594301,
+  "2025": 10024871
  },
  "microdata_audits": {
   "2018": {
@@ -8013,12 +8013,12 @@
     "owner_without_mortgage_pct": 14.3905,
     "renter_pct": 26.6849,
     "insured_pct": 12.3401,
-    "uninsured_pct": 47.8788,
+    "uninsured_pct": 48.5559,
     "poor_thousands": 50029.76,
     "universe_thousands": 324355.84,
-    "deep_50_pct": 3.1617,
-    "near_200_pct": 57.7123,
-    "fgt1_pct": 4.7059
+    "deep_50_pct": 6.1482,
+    "near_200_pct": 42.7575,
+    "fgt1_pct": 7.0114
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -8849,12 +8849,12 @@
     "owner_without_mortgage_pct": 13.479,
     "renter_pct": 25.3912,
     "insured_pct": 11.2325,
-    "uninsured_pct": 46.2029,
+    "uninsured_pct": 46.9477,
     "poor_thousands": 45918.12,
     "universe_thousands": 325268.18,
-    "deep_50_pct": 2.9736,
-    "near_200_pct": 54.3056,
-    "fgt1_pct": 4.3361
+    "deep_50_pct": 5.5445,
+    "near_200_pct": 40.0749,
+    "fgt1_pct": 6.3888
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -9685,12 +9685,12 @@
     "owner_without_mortgage_pct": 10.13,
     "renter_pct": 20.9985,
     "insured_pct": 8.6926,
-    "uninsured_pct": 38.9721,
+    "uninsured_pct": 39.5842,
     "poor_thousands": 36988.96,
     "universe_thousands": 326195.44,
-    "deep_50_pct": 2.611,
-    "near_200_pct": 50.9197,
-    "fgt1_pct": 3.5924
+    "deep_50_pct": 4.6689,
+    "near_200_pct": 37.0284,
+    "fgt1_pct": 5.2198
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -10521,12 +10521,12 @@
     "owner_without_mortgage_pct": 9.4169,
     "renter_pct": 16.8356,
     "insured_pct": 7.2526,
-    "uninsured_pct": 34.0945,
+    "uninsured_pct": 34.6346,
     "poor_thousands": 31312.44,
     "universe_thousands": 328721.88,
-    "deep_50_pct": 2.3076,
-    "near_200_pct": 49.273,
-    "fgt1_pct": 3.1225
+    "deep_50_pct": 3.8225,
+    "near_200_pct": 35.4437,
+    "fgt1_pct": 4.3573
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -11357,12 +11357,12 @@
     "owner_without_mortgage_pct": 13.6017,
     "renter_pct": 25.3776,
     "insured_pct": 11.5381,
-    "uninsured_pct": 44.5953,
+    "uninsured_pct": 45.3686,
     "poor_thousands": 46941.13,
     "universe_thousands": 330631.7,
-    "deep_50_pct": 3.6027,
-    "near_200_pct": 53.7079,
-    "fgt1_pct": 4.7169
+    "deep_50_pct": 5.5536,
+    "near_200_pct": 41.8288,
+    "fgt1_pct": 6.4539
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -12193,12 +12193,12 @@
     "owner_without_mortgage_pct": 13.006,
     "renter_pct": 27.2223,
     "insured_pct": 12.0661,
-    "uninsured_pct": 44.5176,
+    "uninsured_pct": 45.3701,
     "poor_thousands": 48915.8,
     "universe_thousands": 332382.49,
-    "deep_50_pct": 3.5179,
-    "near_200_pct": 53.4893,
-    "fgt1_pct": 4.7143
+    "deep_50_pct": 5.4458,
+    "near_200_pct": 42.1583,
+    "fgt1_pct": 6.4032
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -13029,12 +13029,12 @@
     "owner_without_mortgage_pct": 13.2153,
     "renter_pct": 26.2587,
     "insured_pct": 12.1116,
-    "uninsured_pct": 43.1224,
+    "uninsured_pct": 43.7271,
     "poor_thousands": 49492.57,
     "universe_thousands": 337689.64,
-    "deep_50_pct": 3.3564,
-    "near_200_pct": 53.3493,
-    "fgt1_pct": 4.6776
+    "deep_50_pct": 5.2777,
+    "near_200_pct": 42.2384,
+    "fgt1_pct": 6.3037
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -13865,12 +13865,12 @@
     "owner_without_mortgage_pct": 13.3762,
     "renter_pct": 26.7221,
     "insured_pct": 12.295,
-    "uninsured_pct": 42.7778,
+    "uninsured_pct": 43.3779,
     "poor_thousands": 49949.23,
     "universe_thousands": 338554.89,
-    "deep_50_pct": 3.4509,
-    "near_200_pct": 53.2277,
-    "fgt1_pct": 4.7059
+    "deep_50_pct": 5.4019,
+    "near_200_pct": 42.1327,
+    "fgt1_pct": 6.3391
    },
    "fpl_100pct": {
     "name": "fpl_100pct",

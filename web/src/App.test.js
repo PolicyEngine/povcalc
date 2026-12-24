@@ -378,7 +378,7 @@ test("model labels, help and figure date use the summary's recorded builds", asy
   // InfoTip would otherwise read "How Where benefit amounts come from works" aloud.
   assert.equal(help.label, help.title);
   assert.doesNotMatch(help.concept + help.method, /SPM_|[A-Z]VAL\b/);
-  assert.match(line, /^Figures as of 22 December 2026 \(data version 2026-12-22-v3\)/);
+  assert.match(line, /^Figures as of 23 December 2026 \(data version 2026-12-23-v1\)/);
   assert.match(line, /povcalc test-package, NBER TAXSIM 35 version test-build/);
   assert.match(line, /example\/taxsim commit 550e194, committed 6 December 2026/);
   assert.match(line, /policyengine-us test-release \(PyPI release on 4 September 2026\)/);
@@ -1657,15 +1657,12 @@ test("the footnote gives each span of years its own distance from Census", async
   });
 });
 
-test("the deep and below-200% figures say how Census scales a health-inclusive line", async () => {
-  const note = "Census scales only the non-health part of this line, so its deep-poverty figures differ.";
-  const deep = /Deep \(<50%\)|Deep poverty \(<50%\)/;
-  for (const [query, times] of [
-    ["", 0], ["?preset=opm", 0], ["?preset=fpl", 0], ["?preset=hipm", 1], ["?tab=audit", 1],
-  ]) {
+test("a health-inclusive poverty gap says what it is a share of", async () => {
+  const share = "of the non-health part of the threshold, at most 100% for each unit";
+  for (const [query, shown] of [["", false], ["?preset=opm", false], ["?preset=hipm", true]]) {
     const { page, until } = open(query);
-    const tree = await until((t) => loaded(t) && deep.test(text(t)), query);
-    assert.equal(text(tree).split(note).length - 1, times, query);
+    const tree = await until((t) => loaded(t) && /Poverty gap/.test(text(t)), query);
+    assert.equal(text(tree).includes(share), shown, query);
     page.unmount();
   }
 });
@@ -1772,7 +1769,7 @@ test("the data table and the CSV carry the breaks", async (t) => {
     assert.ok(lines.some((l) => l.startsWith('"Source","2009 to 2017"') &&
       l.includes(HISTORY.versions.povcalc_commit.slice(0, 7))));
     assert.ok(lines.some((l) => l.startsWith('"Source","2018 to 2025"') &&
-      l.includes("Figures as of 22 December 2026 (data version 2026-12-22-v3)")));
+      l.includes("Figures as of 23 December 2026 (data version 2026-12-23-v1)")));
     page.unmount();
   }
 });
