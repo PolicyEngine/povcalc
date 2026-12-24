@@ -1046,14 +1046,15 @@ def poverty_line(
     ``with_need`` the threshold including it, or None for a measure without
     one. Both the threshold multiplier and ``multiple`` scale only ``base``:
     a family needs one policy whatever the line, so the full need is added
-    at every multiple (Census SEHSD-WP2025-14, pp. 9-10). povEngine.js uses
-    the same order of operations.
+    at every multiple (Census SEHSD-WP2025-14, pp. 9-10). Rounding to a
+    millionth of a dollar drops the floating-point error that would put
+    someone exactly on the line below it. povEngine.js does the same.
     """
     if with_need is None:
         return multiple * (base * multiplier)
     if multiple * multiplier == 1.0:
         return with_need
-    return multiple * (base * multiplier) + (with_need - base)
+    return np.round(multiple * (base * multiplier) + (with_need - base), 6)
 
 
 def poverty_gap(

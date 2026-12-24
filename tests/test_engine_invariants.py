@@ -563,6 +563,16 @@ def test_someone_on_the_deep_poverty_line_is_not_below_it():
     base, full = np.array([23_000.0]), np.array([28_000.0])
     assert poverty_line(base, full, 0.6, 0.5) == [11_900]
     assert poverty_gap(np.array([11_900.0]), base, full, 0.6) == [0.5]
+    # Every line matches exact decimal arithmetic at two-decimal multipliers.
+    base = np.arange(10_001.0, 60_000.0, 997.0)
+    need = np.arange(len(base)) * 613.0
+    for hundredths in range(0, 301):
+        for multiple in (0.5, 1.0, 2.0):
+            cents = np.rint(100 * multiple) * hundredths * base.astype(int)
+            np.testing.assert_array_equal(
+                poverty_line(base, base + need, hundredths / 100, multiple),
+                (cents + 10_000 * need) / 10_000,
+            )
     # The 100% line is the rounded threshold itself, even at an odd base.
     base, full = np.array([23_000.1]), np.array([28_000.0])
     assert poverty_line(base, full, 1.0) == full
@@ -626,8 +636,8 @@ def test_seeded_depth_agrees_across_engines_and_measures(units, references):
             assert (need > 0).any()
             if spec.anchor_year is None:
                 np.testing.assert_array_equal(full, np.round(base + need))
-            half = 0.5 * multiplier * base + (full - base)
-            twice = 2.0 * multiplier * base + (full - base)
+            half = np.round(0.5 * multiplier * base + (full - base), 6)
+            twice = np.round(2.0 * multiplier * base + (full - base), 6)
             if multiplier == 1.0:
                 np.testing.assert_array_equal(thresholds, full)
             assert np.all((half <= thresholds) & (thresholds <= twice))

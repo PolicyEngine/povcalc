@@ -968,8 +968,8 @@ Three patterns stand out:
    uninsured:** Under
    `povcalc`'s public-use HIPM approximation, 2025 headline poverty is **14.75%**
    (+1.64 pp above SPM), with uninsured poverty rising from 26.33% (SPM) to
-   **43.38%** (HIPM), insured poverty from 11.95% to
-   **12.29%** (+0.34 pp), and older-adult poverty at **15.54%** vs. 15.38% SPM.
+   **43.38%** (HIPM), insured poverty rising by 0.34 pp,
+   from 12.0% to 12.3%, and older-adult poverty at **15.54%** vs. 15.38% SPM.
    Census finds the reverse for older adults, slightly lower poverty under its
    HIPM: 14.8% vs. 15.0% in 2024 [@creamer2025hipm2024]. Deep poverty is **5.40%**
    under our HIPM vs. 4.22% under the SPM. Census also finds more deep poverty

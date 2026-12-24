@@ -97,9 +97,10 @@ for (const year of BUNDLE_YEARS) {
       const result = evaluateBundle(bundle, REF, defaultSpecForPreset(preset, REF));
       for (const [key, published] of Object.entries(PUBLISHED[year][preset])) {
         if (!key.endsWith("_pct")) continue;
-        // summary.json rounds to four decimals.
+        // summary.json rounds to four decimals, so half a unit is the most
+        // that a matching rate can differ.
         assert.ok(
-          Math.abs(result[key] - published) < 1e-4,
+          Math.abs(result[key] - published) < 0.5e-4 + 1e-9,
           `${preset} ${key}: ${result[key]} here, ${published} in summary.json`,
         );
       }
@@ -395,6 +396,7 @@ test("the health need is added whole at every line and the multiplier skips it",
 
 test("someone on the deep-poverty line is not below it, as in Python", () => {
   assert.equal(povertyLine(23000, 28000, 0.6, 0.5), 11900);
+  assert.equal(povertyLine(23000, 26100, 1.1, 0.5), 15750);
   assert.equal(povertyGap(11900, 23000, 28000, 0.6), 0.5);
   assert.equal(povertyLine(23000.1, 28000, 1), 28000);
   assert.deepEqual([4999, 5000].map((r) => povertyGap(r, 0, 5000, 1)), [1, 0]);

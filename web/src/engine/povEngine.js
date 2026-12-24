@@ -711,11 +711,13 @@ function unknownRuleNotice(spec, refData) {
 // threshold including the health insurance need, or null for a measure
 // without one. The multiplier and `multiple` scale only `base`, the
 // threshold before the need, because a family needs one policy whatever the
-// line. Python's poverty_line uses the same order of operations.
+// line. Rounding to a millionth of a dollar drops the floating-point error that
+// would put someone exactly on the line below it. Python's poverty_line does
+// the same.
 export function povertyLine(base, withNeed, multiplier, multiple = 1) {
   if (withNeed === null) return multiple * (base * multiplier);
   if (multiple * multiplier === 1) return withNeed;
-  return multiple * (base * multiplier) + (withNeed - base);
+  return roundHalfEven((multiple * (base * multiplier) + (withNeed - base)) * 1e6) / 1e6;
 }
 
 // A unit's gap as a share of its scaled non-health threshold, like Python's
