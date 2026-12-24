@@ -946,10 +946,10 @@ export function Wizard({
               <OptionCard
                 selected={unitMode === "legal_family"}
                 title="Legal family only (OPM)"
-                description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Keeps SNAP & LIHEAP via reported household dollars."
+                description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Keeps SNAP & LIHEAP: from reported household dollars, or from PolicyEngine US if you use its transfers."
                 info={{
                   concept: "Official Poverty Measure legal family (related by birth, marriage, or adoption; unrelated individuals evaluated alone).",
-                  method: "Merges CPS ASEC related subfamilies (FTYPE == 3) into primary families (FTYPE == 1) and applies POV_UNIV == 1 (excludes unrelated children <15). Taxes, MOOP, and reported-dollar SNAP/LIHEAP aggregate cleanly; Census SPM-unit-only imputed benefits & work/childcare are suspended until extended pooling is restored.",
+                  method: "Merges CPS ASEC related subfamilies (FTYPE == 3) into primary families (FTYPE == 1) and applies POV_UNIV == 1 (excludes unrelated children <15). Taxes, MOOP, SNAP, and LIHEAP are available for these families; Census SPM-unit-only imputed benefits & work/childcare are suspended until extended pooling is restored.",
                 }}
                 onClick={() => applyUnitMode("legal_family")}
               />
@@ -975,8 +975,10 @@ export function Wizard({
               <p className="wiz-note" style={{ marginTop: 8 }}>
                 In CPS ASEC, Census publishes imputed housing, school lunch, WIC, broadband,
                 work/childcare, and child support paid only at the cohabiting-unit (<code>SPM_ID</code>)
-                level. SNAP and LIHEAP switch to reported household dollars (<code>HFDVAL</code>/<code>HENGVAL</code>)
-                while SPM-unit-only fields are temporarily suspended; switching back to Extended restores them.
+                level, so those fields are suspended until you switch back to Extended.
+                {spec.transfer_source === "reported_dollars_only" && (
+                  <>{" "}SNAP and LIHEAP use reported household dollars (<code>HFDVAL</code>/<code>HENGVAL</code>).</>
+                )}
               </p>
             )}
           </div>
