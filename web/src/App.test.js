@@ -1657,6 +1657,19 @@ test("the footnote gives each span of years its own distance from Census", async
   });
 });
 
+test("the deep and below-200% figures say how Census scales a health-inclusive line", async () => {
+  const note = "Census scales only the non-health part of this line, so its deep-poverty figures differ.";
+  const deep = /Deep \(<50%\)|Deep poverty \(<50%\)/;
+  for (const [query, times] of [
+    ["", 0], ["?preset=opm", 0], ["?preset=fpl", 0], ["?preset=hipm", 1], ["?tab=audit", 1],
+  ]) {
+    const { page, until } = open(query);
+    const tree = await until((t) => loaded(t) && deep.test(text(t)), query);
+    assert.equal(text(tree).split(note).length - 1, times, query);
+    page.unmount();
+  }
+});
+
 test("the page's descriptions promise decompositions from 2018 and trends from 2009", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const summary = JSON.parse(DATA["summary.json"]);

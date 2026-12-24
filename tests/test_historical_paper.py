@@ -406,9 +406,11 @@ def test_comparison_sentences_name_the_people_they_cover():
     assert (
         "For all people, our rates round to the same figure in "
         f"{var('census_spm_same')} of the {var('census_spm_years')} years, "
-        f"and the largest gap is {var('census_spm_gap')} pp. For children, "
+        "and the largest gap from the rate Census prints is "
+        f"{var('census_spm_gap')} pp. For children, "
         f"they do so in {var('census_spm_same_children')} of the "
-        f"{var('census_spm_years')}, and the largest gap is "
+        f"{var('census_spm_years')}, and the largest gap from the rate "
+        "Census prints is "
         f"{var('census_spm_gap_children')} pp. Census computes its published "
         "rates from internal files. The public files we use top-code some "
         "incomes and expenses: they hide the highest amounts."
@@ -463,8 +465,8 @@ def test_the_introduction_says_the_spm_method_changed():
     text = " ".join(section("# Introduction").split())
     # It compares 2019 with 2020 and later, across the revised method.
     assert (
-        "Census revised the SPM's method starting with the 2020 rates; the "
-        "revision alone moved the 2019 rate from "
+        "Census revised the SPM's method starting with the 2020 rates; as "
+        "first published, the revision moved the 2019 rate from "
         "{{< var historical.census_spm_2019_old >}} to "
         "{{< var historical.census_spm_2019_new >}} percent"
     ) in text
@@ -490,17 +492,19 @@ def test_the_paper_and_the_site_warn_about_the_same_pandemic_years():
 
 def test_the_paper_and_the_site_say_the_same_about_federal_retirement():
     site = HISTORY["measures"]["spm_taxsim"]["note"]
-    for text, line in ((site, "line"), (" ".join(PAPER.split()), "series")):
+    paper = " ".join(PAPER.split())
+    for text, line in ((site, "line"), (paper, "series")):
         assert (
-            "files, Census's payroll-tax amount also includes what federal "
+            "Census's payroll-tax amount also includes what federal "
             "employees pay toward their own retirement. TAXSIM's payroll tax "
             f"leaves those contributions out, so this {line} "
         ) in text
         assert "subtract them from income." in text
     assert "In the 2009 to 2017 files, Census's payroll-tax" in site
-    assert "In the 2009–2017 files, Census's payroll-tax" in " ".join(
-        PAPER.split()
-    )
+    # The paper's series runs through 2025, so it names every year affected.
+    assert (
+        "In the files through reference year 2020, Census's payroll-tax"
+    ) in paper
 
 
 def test_one_number_serves_a_year_census_printed_the_same_both_ways():
