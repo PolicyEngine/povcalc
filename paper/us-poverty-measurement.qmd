@@ -195,8 +195,7 @@ measure-specific field names in the core schema:
    energy assistance, WIC, and 2021–2024 broadband subsidies, first as the
    Emergency Broadband Benefit and then as ACP).
 3. **Taxes and refundable credits.** Federal income tax before refundable
-   credits (but after nonrefundable ones, including part of the Child Tax
-   Credit), EITC, refundable Child Tax Credit (ACTC), other refundable credits (such as
+   credits (but after nonrefundable ones), EITC, refundable Child Tax Credit (ACTC), other refundable credits (such as
    2020–2021 Economic Impact Payments and expanded CDCC), state income tax,
    and FICA payroll tax are toggled independently.
 4. **Necessary expenses and health-inclusive accounting (HIPM).** Medical

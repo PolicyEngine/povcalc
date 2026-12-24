@@ -1661,9 +1661,9 @@ export default function App() {
                     CPS ASEC publishes imputed housing, lunch, WIC, broadband, work/childcare,
                     and child support paid only at the cohabiting-unit (<code>SPM_ID</code>) level.
                     {spec.transfer_source === "reported_dollars_only" && (
-                      <>SNAP &amp; LIHEAP use reported dollars (<code>HFDVAL</code>/<code>HENGVAL</code>). </>
+                      <>{" "}SNAP &amp; LIHEAP use reported dollars (<code>HFDVAL</code>/<code>HENGVAL</code>).</>
                     )}
-                    Re-checking restores prior SPM-unit toggles.
+                    {" "}Re-checking restores prior SPM-unit toggles.
                   </p>
                 )}
               </Accordion>
@@ -2370,8 +2370,7 @@ export default function App() {
             );
           })()}
           <p className="pov-pumf-note">
-            Federal tax in these charts is before refundable credits but after nonrefundable ones,
-            including part of the Child Tax Credit.
+            Federal tax in these charts is before refundable credits but after nonrefundable ones.
           </p>
         </div>
       )}
