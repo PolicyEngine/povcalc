@@ -324,7 +324,7 @@ def evaluate_microcosm_measure(
                 adjusted = thresh * geo_mult
                 thresh = (
                     np.round(adjusted)
-                    if anc_yr is None
+                    if anc_yr in (None, yr)
                     else _round_half_up(adjusted)
                 )
     elif spec.threshold_structure == "administrative_guideline":

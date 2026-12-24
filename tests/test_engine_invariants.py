@@ -45,6 +45,8 @@ from povcalc.engine import (
     _equivalence_scale_for_unit,
     _frame_for_spec,
     _unit_context,
+    poverty_gap,
+    poverty_line,
 )
 from povcalc.export import generate_python_snippet, generate_stata_do
 from povcalc.household import (
@@ -514,6 +516,8 @@ def _health_need_frame(units, resources, spec):
         (1.2, 47_000, False, True, True, 22_600 / 45_600),
         (1.2, 70_000, False, False, True, 0.0),
         (1.2, 116_000, False, False, False, 0.0),
+        # Someone exactly on the 50% line is not below it.
+        (0.6, 35_400, False, True, True, 0.5),
         # At a zero multiplier only the health need is left.
         (0.0, 23_999, True, True, True, 1.0),
         (0.0, 24_000, False, False, False, 0.0),
@@ -552,6 +556,22 @@ def test_health_need_is_added_whole_at_every_line(
             result["near_200_pct"],
         ) == (100 * deep, 100 * poor, 100 * near)
         assert result["fgt1_pct"] == pytest.approx(100 * gap, abs=5e-5)
+
+
+def test_someone_on_the_deep_poverty_line_is_not_below_it():
+    """The need must not leave a rounding error on the 50% line."""
+    base, full = np.array([23_000.0]), np.array([28_000.0])
+    assert poverty_line(base, full, 0.6, 0.5) == [11_900]
+    assert poverty_gap(np.array([11_900.0]), base, full, 0.6) == [0.5]
+    # The 100% line is the rounded threshold itself, even at an odd base.
+    base, full = np.array([23_000.1]), np.array([28_000.0])
+    assert poverty_line(base, full, 1.0) == full
+    # With no other threshold, only the need is left.
+    zero = np.array([0.0])
+    resources = np.array([4_999.0, 5_000.0])
+    np.testing.assert_array_equal(
+        poverty_gap(resources, zero, np.array([5_000.0]), 1.0), [1, 0]
+    )
 
 
 def test_seeded_depth_agrees_across_engines_and_measures(units, references):
@@ -606,8 +626,8 @@ def test_seeded_depth_agrees_across_engines_and_measures(units, references):
             assert (need > 0).any()
             if spec.anchor_year is None:
                 np.testing.assert_array_equal(full, np.round(base + need))
-            half = full + (0.5 * multiplier - 1.0) * base
-            twice = full + (2.0 * multiplier - 1.0) * base
+            half = 0.5 * multiplier * base + (full - base)
+            twice = 2.0 * multiplier * base + (full - base)
             if multiplier == 1.0:
                 np.testing.assert_array_equal(thresholds, full)
             assert np.all((half <= thresholds) & (thresholds <= twice))
@@ -782,6 +802,24 @@ def test_same_year_anchor_moves_no_threshold(references):
         assert result["unit_results"] == [
             {"resources": 16168, "threshold": 16168, "poor": False}
         ]
+        model = evaluate_microcosm_measure(
+            YEAR, spec, {**sample, "calculated_only": True}
+        )
+        assert model["all_pct"] == 0
+
+    # With a $6,000 health need, $14,084 is exactly the 50% line.
+    sample["related"]["cash"] = [14084]
+    sample["related"]["hin"] = [6000]
+    needs = [
+        replace(spec, include_health_insurance_need=True) for spec in specs
+    ]
+    pages = browser(references, [(sample, spec) for spec in needs])
+    for spec, page in zip(needs, pages):
+        model = evaluate_microcosm_measure(
+            YEAR, spec, {**sample, "calculated_only": True}
+        )
+        for result in (page, model):
+            assert (result["deep_50_pct"], result["all_pct"]) == (0, 100)
 
 
 def test_named_opm_plus_threshold(references):

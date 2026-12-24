@@ -1051,7 +1051,9 @@ def poverty_line(
     """
     if with_need is None:
         return multiple * (base * multiplier)
-    return with_need + (multiple * multiplier - 1.0) * base
+    if multiple * multiplier == 1.0:
+        return with_need
+    return multiple * (base * multiplier) + (with_need - base)
 
 
 def poverty_gap(
@@ -1266,8 +1268,9 @@ def summarize_poverty_flags(
     """Return weighted poverty rates (%) overall, by age, tenure, and insurance.
 
     The coverage question skips infants born after the reference year, so
-    their COV is 0. Census's OPM and SPM tables count them as not insured
-    (P60-287, Table B-4). Its HIPM tables leave them out of both insurance
+    their COV is 0. Census's P60 reports count them as not insured under the
+    official measure and the SPM (P60-287, Table B-4, whose official column
+    adds unrelated children under 15 to the universe used here). Its HIPM tables leave them out of both insurance
     groups (SEHSD-WP2025-14, p. 15), as this does with ``health_need``.
     """
     mask = (

@@ -1898,6 +1898,7 @@ export default function App() {
                         Deep (&lt;50%): <strong>{liveResult.deep_50_pct.toFixed(2)}%</strong> ·{" "}
                         Near (&lt;200%): <strong>{liveResult.near_200_pct.toFixed(2)}%</strong> ·{" "}
                         Poverty gap (FGT1): <strong>{liveResult.fgt1_pct.toFixed(2)}%</strong>
+                        {spec.include_health_insurance_need && " of the non-health part of the threshold, at most 100% for each unit"}
                       </div>
                     )}
                   </div>

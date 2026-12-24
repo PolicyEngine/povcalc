@@ -15,6 +15,8 @@ import {
   generateStataSnippetFromSpec,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
+  povertyGap,
+  povertyLine,
   rentIndexMethod,
   supportedAnchorYear,
   usesCohabitingUnit,
@@ -389,6 +391,13 @@ test("the health need is added whole at every line and the multiplier skips it",
   assert.deepEqual(rates("spm", 75999), [38000, 0, 0, 100, 0]);
   assert.deepEqual(rates("spm", 76000), [38000, 0, 0, 0, 0]);
   assert.deepEqual(rates("spm", 0, 0), [0, 0, 0, 0, 0]);
+});
+
+test("someone on the deep-poverty line is not below it, as in Python", () => {
+  assert.equal(povertyLine(23000, 28000, 0.6, 0.5), 11900);
+  assert.equal(povertyGap(11900, 23000, 28000, 0.6), 0.5);
+  assert.equal(povertyLine(23000.1, 28000, 1), 28000);
+  assert.deepEqual([4999, 5000].map((r) => povertyGap(r, 0, 5000, 1)), [1, 0]);
 });
 
 test("infants without a coverage answer leave the uninsured group only with a health need", () => {

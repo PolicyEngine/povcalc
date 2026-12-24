@@ -714,7 +714,8 @@ function unknownRuleNotice(spec, refData) {
 // line. Python's poverty_line uses the same order of operations.
 export function povertyLine(base, withNeed, multiplier, multiple = 1) {
   if (withNeed === null) return multiple * (base * multiplier);
-  return withNeed + (multiple * multiplier - 1) * base;
+  if (multiple * multiplier === 1) return withNeed;
+  return multiple * (base * multiplier) + (withNeed - base);
 }
 
 // A unit's gap as a share of its scaled non-health threshold, like Python's
