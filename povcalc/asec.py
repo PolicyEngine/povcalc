@@ -711,7 +711,7 @@ def assemble_asec_microdata(
         person_nonprem_moop,
     )
     # Include both private/other premiums (PHIP_VAL) and Medicare Part B premiums (PEMCPREM),
-    # matching SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL) to $0 across 2019-2025.
+    # as SPM_MEDXPNS does: it is the SPM unit's total of PHIP_VAL, PEMCPREM, PMED_VAL and POTC_VAL.
     person_prem = out["PHIP_VAL"].to_numpy(dtype=np.float64) + out[
         "PEMCPREM"
     ].to_numpy(dtype=np.float64)
