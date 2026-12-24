@@ -975,7 +975,7 @@ export function Wizard({
               <p className="wiz-note" style={{ marginTop: 8 }}>
                 In CPS ASEC, Census publishes imputed housing, school lunch, WIC, broadband,
                 work/childcare, and child support paid only at the cohabiting-unit (<code>SPM_ID</code>)
-                level, so those fields are suspended until you switch back to Extended.
+                level, so those fields are suspended until you select Extended or Whole household.
                 {spec.transfer_source === "reported_dollars_only" && (
                   <>{" "}SNAP and LIHEAP use reported household dollars (<code>HFDVAL</code>/<code>HENGVAL</code>).</>
                 )}
