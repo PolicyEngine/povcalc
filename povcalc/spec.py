@@ -160,6 +160,7 @@ class PovertyMeasure:
     nas_economy_scale: float = 0.70  # f in (A + p*K)^f
     anchor_year: Optional[int] = None
     inflation_index: str = "cpi_u"
+    # Scales the non-health threshold; a health insurance need is added whole.
     threshold_multiplier: float = 1.0
     # The CE threshold choices BLS makes, kept last so positional calls
     # written before they existed still work. Away from BLS's choices, the

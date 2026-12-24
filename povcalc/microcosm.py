@@ -21,6 +21,8 @@ from .engine import (
     _pooled_base,
     _round_half_up,
     ce_choice_ratios,
+    poverty_gap,
+    poverty_line,
 )
 from .reference import (
     alaska_hawaii_factors,
@@ -150,6 +152,10 @@ def evaluate_microcosm_measure(
     w_old = np.asarray(u["w_old"], dtype=np.float64)
     w_ins = np.asarray(u["w_ins"], dtype=np.float64)
     w_unins = np.asarray(u["w_unins"], dtype=np.float64)
+    if spec.include_health_insurance_need and "w_cov0" in u:
+        # A CPS bundle's infants without a coverage answer, whom the HIPM
+        # leaves out. See summarize_poverty_flags.
+        w_unins = w_unins - np.asarray(u["w_cov0"], dtype=np.float64)
     w_white = np.asarray(
         u.get("w_white", np.zeros_like(w_all)), dtype=np.float64
     )
@@ -460,6 +466,7 @@ def evaluate_microcosm_measure(
             else:
                 thresh = np.round(ref_base * eq * geo_mult)
 
+    with_need = None
     if spec.include_health_insurance_need:
         health_scale = (
             (
@@ -470,24 +477,14 @@ def evaluate_microcosm_measure(
             if anc_yr is not None
             else 1.0
         )
-        thresh = np.round(
+        with_need = np.round(
             thresh + np.asarray(u["hin"], dtype=np.float64) * health_scale
         )
 
-    thresh = thresh * mult
-    poor = res < thresh
-    deep_50 = res < 0.5 * thresh
-    near_200 = res < 2.0 * thresh
-    gap_norm = np.where(
-        (thresh > 0.0) & poor,
-        np.clip(
-            (thresh - np.maximum(res, 0.0))
-            / np.where(thresh > 0.0, thresh, 1.0),
-            0.0,
-            1.0,
-        ),
-        0.0,
-    )
+    poor = res < poverty_line(thresh, with_need, mult)
+    deep_50 = res < poverty_line(thresh, with_need, mult, 0.5)
+    near_200 = res < poverty_line(thresh, with_need, mult, 2.0)
+    gap_norm = poverty_gap(res, thresh, with_need, mult)
 
     def _pct(w_sub: np.ndarray, flag: np.ndarray = poor) -> float:
         tot = float(np.sum(w_sub))

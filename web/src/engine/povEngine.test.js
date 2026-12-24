@@ -82,7 +82,28 @@ const unitBundle = (year, { fips, nper, kids, adults, cash }) => {
 };
 
 const BUNDLE_YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
+const PUBLISHED = JSON.parse(
+  readFileSync(new URL("../../public/data/summary.json", import.meta.url), "utf8"),
+).presets;
 for (const year of BUNDLE_YEARS) {
+  // The page shows a preset's rates from summary.json and any other measure's
+  // from this engine, so the two files must come from one build.
+  test(`the shipped ${year} bundle gives the published preset rates`, () => {
+    const file = new URL(`../../public/data/units_${year}.json.gz`, import.meta.url);
+    const bundle = JSON.parse(gunzipSync(readFileSync(file)));
+    for (const preset of ["opm", "spm", "hipm"]) {
+      const result = evaluateBundle(bundle, REF, defaultSpecForPreset(preset, REF));
+      for (const [key, published] of Object.entries(PUBLISHED[year][preset])) {
+        if (!key.endsWith("_pct")) continue;
+        // summary.json rounds to four decimals.
+        assert.ok(
+          Math.abs(result[key] - published) < 1e-4,
+          `${preset} ${key}: ${result[key]} here, ${published} in summary.json`,
+        );
+      }
+    }
+  });
+
   test(`the shipped ${year} bundle has households and one rent index`, () => {
     const file = new URL(`../../public/data/units_${year}.json.gz`, import.meta.url);
     const { fips, ten, geo10k, hh, hh_ref } = JSON.parse(gunzipSync(readFileSync(file))).cohabiting;
@@ -336,6 +357,55 @@ test("anchored OPM and HHS keep half-up rounding before health need", () => {
   assert.deepEqual(unit({ ...opm, include_health_insurance_need: true }), {
     resources: 1506, threshold: 1506, poor: false,
   });
+});
+
+test("the health need is added whole at every line and the multiplier skips it", () => {
+  // A $38,000 non-health threshold and a $24,000 health need, as in the
+  // Python test of the same rule.
+  const rates = (preset, cash, threshold_multiplier = 1) => {
+    const bundle = unitBundle(2025, {
+      fips: [6], nper: [4], kids: [2], adults: [2], cash: [cash],
+    });
+    bundle.cohabiting.ce_thresh = [38000];
+    bundle.cohabiting.hin = [24000];
+    const spec = { ...defaultSpecForPreset(preset, REF), threshold_multiplier };
+    const result = evaluateBundle(bundle, REF, spec, { includeUnitResults: true });
+    return [
+      result.unit_results[0].threshold, result.deep_50_pct, result.all_pct,
+      result.near_200_pct, result.fgt1_pct,
+    ].map((value) => Math.round(value * 100) / 100);
+  };
+  assert.deepEqual(rates("hipm", 20000), [62000, 100, 100, 100, 100]);
+  assert.deepEqual(rates("hipm", 40000), [62000, 100, 100, 100, 57.89]);
+  assert.deepEqual(rates("hipm", 43000), [62000, 0, 100, 100, 50]);
+  assert.deepEqual(rates("hipm", 62000), [62000, 0, 0, 100, 0]);
+  assert.deepEqual(rates("hipm", 100000), [62000, 0, 0, 0, 0]);
+  assert.deepEqual(rates("hipm", 46000, 1.2), [69600, 100, 100, 100, 51.75]);
+  assert.deepEqual(rates("hipm", 116000, 1.2), [69600, 0, 0, 0, 0]);
+  assert.deepEqual(rates("hipm", 23999, 0), [24000, 100, 100, 100, 100]);
+  // Measures without a health need keep plain multiples of the threshold.
+  assert.deepEqual(rates("spm", 18999), [38000, 100, 100, 100, 50]);
+  assert.deepEqual(rates("spm", 19000), [38000, 0, 100, 100, 50]);
+  assert.deepEqual(rates("spm", 75999), [38000, 0, 0, 100, 0]);
+  assert.deepEqual(rates("spm", 76000), [38000, 0, 0, 0, 0]);
+  assert.deepEqual(rates("spm", 0, 0), [0, 0, 0, 0, 0]);
+});
+
+test("infants without a coverage answer leave the uninsured group only with a health need", () => {
+  // Two units: a poor one holding an infant and an uninsured person,
+  // and one above the line holding an uninsured person.
+  const bundle = unitBundle(2025, {
+    fips: [6, 6], nper: [2, 1], kids: [1, 0], adults: [1, 1], cash: [0, 900000],
+  });
+  bundle.cohabiting.ce_thresh = [38000, 20000];
+  bundle.cohabiting.w_unins = [2, 1];
+  const uninsured = (preset) =>
+    evaluateBundle(bundle, REF, defaultSpecForPreset(preset, REF)).uninsured_pct;
+  // Without the column, as in older and Microcosm bundles, no one is left out.
+  assert.equal(uninsured("hipm").toFixed(4), "66.6667");
+  bundle.cohabiting.w_cov0 = [1, 0];
+  assert.equal(uninsured("hipm").toFixed(4), "50.0000");
+  assert.equal(uninsured("spm").toFixed(4), "66.6667");
 });
 
 test("recomputed CE thresholds round both half-dollar ties to even before scaling", () => {

@@ -707,6 +707,27 @@ function unknownRuleNotice(spec, refData) {
   return field ? `Unknown ${field} '${spec[field]}'.` : null;
 }
 
+// The line at `multiple` times the poverty threshold. `withNeed` is the
+// threshold including the health insurance need, or null for a measure
+// without one. The multiplier and `multiple` scale only `base`, the
+// threshold before the need, because a family needs one policy whatever the
+// line. Python's poverty_line uses the same order of operations.
+export function povertyLine(base, withNeed, multiplier, multiple = 1) {
+  if (withNeed === null) return multiple * (base * multiplier);
+  return withNeed + (multiple * multiplier - 1) * base;
+}
+
+// A unit's gap as a share of its scaled non-health threshold, like Python's
+// poverty_gap. With a health need, a gap over 50% then means deep poverty,
+// as it does for every other measure.
+export function povertyGap(resources, base, withNeed, multiplier) {
+  const line = povertyLine(base, withNeed, multiplier);
+  if (!(resources < line)) return 0;
+  const scale = base * multiplier;
+  if (!(scale > 0)) return withNeed === null ? 0 : 1;
+  return Math.min(Math.max((line - Math.max(resources, 0)) / scale, 0), 1);
+}
+
 /**
  * Evaluate any measure-agnostic ``spec`` on a year's decoded unit bundle.
  * Throws for a threshold rule the engine does not have.
@@ -781,6 +802,10 @@ export function evaluateBundle(
   const wOld = u.w_old;
   const wIns = u.w_ins;
   const wUnins = u.w_unins;
+  // w_unins counts infants born after the reference year, as Census's OPM and
+  // SPM tables do. Its HIPM tables leave them out, so a measure with a health
+  // need subtracts them. Older and Microcosm bundles have no such column.
+  const wCov0 = (spec.include_health_insurance_need && u.w_cov0) || null;
   const wWhite = u.w_white || null;
   const wBlack = u.w_black || null;
   const wHisp = u.w_hisp || null;
@@ -1174,11 +1199,11 @@ export function evaluateBundle(
     }
 
     // Optional orthogonal Health Insurance Need
-    if (spec.include_health_insurance_need) {
-      baseThresh = roundHalfEven(baseThresh + u.hin[i] * healthNeedScale);
-    }
+    const withNeed = spec.include_health_insurance_need
+      ? roundHalfEven(baseThresh + u.hin[i] * healthNeedScale)
+      : null;
 
-    const thresh = baseThresh * mult;
+    const thresh = povertyLine(baseThresh, withNeed, mult);
     const isPoor = res < thresh;
     if (unitResults) {
       unitResults.push({ resources: res, threshold: thresh, poor: isPoor });
@@ -1190,7 +1215,7 @@ export function evaluateBundle(
     const ww = wWork[i];
     const wo = wOld[i];
     const wi = wIns[i];
-    const wu = wUnins[i];
+    const wu = wCov0 ? wUnins[i] - wCov0[i] : wUnins[i];
     const wwh = wWhite ? wWhite[i] : 0;
     const wbl = wBlack ? wBlack[i] : 0;
     const whi = wHisp ? wHisp[i] : 0;
@@ -1218,8 +1243,8 @@ export function evaluateBundle(
     else if (ten === 2) totNoMort += wa;
     else totRent += wa;
 
-    if (res < 0.5 * thresh) poorDeep50 += wa;
-    if (res < 2.0 * thresh) poorNear200 += wa;
+    if (res < povertyLine(baseThresh, withNeed, mult, 0.5)) poorDeep50 += wa;
+    if (res < povertyLine(baseThresh, withNeed, mult, 2)) poorNear200 += wa;
     if (isPoor) {
       poorAll += wa;
       poorChild += wc;
@@ -1238,10 +1263,7 @@ export function evaluateBundle(
       if (ten === 1) poorMort += wa;
       else if (ten === 2) poorNoMort += wa;
       else poorRent += wa;
-      if (thresh > 0) {
-        const gapFrac = Math.min(Math.max((thresh - Math.max(res, 0)) / thresh, 0), 1);
-        fgt1Num += wa * gapFrac;
-      }
+      fgt1Num += wa * povertyGap(res, baseThresh, withNeed, mult);
     }
   }
 

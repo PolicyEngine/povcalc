@@ -708,6 +708,7 @@ def build_web_unit_bundle(
         w = frame["weight"].to_numpy(dtype=np.float64)
         age = frame["A_AGE"].to_numpy(dtype=np.int64)
         ins = frame["is_insured"].to_numpy(dtype=np.int64)
+        cov = frame["COV"].to_numpy(dtype=np.int64)
         wh = (
             frame["is_white_nh"].to_numpy(dtype=np.int64)
             if "is_white_nh" in frame.columns
@@ -752,6 +753,8 @@ def build_web_unit_bundle(
                 "w_old": np.where(age >= 65, w, 0.0),
                 "w_ins": np.where(ins == 1, w, 0.0),
                 "w_unins": np.where(ins == 0, w, 0.0),
+                # Infants born after the year, whom w_unins includes.
+                "w_cov0": np.where(cov == 0, w, 0.0),
                 "w_white": np.where(wh == 1, w, 0.0),
                 "w_black": np.where(bl == 1, w, 0.0),
                 "w_hisp": np.where(hi == 1, w, 0.0),
@@ -785,6 +788,9 @@ def build_web_unit_bundle(
         .astype(int)
         .tolist(),
         "w_unins": np.round(cohab_w["w_unins"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_cov0": np.round(cohab_w["w_cov0"].to_numpy() * 100)
         .astype(int)
         .tolist(),
         "w_white": np.round(cohab_w["w_white"].to_numpy() * 100)
@@ -913,6 +919,9 @@ def build_web_unit_bundle(
         "w_unins": np.round(rel_w["w_unins"].to_numpy() * 100)
         .astype(int)
         .tolist(),
+        "w_cov0": np.round(rel_w["w_cov0"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
         "w_white": np.round(rel_w["w_white"].to_numpy() * 100)
         .astype(int)
         .tolist(),
@@ -1034,6 +1043,9 @@ def build_web_unit_bundle(
         .astype(int)
         .tolist(),
         "w_unins": np.round(split_w["w_unins"].to_numpy() * 100)
+        .astype(int)
+        .tolist(),
+        "w_cov0": np.round(split_w["w_cov0"].to_numpy() * 100)
         .astype(int)
         .tolist(),
         "w_white": np.round(split_w["w_white"].to_numpy() * 100)

@@ -1778,7 +1778,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance need"
                     concept="Adds a basic health insurance benchmark to the poverty threshold."
-                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; statutory 3-child <21 cap, applied to the NY and VT approximation too) for people under 65 without Medicare; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024)."
+                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; statutory 3-child <21 cap, applied to the NY and VT approximation too) for people under 65 without Medicare; statutory CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024). The deep- and near-poverty lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part."
                   />
                 </label>
               </Accordion>
@@ -2037,7 +2037,10 @@ export default function App() {
                         dataset === "microcosm" ? "Microcosm US" : "CPS ASEC"} (${{
                         race: "100% population partition, ",
                         metro: "GTMETSTA, ",
-                      }[breakdown] ?? ""}${trendSpan}).`}
+                      }[breakdown] ?? ""}${trendSpan}).${
+                        breakdown === "health" && dataset === "cps" && spec.include_health_insurance_need
+                          ? " The uninsured group leaves out infants born after the reference year, as Census's HIPM working papers do."
+                          : ""}`}
                 </p>
                 <TrendChart
                   years={trend.years}
@@ -2530,6 +2533,9 @@ export default function App() {
             </h2>
             <p className="chart-sub">
               All three measures constructed from the same atomic PovertyMeasure specification.
+              The uninsured rows count infants born after the reference year under the OPM and SPM,
+              as Census&apos;s P60 reports do, and leave them out under the HIPM, as Census&apos;s
+              HIPM working papers do.
             </p>
             <div className="table-scroll">
               <table className="clean-table">
