@@ -216,8 +216,8 @@ test("the audit heading and PERLIS note come from summary.json", async () => {
   const years = Object.keys(SUMMARY.microdata_audits).map(Number);
   const { arithmetic, perlis } = auditTotals(SUMMARY.microdata_audits, years);
   assert.equal(arithmetic, 0);
-  assert.deepEqual(perlis, [{ year: 2020, persons: 3, of: 163543 }]);
-  assert.match(perlisSentence(perlis), /PERLIS flag differs from the recomputed OPM status for 3 of 163,543 persons in reference year 2020\.$/);
+  assert.deepEqual(perlis, [{ year: 2020, persons: 3, of: 163253 }]);
+  assert.match(perlisSentence(perlis), /PERLIS flag differs from the recomputed OPM status for 3 of 163,253 people in the official poverty universe in reference year 2020\.$/);
   assert.equal(perlisSentence([]), "");
   const bad = clone(SUMMARY.microdata_audits);
   bad["2024"].spm_poor_mismatches = 2;

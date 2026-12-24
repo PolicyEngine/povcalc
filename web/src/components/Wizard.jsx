@@ -1206,8 +1206,8 @@ export function Wizard({
                   badge={spec.deduct_medical_oop ? "Deducted" : "Off"}
                   description="Subtracts insurance premiums (including Medicare Part B) and out-of-pocket medical care spending from resources."
                   info={{
-                    concept: "SPM subtracts actual out-of-pocket medical spending and insurance premiums as non-discretionary expenses.",
-                    method: "Uses the CPS ASEC's SPM_MEDXPNS, the SPM unit's total of PHIP_VAL, PEMCPREM, PMED_VAL, and POTC_VAL.",
+                    concept: "SPM subtracts out-of-pocket medical spending and insurance premiums as non-discretionary expenses.",
+                    method: "For full SPM units, uses the CPS ASEC's SPM_MEDXPNS, the unit's total of PHIP_VAL, PEMCPREM, PMED_VAL, and POTC_VAL. For family units, adds up the same four amounts for the family's members. PEMCPREM is a Medicare Part B premium simulated in the CPS ASEC.",
                   }}
                   onClick={() =>
                     updateToggle("deduct_medical_oop", !spec.deduct_medical_oop)

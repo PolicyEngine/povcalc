@@ -120,8 +120,8 @@ those assumptions explicit, modular, and verifiable [@policyengine2026povcalc].
 The contribution is fourfold:
 
 1. **A measure-agnostic atomic specification.** Official OPM, OPM+ (our label
-   for cash plus in-kind benefits, pooled over SPM units, against official
-   thresholds; not Census's "official+"), Official
+   for cash plus in-kind benefits, pooled over SPM units, against the 2021
+   official thresholds uprated by CPI-U; not Census's "official+"), Official
    SPM, Harmonized SPM (2019 Revised–2025), Anchored SPM, HHS FPL, and `povcalc`'s
    public-use HIPM approximation are all expressed as presets over a single
    `PovertyMeasure`
@@ -179,10 +179,11 @@ measure-specific field names in the core schema:
    flags and the universe rule. Census publishes imputed in-kind values
    (`SPM_CAPHOUSESUB`, `SPM_SCHLUNCH`, `SPM_WICVAL`, `SPM_BBSUBVAL`) and
    SPM-unit expenses (`SPM_CAPWKCCXPNS`, `SPM_CHILDSUPPD`) only for full SPM
-   units (`SPM_ID`) in CPS ASEC. Turning the switch off therefore moves SNAP and
-   LIHEAP from Census's values to raw survey-reported household
+   units (`SPM_ID`) in CPS ASEC. Turning the switch off therefore suspends those
+   fields. A measure that uses Census's transfer values then takes SNAP and
+   LIHEAP from raw survey-reported household
    dollars (`HFDVAL`/`HENGVAL`, split across sub-units in proportion to their
-   members) and suspends the `SPM_ID`-only fields. Turning it back on restores
+   members); one that uses PolicyEngine US transfers keeps them. Turning it back on restores
    them. Python takes each flag separately and raises an error if a measure asks
    for those fields without the full SPM unit. A whole-household option pools
    everyone in a household except in group quarters. It adds up the SPM units'
@@ -613,8 +614,11 @@ expenses (+7.370M vs. +7.481M), 0.10M for the 2023 refundable Child Tax Credit
 (-2.254M vs. -2.353M), and 0.09M for the 2025 EITC (-4.124M vs. -4.032M).
 
 The anchored SPM is within 0.12 pp of Census's own 2019-anchored series in every
-year from 2018 to 2024 [@creamer2026anchoring, Appendix Table 3]. That series
-ends in 2024; Census's anchored rates for 2025 start from 2024 thresholds instead
+year from 2018 to 2024 [@creamer2026anchoring, Appendix Table 3]. Ours
+starts from the 2019 thresholds as first published, on the original method.
+Census's paper describes its base in two ways: footnote 6 says the original
+method, and the table's note says the revised one. Its 2019 rate of 11.7 percent
+is the original method's rate as first published. Census's series ends in 2024; Census's anchored rates for 2025 start from 2024 thresholds instead
 [@ditommaso2026thresholds].
 
 With person-level Medicare Part B premiums (`PEMCPREM`), CMS Medicare Part B +
@@ -695,12 +699,13 @@ in every line at items 2 and 3, and in the SPM lines at item 4:
    about 10 percentage points [@rothbaum2020covid]. Census advises caution when comparing 2019, 2020, and
    2021 with other years, because the pandemic affected interviews and response
    rates [@census2026asecdoc, Appendix G]. Census estimates that nonresponse has
-   made the official rate 0.3 to 0.6 points too low in every reference year from
-   2019 to 2025, and finds no significant bias in 2016–2018 [@bee2026nonresponse].
-   The estimates for 2019–2025 do not differ significantly from one another, so
-   changes within those years are little
-   affected, but a change from 2018 to a later year includes the bias's onset. That
-   analysis gives no SPM estimates. An earlier Census paper found no
+   made the official poverty rate among families 0.3 to 0.6 points too low in every
+   reference year from 2019 to 2025, and finds no significant bias in 2016–2018
+   [@bee2026nonresponse]. The estimates for 2019–2025 do not differ significantly
+   from one another, and Census concludes that among yearly changes since 2016
+   only the one from 2018 to 2019 is significantly biased. That
+   analysis gives no estimates for all people, whom our rates cover, or for the SPM.
+   If the bias is similar for all people, a change from 2018 to a later year includes its onset. An earlier Census paper found no
    statistically significant effect on either 2019 rate: it put the effect at 0.15
    points for the official rate and 0.06 points for the SPM
    [@rothbaum2020covid, Table 13].
@@ -735,7 +740,7 @@ a **9-step sequential waterfall** moves from 2025 Official OPM (10.20%) to
 Official SPM (13.11%) one block at a time: moving from families to SPM units and
 adding people outside the official poverty universe
 reduces poverty to 9.04% (-1.17 pp); adding in-kind transfers lowers it to
-7.26% (-1.78 pp, OPM+); adding refundable federal credits lowers it to 6.17%
+7.26% (-1.78 pp; OPM+ gives the same 2025 rate); adding refundable federal credits lowers it to 6.17%
 (-1.08 pp); subtracting federal income tax before refundable credits, state
 income tax, and FICA raises it to
 6.52% (+0.35 pp); subtracting work/childcare expenses and child support paid
@@ -815,8 +820,8 @@ similar: 44.2, 42.1, and 40.0 percent. Table
   anchored series, but Census's own series anchored to 2010 differs by at most
   0.1 pp between the two methods in 2009–2019 [@creamer2026anchoring, Appendix
   Table 1]. Starting from 2018 gives nearly the same block change, though
-  2018–2025 also spans the start of the nonresponse bias Census finds in the
-  official rate from 2019 [@bee2026nonresponse].
+  2018–2025 also spans the start of the nonresponse bias Census finds in
+  families' official rate from 2019 [@bee2026nonresponse].
 
   Census and BLS research has already traced the divergence between the SPM and
   the OPM since 2022 to the yearly threshold update
@@ -1074,7 +1079,7 @@ to new population counts in 2010, and the 2013 rates rest on five-eighths of the
 sample. Census advises caution when comparing 2019, 2020, and 2021 with other
 years, because the pandemic affected interviews and response rates
 [@census2026asecdoc, Appendix G], and it estimates that nonresponse has lowered
-the official rate in every year from 2019 [@bee2026nonresponse]. The population
+families' official rate in every year from 2019 [@bee2026nonresponse]. The population
 counts change again in 2021 and 2025, and the SPM moves from uncorrected
 thresholds in 2020–2024 to corrected ones in 2025. With the older income
 questions, the official rate was {{< var historical.opm_2009 >}} percent in 2009 and
