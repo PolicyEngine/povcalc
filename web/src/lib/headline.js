@@ -61,14 +61,18 @@ function unmultipliedThreshold(spec, refData) {
 }
 
 /**
- * Labels for a result's ``deep_50_pct`` and ``near_200_pct``: the shares of
- * people below half and twice the measure's poverty line. A threshold
- * multiplier moves that line, so with one the labels give each line as a
- * share of the threshold before it.
+ * Labels for a result's ``deep_50_pct`` and ``near_200_pct``. Without a health
+ * insurance need, these are the shares of people below half and twice the
+ * measure's poverty line. A threshold multiplier moves that line, so with one
+ * the labels give each line as a share of the threshold before it. With a
+ * health need, each line scales only the rest of the threshold and adds the
+ * full need, so the labels say that whatever the multiplier.
  */
 export function depthLabels(spec, refData) {
   const multiplier = spec.threshold_multiplier;
-  if (multiplier === 1) return { deep: "Deep (<50%)", near: "Below 200%" };
+  if (multiplier === 1 && !spec.include_health_insurance_need) {
+    return { deep: "Deep (<50%)", near: "Below 200%" };
+  }
   const threshold = unmultipliedThreshold(spec, refData);
   const below = (multiple) =>
     `Below ${Number((100 * multiple * multiplier).toFixed(2))}% of ${threshold}`;

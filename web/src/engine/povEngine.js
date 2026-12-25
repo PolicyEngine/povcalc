@@ -102,7 +102,8 @@ export function isHealthInclusive(spec) {
 
 // A base year moves the health insurance need with prices and leaves the
 // insurance benefit at the year's own cost, so a fully insured family would
-// look poorer. The Explorer offers no base year for these measures.
+// look poorer or better off, depending on the base year. The Explorer offers
+// no base year for these measures.
 const NO_HEALTH_BASE_YEAR =
   "The Explorer offers no base year for health-inclusive measures";
 

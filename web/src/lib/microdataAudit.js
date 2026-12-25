@@ -36,9 +36,12 @@ export function perlisSentence(perlis) {
 // Table 4.
 export const CENSUS_NONMETRO_SPM_2025 = 12.8;
 
-// Group rates can sit further from Census's than the all-person rates do.
-export function groupRateSentence(summary) {
+// Group rates can sit further from Census's than the all-person rates do. The
+// text before the note gives a reason for all people only, so the note says that
+// this difference has none established.
+export function groupRateNote(summary) {
   const ours = summary.presets["2025"].spm.nonmetro_pct;
   return "Rates for groups can differ by more: the 2025 SPM rate outside metropolitan areas is " +
-    `${ours.toFixed(2)}% here and ${CENSUS_NONMETRO_SPM_2025.toFixed(1)}% in Census's report (P60-290, Table 4).`;
+    `${ours.toFixed(2)}% here and ${CENSUS_NONMETRO_SPM_2025.toFixed(1)}% in Census's report (P60-290, Table 4). ` +
+    "We have not established what causes that difference.";
 }

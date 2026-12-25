@@ -42,7 +42,7 @@ import { InfoTip } from "./components/InfoTip.jsx";
 import { TrendNotes } from "./components/TrendNotes.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
-import { auditTotals, groupRateSentence, perlisSentence } from "./lib/microdataAudit.js";
+import { auditTotals, groupRateNote, perlisSentence } from "./lib/microdataAudit.js";
 import { depthLabels, headlineResult, sameSpec, unavailableModelNotice } from "./lib/headline.js";
 import {
   dateLabel,
@@ -86,6 +86,8 @@ import {
   ceShareLabel,
   withCeShare,
 } from "./lib/variantPresets.js";
+
+const BASE_YEAR_OFF_NOTICE = healthBaseYearNotice("povcalc turned off the base year");
 
 // `figures` changes whenever a data file does, which expires cached copies.
 // `asOf` is the latest day any of the figures were computed, so a release that
@@ -548,6 +550,14 @@ export default function App() {
     [liveYearResults],
   );
 
+  // Say when a change of measure turns off the base year. The next change of
+  // measure clears that notice and leaves any other.
+  const updateBaseYearNotice = (turnedOff) =>
+    setDatasetNotice((notice) => {
+      if (turnedOff) return BASE_YEAR_OFF_NOTICE;
+      return notice === BASE_YEAR_OFF_NOTICE ? null : notice;
+    });
+
   const setSpecBulk = (updater) => {
     const update = (prev) => {
       // Adding health insurance turns off a base year.
@@ -561,9 +571,7 @@ export default function App() {
     // keeps its published rates and downloads no records.
     const next = update(spec);
     if (sameSpec(next, spec)) return;
-    if (spec.anchor_year !== null && isHealthInclusive(next)) {
-      setDatasetNotice(healthBaseYearNotice("povcalc turned off the base year"));
-    }
+    updateBaseYearNotice(spec.anchor_year !== null && isHealthInclusive(next));
     setVariantSelect("");
     setActivePreset(null);
     setSpec(update);
@@ -595,6 +603,7 @@ export default function App() {
     savedCohabRef.current = null;
     setVariantSelect("");
     setActivePreset(preset);
+    updateBaseYearNotice(false);
     setSpec(defaultSpecForPreset(preset, refData));
   };
 
@@ -615,6 +624,7 @@ export default function App() {
     savedCohabRef.current = null;
     setVariantSelect(key);
     setActivePreset(null);
+    updateBaseYearNotice(false);
     const nextSpec = VARIANT_PRESETS[key].apply(refData);
     if (nextSpec.transfer_source === "policyengine" && year < 2024) {
       setYear(2025);
@@ -1573,6 +1583,7 @@ export default function App() {
                       const on = e.target.checked;
                       setVariantSelect("");
                       setActivePreset(null);
+                      updateBaseYearNotice(false);
                       setSpec((prev) => {
                         if (!on && prev.pool_cohabiting_partners) {
                           savedCohabRef.current = {
@@ -1621,6 +1632,7 @@ export default function App() {
                       const on = e.target.checked;
                       setVariantSelect("");
                       setActivePreset(null);
+                      updateBaseYearNotice(false);
                       setSpec((prev) => {
                         if (!on && prev.pool_cohabiting_partners) {
                           savedCohabRef.current = {
@@ -2236,7 +2248,7 @@ export default function App() {
                     {yearSpan(YEARS)} OPM and SPM rates for all people may differ slightly
                     (~0.0–0.1 pp) from the rates published in each Census P60 report (2018 SPM:
                     revised P60-268) due to public-use disclosure protections (top-coding,
-                    geographic masking, and rounding). {groupRateSentence(summary)}
+                    geographic masking, and rounding). {groupRateNote(summary)}
                     {pastSpan && ` Our ${pastSpan} official (OPM) and supplemental (SPM) poverty rates for all people are within 0.1 percentage points of the ones in the historical tables of Census's 2023 poverty report (P60-283, Tables A-3 and B-2). That report's SPM rates for 2009, 2014 and 2015 differ by 0.2–0.3 points from the ones in the annual SPM reports Census published in 2011, 2015 and 2016.`}
                     {" "}<a href="https://github.com/PolicyEngine/povcalc/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
                   </>
@@ -2514,7 +2526,7 @@ export default function App() {
             {perlisSentence(auditTotals(summary.microdata_audits, YEARS).perlis)} OPM and
             SPM rates for all people may differ slightly (~0.0–0.1 pp) from the rates published in
             each Census P60 report (2018 SPM: revised P60-268) due to public-use top-coding,
-            geographic masking, and rounding. {groupRateSentence(summary)}
+            geographic masking, and rounding. {groupRateNote(summary)}
           </p>
           <div className="table-scroll">
             <table className="clean-table">
@@ -2558,7 +2570,8 @@ export default function App() {
               All three measures constructed from the same atomic PovertyMeasure specification.
               The uninsured rows count infants born after the reference year under the OPM and SPM,
               as Census&apos;s P60 reports do, and leave them out under the HIPM, as Census&apos;s
-              HIPM working papers do.
+              HIPM working papers do. The HIPM&apos;s 50% and 200% lines scale only the non-health part
+              of the threshold and add the full health need, as Census does for its poverty ratios.
             </p>
             <div className="table-scroll">
               <table className="clean-table">

@@ -908,8 +908,8 @@ they are not proposed threshold updaters. Uprating by CPI Shelter lifts 2025
 2019-anchored SPM to 10.98% (+0.73 pp vs. CPI-U) and 2021-anchored SPM to
 11.46% (+0.90 pp), whereas CPI Medical Care lowers it to 8.83%. CPI Medical
 Care enters only as one of these deflators: `povcalc` does not tie it to HIPM,
-and an anchored HIPM threshold's health insurance need follows whichever index
-the user picks. BLS's posted FCSUti price index rises slightly faster than the
+and in the Python package an anchored HIPM threshold's health insurance need
+follows whichever index the user picks. BLS's posted FCSUti price index rises slightly faster than the
 composite: 29.3% from 2019 to 2025 against 28.8%, and 22.4% from 2021 against
 21.9% (CPI-U: 25.9% and 18.8% on the 11-month basis; 26.0% and 18.9% in BLS's
 own CPI-U column). It puts 2025 anchored SPM at 10.83% from a 2019 base and
@@ -964,8 +964,9 @@ Three patterns stand out:
    [@census2026poverty2025, Table 1]. Under the SPM, that excess disappears.
    Census prints 13.2% for metropolitan areas (90 percent margin of error ±0.3
    points) and 12.8% for non-metropolitan areas (±0.9)
-   [@census2026poverty2025, Table 4]. With those margins, the difference is too
-   small to distinguish from zero. The public-use file gives 13.30% and 12.12%.
+   [@census2026poverty2025, Table 4]. With those margins, the difference between
+   Census's rates is too small to distinguish from zero. The public-use file
+   gives 13.30% and 12.12%, a wider gap of 1.18 pp, which we do not test.
    The SPM changes the family unit, resources, thresholds, and the
    geographic housing adjustment at once, so this comparison does not isolate
    the adjustment's effect. Moving from OPM to SPM raises Hispanic (+6.12 pp)

@@ -1635,7 +1635,8 @@ test("the footnote gives each span of years its own distance from Census", async
   };
   const recent = "2018–2025 OPM and SPM rates for all people may differ slightly (~0.0–0.1 pp) from the rates published in each Census P60 report";
   const groups = "Rates for groups can differ by more: the 2025 SPM rate outside metropolitan areas is " +
-    "12.12% here and 12.8% in Census's report (P60-290, Table 4).";
+    "12.12% here and 12.8% in Census's report (P60-290, Table 4). " +
+    "We have not established what causes that difference.";
   const early = "Our 2009–2017 official (OPM) and supplemental (SPM) poverty rates for all people are " +
     "within 0.1 percentage points of the ones in the historical tables of Census's 2023 poverty report " +
     "(P60-283, Tables A-3 and B-2). That report's SPM rates for 2009, 2014 and 2015 differ by " +
@@ -1726,7 +1727,9 @@ test("the caption names the lines its two depth rates use", async () => {
   for (const [query, key, deep, near] of [
     ["", "spm", "Deep (<50%)", "Below 200%"],
     ["?preset=opm", "opm", "Deep (<50%)", "Below 200%"],
-    ["?preset=hipm", "hipm", "Deep (<50%)", "Below 200%"],
+    ["?preset=hipm", "hipm",
+      "Below 50% of the non-health threshold, plus the full health need",
+      "Below 200% of the non-health threshold, plus the full health need"],
     ["?variant=spm_200pct", "spm_200pct",
       "Below 100% of the SPM threshold", "Below 400% of the SPM threshold"],
     ["?variant=spm_deep_50pct", "spm_deep_50pct",
@@ -1749,6 +1752,12 @@ test("the caption names the lines its two depth rates use", async () => {
     assert.equal(summary[`${key}_deep_50pct`].near_200_pct, summary[key].all_pct);
   }
   assert.equal(summary.fpl_200pct.deep_50_pct, summary.fpl_100pct.all_pct);
+  // The Verification table says the same of its HIPM column.
+  const { page: audit, until: untilAudit } = open("?tab=audit");
+  assert.ok(text(await untilAudit(loaded, "the audit")).replace(/\s+/g, " ").includes(
+    "The HIPM's 50% and 200% lines scale only the non-health part of the threshold and add the full health need",
+  ));
+  audit.unmount();
   // A custom measure's threshold has no name of its own, and a health need
   // stays whole at every line.
   for (const [query, threshold] of [
@@ -1794,6 +1803,8 @@ test("adding health insurance turns off the base year in both panels", async () 
     tree = await until((t) => !anchorBox(t).input.props.disabled, "the base year on offer again");
     assert.equal(anchorBox(tree).input.props.checked, false);
     assert.equal(reason(tree).length, 0);
+    // The next change of measure clears the notice.
+    assert.ok(!shownNotice(tree, notice));
     page.unmount();
   }
 
@@ -1813,6 +1824,27 @@ test("adding health insurance turns off the base year in both panels", async () 
   assert.equal(chip(tree).props.disabled, true);
   assert.equal(reason(wizardTree(tree)).length, 1);
   page.unmount();
+});
+
+test("the notice that the base year is off lasts until the next change of measure", async () => {
+  const off = healthBaseYearNotice("povcalc turned off the base year");
+  const menu = (tree) => find(tree, (n) => n.props?.ariaLabel === "More presets")[0];
+  const changes = {
+    "another preset": click(/^OPM$/),
+    "a variant": (tree) => menu(tree).props.onValueChange("fpl_130"),
+    "a sharing-unit box": (tree) =>
+      checkRow(/^Pool related subfamilies/)(tree).input.props.onChange({ target: { checked: false } }),
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const { page, until } = open("?variant=spm_anchored_2019_cpi_u", unitsFor);
+    click(/^All controls$/)(await until(loaded, "the page"));
+    const tree = await until(anchorBox, "All controls");
+    checkRow(/^Health insurance need/)(tree).input.props.onChange({ target: { checked: true } });
+    await until((t) => shownNotice(t, off), "the notice");
+    change(page.tree);
+    await until((t) => !shownNotice(t, off), name);
+    page.unmount();
+  }
 });
 
 test("the health-inclusive preset offers no base year and other presets do", async () => {
