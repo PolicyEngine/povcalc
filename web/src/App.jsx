@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
+  HEALTH_BASE_YEAR_REASON,
   PE_TAX_OVERLAY_YEARS,
   PE_TRANSFER_OVERLAY_YEARS,
   SPM_POOLING,
@@ -12,6 +13,8 @@ import {
   fplIncomeLimitOptions,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
+  healthBaseYearNotice,
+  isHealthInclusive,
   normalizeCeChoices,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
@@ -19,6 +22,7 @@ import {
   usesAnyTax,
   requiresCohabitingUnit,
   snapGrossIncomeLimit,
+  withoutHealthBaseYear,
 } from "./engine/povEngine.js";
 import {
   DivergingBarChart,
@@ -38,8 +42,8 @@ import { InfoTip } from "./components/InfoTip.jsx";
 import { TrendNotes } from "./components/TrendNotes.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
-import { auditTotals, perlisSentence } from "./lib/microdataAudit.js";
-import { headlineResult, unavailableModelNotice } from "./lib/headline.js";
+import { auditTotals, groupRateSentence, perlisSentence } from "./lib/microdataAudit.js";
+import { depthLabels, headlineResult, sameSpec, unavailableModelNotice } from "./lib/headline.js";
 import {
   dateLabel,
   figuresAsOf,
@@ -53,6 +57,8 @@ import {
 import { bundleState, loadBundleYears } from "./lib/bundleLoader.js";
 import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
 import {
+  METRO_BREAK,
+  METRO_SOURCES,
   anchorThresholdNote,
   customBreaks,
   historicalMeasure,
@@ -148,10 +154,6 @@ function summaryPresetSpecs(refData) {
       location, VARIANT_PRESETS[variant].apply(refData),
     ]),
   ];
-}
-
-function sameSpec(a, b) {
-  return Object.keys({ ...a, ...b }).every((key) => Object.is(a[key], b[key]));
 }
 
 function lookupSummaryResult(
@@ -548,7 +550,8 @@ export default function App() {
 
   const setSpecBulk = (updater) => {
     const update = (prev) => {
-      const next = updater(prev);
+      // Adding health insurance turns off a base year.
+      const next = withoutHealthBaseYear(updater(prev));
       // The engine computes full SPM units for such a spec, so store the
       // whole SPM sharing unit, related subfamilies included, or the
       // exports would refuse it (#37).
@@ -556,7 +559,11 @@ export default function App() {
     };
     // Choosing the option already in use leaves a preset as it is, so it
     // keeps its published rates and downloads no records.
-    if (sameSpec(update(spec), spec)) return;
+    const next = update(spec);
+    if (sameSpec(next, spec)) return;
+    if (spec.anchor_year !== null && isHealthInclusive(next)) {
+      setDatasetNotice(healthBaseYearNotice("povcalc turned off the base year"));
+    }
     setVariantSelect("");
     setActivePreset(null);
     setSpec(update);
@@ -769,6 +776,7 @@ export default function App() {
     : selectedMeasure
       ? measureBreaks(history, selectedMeasure)
       : customBreaks(history, spec, refData.methods);
+  const metroBreaks = dataset === "cps" ? [...selectedBreaks, METRO_BREAK] : [];
   // ``field`` names the historical rate that continues a selected line.
   const selectedLine = (field = null) => ({
     measure: selectedMeasure,
@@ -777,6 +785,8 @@ export default function App() {
     publishedThresholds:
       dataset === "cps" && usesPublishedSpmThresholds(spec, refData.methods),
   });
+
+  const depth = depthLabels(spec, refData);
 
   const chartSeries =
     breakdown === "overall"
@@ -870,12 +880,14 @@ export default function App() {
                   color: "#d97706",
                   values: liveYearResults.map((r) => (r ? r.nonmetro_pct : null)),
                   ...selectedLine(),
+                  breaks: metroBreaks,
                 },
                 {
                   name: "Metro",
                   color: "#2c7a7b",
                   values: liveYearResults.map((r) => (r ? r.metro_pct : null)),
                   ...selectedLine(),
+                  breaks: metroBreaks,
                 },
               ]
             : breakdown === "housing"
@@ -1397,6 +1409,7 @@ export default function App() {
                   <input
                     type="checkbox"
                     checked={spec.anchor_year !== null}
+                    disabled={isHealthInclusive(spec)}
                     onChange={(e) =>
                       updateToggle("anchor_year", e.target.checked ? 2019 : null)
                     }
@@ -1404,6 +1417,9 @@ export default function App() {
                   Anchor to fixed base year
                   <InfoTip {...ANCHOR_INFO} />
                 </label>
+                {isHealthInclusive(spec) && (
+                  <p className="wiz-note">{HEALTH_BASE_YEAR_REASON}</p>
+                )}
               </div>
               {spec.anchor_year !== null && (
                 <>
@@ -1897,8 +1913,8 @@ export default function App() {
                     </div>
                     {liveResult.deep_50_pct != null && (
                       <div className="hero-caption" style={{ marginTop: 4 }}>
-                        Deep (&lt;50%): <strong>{liveResult.deep_50_pct.toFixed(2)}%</strong> ·{" "}
-                        Below 200%: <strong>{liveResult.near_200_pct.toFixed(2)}%</strong> ·{" "}
+                        {depth.deep}: <strong>{liveResult.deep_50_pct.toFixed(2)}%</strong> ·{" "}
+                        {depth.near}: <strong>{liveResult.near_200_pct.toFixed(2)}%</strong> ·{" "}
                         Poverty gap (FGT1): <strong>{liveResult.fgt1_pct.toFixed(2)}%</strong>
                         {spec.include_health_insurance_need && " of the non-health part of the threshold, at most 100% for each unit"}
                       </div>
@@ -2062,7 +2078,7 @@ export default function App() {
                   cautions={cautions}
                   measureNote={measureNote}
                   provenance={provenance}
-                  sources={history?.comparability.sources ?? {}}
+                  sources={{ ...history?.comparability.sources, ...METRO_SOURCES }}
                   open={showTrendNotes}
                   onToggle={() => setShowTrendNotes((v) => !v)}
                 />
@@ -2217,11 +2233,12 @@ export default function App() {
                         <code>policyengine-us {versions.policyengine_us}</code>.
                       </>
                     )}{" "}
-                    {yearSpan(YEARS)} rates may differ slightly (~0.0–0.1 pp) from the rates
-                    published in each Census P60 report (2018 SPM: revised P60-268) due to
-                    public-use disclosure protections (top-coding, geographic masking, and
-                    rounding).
+                    {yearSpan(YEARS)} OPM and SPM rates for all people may differ slightly
+                    (~0.0–0.1 pp) from the rates published in each Census P60 report (2018 SPM:
+                    revised P60-268) due to public-use disclosure protections (top-coding,
+                    geographic masking, and rounding). {groupRateSentence(summary)}
                     {pastSpan && ` Our ${pastSpan} official (OPM) and supplemental (SPM) poverty rates for all people are within 0.1 percentage points of the ones in the historical tables of Census's 2023 poverty report (P60-283, Tables A-3 and B-2). That report's SPM rates for 2009, 2014 and 2015 differ by 0.2–0.3 points from the ones in the annual SPM reports Census published in 2011, 2015 and 2016.`}
+                    {" "}<a href="https://github.com/PolicyEngine/povcalc/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
                   </>
                 )}
               </p>
@@ -2494,10 +2511,10 @@ export default function App() {
             We reconstructed the results from
             public-use CPS ASEC microdata (person-level income columns, FTYPE 3→1 pooling,
             official 48-cell OPM tables, and SPM resource identities across 2018–2025).
-            {perlisSentence(auditTotals(summary.microdata_audits, YEARS).perlis)} Aggregate
-            rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census P60
-            report (2018 SPM: revised P60-268) due to public-use top-coding, geographic masking,
-            and rounding.
+            {perlisSentence(auditTotals(summary.microdata_audits, YEARS).perlis)} OPM and
+            SPM rates for all people may differ slightly (~0.0–0.1 pp) from the rates published in
+            each Census P60 report (2018 SPM: revised P60-268) due to public-use top-coding,
+            geographic masking, and rounding. {groupRateSentence(summary)}
           </p>
           <div className="table-scroll">
             <table className="clean-table">

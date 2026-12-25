@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   CE_CHOICE_FIELDS,
+  HEALTH_BASE_YEAR_REASON,
   SPM_POOLING,
   ceChoiceRatios,
   cohabitingUnitNeeds,
@@ -8,10 +9,13 @@ import {
   defaultSpecForPreset,
   effectiveEquivalenceScale,
   fplIncomeLimitOptions,
+  healthBaseYearNotice,
+  isHealthInclusive,
   normalizeEquivalenceScale,
   rentIndexMethod,
   supportedAnchorYear,
   unsupportedAnchorNotice,
+  withoutHealthBaseYear,
 } from "../engine/povEngine.js";
 import {
   applyCeLinkChoices,
@@ -240,11 +244,12 @@ function OptionCard({
   );
 }
 
-function ToggleChip({ selected, onClick, children }) {
+function ToggleChip({ selected, disabled = false, onClick, children }) {
   return (
     <button
       type="button"
       aria-pressed={selected}
+      disabled={disabled}
       onClick={onClick}
       className={`wiz-chip${selected ? " selected" : ""}`}
     >
@@ -561,7 +566,13 @@ export function parseScenarioQuery(
     }
   }
   if (household) Object.assign(next, SPM_POOLING, { pool_household: true });
-  const ce = withCe(next);
+  // The page wrote links that pair a base year with health insurance before it
+  // stopped offering the two together.
+  const annual = withoutHealthBaseYear(next);
+  const healthNotice = annual === next
+    ? null
+    : healthBaseYearNotice("povcalc ignored this link's base year");
+  const ce = withCe(annual);
   // Most named links ignore other fields. A custom measure keeps any CE
   // choices it can use and may name a published basket variant as its base.
   const editedBasket =
@@ -590,6 +601,7 @@ export function parseScenarioQuery(
   if (ce.moved) changed = true;
   const unit = household ? null : cpsSharingUnitFields(ce.spec);
   const notice = linkNotice(
+    healthNotice,
     ce.notice,
     unit && sharingUnitLinkNotice(ce.spec, unit),
   );
@@ -1271,7 +1283,7 @@ export function Wizard({
                       ? "On"
                       : "Off"
                   }
-                  description="povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction)."
+                  description="povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction and any base year)."
                   info={{
                     concept: "Korenman–Remler / Census SEHSD Health-Inclusive Poverty Measure: values health insurance coverage in resources and adds basic coverage need to the threshold.",
                     method: "51-state ACA SLCSP age-40 premiums, adjusted to other ages by CMS's default curve or the MA or DC curve, with per-person NY and VT rates in place of family tiers (federal 3-child <21 cap, applied to the NY and VT approximation too); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; a full-year benefit for anyone insured during the year; subtracts reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM) and non-premium MOOP, in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA MOOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for over half of CPS ASEC public-use households. The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part.",
@@ -1480,6 +1492,7 @@ export function Wizard({
                 </ToggleChip>
                 <ToggleChip
                   selected={spec.anchor_year !== null}
+                  disabled={isHealthInclusive(spec)}
                   onClick={() =>
                     updateToggle("anchor_year", spec.anchor_year ?? 2019)
                   }
@@ -1487,6 +1500,9 @@ export function Wizard({
                   Anchored to base year
                 </ToggleChip>
               </div>
+              {isHealthInclusive(spec) && (
+                <p className="wiz-note">{HEALTH_BASE_YEAR_REASON}</p>
+              )}
               {spec.anchor_year !== null && (
                 <div className="wiz-two-col" style={{ marginTop: 10 }}>
                   <div className="field" style={{ marginBottom: 0 }}>

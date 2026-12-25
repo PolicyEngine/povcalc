@@ -13,6 +13,8 @@ import {
   evaluateBundle,
 } from "../engine/povEngine.js";
 import {
+  METRO_BREAK,
+  METRO_SOURCES,
   anchorThresholdNote,
   customBreaks,
   historicalMeasure,
@@ -448,6 +450,26 @@ test("the note names each break, who it covers and Census's two rates", () => {
   assert.equal(renderToStaticMarkup(React.createElement(TrendNotes, {
     breaks: [], cautions: [], sources: {}, onToggle() {},
   })), "");
+});
+
+test("the metro break leaves 2025 on its own and the note cites Census", () => {
+  const breaks = [...measureBreaks(history, "spm"), METRO_BREAK];
+  assert.deepEqual(runYears(breaks, YEARS), [[2018, 2019], [2020, 2024], [2025, 2025]]);
+  const series = ["Non-metro", "Metro"].map((name, i) => ({
+    name, measure: "spm", color: "#000", breaks, values: YEARS.map(() => 12 + i),
+  }));
+  const marks = trendBreaks({ years: YEARS, series });
+  assert.deepEqual(pairs(marks), [[2019, 2020], [2024, 2025]]);
+  assert.deepEqual(paths(draw({ years: YEARS, series, breakMarks: marks }, 1280)).map(moves), [3, 3]);
+  const note = renderToStaticMarkup(React.createElement(TrendNotes, {
+    breaks: marks, cautions: [], sources: { ...history.comparability.sources, ...METRO_SOURCES },
+    open: true, onToggle() {},
+  })).replaceAll("&#x27;", "'");
+  for (const said of [METRO_BREAK.label, ...METRO_BREAK.notes]) assert.ok(note.includes(said), said);
+  for (const id of METRO_BREAK.sources) {
+    assert.ok(note.includes(METRO_SOURCES[id].title), id);
+    assert.ok(note.includes(METRO_SOURCES[id].url), id);
+  }
 });
 
 test("a line takes only the notes on years it shows", () => {

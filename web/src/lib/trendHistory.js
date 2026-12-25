@@ -1,7 +1,9 @@
 // The trend chart's 2009-2017 rates and the years where a line breaks. Every
-// rate, break and note comes from summary.json's historical_series key, which
-// scripts/build_all_artifacts.py writes. This file holds no break year: a new
-// line_break entry in the data moves the chart, the table and the CSV.
+// rate, break and note on a measure comes from summary.json's
+// historical_series key, which scripts/build_all_artifacts.py writes, so a new
+// line_break entry in the data moves the chart, the table and the CSV. The one
+// break written here, METRO_BREAK, belongs to a breakdown: that key lists
+// breaks by measure.
 import {
   usesAnyInkind,
   usesAnyTax,
@@ -168,6 +170,28 @@ export function measureBreaks(history, measure) {
     .filter((b) => b.line_break && b.measures.includes(measure))
     .map((b) => lineBreak(b, [b.note, b.measure_notes?.[measure]].filter(Boolean)));
 }
+
+/** Where the metro and non-metro lines break, whatever the measure. */
+export const METRO_BREAK = Object.freeze({
+  from: 2024,
+  to: 2025,
+  label: "New metropolitan area definitions",
+  notes: [
+    "Once a decade, Census gives the survey a new sample design and updates which areas count as " +
+      "metropolitan. It did so between the 2024 and 2025 rates, and says the metropolitan and " +
+      "non-metropolitan estimates for those two years aren't comparable.",
+  ],
+  effects: [],
+  sources: ["p60_290_metro_notes"],
+});
+
+/** What METRO_BREAK cites, in the form of historical_series' sources. */
+export const METRO_SOURCES = Object.freeze({
+  p60_290_metro_notes: {
+    title: "Census Bureau, Poverty in the United States: 2025 (P60-290), Table 1, note 4, and Table 4, note 5",
+    url: "https://www.census.gov/library/publications/2026/demo/p60-290.html",
+  },
+});
 
 /** Where a custom measure's line breaks. */
 export function customBreaks(history, spec, methods) {

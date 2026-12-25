@@ -1,4 +1,5 @@
-// Totals for the Verification tab's row-by-row audit, read from summary.json.
+// How the page's rates compare with Census's: totals for the Verification
+// tab's row-by-row audit, read from summary.json, and the note on groups.
 
 // The arithmetic checks the audit table shows, one column each.
 export const AUDIT_DIFF_KEYS = [
@@ -29,4 +30,15 @@ export function perlisSentence(perlis) {
     (p) => `${p.persons.toLocaleString("en-US")} of ${p.of.toLocaleString("en-US")} people in the official poverty universe in reference year ${p.year}`,
   );
   return ` Census's published PERLIS flag differs from the recomputed OPM status for ${parts.join(" and ")}.`;
+}
+
+// The 2025 SPM rate outside metropolitan statistical areas in Census's P60-290,
+// Table 4.
+export const CENSUS_NONMETRO_SPM_2025 = 12.8;
+
+// Group rates can sit further from Census's than the all-person rates do.
+export function groupRateSentence(summary) {
+  const ours = summary.presets["2025"].spm.nonmetro_pct;
+  return "Rates for groups can differ by more: the 2025 SPM rate outside metropolitan areas is " +
+    `${ours.toFixed(2)}% here and ${CENSUS_NONMETRO_SPM_2025.toFixed(1)}% in Census's report (P60-290, Table 4).`;
 }

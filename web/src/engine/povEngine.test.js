@@ -13,6 +13,8 @@ import {
   exportRefusalNotice,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
+  healthBaseYearNotice,
+  isHealthInclusive,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
   povertyGap,
@@ -20,6 +22,7 @@ import {
   rentIndexMethod,
   supportedAnchorYear,
   usesCohabitingUnit,
+  withoutHealthBaseYear,
 } from "./povEngine.js";
 import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
 import { VARIANT_PRESETS, withCeShare } from "../lib/variantPresets.js";
@@ -789,6 +792,36 @@ test("CPS sharing units available through links pass the export check", () => {
   for (const spec of [split, pooled, { ...pooled, pool_household: true }]) {
     assert.equal(exportRefusalNotice(spec, 2025, REF), null);
   }
+});
+
+test("no export pairs health insurance with a base year", () => {
+  const notice = healthBaseYearNotice("povcalc cannot export these settings");
+  const spm = defaultSpecForPreset("spm", REF);
+  const health = [
+    { include_health_insurance_need: true },
+    { include_health_insurance_benefit: true },
+    { include_health_insurance_need: true, include_health_insurance_benefit: true },
+  ];
+  for (const fields of health) {
+    const annual = { ...spm, ...fields };
+    const anchored = { ...annual, anchor_year: 2019 };
+    assert.ok(isHealthInclusive(annual));
+    assert.equal(exportRefusalNotice(annual, 2025, REF), null);
+    assert.equal(exportRefusalNotice(anchored, 2025, REF), notice);
+    for (const generate of [generatePythonSnippetFromSpec, generateStataSnippetFromSpec]) {
+      assert.throws(() => generate(anchored, null, 2025, REF), new Error(notice));
+    }
+    assert.deepEqual(withoutHealthBaseYear(anchored), annual);
+    assert.equal(withoutHealthBaseYear(annual), annual);
+  }
+  // Every named measure keeps the base year it has.
+  for (const { apply } of Object.values(VARIANT_PRESETS)) {
+    const spec = apply(REF);
+    assert.equal(withoutHealthBaseYear(spec), spec);
+  }
+  const anchored = { ...spm, anchor_year: 2019 };
+  assert.equal(withoutHealthBaseYear(anchored), anchored);
+  assert.equal(exportRefusalNotice(anchored, 2025, REF), null);
 });
 
 test("native Stata uses the default for an invalid threshold multiplier", () => {
