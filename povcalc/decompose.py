@@ -180,7 +180,7 @@ def compute_opm_to_spm_bridge(
         ),
         (
             "refundable_credits",
-            "4. Add refundable federal tax credits (EITC, ACTC, 2020-21 EIP/CDCC)",
+            "4. Add refundable federal tax credits (EITC, ACTC, 2020-21 EIP, 2021 CDCC)",
             (r_credits < spm_opm_thresh).astype(np.int64),
             all_u,
         ),
@@ -269,7 +269,7 @@ SHAPLEY_PLAYERS: Tuple[Tuple[str, str], ...] = (
     ),
     (
         "refundable_credits",
-        "Refundable federal tax credits (EITC, ACTC, 2020-21 EIP/CDCC)",
+        "Refundable federal tax credits (EITC, ACTC, 2020-21 EIP, 2021 CDCC)",
     ),
     ("taxes", "Pre-credit federal tax, state tax, and FICA"),
     (
@@ -492,7 +492,7 @@ def compute_marginal_element_effects(
         ("actc", "Refundable CTC (ACTC)", "addition", "SPM_ACTC", 1.0),
         (
             "other_credits",
-            "Other refundable credits (2020-21 EIP/CDCC)",
+            "Other refundable credits (2020-21 EIP, 2021 CDCC)",
             "addition",
             "spm_other_credits",
             1.0,

@@ -34,8 +34,8 @@ No published rate changed.
 - **SPM labels:** The page and the paper no longer call the SPM "official", a word
   Census keeps for the official measure. The page's trend line is now "SPM as
   published", and comparisons with the 2020 to 2024 rates say "SPM as first
-  published". Census's corrected rates for all people appear under the chart and in
-  a new column on the Verification tab.
+  published". Census's corrected rates for all people appear under the chart (2020
+  to 2024) and in a new column on the Verification tab (2019 to 2024).
 - **Change from 2024 to 2025:** The notes now say that the 2025 rates also use newer
   population estimates.
 - **Sampling error:** A sentence under the chart gives Census's margin of error.
@@ -55,15 +55,18 @@ No published rate changed.
 
 - **Groups:** The page now says who its race groups hold and how they differ from
   Census's, and that "Owners (no mortgage)" includes people who live rent-free.
-- **Stimulus payments:** The line for these payments now says 2020–21 in both
-  control panels and in the decompositions. It read 2021 in some places.
+- **Stimulus payments:** Both control panels and the decompositions now give these
+  payments (EIP) as 2020–21 and the refundable child and dependent care credit
+  (CDCC) as 2021. Some places read 2021 for both. The decomposition charts show
+  long labels in full.
 - **Custom measures:** A notice appears when adding a benefit or an expense also
   widens the sharing unit. You can choose an equivalence scale only where it
   changes the thresholds. A measure with only the health insurance need, or only
-  the benefit, is no longer labeled health-inclusive.
+  the benefit, is no longer labeled health-inclusive, and the warning that medical
+  costs count twice appears only when they do.
 - **Health-inclusive measure (HIPM):** The page now compares our rates for people 65
   and over with Census's. It also says that each state's premium is an unweighted
-  average of PolicyEngine US's premiums. The package's data file credited KFF as
-  well.
+  average of premiums that PolicyEngine US derives from KFF's data, and which three
+  rating areas the average leaves out.
 - **Downloads and code:** The CSV names its measure and links to it. The exported
   code and the README say how to install `povcalc` from GitHub.

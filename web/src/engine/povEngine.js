@@ -105,7 +105,7 @@ export function isHealthInclusive(spec) {
 // look poorer or better off, depending on the base year. The Explorer offers
 // no base year for these measures.
 const NO_HEALTH_BASE_YEAR =
-  "The Explorer offers no base year for health-inclusive measures";
+  "The Explorer offers no base year for a measure that counts health insurance";
 
 export const HEALTH_BASE_YEAR_REASON =
   `${NO_HEALTH_BASE_YEAR}, because it would move the insurance need with ` +

@@ -12,6 +12,7 @@ import {
   defaultSpecForPreset,
   evaluateBundle,
 } from "../engine/povEngine.js";
+import { decompositionLabel } from "./decompositionLabels.js";
 import {
   METRO_BREAK,
   METRO_SOURCES,
@@ -65,7 +66,7 @@ async function component(name) {
   );
   return module.exports;
 }
-const { TrendChart, TrendDrawing } = await component("Charts");
+const { DivergingBarChart, TrendChart, TrendDrawing, labelLines } = await component("Charts");
 const { TrendNotes } = await component("TrendNotes");
 function draw(props, innerWidth) {
   globalThis.window = { innerWidth };
@@ -412,6 +413,22 @@ test("eight-year charts keep a rate label on every point", () => {
   );
   assert.equal((markup.match(/12\.00%<\/text>/g) ?? []).length, YEARS.length);
   assert.deepEqual(paths(markup).map(moves), [1]);
+});
+
+test("the decomposition charts print long labels in full, on at most two lines", () => {
+  const long = "4. Add refundable federal tax credits (EITC, ACTC, 2020-21 EIP, 2021 CDCC)";
+  const labels = [long, "LIHEAP energy assistance"].concat(YEARS.flatMap((year) => [
+    ...summary.shapley_opm_to_spm[year].components, ...summary.opm_to_spm_bridges[year].steps,
+  ].map((item) => decompositionLabel(item.label))));
+  for (const label of labels) {
+    const lines = labelLines(label);
+    assert.equal(lines.join(" "), label);
+    assert.ok(lines.length <= 2 && lines.every((line) => line.length <= 44), label);
+  }
+  const markup = renderToStaticMarkup(
+    React.createElement(DivergingBarChart, { items: [{ label: long, value: -1.5 }] }),
+  );
+  assert.equal([...markup.matchAll(/<tspan[^>]*>([^<]*)</g)].map((m) => m[1]).join(" "), long);
 });
 
 test("the note names each break, who it covers and Census's two rates", () => {
