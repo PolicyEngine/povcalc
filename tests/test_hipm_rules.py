@@ -8,8 +8,10 @@ import sys
 import pytest
 
 from povcalc.asec import default_asec_zip_path
+from povcalc.export import build_web_reference
 from scripts.build_hipm_benchmarks import (
     BENCHMARKS,
+    CARRIED_OVER,
     GENERATED_BY,
     INPUTS,
     PRICES,
@@ -25,6 +27,25 @@ def run_builder(*args):
 
 def test_offline_rebuild():
     run_builder("--check")
+
+
+def test_earlier_maps_have_the_states_own_counts():
+    """The Texas Department of Insurance counts 177 counties in area 26."""
+    fixes = json.loads((INPUTS / "rating_area_fixes.json").read_text())
+    texas = next(g for g in fixes["overrides"] if g.get("through") == 2022)
+    counties = [c for area in texas["areas"].values() for c in area]
+    assert len(counties) == len(set(counties)) == 254
+    assert len(texas["areas"]) == 26
+    assert len(texas["areas"]["26"]) == 177
+    years = json.loads(PRICES.read_text())["years"]
+    for year in map(str, range(2018, 2025)):
+        # Penobscot County was in area 3, cheaper than the state's dearest.
+        assert years[year]["county"]["23019"] < years[year]["state"]["23"]
+
+
+def test_the_web_export_leaves_out_the_new_schedules():
+    exported = build_web_reference()["hipm_benchmarks"]
+    assert set(exported) == set(CARRIED_OVER)
 
 
 def test_all_priced_areas():

@@ -1,6 +1,6 @@
 {
   "schedule_sources": {
-    "medicare_need": "Annual spending per beneficiary. For 2018 to 2020 use the 2025 Medicare Trustees Report, Table V.D1, p. 200. For 2021 to 2024 use Census SEHSD working papers 2023-17 p. 6, 2024-05 p. 5, 2024-24 p. 3 and 2025-14 p. 3, respectively. For 2025 use the 2026 Trustees Report, Table V.D1, p. 203.",
+    "medicare_need": "Annual spending per beneficiary. For 2018 to 2020 use the 2025 Medicare Trustees Report, Table V.D1, p. 201. For 2021 to 2024 use Census SEHSD working papers 2023-17 p. 6, 2024-05 p. 5, 2024-24 p. 3 and 2025-14 p. 3, respectively. For 2025 use the 2026 Trustees Report, Table V.D1, p. 204.",
     "csr": "Annual individual limits under 45 CFR 156.130 and 156.420. HHS payment notices 2016-30433 Table 13, 2018-07355 Table 10, 2019-08017 Table 9 and 2020-10045 Table 4 cover 2018 to 2021. For 2022, notice 2021-09102 reduces the limit by two thirds or one fifth and rounds down to $50. For 2023 to 2025 use the annual CMS cost-sharing guidance.",
     "aca_silver_40_monthly_index": "Mean monthly benchmark at age 40 from CMS area prices, weighted by MARSUPWT in the following year's CPS ASEC. Exclude infants and people whose main coverage is Medicare. Use the single-adult price in New York and Vermont.",
     "contribution_pct": "IRS Revenue Procedures 2017-36, 2018-34 and 2019-29 for 2018 to 2020, then 26 USC 36B(b)(3)(A)(iii) for 2021 to 2025. Each row gives the lower bound as a percent of the guideline, then the starting and ending rates in percent.",
@@ -31,13 +31,13 @@
     "2025": [3050, 7350, 9200]
   },
   "aca_silver_40_monthly_index": {
-    "2018": 495.97,
-    "2019": 497.13,
-    "2020": 485.96,
-    "2021": 466.51,
-    "2022": 454.07,
-    "2023": 470.61,
-    "2024": 497.98,
+    "2018": 495.86,
+    "2019": 497.03,
+    "2020": 485.87,
+    "2021": 466.52,
+    "2022": 455.60,
+    "2023": 470.59,
+    "2024": 497.96,
     "2025": 521.09
   },
   "contribution_pct": {

@@ -13,8 +13,8 @@ were discarded before anyone recorded their checksums.
 
 | File | Source and contents |
 | --- | --- |
-| `ffm/plans*.csv.gz`, `ffm/rate*.csv.gz` | CMS HealthCare.gov Marketplace public use files. The plan attributes and rates came from `https://download.cms.gov/marketplace-puf/YEAR/plan-attributes-puf.zip` and `rate-puf.zip` in the same directory. |
-| `sbe/plans*.csv.gz`, `sbe/rate*.csv.gz` | State exchange public use files published by CMS. The state and year in each filename identify the download in the list below. |
+| `ffm/plans*.csv.gz`, `ffm/rate*.csv.gz` | The audit's reduced extracts of CMS's Exchange Public Use Files for HealthCare.gov states. The plan attributes and rates came from `https://download.cms.gov/marketplace-puf/YEAR/plan-attributes-puf.zip` and `rate-puf.zip` in the same directory. |
+| `sbe/plans*.csv.gz`, `sbe/rate*.csv.gz` | The audit's reduced extracts of the State-based Exchange public use files, which CMS publishes from insurers' filings in the SERFF system. The state and year in each filename identify the download in the list below. |
 | `dl/sbe_list.txt.gz` | The audit's list of states, years and CMS download links for state exchanges. |
 | `dl/gra_raw.csv.gz` | Tables from the CMS geographic rating area pages for each state. They give county names or the first three digits of ZIP codes. |
 | `dl/dd/county.txt.gz` | Census Bureau national county code file with state abbreviations, state and county FIPS codes, county names and class codes. |
@@ -35,12 +35,24 @@ The remaining inputs were prepared on December 25, 2026.
   state FIPS and local code. The 2025 Connecticut part of CBSA 47930 has no
   matching county price and uses the state price. It has no row here.
 - `rating_area_fixes.json` records the audit's county name matches and
-  adjustments to the current CMS maps. The earlier Texas and Washington
-  maps are listed by county. Some boundaries are estimates.
+  adjustments to the current CMS maps, with a source for each. Counties in
+  Alaska and Massachusetts were matched to the ZIP codes on the CMS pages by
+  hand, so some of their boundaries are estimates.
 - `schedules.json` gives a source for each block of policy values and for
   the survey-weighted monthly price at age 40. The three individual limits
   in `csr` correspond to the two income cutoffs in `rules.csr_pct` and the
   full legal limit.
+
+## Terms and limits
+
+The reduced files are ours, not CMS data: CMS isn't responsible for them. Its
+[user agreement](http://www.cms.gov/CCIIO/Resources/Data-Resources/marketplace-puf.html)
+asks for this citation: Centers for Medicare & Medicaid Services, Health
+Insurance Exchange Public Use Files (Plan Attributes PUF and Rate PUF), plan
+years 2018 to 2025.
+
+The county lists for rating areas come from the current CMS pages, with the
+changes that `rating_area_fixes.json` lists for earlier years.
 
 ## Rebuild and check
 
@@ -56,7 +68,8 @@ Both commands verify the compressed inputs. The first writes
 The second compares both files byte for byte without writing. Keep the
 existing benchmark file in place. The script copies its original fields
 listed in `carried_over`, including the old state averages and age curves,
-which these inputs cannot reproduce. The new index has its own key,
+which these inputs cannot reproduce. `--check` therefore doesn't verify those
+fields. The new index has its own key,
 `aca_silver_40_monthly_index`. The usual check copies its recorded values
 without opening any survey files.
 
