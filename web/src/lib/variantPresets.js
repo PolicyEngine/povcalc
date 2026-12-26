@@ -71,7 +71,7 @@ export const HIPM_PREMIUMS =
   "no premiums there when we took the average.";
 
 export const ANCHORED_SUBSIDIES =
-  "Anchored rates keep housing subsidies at the values Census capped at its own thresholds.";
+  "A base year changes only the threshold. Housing subsidies stay as they are without one.";
 
 export const HOUSING_SUBSIDY_INFO = {
   title: "Housing subsidies",

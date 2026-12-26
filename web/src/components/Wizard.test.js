@@ -310,7 +310,7 @@ test("the Wizard explains both CE baskets, local rents and Census's subsidy cap"
   session.app.step = 2;
   const subsidy = tip("Housing subsidies").method;
   assert.match(subsidy, /estimates the tenant's payment/);
-  assert.match(subsidy, /Anchored rates keep housing subsidies/);
+  assert.match(subsidy, /A base year changes only the threshold/);
   session.app.step = 4;
   const basket = tip("BLS Consumer Expenditure (CE) basket").concept;
   assert.match(basket, /five years of Consumer Expenditure/);

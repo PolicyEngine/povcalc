@@ -190,9 +190,6 @@ def test_housing_scope_and_browser_parity(year):
             "opm_plus",
         )
     ]
-    published.append(
-        replace(HARMONIZED, anchor_year=2019, inflation_index="pce")
-    )
     variants = [
         HARMONIZED,
         PRESETS["spm_ce_cash_only"],
@@ -202,6 +199,7 @@ def test_housing_scope_and_browser_parity(year):
         PRESETS["spm_nas_scale"],
         replace(PRESETS["spm"], ce_reference_share=0.78),
         replace(PRESETS["spm"], other_needs_multiplier=1.15),
+        replace(HARMONIZED, anchor_year=2019, inflation_index="pce"),
     ]
     cases = published + variants
     results = browser(build_web_reference(), [(bundle, s) for s in cases])
@@ -293,10 +291,13 @@ def test_cps_transfer_overlay_and_household_use_the_same_cap_in_both_engines():
             atol=1e-8,
             rtol=0,
         )
-        unadjusted = compute_resources(
-            frame, replace(spec, anchor_year=2024), overlays=overlays
+        without = compute_resources(
+            frame,
+            replace(spec, include_housing_subsidies=False),
+            overlays=overlays,
         )
-        assert np.any(resources < unadjusted)
+        kept = (resources - without)[first].sum()
+        assert 0 < kept < transfer["housing"].sum()
 
 
 @pytest.mark.skipif(
@@ -365,7 +366,10 @@ def test_legal_families_use_the_original_spm_allowance(pool_related):
         atol=1e-8,
         rtol=0,
     )
-    published = compute_resources(
-        frame, replace(spec, anchor_year=2024), overlays=overlays
+    without = compute_resources(
+        frame,
+        replace(spec, include_housing_subsidies=False),
+        overlays=overlays,
     )
-    assert np.any(resources < published)
+    kept = (resources - without)[first].sum()
+    assert 0 < kept < overlays["policyengine_transfer"]["housing"].sum()

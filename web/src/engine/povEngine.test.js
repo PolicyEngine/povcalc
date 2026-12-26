@@ -13,6 +13,7 @@ import {
   fixedScaleReason,
   INSTALL_POVCALC,
   evaluateBundle,
+  fplIncomeLimitOptions,
   exportRefusalNotice,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
@@ -1520,9 +1521,54 @@ test("PolicyEngine housing on legal families retains OPM rates and uses the sour
         housing_tenure_split: true, geographic_adjustment: "acs_rent_index",
         equivalence_scale: "three_parameter", pool_related_subfamilies,
       };
-      const adjusted = evaluateBundle(bundle, REF, spec);
-      const unchanged = evaluateBundle(bundle, REF, { ...spec, anchor_year: year });
-      assert.ok(adjusted.all_pct > unchanged.all_pct);
+      const options = { includeUnitResults: true };
+      const adjusted = evaluateBundle(bundle, REF, spec, options);
+      const without = evaluateBundle(
+        bundle, REF, { ...spec, include_housing_subsidies: false }, options,
+      );
+      const { pe_house: subsidies } =
+        pool_related_subfamilies ? bundle.related : bundle.split_related;
+      const cuts = adjusted.unit_results.map(
+        (unit, i) => subsidies[i] - (unit.resources - without.unit_results[i].resources),
+      );
+      assert.ok(cuts.every((amount) => amount > -1e-6));
+      assert.ok(cuts.some((amount) => amount > 1));
+    }
+  }
+});
+
+test("full insurance adds equal need and benefit at every Explorer cutoff", () => {
+  for (const year of REF.reference_years) {
+    const bundle = unitBundle(year, {
+      fips: [6, 6], nper: [4, 4], kids: [2, 2], adults: [2, 2], cash: [24000, 70000],
+    });
+    Object.assign(bundle.cohabiting, {
+      ce_thresh: [28000, 28000], orsh_thresh: [28000, 28000], hin: [24000, 24000], hib: [24000, 24000],
+    });
+    const { snap, wic } = fplIncomeLimitOptions(REF, year);
+    const medicaid = PUBLISHED[year].fpl_138pct_medicaid.threshold_multiplier;
+    const cutoffs = [0.5, 1, Number(snap.value), medicaid, Number(wic.value), 2];
+    for (const threshold_multiplier of cutoffs) {
+      for (const preset of ["opm", "spm", "fpl", "hipm"]) {
+        const run = (insured) => evaluateBundle(bundle, REF, {
+          ...defaultSpecForPreset(preset, REF),
+          threshold_multiplier,
+          include_health_insurance_need: insured,
+          include_health_insurance_benefit: insured,
+        }, { includeUnitResults: true });
+        const plain = run(false);
+        const health = run(true);
+        const label = `${year} ${preset} ${threshold_multiplier}`;
+        plain.unit_results.forEach((before, i) => {
+          const after = health.unit_results[i];
+          assert.equal(after.resources - before.resources, 24000, label);
+          assert.ok(Math.abs(after.threshold - before.threshold - 24000) < 1e-8, label);
+          assert.equal(after.poor, before.poor, label);
+        });
+        for (const key of ["all_pct", "deep_50_pct", "near_200_pct", "fgt1_pct"]) {
+          assert.ok(Math.abs(health[key] - plain[key]) < 1e-8, `${label} ${key}`);
+        }
+      }
     }
   }
 });
