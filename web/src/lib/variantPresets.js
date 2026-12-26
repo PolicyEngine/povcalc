@@ -1,6 +1,7 @@
 import {
   defaultSpecForPreset,
   snapGrossIncomeLimit,
+  usesCensusCorrectedThreshold,
   usesHarmonizedCe,
 } from "../engine/povEngine.js";
 
@@ -30,8 +31,13 @@ export function ceShareValue(spec, refData) {
 
 export function ceShareLabel(spec, refData, year) {
   if (ceShareValue(spec, refData) === "census") return "As published by Census";
-  const source = (spec.anchor_year ?? year) === 2018 ? "reconstructed components" : "BLS corrected tables";
-  return `${Math.round(spec.ce_reference_share * 100)}%, ${source}`;
+  const base = spec.anchor_year ?? year;
+  const share = `${Math.round(spec.ce_reference_share * 100)}%`;
+  if (usesCensusCorrectedThreshold(spec, refData, year)) {
+    // BLS corrected only its 2019 to 2024 thresholds.
+    return `${share}, ${base >= 2019 && base <= 2024 ? "Census's corrected thresholds" : "as published by Census"}`;
+  }
+  return `${share}, ${base === 2018 ? "reconstructed components" : "BLS corrected tables"}`;
 }
 
 export function withCeShare(spec, value, refData) {
@@ -54,7 +60,7 @@ export function withCeShare(spec, value, refData) {
 export const CE_SHARE_INFO = {
   title: "Share of median spending",
   concept: "The 1995 NAS Panel suggested 78% to 83% of median spending on food, clothing and shelter including utilities for families with two adults and two children (Citro and Michael, 1995, p. 57). BLS currently uses 82%.",
-  method: "“As published by Census” uses the thresholds Census applied in each year's original release. Each percentage uses mean spending in the 47th–53rd percentile band from BLS's corrected tables, 2019 Revised–2025. The percentages other than 82% are a sensitivity check across the panel's range and do not reproduce other BLS methods. For 2018, povcalc reconstructs components to approximate BLS's earlier thresholds.",
+  method: "“As published by Census” uses the thresholds Census applied in each year's original release. 82% with the rest of the SPM's method uses the corrected thresholds Census published for 2019–2024 and Census's original ones for 2018 and 2025. Any other choice uses mean spending in the 47th–53rd percentile band from BLS's corrected tables, 2019 Revised–2025. For 2018, povcalc reconstructs components to approximate BLS's earlier thresholds. The percentages other than 82% are a sensitivity check across the panel's range and do not reproduce other BLS methods.",
 };
 
 export const ANCHOR_INFO = {
@@ -75,7 +81,7 @@ export const ANCHORED_SUBSIDIES =
 
 export const HOUSING_SUBSIDY_INFO = {
   title: "Housing subsidies",
-  method: "Census caps each housing subsidy at the housing part of its own threshold minus the tenant's payment. For corrected baskets in 2019 to 2024, the estimate starts from the corrected subsidy Census published. For other thresholds built from CE spending, povcalc estimates the tenant's payment from income and deductions. HHS guideline and official poverty thresholds keep Census's subsidies. It lowers a subsidy only if it exceeds the new cap, and by no more than the drop in the housing amount. It can't raise a subsidy when the cap rises, because the public file leaves out the uncapped benefit. " + ANCHORED_SUBSIDIES,
+  method: "Census caps each housing subsidy at the housing part of its own threshold minus the tenant's payment. The SPM on corrected thresholds uses the subsidies Census published with its correction for 2019 to 2024. For other thresholds built from CE spending, povcalc estimates the tenant's payment from income and deductions. It lowers a subsidy only if it exceeds the new cap, and by no more than the drop in the housing amount. It can't raise a subsidy when the cap rises, because the public file leaves out the uncapped benefit. On BLS's corrected spending tables, this starts from Census's corrected subsidy in 2019 to 2024. HHS guideline and official poverty thresholds keep Census's subsidies. " + ANCHORED_SUBSIDIES,
 };
 
 function anchoredSpm(year, index) {

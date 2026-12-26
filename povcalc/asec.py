@@ -380,7 +380,9 @@ def _verified_file(path: Path, meta: dict, download: bool) -> Path:
     digest = _sha256_file(path)
     if digest != meta["sha256"]:
         raise ValueError(
-            f"{path} has SHA-256 {digest}, expected {meta['sha256']}."
+            f"{path} has SHA-256 {digest}, expected {meta['sha256']}. "
+            f"Delete it and download {meta['url']} again. If Census has "
+            "replaced the file, povcalc needs an update."
         )
     return path
 

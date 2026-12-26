@@ -717,6 +717,9 @@ def test_broken_frames(sample):
     ]
 
 
+COMMITTED = json.loads(
+    (build.ROOT / "povcalc/data/policyengine_us_build.json").read_text()
+)
 ENV = dict(
     version="1", policyengine_core="2", python="3", povcalc_commit="abc"
 )
@@ -825,7 +828,16 @@ def test_published_limits_are_current(tmp_path, monkeypatch, option):
 @pytest.fixture
 def fake_build(monkeypatch):
     monkeypatch.setattr(build, "_environment", lambda: ENV)
+    monkeypatch.setattr(build, "_release_record", lambda version: {})
     monkeypatch.setattr(build, "build_year", fake_year)
+
+
+def test_the_build_keeps_the_release_facts_of_the_same_version():
+    record = build._release_record(COMMITTED["version"])
+    assert record["published_to_pypi_on"] == COMMITTED["published_to_pypi_on"]
+    assert record["parameter_pin"] == COMMITTED["parameter_pin"]
+    with pytest.raises(SystemExit, match="0.0.0"):
+        build._release_record("0.0.0")
 
 
 def test_failed_years(tmp_path, fake_build, capsys):

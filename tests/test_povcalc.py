@@ -2287,7 +2287,11 @@ def _household_cases():
         ),
         "2021-anchored SPM": replace(spm, anchor_year=2021),
         "SPM without geography": replace(spm, geographic_adjustment="none"),
-        "Harmonized SPM": PRESETS["spm_consistent_2026"],
+        # Whole households always rebuild the corrected threshold, so compare a
+        # basket for which SPM units rebuild it too.
+        "Corrected basket": replace(
+            PRESETS["spm_consistent_2026"], other_needs_multiplier=1.15
+        ),
         "NAS equivalence scale": PRESETS["spm_nas_scale"],
         "Zero threshold multiplier": replace(spm, threshold_multiplier=0),
         "Zero NAS child weight": replace(

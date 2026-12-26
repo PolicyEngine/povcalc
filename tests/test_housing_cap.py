@@ -266,6 +266,15 @@ def test_corrected_household_with_only_a_corrected_subsidy():
     )
 
 
+def test_published_corrected_rates_are_within_a_tenth_of_censuss():
+    # Census SEHSD-WP2026-17 uses internal data and prints a tenth of a point.
+    path = Path(__file__).resolve().parents[1] / "web/public/data/summary.json"
+    presets = json.loads(path.read_text())["presets"]
+    corrected = (11.7, 9.1, 7.7, 12.1, 12.7, 13.0)
+    for year, rate in enumerate(corrected, start=2019):
+        assert abs(presets[str(year)][HARMONIZED.name]["all_pct"] - rate) < 0.1
+
+
 def test_shares_are_rounded_for_both_thresholds_and_caps():
     for year in range(2018, 2026):
         basket = _component_basket_2a2c(year, HARMONIZED)
@@ -397,8 +406,10 @@ def test_housing_scope_and_browser_parity(year):
             np.testing.assert_allclose(housing, 9000)
         else:
             assert np.all((housing >= 0) & (housing <= 9000))
-            if spec.ce_reference_share == 0.78 or (
-                year not in (2018, 2025) and spec == variants[1]
+            if (
+                spec.ce_reference_share == 0.78
+                or (year not in (2018, 2025) and spec == variants[1])
+                or spec == PRESETS["spm_no_tenure"]
             ):
                 assert np.any(housing < 9000), spec.name
     assert not _housing(

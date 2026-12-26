@@ -1935,8 +1935,8 @@ export default function App() {
                 (!spec.ce_include_inkind || !spec.ce_include_internet) && (
                   <p className="wiz-note">
                     {(spec.anchor_year ?? year) === 2018 ? (
-                      <>The 2018 basket includes neither home internet nor imputed in-kind benefits.
-                        In 2018 this preset gives the same result as the SPM.</>
+                      <>The 2018 basket includes neither home internet nor imputed in-kind benefits,
+                        so leaving them out changes nothing.</>
                     ) : (
                       <>This preset subtracts {!spec.ce_include_inkind ? "imputed in-kind benefits" : "home internet"} from
                         the original band means. Households trade off spending across items,

@@ -143,7 +143,9 @@ class PovertyMeasure:
     ce_include_inkind: bool = True
     # BLS uses 82%. Other shares test the 1995 NAS Panel's 78%–83% range.
     ce_reference_share: float = CE_REFERENCE_SHARE
-    # Use BLS's 0.82-share tables for 2019 Revised–2025. For 2018, use
+    # At BLS's share with the rest of the SPM's method, use the thresholds
+    # Census published with BLS's correction (2019 to 2024) or its original
+    # ones (2018 and 2025). Otherwise use BLS's corrected tables, or for 2018
     # components reconstructed to approximate the earlier thresholds.
     harmonize_ce_methodology: bool = False
     other_needs_multiplier: float = CE_OTHER_NEEDS_MULTIPLIER

@@ -181,7 +181,10 @@ def _basket_specs():
     return {
         "SPM": spm,
         "SPM without tenure split": replace(spm, housing_tenure_split=False),
-        "Harmonized SPM": PRESETS["spm_consistent_2026"],
+        # At 1.2 the default choices take Census's own corrected threshold.
+        "Corrected basket": replace(
+            PRESETS["spm_consistent_2026"], other_needs_multiplier=1.15
+        ),
         "2021-anchored SPM": replace(spm, anchor_year=2021),
         "SPM without geography": replace(spm, geographic_adjustment="none"),
         "NAS equivalence scale": PRESETS["spm_nas_scale"],

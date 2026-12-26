@@ -731,6 +731,22 @@ def _environment():
     )
 
 
+def _release_record(version):
+    """The parameter files' version, and the PyPI date if still the same."""
+    data = ROOT / "povcalc" / "data"
+    pinned = json.loads((data / "pe_parameters.json").read_text())
+    last = json.loads((data / "policyengine_us_build.json").read_text())
+    if last["version"] != version:
+        raise SystemExit(
+            f"Record version {version} and its PyPI date in "
+            "povcalc/data/policyengine_us_build.json first"
+        )
+    return dict(
+        published_to_pypi_on=last["published_to_pypi_on"],
+        parameter_pin=pinned["policyengine_us"],
+    )
+
+
 def write_year(year, out, source, frames, part, start):
     overlays = {}
     for kind, frame in zip(("tax", "transfer"), frames):
@@ -787,11 +803,13 @@ def main(argv=None):
         parser.error("--out must be a new or empty directory")
     try:
         environment = _environment()
+        release = _release_record(environment["version"])
     except BaseException:
         pending.unlink()
         raise
     record = dict(
         **environment,
+        **release,
         chunks=args.chunks,
         generated_by="scripts/build_policyengine_overlays.py",
         take_up="reported",

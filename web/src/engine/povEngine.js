@@ -570,6 +570,16 @@ export function usesHarmonizedCe(spec, methods) {
     (Boolean(spec.harmonize_ce_methodology) || !isDefaultBlsCeBasket(spec, methods));
 }
 
+/** Is this Census's own corrected series, on the CPS ASEC's SPM units? */
+export function usesCensusCorrectedThreshold(spec, refData, year) {
+  return usesHarmonizedCe(spec, refData.methods) && usesCohabitingUnit(spec) &&
+    !spec.pool_household && !usesCeChoices(spec) && spec.housing_tenure_split &&
+    spec.geographic_adjustment === "acs_rent_index" &&
+    effectiveEquivalenceScale(spec) === "three_parameter" &&
+    (!spec.anchor_year || Number(spec.anchor_year) === Number(year)) &&
+    matchesCorrectedBasket(spec, refData.methods, refData.ce_components.years[String(year)]);
+}
+
 export function rentIndexMethod() {
   return "For custom CE thresholds, povcalc recovers the ACS rent index with the housing shares Census used to build SPM_GEOADJ. " +
     "It calculates MGI = 1 + (SPM_GEOADJ − 1)/s_h, where s_h is the housing share for the unit's tenure and income reference year.";
@@ -963,10 +973,7 @@ export function evaluateBundle(
     !ancYr;
 
   const correctedCps = !isCalculatedOnly && useCohab && useHarmonizedCe;
-  const exactCorrected = correctedCps && !useHousehold && ceRatios === null &&
-    spec.housing_tenure_split && spec.geographic_adjustment === "acs_rent_index" &&
-    eqScale === "three_parameter" && (!ancYr || ancYr === yr) &&
-    matchesCorrectedBasket(spec, methods, refData.ce_components.years[yrStr]);
+  const exactCorrected = correctedCps && usesCensusCorrectedThreshold(spec, refData, yr);
   const hasExtract = yr >= 2019 && yr <= 2024;
   const correctedResources = correctedCps && hasExtract &&
     spec.transfer_source === "reported_receipt";

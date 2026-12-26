@@ -94,9 +94,8 @@ def test_microcosm_uses_the_shares_that_built_its_factors(year):
         "spm_consistent_2026", housing_tenure_split=False
     )
     basket = _component_basket_2a2c(year, spec)
-    cutoff = round(
-        basket["non_housing_4p"] + 1.5 * basket["housing_pooled_4p"]
-    )
+    share = basket["housing_share_by_tenure"][1]
+    cutoff = round(basket["total_by_tenure"][1] * (1 + 0.5 * share))
     bundle = _microcosm_bundle(
         year,
         fips=[6] * 6,

@@ -1734,12 +1734,21 @@ test("each share of median spending names its method", () => {
         ...base, ce_reference_share: p / 100, harmonize_ce_methodology: flag,
       });
       assert.equal(ceShareLabel(spec, refData, 2025),
-        flag || p !== 82 ? `${p}%, BLS corrected tables` : "As published by Census");
+        p !== 82 ? `${p}%, BLS corrected tables` : flag ? "82%, as published by Census" : "As published by Census");
     }
   }
   const custom = { ...base, other_needs_multiplier: 1 };
   assert.equal(ceShareLabel(custom, refData, 2025), "82%, BLS corrected tables");
   assert.equal(ceShareLabel(custom, refData, 2018), "82%, reconstructed components");
+  // The standard basket at 82% is Census's own series in every year.
+  const corrected = { ...base, harmonize_ce_methodology: true };
+  assert.deepEqual([2018, 2019, 2024, 2025].map((year) => ceShareLabel(corrected, refData, year)), [
+    "82%, as published by Census", "82%, Census's corrected thresholds",
+    "82%, Census's corrected thresholds", "82%, as published by Census",
+  ]);
+  for (const change of [{ pool_household: true }, { housing_tenure_split: false }, { anchor_year: 2019 }]) {
+    assert.equal(ceShareLabel({ ...corrected, ...change }, refData, 2022), "82%, BLS corrected tables");
+  }
   assert.deepEqual(withCeShare(custom, "census", refData), base);
   assert.equal(withCeShare(base, "0.82", refData).harmonize_ce_methodology, true);
 });
