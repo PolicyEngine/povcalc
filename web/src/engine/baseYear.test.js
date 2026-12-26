@@ -12,6 +12,8 @@ const measures = [
   ...["opm", "spm", "fpl"].map((name) => [name, defaultSpecForPreset(name, ref)]),
   ...Object.entries(VARIANT_PRESETS).map(([name, variant]) => [name, variant.apply(ref)]),
   ["pooled tenure", { ...defaultSpecForPreset("spm", ref), housing_tenure_split: false }],
+  ["Alaska and Hawaii prices",
+    { ...defaultSpecForPreset("spm", ref), geographic_adjustment: "alaska_hawaii" }],
 ];
 
 test("a base year moves no unit's resources", () => {

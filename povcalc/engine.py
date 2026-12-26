@@ -974,9 +974,9 @@ def _recap_housing_subsidy(df, spec, ctx, transfers):
     try:
         ratios = ce_choice_ratios(year, spec)
     except ValueError:
-        # An anchored measure can show a year without CE choice ratios of its
-        # own. Keep the subsidies Census capped.
-        if spec.anchor_year is None:
+        # A measure with a base in another year can show a year without CE
+        # choice ratios of its own. Keep the subsidies Census capped.
+        if spec.anchor_year in (None, year):
             raise
         return benefit
     comp = _component_basket_2a2c(year, spec)
