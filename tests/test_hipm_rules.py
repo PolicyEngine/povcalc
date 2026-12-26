@@ -16,6 +16,8 @@ from scripts.build_hipm_benchmarks import (
     INPUTS,
     PRICES,
     ROOT,
+    areas_for_year,
+    county_areas,
 )
 
 
@@ -29,18 +31,28 @@ def test_offline_rebuild():
     run_builder("--check")
 
 
-def test_earlier_maps_have_the_states_own_counts():
-    """The Texas Department of Insurance counts 177 counties in area 26."""
+def test_each_county_has_its_own_years_rating_area():
     fixes = json.loads((INPUTS / "rating_area_fixes.json").read_text())
-    texas = next(g for g in fixes["overrides"] if g.get("through") == 2022)
-    counties = [c for area in texas["areas"].values() for c in area]
-    assert len(counties) == len(set(counties)) == 254
-    assert len(texas["areas"]) == 26
-    assert len(texas["areas"]["26"]) == 177
-    years = json.loads(PRICES.read_text())["years"]
-    for year in map(str, range(2018, 2025)):
-        # Penobscot County was in area 3, cheaper than the state's dearest.
-        assert years[year]["county"]["23019"] < years[year]["state"]["23"]
+    _, areas = county_areas(fixes)
+    maps = {
+        year: areas_for_year(areas, fixes["overrides"], year)
+        for year in range(2018, 2026)
+    }
+    # The Texas Department of Insurance counts 177 counties in area 26
+    # of the map that applied through 2022.
+    texas = [a for c, a in maps[2022].items() if c.startswith("48")]
+    assert len(texas) == 254 and texas.count("26") == 177
+    # South Dakota moved Tripp County in 2019, Nebraska moved Cass County in
+    # 2021 and Maine moved Penobscot County in 2025.
+    for county, last, before, after in [
+        ("46123", 2018, "1", "4"),
+        ("31025", 2020, "1", "2"),
+        ("23019", 2024, "3", "4"),
+    ]:
+        assert maps[last][county] == before
+        assert maps[last + 1][county] == after
+    # Most of Middlesex County, Massachusetts lives outside the dearest area.
+    assert maps[2024]["25017"] == "5"
 
 
 def test_the_web_export_leaves_out_the_new_schedules():

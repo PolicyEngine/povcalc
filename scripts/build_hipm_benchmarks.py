@@ -86,15 +86,27 @@ def county_areas(fixes):
 
 
 def areas_for_year(areas, overrides, year):
+    """Give each county its one rating area for the year."""
     # The CMS pages describe the current map. Some states use ZIP codes
     # instead of counties, and several maps changed during these years.
-    replacements = defaultdict(set)
-    for group in overrides:
-        if int(year) <= group.get("through", int(year)):
-            for area, counties in group["areas"].items():
-                for county in counties:
-                    replacements[county].add(area)
-    return areas | replacements
+    replacements = {
+        county: {area}
+        for group in overrides
+        if int(year) <= group.get("through", int(year))
+        for area, counties in group["areas"].items()
+        for county in counties
+    }
+    # HealthCare.gov's yearly plan lists name the area for each county.
+    federal = {
+        county: {area}
+        for county, area, first, last in rows("dl/federal_county_areas.csv.gz")
+        if int(first) <= int(year) <= int(last)
+    }
+    matched = areas | replacements | federal
+    split = [county for county, codes in matched.items() if len(codes) > 1]
+    if split:
+        raise ValueError(f"Several {year} rating areas: {split}")
+    return {county: min(codes) for county, codes in matched.items()}
 
 
 def metro_counties():
@@ -113,7 +125,7 @@ def metro_counties():
 
 
 class Plan(NamedTuple):
-    # This order breaks price ties by plan ID within a rating area or county.
+    # This order breaks price ties by plan ID within a rating area.
     monthly: float
     plan_id: str
     individual: int
@@ -196,15 +208,12 @@ def area_prices(schedules):
         plans = rating_area_plans(year, exchanges[year], states, schedules)
         counties = {}
         by_state = defaultdict(list)
-        for county, codes in areas_for_year(
+        for county, code in areas_for_year(
             areas, fixes["overrides"], year
         ).items():
             state = county[:2]
-            candidates = [
-                plans[state, a] for a in codes if (state, a) in plans
-            ]
-            if candidates:
-                plan = max(candidates)
+            plan = plans.get((state, code))
+            if plan:
                 # For state and metro ties use the larger limits, not the ID.
                 counties[county] = (plan.monthly, plan.individual, plan.family)
                 by_state[state].append(counties[county])

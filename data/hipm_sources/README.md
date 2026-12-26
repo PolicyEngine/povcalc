@@ -8,8 +8,8 @@ older benchmarks.
 ## Where the files came from
 
 The audit fetched the public files on December 24, 2026. `SHA256SUMS` records
-the SHA-256 of each of the 276 compressed files here. The original downloads
-were discarded before anyone recorded their checksums.
+the SHA-256 of each of the 277 compressed files here. The original downloads
+of the first 276 were discarded before anyone recorded their checksums.
 
 | File | Source and contents |
 | --- | --- |
@@ -17,6 +17,7 @@ were discarded before anyone recorded their checksums.
 | `sbe/plans*.csv.gz`, `sbe/rate*.csv.gz` | The audit's reduced extracts of the State-based Exchange public use files, which CMS publishes from insurers' filings in the SERFF system. The state and year in each filename identify the download in the list below. |
 | `dl/sbe_list.txt.gz` | The audit's list of states, years and CMS download links for state exchanges. |
 | `dl/gra_raw.csv.gz` | Tables from the CMS geographic rating area pages for each state. They give county names or the first three digits of ZIP codes. |
+| `dl/federal_county_areas.csv.gz` | Each county's rating area in the HealthCare.gov states, from the individual medical plan lists ("QHP Landscape") that CMS publishes for each year on data.healthcare.gov, fetched on December 26, 2026. Columns: county FIPS code, area, first year, last year. |
 | `dl/dd/county.txt.gz` | Census Bureau national county code file with state abbreviations, state and county FIPS codes, county names and class codes. |
 | `dl/dd/l13.csv.gz`, `l18.csv.gz`, `l23.csv.gz` | Census Bureau List 1 of core based statistical areas (CBSAs). The Office of Management and Budget defined these areas in February 2013, September 2018 and July 2023. |
 
@@ -34,10 +35,10 @@ The remaining inputs were prepared on December 25, 2026.
   `benchmark_prices.csv`. They identify 4,975 priced areas by year, level,
   state FIPS and local code. The 2025 Connecticut part of CBSA 47930 has no
   matching county price and uses the state price. It has no row here.
-- `rating_area_fixes.json` records the audit's county name matches and
-  adjustments to the current CMS maps, with a source for each. Counties in
-  Alaska and Massachusetts were matched to the ZIP codes on the CMS pages by
-  hand, so some of their boundaries are estimates.
+- `rating_area_fixes.json` records the audit's county name matches and the
+  counties whose area the CMS pages don't settle, with a source for each.
+  CMS divides Massachusetts and Los Angeles County by ZIP code. We give each
+  of those counties the area where the largest share of its residents live.
 - `schedules.json` gives a source for each block of policy values and for
   the survey-weighted monthly price at age 40. The three individual limits
   in `csr` correspond to the two income cutoffs in `rules.csr_pct` and the
@@ -51,8 +52,11 @@ asks for this citation: Centers for Medicare & Medicaid Services, Health
 Insurance Exchange Public Use Files (Plan Attributes PUF and Rate PUF), plan
 years 2018 to 2025.
 
-The county lists for rating areas come from the current CMS pages, with the
-changes that `rating_area_fixes.json` lists for earlier years.
+HealthCare.gov's plan lists give each county's rating area for each year in the
+states that used it. For states with their own exchange, the areas come from
+the current CMS pages, with the changes in `rating_area_fixes.json`. A state
+exchange that moved a county during these years without a change in its number
+of areas could escape us.
 
 ## Rebuild and check
 
@@ -85,9 +89,9 @@ This checks the public area codes and compares the weighted mean with the
 recorded price to the cent. It does not download or write survey data.
 
 Each rating area gets the second cheapest distinct plan by age-40 price
-(or the only plan). New York and Vermont use the single-adult price. If a
-county spans two areas, it gets the more expensive benchmark. A state or its
-part of a CBSA gets the highest county price. We try the oldest CBSA list
+(or the only plan). New York and Vermont use the single-adult price. Each
+county gets its area's benchmark. A state or its part of a CBSA gets the
+highest county price. We try the oldest CBSA list
 first. The output gives the monthly price at age 21, followed by the same
 plan's annual limits for one person and for the family. The family amount
 comes from the figure marked "per group".
