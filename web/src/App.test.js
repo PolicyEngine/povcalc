@@ -2132,10 +2132,11 @@ test("a link's notice on its sharing unit goes when the measure changes", async 
     unitsFor,
   );
   click(/^All controls$/)(await until(loaded, "the page"));
-  const tree = await until((t) => /pooled/.test(statusText(t)) && t, "the link's notice");
+  const tree = await until(checkRow(/^SNAP$/), "All controls");
+  assert.match(statusText(tree), /pooled/);
   click(/^OPM$/)(tree);
-  await until((t) => !statusText(t), "no notice");
-  checkRow(/^SNAP$/)(page.tree).input.props.onChange({ target: { checked: true } });
+  const opm = await until((t) => !statusText(t) && checkRow(/^SNAP$/)(t), "no notice");
+  checkRow(/^SNAP$/)(opm).input.props.onChange({ target: { checked: true } });
   await until((t) => statusText(t), "the click's notice");
   assert.match(statusText(page.tree), /^This choice also widened the sharing unit\./);
   page.unmount();
