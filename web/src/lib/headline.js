@@ -60,6 +60,15 @@ function unmultipliedThreshold(spec, refData) {
   return THRESHOLD_NAMES[preset] ?? "the unmultiplied threshold";
 }
 
+// ``multiple`` times ``multiplier`` as a percentage, with every digit a link's
+// multiplier gave it: rounding would name a line the rate doesn't use. Fifteen
+// digits is as far as a number keeps the decimals it was written with.
+const percentOf = (multiple, multiplier) =>
+  `${(100 * multiple * multiplier).toLocaleString("en-US", {
+    maximumSignificantDigits: 15,
+    useGrouping: false,
+  })}%`;
+
 /**
  * Labels for a result's ``deep_50_pct`` and ``near_200_pct``. Without a health
  * insurance need, these are the shares of people below half and twice the
@@ -74,7 +83,6 @@ export function depthLabels(spec, refData) {
     return { deep: "Deep (<50%)", near: "Below 200%" };
   }
   const threshold = unmultipliedThreshold(spec, refData);
-  const below = (multiple) =>
-    `Below ${Number((100 * multiple * multiplier).toFixed(2))}% of ${threshold}`;
+  const below = (multiple) => `Below ${percentOf(multiple, multiplier)} of ${threshold}`;
   return { deep: below(0.5), near: below(2) };
 }

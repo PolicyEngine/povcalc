@@ -154,6 +154,7 @@ function customBreakApplies(rule, spec, methods) {
 
 function lineBreak(entry, notes) {
   return {
+    id: entry.id,
     from: entry.from_year,
     to: entry.to_year,
     label: entry.label,
@@ -173,6 +174,7 @@ export function measureBreaks(history, measure) {
 
 /** Where the metro and non-metro lines break, whatever the measure. */
 export const METRO_BREAK = Object.freeze({
+  id: "metro_areas_2025",
   from: 2024,
   to: 2025,
   label: "New metropolitan area definitions",
@@ -271,8 +273,9 @@ export const joinNames = (names) =>
 
 /**
  * The chart's breaks in year order, each with the letter that marks it on
- * the chart, the table and the note. ``only`` names the lines that break
- * when another line runs through.
+ * the chart, the table and the note. Two changes between the same years share
+ * a letter, and it gives both. ``only`` names the lines that break when another
+ * line runs through.
  */
 export function trendBreaks({ years, series }) {
   const found = new Map();
@@ -280,22 +283,27 @@ export function trendBreaks({ years, series }) {
     for (const b of visibleBreaks(s, years)) {
       const key = `${b.from}-${b.to}`;
       const entry = found.get(key) ?? {
-        from: b.from, to: b.to, label: b.label, effects: b.effects,
+        from: b.from, to: b.to, changes: new Set(), labels: [], effects: [],
         notes: [], sources: [], lines: [], measures: [],
       };
-      // Census's note covers a custom line that breaks beside an official one.
-      if (s.measure || !entry.notes.length) {
-        entry.notes = [...new Set([...entry.notes, ...b.notes])];
+      const added = !entry.changes.has(b.id);
+      if (added) {
+        entry.changes.add(b.id);
+        entry.labels = [...new Set([...entry.labels, b.label])];
+        entry.effects = [...entry.effects, ...b.effects];
       }
+      // Census's note on a change covers a custom line that it breaks beside an
+      // official one.
+      if (s.measure || added) entry.notes = [...new Set([...entry.notes, ...b.notes])];
       entry.sources = [...new Set([...entry.sources, ...b.sources])];
-      entry.lines.push(s.name);
+      entry.lines = [...new Set([...entry.lines, s.name])];
       entry.measures.push(s.measure ?? null);
       found.set(key, entry);
     }
   }
   return [...found.values()]
     .sort((a, b) => a.from - b.from || a.to - b.to)
-    .map(({ effects, measures, ...entry }, i) => {
+    .map(({ changes, labels, effects, measures, ...entry }, i) => {
       const through = series.some((s) => {
         const shown = years.filter((_, j) => s.values[j] != null);
         return !entry.lines.includes(s.name) && shown.length > 0 &&
@@ -305,6 +313,7 @@ export function trendBreaks({ years, series }) {
       return {
         ...entry,
         letter: LETTERS[i],
+        label: labels.join("; "),
         only: through ? joinNames(entry.lines) : null,
         effect: effects.find((e) => e.measure === official) ?? null,
       };

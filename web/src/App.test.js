@@ -1770,6 +1770,17 @@ test("the caption names the lines its two depth rates use", async () => {
       new RegExp(`^Below 61\\.7% of ${threshold}: [\\d.]+% · Below 246\\.8% of ${threshold}: [\\d.]+%$`),
     );
   }
+  // A link's multiplier keeps every digit it was written with.
+  for (const [multiplier, half, twice] of [
+    ["1.00001", "50.0005", "200.002"],
+    ["0.00001", "0.0005", "0.002"],
+    ["1.23456", "61.728", "246.912"],
+    ["1.1", "55", "220"],
+  ]) {
+    const caption = await captionOf(`?threshold_multiplier=${multiplier}`, unitsFor);
+    assert.ok(caption.startsWith(`Below ${half}% of the SPM threshold: `), caption);
+    assert.ok(caption.includes(` · Below ${twice}% of the SPM threshold: `), caption);
+  }
 });
 
 const anchorBox = checkRow(/^Anchor to fixed base year/);
@@ -1845,6 +1856,30 @@ test("the notice that the base year is off lasts until the next change of measur
     await until((t) => !shownNotice(t, off), name);
     page.unmount();
   }
+});
+
+const MICROCOSM_NOTICE =
+  "This page uses CPS ASEC only, so povcalc opened this Microcosm US link on CPS ASEC.";
+
+test("turning off the base year keeps a link's own notice", async () => {
+  const off = healthBaseYearNotice("povcalc turned off the base year");
+  const { page, until } = open("?dataset=microcosm&anchor_year=2019", unitsFor);
+  click(/^All controls$/)(await until(loaded, "the page"));
+  let tree = await until(anchorBox, "All controls");
+  assert.ok(shownNotice(tree, MICROCOSM_NOTICE));
+  const need = checkRow(/^Health insurance need/);
+  need(tree).input.props.onChange({ target: { checked: true } });
+  tree = await until((t) => shownNotice(t, off), "both notices");
+  assert.ok(shownNotice(tree, MICROCOSM_NOTICE));
+  need(tree).input.props.onChange({ target: { checked: false } });
+  tree = await until((t) => !shownNotice(t, off), "the next change of measure");
+  assert.ok(shownNotice(tree, MICROCOSM_NOTICE));
+  need(tree).input.props.onChange({ target: { checked: true } });
+  await settle();
+  assert.ok(!shownNotice(page.tree, off), "the base year was off already");
+  click(/^Dismiss$/)(page.tree);
+  await until((t) => !shownNotice(t, MICROCOSM_NOTICE), "no notice");
+  page.unmount();
 });
 
 test("the health-inclusive preset offers no base year and other presets do", async () => {

@@ -224,6 +224,9 @@ export default function App() {
   const loadedMcYearsRef = useRef(new Set());
   const [error, setError] = useState(null);
   const [datasetNotice, setDatasetNotice] = useState(null);
+  // A change of measure turned off the base year. Kept apart from the notice
+  // above, so that neither replaces the other.
+  const [baseYearOff, setBaseYearOff] = useState(false);
 
   const [activePreset, setActivePreset] = useState("spm");
   const [spec, setSpec] = useState(null);
@@ -491,6 +494,7 @@ export default function App() {
   const switchDataset = (nextDs) => {
     setDataset(nextDs);
     setDatasetNotice(null);
+    setBaseYearOff(false);
     if (nextDs === "microcosm") {
       if (!MICROCOSM_YEARS.includes(year)) setYear(2025);
       if (breakdown === "metro") setBreakdown("overall");
@@ -550,14 +554,6 @@ export default function App() {
     [liveYearResults],
   );
 
-  // Say when a change of measure turns off the base year. The next change of
-  // measure clears that notice and leaves any other.
-  const updateBaseYearNotice = (turnedOff) =>
-    setDatasetNotice((notice) => {
-      if (turnedOff) return BASE_YEAR_OFF_NOTICE;
-      return notice === BASE_YEAR_OFF_NOTICE ? null : notice;
-    });
-
   const setSpecBulk = (updater) => {
     const update = (prev) => {
       // Adding health insurance turns off a base year.
@@ -571,7 +567,8 @@ export default function App() {
     // keeps its published rates and downloads no records.
     const next = update(spec);
     if (sameSpec(next, spec)) return;
-    updateBaseYearNotice(spec.anchor_year !== null && isHealthInclusive(next));
+    // Say when this change turns off the base year; the next one clears that.
+    setBaseYearOff(spec.anchor_year !== null && isHealthInclusive(next));
     setVariantSelect("");
     setActivePreset(null);
     setSpec(update);
@@ -603,7 +600,7 @@ export default function App() {
     savedCohabRef.current = null;
     setVariantSelect("");
     setActivePreset(preset);
-    updateBaseYearNotice(false);
+    setBaseYearOff(false);
     setSpec(defaultSpecForPreset(preset, refData));
   };
 
@@ -611,7 +608,8 @@ export default function App() {
     savedCohabRef.current = null;
     setDataset("cps");
     setYear(2025);
-    setDatasetNotice("");
+    setDatasetNotice(null);
+    setBaseYearOff(false);
     setVariantSelect("");
     setActivePreset("spm");
     setSpec(defaultSpecForPreset("spm", refData));
@@ -624,7 +622,7 @@ export default function App() {
     savedCohabRef.current = null;
     setVariantSelect(key);
     setActivePreset(null);
-    updateBaseYearNotice(false);
+    setBaseYearOff(false);
     const nextSpec = VARIANT_PRESETS[key].apply(refData);
     if (nextSpec.transfer_source === "policyengine" && year < 2024) {
       setYear(2025);
@@ -797,6 +795,9 @@ export default function App() {
   });
 
   const depth = depthLabels(spec, refData);
+  const pageNotice = [datasetNotice, baseYearOff && BASE_YEAR_OFF_NOTICE]
+    .filter(Boolean)
+    .join(" ");
 
   const chartSeries =
     breakdown === "overall"
@@ -1098,10 +1099,17 @@ export default function App() {
       <div className="pov-shell">
 
       {/* A link can open any tab, so its notice sits above them all. */}
-      {datasetNotice && (
+      {pageNotice && (
         <div className="pov-progress-banner" role="status" style={{ justifyContent: "space-between" }}>
-          <span>{datasetNotice}</span>
-          <button type="button" className="text-btn" onClick={() => setDatasetNotice(null)}>
+          <span>{pageNotice}</span>
+          <button
+            type="button"
+            className="text-btn"
+            onClick={() => {
+              setDatasetNotice(null);
+              setBaseYearOff(false);
+            }}
+          >
             Dismiss
           </button>
         </div>
@@ -1583,7 +1591,7 @@ export default function App() {
                       const on = e.target.checked;
                       setVariantSelect("");
                       setActivePreset(null);
-                      updateBaseYearNotice(false);
+                      setBaseYearOff(false);
                       setSpec((prev) => {
                         if (!on && prev.pool_cohabiting_partners) {
                           savedCohabRef.current = {
@@ -1632,7 +1640,7 @@ export default function App() {
                       const on = e.target.checked;
                       setVariantSelect("");
                       setActivePreset(null);
-                      updateBaseYearNotice(false);
+                      setBaseYearOff(false);
                       setSpec((prev) => {
                         if (!on && prev.pool_cohabiting_partners) {
                           savedCohabRef.current = {

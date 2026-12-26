@@ -24,7 +24,7 @@ import {
   usesCohabitingUnit,
   withoutHealthBaseYear,
 } from "./povEngine.js";
-import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
+import { depthLabels, headlineResult, unavailableModelNotice } from "../lib/headline.js";
 import { VARIANT_PRESETS, withCeShare } from "../lib/variantPresets.js";
 
 const REF = JSON.parse(
@@ -791,6 +791,46 @@ test("CPS sharing units available through links pass the export check", () => {
   };
   for (const spec of [split, pooled, { ...pooled, pool_household: true }]) {
     assert.equal(exportRefusalNotice(spec, 2025, REF), null);
+  }
+});
+
+test("each depth label names the line its rate uses, however precise the multiplier", () => {
+  const spm = defaultSpecForPreset("spm", REF);
+  const health = { include_health_insurance_need: true };
+  // Single renters with the given cash, a $17,000 SPM threshold and a $3,000
+  // health need.
+  const renters = (cash) => {
+    const same = (value) => cash.map(() => value);
+    const bundle = unitBundle(2025, {
+      fips: same(6), nper: same(1), kids: same(0), adults: same(1), cash,
+    });
+    Object.assign(bundle.cohabiting, { ce_thresh: same(17000), hin: same(3000) });
+    return bundle;
+  };
+  const lineAt = (spec) => evaluateBundle(renters([0]), REF, spec, { includeUnitResults: true })
+    .unit_results[0].threshold;
+  const line = lineAt(spm);
+  assert.equal(line, 17000);
+  for (const [fields, need] of [[{}, 0], [health, lineAt({ ...spm, ...health }) - line]]) {
+    assert.equal(need > 0, Boolean(fields.include_health_insurance_need));
+    const plain = { ...spm, ...fields };
+    for (const multiplier of [1.00001, 0.00001, 1.23456, 0.999996, 1.1, 1 / 3]) {
+      const spec = { ...plain, threshold_multiplier: multiplier };
+      // Two renters a hundredth of a cent to either side of each depth line.
+      const cash = [0.5, 2].flatMap((multiple) =>
+        [-1e-4, 1e-4].map((gap) => line * multiple * multiplier + need + gap));
+      const bundle = renters(cash);
+      const result = evaluateBundle(bundle, REF, spec);
+      assert.deepEqual([result.deep_50_pct, result.near_200_pct], [25, 75], `${multiplier}`);
+      const labels = depthLabels(spec, REF);
+      for (const [label, rate] of [
+        [labels.deep, result.deep_50_pct], [labels.near, result.near_200_pct],
+      ]) {
+        const [, stated] = /^Below ([\d.]+)% of /.exec(label);
+        const own = { ...plain, threshold_multiplier: Number(stated) / 100 };
+        assert.equal(evaluateBundle(bundle, REF, own).all_pct, rate, `${label}, ${multiplier}`);
+      }
+    }
   }
 });
 

@@ -495,7 +495,7 @@ export function parseScenarioQuery(
       anchor = { year: null };
     }
   }
-  const anchorNotice = anchor?.unsupported
+  let anchorNotice = anchor?.unsupported
     ? unsupportedAnchorNotice(refData, "it ignored this link's base year")
     : null;
   let multiplierNotice = null;
@@ -599,6 +599,8 @@ export function parseScenarioQuery(
     };
   }
   if (ce.moved) changed = true;
+  // The health notice covers a base year without threshold tables too.
+  if (healthNotice) anchorNotice = null;
   const unit = household ? null : cpsSharingUnitFields(ce.spec);
   const notice = linkNotice(
     healthNotice,

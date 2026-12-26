@@ -1169,6 +1169,16 @@ test("a link with health insurance and a base year drops the base year and says 
   assert.equal(parseLink("?anchor_year=2019").spec.anchor_year, 2019);
   assert.match(parseLink(`?${both}&anchor_year=2026`).notice, ANCHOR_NOTICE);
   assert.ok(!parseLink(`?${both}&anchor_year=2026`).notice.includes(notice));
+  // A variant's own base year goes with an unsupported one, in one notice.
+  const pooled = `variant=spm_anchored_2019_cpi_u&pool_household=true&${both}`;
+  for (const year of [2026, 1999, "soon"]) {
+    const parsed = parseLink(`?${pooled}&anchor_year=${year}`);
+    assert.deepEqual([parsed.spec.anchor_year, parsed.notice], [null, notice]);
+  }
+  // The same link by name ignores the health fields, so the year's own notice stays.
+  const named = parseLink(`?variant=spm_anchored_2019_cpi_u&${both}&anchor_year=2026`);
+  assert.equal(named.spec.anchor_year, 2019);
+  assert.match(named.notice, ANCHOR_NOTICE);
   // CE choices make a named link custom, so its base year counts.
   const ce = parseCe("?preset=hipm&anchor_year=2021&ce_years=3");
   assert.deepEqual([ce.spec.anchor_year, ce.spec.ce_years, ce.notice], [null, 3, notice]);
