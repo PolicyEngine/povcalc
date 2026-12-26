@@ -2243,7 +2243,7 @@ test("both panels say the other credits cover 2020 and 2021", async () => {
   click(/^All controls$/)(tree);
   assert.ok(text(await until(checkRow(/EIP \/ 2021 CDCC$/), "the credits")).includes(label));
   page.unmount();
-  for (const view of ["shapley", "waterfall", "trend_21"]) {
+  for (const view of ["shapley", "waterfall", "trend_21", "marginal"]) {
     const session = open(`?tab=decompose&decomp=${view}`);
     const [{ items }] = find(await session.until(loaded, view), (n) =>
       n.type?.name === "DivergingBarChart").map((n) => n.props);

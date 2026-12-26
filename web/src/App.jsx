@@ -2445,7 +2445,7 @@ export default function App() {
                   alone; negative values mean the element lowers poverty.
                 </p>
                 <DivergingBarChart
-                  items={sorted.map((r) => ({ label: r.label, value: r[field] }))}
+                  items={sorted.map((r) => ({ label: decompositionLabel(r.label), value: r[field] }))}
                 />
               </div>
             );

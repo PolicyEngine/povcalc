@@ -52,7 +52,7 @@ export const CORRECTED_SPM_COLUMN_NOTE =
   "Labor Statistics corrected in July 2026 (SEHSD-WP2026-17, Table 4). Our SPM rates for " +
   `${FIRST_PUBLISHED_YEARS[0]} to ${FIRST_PUBLISHED_YEARS.at(-1)} use the thresholds as first published, so the last ` +
   "column compares them with the published rates. Our 2019 rate and the published one use Census's " +
-  "original method, and the corrected one uses the revised method.";
+  "original method. The corrected 2019 rate uses its revised method with the July 2026 correction.";
 
 /** How far sampling alone can move the rates. */
 export const SAMPLING_NOTE =

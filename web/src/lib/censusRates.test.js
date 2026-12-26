@@ -98,9 +98,10 @@ test("the decompositions' labels count the 2020 payments and keep official for t
     const labels = [
       ...summary.shapley_opm_to_spm[year].components,
       ...summary.opm_to_spm_bridges[year].steps,
+      ...summary.marginal_element_effects[year],
     ].map((item) => decompositionLabel(item.label));
-    assert.equal(labels.filter((l) => l.includes("2020-21 EIP, 2021 CDCC")).length, 2, `${year}`);
-    assert.ok(!labels.some((l) => /, 2021 EIP|Official SPM/.test(l)), `${year}`);
+    assert.equal(labels.filter((l) => l.includes("2020-21 EIP, 2021 CDCC")).length, 3, `${year}`);
+    assert.ok(!labels.some((l) => /EIP\/CDCC|Official SPM/.test(l)), `${year}`);
     for (const label of labels) assert.equal(decompositionLabel(label), label);
   }
 });
