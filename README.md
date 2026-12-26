@@ -37,7 +37,8 @@ from povcalc import (
     verify_microdata_identities,
 )
 
-df = load_asec_microdata(2025)
+# Downloads the Census file (about 140 MB) the first time
+df = load_asec_microdata(2025, download=True)
 assert verify_microdata_identities(df).all_core_zero
 
 # Start from any preset and override individual settings

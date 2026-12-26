@@ -27,7 +27,10 @@ const correction = summary.historical_series.comparability.breaks
   .find((b) => b.kind === "threshold_correction");
 
 test("Census's corrected SPM rates cover the years BLS corrected and agree with the data's note", () => {
-  assert.deepEqual(Object.keys(CORRECTED_SPM).map(Number), correction.first_published_thresholds);
+  // BLS corrected 2019 too, but our 2019 rate uses Census's original method.
+  assert.deepEqual(
+    Object.keys(CORRECTED_SPM).map(Number), [2019, ...correction.first_published_thresholds],
+  );
   for (const effect of correction.published_effects) {
     assert.equal(CORRECTED_SPM[effect.year], effect.new_pct, `${effect.year}`);
   }
@@ -35,7 +38,7 @@ test("Census's corrected SPM rates cover the years BLS corrected and agree with 
     // povcalc's own estimate on the corrected thresholds comes close to each.
     const ours = summary.presets[year].spm_consistent_2026.all_pct;
     assert.ok(Math.abs(ours - rate) < 0.1, `${year}: ${ours}`);
-    assert.ok(CORRECTED_SPM_NOTE.includes(`${rate.toFixed(1)}% (${year})`), year);
+    assert.equal(CORRECTED_SPM_NOTE.includes(`${rate.toFixed(1)}% (${year})`), year !== "2019", year);
   }
   assert.match(CORRECTED_SPM_NOTE, /^The SPM rates for 2020 to 2024 use the poverty thresholds as first published\./);
   assert.match(CORRECTED_SPM_COLUMN_NOTE, /\(SEHSD-WP2026-17, Table 4\)\. Our SPM rates for 2020 to 2024/);
@@ -96,7 +99,7 @@ test("the decompositions' labels count the 2020 payments and keep official for t
       ...summary.shapley_opm_to_spm[year].components,
       ...summary.opm_to_spm_bridges[year].steps,
     ].map((item) => decompositionLabel(item.label));
-    assert.equal(labels.filter((l) => l.includes("2020-21 EIP/CDCC")).length, 2, `${year}`);
+    assert.equal(labels.filter((l) => l.includes("2020-21 EIP, 2021 CDCC")).length, 2, `${year}`);
     assert.ok(!labels.some((l) => /, 2021 EIP|Official SPM/.test(l)), `${year}`);
     for (const label of labels) assert.equal(decompositionLabel(label), label);
   }

@@ -197,7 +197,7 @@ const IN_KIND_ITEMS = [
 export const TAX_ITEMS = [
   ["include_eitc", "+ EITC"],
   ["include_refundable_ctc", "+ Refundable CTC"],
-  ["include_other_refundable_credits", "+ 2020–21 EIP / CDCC"],
+  ["include_other_refundable_credits", "+ 2020–21 EIP / 2021 CDCC"],
   ["include_federal_income_tax", "− Federal income tax"],
   ["include_state_income_tax", "− State income tax"],
   ["include_payroll_tax", "− FICA payroll"],
@@ -1485,7 +1485,7 @@ export function Wizard({
                   <InfoTip
                     title="Equivalence scale"
                     concept="Adjusts the 2-adult, 2-child reference threshold for sharing-unit size and adult/child composition."
-                    method={`You can choose a scale for the component basket. Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds ${linearIncrement} per extra person before normalization. The other two structures have their own: Orshansky 1963 food (×3) uses the official Census 48-cell family matrix, and the HHS guideline uses the published increment for the area and year, with increment-to-base ratios of 0.347 to 0.357 in 2018–2025.`}
+                    method={`You can choose a scale for the component basket. Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds ${linearIncrement} per extra person before normalization. The other two structures have their own: Orshansky 1963 food (×3) uses the official Census 48-cell family matrix, and the HHS guideline uses the published increment for the area and year, with increment-to-base ratios of 0.347 to 0.358 in 2018–2025.`}
                   />
                 </label>
                 <PeSelect

@@ -32,6 +32,7 @@ import {
 } from "./components/Charts.jsx";
 import {
   DECOMP_AGES,
+  MICROCOSM_LINK_NOTICE,
   TAX_ITEMS,
   Wizard,
   WizardSummary,
@@ -112,7 +113,7 @@ const BASE_YEAR_OFF_NOTICE = healthBaseYearNotice("povcalc turned off the base y
 // `asOf` is the latest day any of the figures were computed, so a release that
 // only corrects text in the data files leaves it alone. A paper-only revision
 // changes the paper links and neither of the others.
-const DATA_VERSION = { figures: "2026-12-23-v1", asOf: "2026-12-23", paperRevision: 2 };
+const DATA_VERSION = { figures: "2026-12-23-v1", asOf: "2026-12-23", paperRevision: 3 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -251,9 +252,8 @@ export default function App() {
   const loadedMcYearsRef = useRef(new Set());
   const [error, setError] = useState(null);
   const [datasetNotice, setDatasetNotice] = useState(null);
-  // What else the last change of measure moved: it turned off the base year or
-  // widened the sharing unit. Kept apart from the notice above, so that neither
-  // replaces the other.
+  // What the page says of the current measure: what a link asked for and didn't
+  // get, or what else the last change moved. The next change of measure clears it.
   const [changeNotice, setChangeNotice] = useState(null);
 
   const [activePreset, setActivePreset] = useState("spm");
@@ -333,7 +333,13 @@ export default function App() {
           setActivePreset(parsed.activePreset);
           setVariantSelect(parsed.variantSelect);
           setWizardComplete(true);
-          if (parsed.notice) setDatasetNotice(parsed.notice);
+          // What a link says of its measure lasts until the measure changes.
+          const { notice } = parsed;
+          const onDataset = notice?.startsWith(MICROCOSM_LINK_NOTICE);
+          setDatasetNotice(onDataset ? MICROCOSM_LINK_NOTICE : null);
+          setChangeNotice(
+            (onDataset ? notice.slice(MICROCOSM_LINK_NOTICE.length).trim() : notice) || null,
+          );
         }
         setSpec(parsed?.spec ?? defaultSpecForPreset("spm", ref));
         setSummary(sum);
@@ -1807,14 +1813,12 @@ export default function App() {
                 open={openGroups.has("flows")}
                 onToggle={() => toggleGroup("flows")}
               >
-                {spec.deduct_medical_oop &&
-                  (spec.include_health_insurance_benefit ||
-                    spec.include_health_insurance_need) && (
-                    <p style={{ fontSize: 11.5, color: "#b45309", margin: "0 0 6px", lineHeight: 1.4 }}>
-                      Note: Both MOOP deduction and health-inclusive accounting are on.
-                      Standard HIPM turns off MOOP deduction to avoid double-counting medical costs.
-                    </p>
-                  )}
+                {spec.deduct_medical_oop && spec.include_health_insurance_benefit && (
+                  <p style={{ fontSize: 11.5, color: "#b45309", margin: "0 0 6px", lineHeight: 1.4 }}>
+                    Medical costs count twice here: the medical out-of-pocket deduction and the
+                    health insurance benefit both subtract them. The HIPM leaves out the deduction.
+                  </p>
+                )}
                 {halfHealthNote(spec) && (
                   <p className="wiz-note" style={{ marginBottom: 6 }}>{halfHealthNote(spec)}</p>
                 )}
@@ -2128,7 +2132,7 @@ export default function App() {
                 <TrendNotes
                   leads={dataset === "cps"
                     ? [
-                        ...(activePreset === "hipm" && breakdown === "age"
+                        ...(breakdown === "age" && sameSpec(spec, defaultSpecForPreset("hipm", refData))
                           ? [olderAdultHipmNote(summary)]
                           : []),
                         ...(trend.series.some((s) => s.measure === "spm") ? [CORRECTED_SPM_NOTE] : []),

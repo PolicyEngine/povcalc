@@ -2099,6 +2099,49 @@ test("the equivalence scale can be chosen only where it sets the thresholds", as
   }
 });
 
+test("the page warns of double-counted medical costs only when they are", async () => {
+  for (const [query, warned] of [
+    ["?include_health_insurance_need=true", false],
+    ["?include_health_insurance_benefit=true", true],
+    ["?include_health_insurance_need=true&include_health_insurance_benefit=true", true],
+    ["?preset=hipm", false],
+  ]) {
+    const { page, until } = open(query, unitsFor);
+    click(/^All controls$/)(await until(loaded, "the page"));
+    const tree = await until(checkRow(/^Health insurance need/), query);
+    assert.equal(/Medical costs count twice here/.test(text(tree)), warned, query);
+    page.unmount();
+  }
+});
+
+test("the guided steps' HIPM gets the note on older adults too", async () => {
+  const { page, until } = open("?breakdown=age", unitsFor);
+  const summaryStep = (t) => find(t, (n) => n.type?.name === "WizardSummary")[0];
+  summaryStep(await until(summaryStep, "the summary")).props.onEditStep(3);
+  card(await until(wizardIn, "the expenses step"), "Health-inclusive accounting (HIPM)").props.onClick();
+  const tree = await until((t) =>
+    wizardIn(t).props.spec.include_health_insurance_need && notesIn(t), "the HIPM by age");
+  assert.equal(wizardIn(tree).props.activePreset, null);
+  assert.ok(notesIn(tree).leads.includes(olderAdultHipmNote(JSON.parse(DATA["summary.json"]))));
+  page.unmount();
+});
+
+test("a link's notice on its sharing unit goes when the measure changes", async () => {
+  const { page, until } = open(
+    "?pool_cohabiting_partners=false&pool_foster_children=false&pool_unrelated_children_under_15=false",
+    unitsFor,
+  );
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const tree = await until(checkRow(/^SNAP$/), "All controls");
+  assert.match(statusText(tree), /pooled/);
+  click(/^OPM$/)(tree);
+  const opm = await until((t) => !statusText(t) && checkRow(/^SNAP$/)(t), "no notice");
+  checkRow(/^SNAP$/)(opm).input.props.onChange({ target: { checked: true } });
+  await until((t) => statusText(t), "the click's notice");
+  assert.match(statusText(page.tree), /^This choice also widened the sharing unit\./);
+  page.unmount();
+});
+
 test("one health insurance setting alone isn't called the HIPM", async () => {
   for (const [field, name] of [
     ["include_health_insurance_need", "need"], ["include_health_insurance_benefit", "benefit"],
@@ -2171,6 +2214,7 @@ test("the Verification table shows Census's corrected SPM rates beside the publi
     "2022 SPM (All persons)": ["12.4%", "12.1%", "12.39%"],
     "2021 SPM (All persons)": ["7.8%", "7.7%", "7.77%"],
     "2020 SPM (All persons)": ["9.1%", "9.1%", "9.13%"],
+    "2019 SPM (All persons)": ["11.7%", "11.7%", "11.71%"],
   });
   const said = text(tree).replace(/\s+/g, " ");
   assert.ok(said.includes(CORRECTED_SPM_COLUMN_NOTE));
@@ -2194,16 +2238,16 @@ test("both panels say the other credits cover 2020 and 2021", async () => {
   let tree = await until(wizardIn, "the wizard");
   wizardIn(tree).props.setStep(2);
   tree = await until((t) => wizardIn(t).props.step === 2, "the income step");
-  const label = "+ 2020–21 EIP / CDCC";
+  const label = "+ 2020–21 EIP / 2021 CDCC";
   assert.ok(text(wizardTree(tree)).includes(label));
   click(/^All controls$/)(tree);
-  assert.ok(text(await until(checkRow(/EIP \/ CDCC$/), "the credits")).includes(label));
+  assert.ok(text(await until(checkRow(/EIP \/ 2021 CDCC$/), "the credits")).includes(label));
   page.unmount();
   for (const view of ["shapley", "waterfall", "trend_21"]) {
     const session = open(`?tab=decompose&decomp=${view}`);
     const [{ items }] = find(await session.until(loaded, view), (n) =>
       n.type?.name === "DivergingBarChart").map((n) => n.props);
-    assert.equal(items.filter((i) => i.label.includes("2020-21 EIP/CDCC")).length, 1, view);
+    assert.equal(items.filter((i) => i.label.includes("2020-21 EIP, 2021 CDCC")).length, 1, view);
     assert.ok(!items.some((i) => i.label.includes("Official SPM")), view);
     session.page.unmount();
   }
