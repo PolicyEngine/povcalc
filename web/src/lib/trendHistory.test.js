@@ -13,6 +13,8 @@ import {
   evaluateBundle,
 } from "../engine/povEngine.js";
 import {
+  METRO_BREAK,
+  METRO_SOURCES,
   anchorThresholdNote,
   customBreaks,
   historicalMeasure,
@@ -448,6 +450,52 @@ test("the note names each break, who it covers and Census's two rates", () => {
   assert.equal(renderToStaticMarkup(React.createElement(TrendNotes, {
     breaks: [], cautions: [], sources: {}, onToggle() {},
   })), "");
+});
+
+test("the metro break leaves 2025 on its own and the note cites Census", () => {
+  const breaks = [...measureBreaks(history, "spm"), METRO_BREAK];
+  assert.deepEqual(runYears(breaks, YEARS), [[2018, 2019], [2020, 2024], [2025, 2025]]);
+  const series = ["Non-metro", "Metro"].map((name, i) => ({
+    name, measure: "spm", color: "#000", breaks, values: YEARS.map(() => 12 + i),
+  }));
+  const marks = trendBreaks({ years: YEARS, series });
+  assert.deepEqual(pairs(marks), [[2019, 2020], [2024, 2025]]);
+  assert.deepEqual(paths(draw({ years: YEARS, series, breakMarks: marks }, 1280)).map(moves), [3, 3]);
+  const note = renderToStaticMarkup(React.createElement(TrendNotes, {
+    breaks: marks, cautions: [], sources: { ...history.comparability.sources, ...METRO_SOURCES },
+    open: true, onToggle() {},
+  })).replaceAll("&#x27;", "'");
+  for (const said of [METRO_BREAK.label, ...METRO_BREAK.notes]) assert.ok(note.includes(said), said);
+  for (const id of METRO_BREAK.sources) {
+    assert.ok(note.includes(METRO_SOURCES[id].title), id);
+    assert.ok(note.includes(METRO_SOURCES[id].url), id);
+  }
+});
+
+test("two changes between the same years share a letter that explains both", () => {
+  const changed = structuredClone(history);
+  const { breaks: official, custom_measures: custom } = changed.comparability;
+  const correction = official.find((b) => b.id === "spm_threshold_correction_2025");
+  assert.deepEqual([correction.from_year, correction.to_year], [METRO_BREAK.from, METRO_BREAK.to]);
+  correction.line_break = true;
+  custom.breaks.push({ id: correction.id, from_year: 2024, to_year: 2025, note: "A custom note." });
+  const metroLines = (measure, own) => trendBreaks({
+    years: YEARS,
+    series: ["Non-metro", "Metro"].map((name) => ({
+      name, measure, breaks: [...own, METRO_BREAK], values: YEARS.map(() => 12),
+    })),
+  }).at(-1);
+  for (const [measure, own, note] of [
+    ["spm", measureBreaks(changed, "spm"), correction.note],
+    [null, customBreaks(changed, variant("spm_consistent_2026"), refData.methods), "A custom note."],
+  ]) {
+    const mark = metroLines(measure, own);
+    assert.equal(mark.label, `${correction.label}; ${METRO_BREAK.label}`);
+    assert.deepEqual(mark.notes, [note, ...METRO_BREAK.notes]);
+    assert.deepEqual(mark.sources, [...correction.sources, ...METRO_BREAK.sources]);
+    assert.deepEqual(mark.lines, ["Non-metro", "Metro"]);
+    assert.equal(mark.only, null);
+  }
 });
 
 test("a line takes only the notes on years it shows", () => {

@@ -13,6 +13,8 @@ import {
   exportRefusalNotice,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
+  healthBaseYearNotice,
+  isHealthInclusive,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
   povertyGap,
@@ -20,8 +22,9 @@ import {
   rentIndexMethod,
   supportedAnchorYear,
   usesCohabitingUnit,
+  withoutHealthBaseYear,
 } from "./povEngine.js";
-import { headlineResult, unavailableModelNotice } from "../lib/headline.js";
+import { depthLabels, headlineResult, unavailableModelNotice } from "../lib/headline.js";
 import { VARIANT_PRESETS, withCeShare } from "../lib/variantPresets.js";
 
 const REF = JSON.parse(
@@ -789,6 +792,107 @@ test("CPS sharing units available through links pass the export check", () => {
   for (const spec of [split, pooled, { ...pooled, pool_household: true }]) {
     assert.equal(exportRefusalNotice(spec, 2025, REF), null);
   }
+});
+
+test("each depth label names the line its rate uses, however precise the multiplier", () => {
+  const spm = defaultSpecForPreset("spm", REF);
+  const health = { include_health_insurance_need: true };
+  // Single renters with the given cash, a $17,000 SPM threshold and a $3,000
+  // health need.
+  const renters = (cash) => {
+    const same = (value) => cash.map(() => value);
+    const bundle = unitBundle(2025, {
+      fips: same(6), nper: same(1), kids: same(0), adults: same(1), cash,
+    });
+    Object.assign(bundle.cohabiting, { ce_thresh: same(17000), hin: same(3000) });
+    return bundle;
+  };
+  const lineAt = (spec) => evaluateBundle(renters([0]), REF, spec, { includeUnitResults: true })
+    .unit_results[0].threshold;
+  const line = lineAt(spm);
+  assert.equal(line, 17000);
+  for (const [fields, need] of [[{}, 0], [health, lineAt({ ...spm, ...health }) - line]]) {
+    assert.equal(need > 0, Boolean(fields.include_health_insurance_need));
+    const plain = { ...spm, ...fields };
+    for (const multiplier of [1.00001, 0.00001, 1.23456, 0.999996, 1.1, 1 / 3]) {
+      const spec = { ...plain, threshold_multiplier: multiplier };
+      // Two renters a hundredth of a cent to either side of each depth line.
+      const cash = [0.5, 2].flatMap((multiple) =>
+        [-1e-4, 1e-4].map((gap) => line * multiple * multiplier + need + gap));
+      const bundle = renters(cash);
+      const result = evaluateBundle(bundle, REF, spec);
+      assert.deepEqual([result.deep_50_pct, result.near_200_pct], [25, 75], `${multiplier}`);
+      const labels = depthLabels(spec, REF);
+      for (const [label, rate] of [
+        [labels.deep, result.deep_50_pct], [labels.near, result.near_200_pct],
+      ]) {
+        const [, stated, whose] = /^Below ([\d.]+)% of (this measure's)?/.exec(label);
+        assert.equal(Boolean(whose), multiplier === 1 / 3, label);
+        const share = Number(`${stated}e-2`) * (whose ? multiplier : 1);
+        const own = { ...plain, threshold_multiplier: share };
+        assert.equal(evaluateBundle(bundle, REF, own).all_pct, rate, `${label}, ${multiplier}`);
+      }
+    }
+  }
+});
+
+test("a depth label never rounds its line, even in the last digit", () => {
+  const spm = defaultSpecForPreset("spm", REF);
+  const labels = (threshold_multiplier, fields = {}) =>
+    Object.values(depthLabels({ ...spm, ...fields, threshold_multiplier }, REF));
+  const need = { include_health_insurance_need: true };
+  const rest = "non-health threshold, plus the full health need";
+  // 1 + 2^-52 lifts the half line above a renter whose resources are exactly
+  // half the threshold, so "Below 50% of the SPM threshold" would be untrue.
+  assert.deepEqual(labels(1 + 2 ** -52), [
+    "Below 50% of this measure's threshold", "Below 200% of this measure's threshold",
+  ]);
+  // Doubling a 15-digit multiplier can take a sixteenth digit.
+  assert.equal(labels(0.666666666666667)[1], "Below 200% of this measure's threshold");
+  assert.deepEqual(labels(1 / 3, need), [
+    `Below 50% of this measure's ${rest}`, `Below 200% of this measure's ${rest}`,
+  ]);
+  assert.deepEqual(labels(-0), ["Below 0% of the SPM threshold", "Below 0% of the SPM threshold"]);
+  // Every multiplier with up to six decimals prints in full.
+  for (let i = 0; i < 4000; i += 1) {
+    const written = (i * 0.000997).toFixed(6);
+    if (Number(written) === 1) continue;
+    for (const [k, label] of labels(Number(written)).entries()) {
+      const digits = (BigInt(written.replace(".", "")) * [50n, 200n][k]).toString().padStart(7, "0");
+      const exact = `${digits.slice(0, -6)}.${digits.slice(-6)}`.replace(/\.?0+$/, "");
+      assert.equal(label, `Below ${exact}% of the SPM threshold`, written);
+    }
+  }
+});
+
+test("no export pairs health insurance with a base year", () => {
+  const notice = healthBaseYearNotice("povcalc cannot export these settings");
+  const spm = defaultSpecForPreset("spm", REF);
+  const health = [
+    { include_health_insurance_need: true },
+    { include_health_insurance_benefit: true },
+    { include_health_insurance_need: true, include_health_insurance_benefit: true },
+  ];
+  for (const fields of health) {
+    const annual = { ...spm, ...fields };
+    const anchored = { ...annual, anchor_year: 2019 };
+    assert.ok(isHealthInclusive(annual));
+    assert.equal(exportRefusalNotice(annual, 2025, REF), null);
+    assert.equal(exportRefusalNotice(anchored, 2025, REF), notice);
+    for (const generate of [generatePythonSnippetFromSpec, generateStataSnippetFromSpec]) {
+      assert.throws(() => generate(anchored, null, 2025, REF), new Error(notice));
+    }
+    assert.deepEqual(withoutHealthBaseYear(anchored), annual);
+    assert.equal(withoutHealthBaseYear(annual), annual);
+  }
+  // Every named measure keeps the base year it has.
+  for (const { apply } of Object.values(VARIANT_PRESETS)) {
+    const spec = apply(REF);
+    assert.equal(withoutHealthBaseYear(spec), spec);
+  }
+  const anchored = { ...spm, anchor_year: 2019 };
+  assert.equal(withoutHealthBaseYear(anchored), anchored);
+  assert.equal(exportRefusalNotice(anchored, 2025, REF), null);
 });
 
 test("native Stata uses the default for an invalid threshold multiplier", () => {

@@ -11,13 +11,16 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import {
+  HEALTH_BASE_YEAR_REASON,
   SPM_POOLING,
   aggregateHouseholdUnits,
   defaultSpecForPreset,
   evaluateBundle,
   exportRefusalNotice,
   fplIncomeLimitOptions,
+  healthBaseYearNotice,
   requiresCohabitingUnit,
+  withoutHealthBaseYear,
 } from "../engine/povEngine.js";
 import {
   CPS_ONLY_VARIANTS,
@@ -194,7 +197,9 @@ function guidedSession(versions = VERSIONS) {
       app.variantSelect = "";
       app.activePreset = null;
       setSpec((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
+        const next = withoutHealthBaseYear(
+          typeof updater === "function" ? updater(prev) : updater,
+        );
         if (requiresCohabitingUnit(next)) Object.assign(next, SPM_POOLING);
         return next;
       });
@@ -1130,6 +1135,69 @@ test("a link's CE choices a measure cannot honor open with BLS's and say so", ()
   // A long value is cut short in the notice.
   const long = parseCe(`?ce_band=${"x".repeat(60)}`);
   assert.ok(long.notice.includes(`ce_band=${"x".repeat(24)}…`));
+});
+
+test("a link with health insurance and a base year drops the base year and says so", () => {
+  const notice = healthBaseYearNotice("povcalc ignored this link's base year");
+  const both = "include_health_insurance_benefit=true&include_health_insurance_need=true";
+  for (const health of [
+    `${both}&deduct_medical_oop=false`,
+    "include_health_insurance_need=true",
+    "include_health_insurance_benefit=true",
+    `variant=opm_plus&pool_household=true&${both}`,
+    "preset=hipm&pool_household=true",
+  ]) {
+    const plain = parseLink(`?${health}&anchor_year=null`);
+    for (const year of YEARS) {
+      const link = `?${health}&anchor_year=${year}`;
+      const parsed = parseLink(link);
+      assert.equal(parsed.spec.anchor_year, null, link);
+      assert.equal(parsed.notice, notice, link);
+      const { notice: _notice, ...opened } = parsed;
+      const { notice: _none, ...expected } = plain;
+      assert.deepEqual(opened, expected, link);
+      // The page then writes a link that opens the same way in silence.
+      const again = parseLink(
+        `?${buildScenarioQuery(parsed.spec, null, "", parsed.year, refData)}`,
+      );
+      assert.deepEqual(again.spec, parsed.spec, link);
+      assert.equal(again.notice, null, link);
+    }
+  }
+  // Either one alone needs no notice, and an unsupported year keeps its own.
+  assert.equal(parseLink(`?${both}`).notice, null);
+  assert.equal(parseLink("?anchor_year=2019").spec.anchor_year, 2019);
+  assert.match(parseLink(`?${both}&anchor_year=2026`).notice, ANCHOR_NOTICE);
+  assert.ok(!parseLink(`?${both}&anchor_year=2026`).notice.includes(notice));
+  // A variant's own base year goes with an unsupported one, in one notice.
+  const pooled = `variant=spm_anchored_2019_cpi_u&pool_household=true&${both}`;
+  for (const year of [2026, 1999, "soon"]) {
+    const parsed = parseLink(`?${pooled}&anchor_year=${year}`);
+    assert.deepEqual([parsed.spec.anchor_year, parsed.notice], [null, notice]);
+  }
+  // The same link by name ignores the health fields, so the year's own notice stays.
+  const named = parseLink(`?variant=spm_anchored_2019_cpi_u&${both}&anchor_year=2026`);
+  assert.equal(named.spec.anchor_year, 2019);
+  assert.match(named.notice, ANCHOR_NOTICE);
+  // CE choices make a named link custom, so its base year counts.
+  const ce = parseCe("?preset=hipm&anchor_year=2021&ce_years=3");
+  assert.deepEqual([ce.spec.anchor_year, ce.spec.ce_years, ce.notice], [null, 3, notice]);
+});
+
+test("the threshold step disables the base year for a health-inclusive measure", () => {
+  const step = (start) => {
+    const session = guidedSession();
+    for (const action of [start, "5. Threshold"]) session.act(action);
+    const tree = session.render();
+    const [chip] = find(tree, (n) =>
+      typeof n.type === "function" && text(n) === "Anchored to base year");
+    const rendered = chip.type(chip.props);
+    assert.equal(rendered.type, "button");
+    assert.equal(rendered.props.disabled, Boolean(chip.props.disabled));
+    return [rendered.props.disabled, text(tree).includes(HEALTH_BASE_YEAR_REASON)];
+  };
+  assert.deepEqual(step(HIPM), [true, true]);
+  assert.deepEqual(step(OPM), [false, false]);
 });
 
 test("the household card offers Retry when its bundle failed", () => {

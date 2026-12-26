@@ -17,10 +17,13 @@ import {
   ceChoiceRatios,
   defaultSpecForPreset,
   evaluateBundle,
+  HEALTH_BASE_YEAR_REASON,
   PE_TAX_OVERLAY_YEARS,
   PE_TRANSFER_OVERLAY_YEARS,
   exportRefusalNotice,
+  healthBaseYearNotice,
 } from "./engine/povEngine.js";
+import { METRO_BREAK, METRO_SOURCES } from "./lib/trendHistory.js";
 import { VARIANT_PRESETS } from "./lib/variantPresets.js";
 
 const data = (name) =>
@@ -1630,7 +1633,10 @@ test("the footnote gives each span of years its own distance from Census", async
     page.unmount();
     return text(note).replace(/\s+/g, " ");
   };
-  const recent = "2018–2025 rates may differ slightly (~0.0–0.1 pp) from the rates published in each Census P60 report";
+  const recent = "2018–2025 OPM and SPM rates for all people may differ slightly (~0.0–0.1 pp) from the rates published in each Census P60 report";
+  const groups = "Rates for groups can differ by more: the 2025 SPM rate outside metropolitan areas is " +
+    "12.12% here and 12.8% in Census's report (P60-290, Table 4). " +
+    "We have not established what causes that difference.";
   const early = "Our 2009–2017 official (OPM) and supplemental (SPM) poverty rates for all people are " +
     "within 0.1 percentage points of the ones in the historical tables of Census's 2023 poverty report " +
     "(P60-283, Tables A-3 and B-2). That report's SPM rates for 2009, 2014 and 2015 differ by " +
@@ -1638,13 +1644,21 @@ test("the footnote gives each span of years its own distance from Census", async
   for (const query of ["", "?preset=fpl", "?variant=spm_taxsim&breakdown=age"]) {
     const shown = await footnote(query);
     assert.ok(shown.includes("(2009–2025; 0 row-level"), query);
-    assert.ok(shown.includes(recent) && shown.endsWith(early), query);
+    assert.ok(shown.includes(recent) && shown.includes(groups), query);
+    assert.ok(shown.endsWith(`${early} Changelog`), query);
   }
   for (const query of ["?breakdown=race", "?preset=fpl&breakdown=age"]) {
     const shown = await footnote(query);
     assert.ok(shown.includes("(2018–2025; 0 row-level"), query);
     assert.ok(shown.includes(recent) && !shown.includes("P60-283"), query);
+    assert.ok(shown.endsWith(`${groups} Changelog`), query);
   }
+  // The Verification tab says the same of its table.
+  const { page, until } = open("?tab=audit");
+  const audit = text(await until(loaded, "the audit")).replace(/\s+/g, " ");
+  assert.ok(audit.includes("OPM and SPM rates for all people may differ slightly (~0.0–0.1 pp)"));
+  assert.ok(audit.includes(groups));
+  page.unmount();
   HISTORY.reference_years.forEach((year, i) => {
     for (const key of ["opm", "spm"]) {
       const gap = Math.abs(HISTORY.series[year][key].all_pct - CENSUS[key][i]);
@@ -1655,6 +1669,241 @@ test("the footnote gives each span of years its own distance from Census", async
       assert.ok(["0.2", "0.3"].includes(gap), `${year}: ${gap}`);
     }
   });
+});
+
+test("the metro lines break where Census redrew the areas, whatever the measure", async (t) => {
+  let csv;
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    csv = blob.text();
+    return "blob:test";
+  });
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  t.after(() => { delete globalThis.document; });
+  const metro = [METRO_BREAK.from, METRO_BREAK.to];
+  assert.deepEqual(metro, [2024, 2025]);
+  for (const [query, others] of [
+    ["", [[2019, 2020]]],
+    ["preset=opm&", []],
+    ["preset=fpl&", []],
+    ["preset=hipm&", [[2019, 2020]]],
+    ["variant=spm_consistent_2026&", [[2018, 2019], [2019, 2020]]],
+  ]) {
+    const { page, until } = open(`?${query}breakdown=metro`);
+    const tree = await until(trendIn, query);
+    const { series, breakMarks } = trendIn(tree);
+    assert.deepEqual(series.map((s) => s.name), ["Non-metro", "Metro"]);
+    for (const s of series) assert.deepEqual(s.breaks.at(-1), METRO_BREAK, query);
+    assert.deepEqual(breakMarks.map((b) => [b.from, b.to]), [...others, metro], query);
+    const mark = breakMarks.at(-1);
+    assert.equal(mark.only, null, query);
+    assert.deepEqual(mark.notes, METRO_BREAK.notes);
+    // The note's source resolves, beside the ones the data names.
+    const { sources, breaks } = notesIn(tree);
+    assert.equal(breaks.at(-1).label, METRO_BREAK.label);
+    for (const id of METRO_BREAK.sources) assert.deepEqual(sources[id], METRO_SOURCES[id]);
+    for (const id of Object.keys(HISTORY.comparability.sources)) assert.ok(sources[id], id);
+    click(/^Download CSV/)(tree);
+    const rows = (await csv).split("\n").filter((l) => /^"(Non-metro|Metro)","2025"/.test(l));
+    assert.equal(rows.length, 2, query);
+    for (const row of rows) assert.ok(row.includes(METRO_BREAK.notes[0]), query);
+    page.unmount();
+  }
+  for (const breakdown of ["overall", "age", "race", "housing", "health"]) {
+    const { trend } = await trendOf(`?breakdown=${breakdown}`);
+    assert.ok(!trend.breakMarks.some((b) => b.to === METRO_BREAK.to), breakdown);
+  }
+});
+
+test("the caption names the lines its two depth rates use", async () => {
+  const summary = JSON.parse(DATA["summary.json"]).presets["2025"];
+  const captionOf = async (query, bundle) => {
+    const { page, until } = open(query, bundle);
+    const isCaption = (n) => n.props?.className === "hero-caption" && /Poverty gap/.test(text(n));
+    const tree = await until((n) => find(n, isCaption).length, query);
+    const [caption] = find(tree, isCaption);
+    page.unmount();
+    return text(caption).split("Poverty gap")[0].replace(/\s+/g, " ").replace(/ · $/, "");
+  };
+  for (const [query, key, deep, near] of [
+    ["", "spm", "Deep (<50%)", "Below 200%"],
+    ["?preset=opm", "opm", "Deep (<50%)", "Below 200%"],
+    ["?preset=hipm", "hipm",
+      "Below 50% of the non-health threshold, plus the full health need",
+      "Below 200% of the non-health threshold, plus the full health need"],
+    ["?variant=spm_200pct", "spm_200pct",
+      "Below 100% of the SPM threshold", "Below 400% of the SPM threshold"],
+    ["?variant=spm_deep_50pct", "spm_deep_50pct",
+      "Below 25% of the SPM threshold", "Below 100% of the SPM threshold"],
+    ["?variant=opm_200pct", "opm_200pct",
+      "Below 100% of the OPM threshold", "Below 400% of the OPM threshold"],
+    ["?variant=opm_deep_50pct", "opm_deep_50pct",
+      "Below 25% of the OPM threshold", "Below 100% of the OPM threshold"],
+    ["?variant=fpl_130", "fpl_130pct_snap", "Below 65% of the HHS FPL", "Below 260% of the HHS FPL"],
+    ["?variant=fpl_200", "fpl_200pct", "Below 100% of the HHS FPL", "Below 400% of the HHS FPL"],
+  ]) {
+    const { deep_50_pct: half, near_200_pct: twice } = summary[key];
+    assert.equal(
+      await captionOf(query), `${deep}: ${half.toFixed(2)}% · ${near}: ${twice.toFixed(2)}%`, query,
+    );
+  }
+  // Each "Below 100%" is the plain measure's own rate.
+  for (const key of ["spm", "opm"]) {
+    assert.equal(summary[`${key}_200pct`].deep_50_pct, summary[key].all_pct);
+    assert.equal(summary[`${key}_deep_50pct`].near_200_pct, summary[key].all_pct);
+  }
+  assert.equal(summary.fpl_200pct.deep_50_pct, summary.fpl_100pct.all_pct);
+  // The Verification table says the same of its HIPM column.
+  const { page: audit, until: untilAudit } = open("?tab=audit");
+  assert.ok(text(await untilAudit(loaded, "the audit")).replace(/\s+/g, " ").includes(
+    "The HIPM's 50% and 200% lines scale only the non-health part of the threshold and add the full health need",
+  ));
+  audit.unmount();
+  // A custom measure's threshold has no name of its own, and a health need
+  // stays whole at every line.
+  for (const [query, threshold] of [
+    ["?include_snap=false&threshold_multiplier=1.234", "the unmultiplied threshold"],
+    ["?include_health_insurance_need=true&threshold_multiplier=1.234",
+      "the non-health threshold, plus the full health need"],
+  ]) {
+    assert.match(
+      await captionOf(query, unitsFor),
+      new RegExp(`^Below 61\\.7% of ${threshold}: [\\d.]+% · Below 246\\.8% of ${threshold}: [\\d.]+%$`),
+    );
+  }
+  // A link's multiplier keeps every digit it was written with.
+  for (const [multiplier, half, twice] of [
+    ["1.00001", "50.0005", "200.002"],
+    ["0.00001", "0.0005", "0.002"],
+    ["1.23456", "61.728", "246.912"],
+    ["1.1", "55", "220"],
+  ]) {
+    const caption = await captionOf(`?threshold_multiplier=${multiplier}`, unitsFor);
+    assert.ok(caption.startsWith(`Below ${half}% of the SPM threshold: `), caption);
+    assert.ok(caption.includes(` · Below ${twice}% of the SPM threshold: `), caption);
+  }
+});
+
+const anchorBox = checkRow(/^Anchor to fixed base year/);
+const shownNotice = (tree, notice) =>
+  find(tree, (n) => n.props?.role === "status" && text(n).includes(notice)).length > 0;
+
+test("adding health insurance turns off the base year in both panels", async () => {
+  const notice = healthBaseYearNotice("povcalc turned off the base year");
+  const reason = (tree) => find(tree, (n) => n.type === "p" && text(n) === HEALTH_BASE_YEAR_REASON);
+  for (const label of [/^Include health insurance need/, /^Health insurance need/, /^Health insurance benefit/]) {
+    const { page, until } = open("?variant=spm_anchored_2019_cpi_u", unitsFor);
+    click(/^All controls$/)(await until(loaded, "the page"));
+    let tree = await until(anchorBox, "All controls");
+    assert.equal(anchorBox(tree).input.props.checked, true);
+    assert.ok(!anchorBox(tree).input.props.disabled);
+    assert.equal(reason(tree).length, 0);
+
+    checkRow(label)(tree).input.props.onChange({ target: { checked: true } });
+    tree = await until((t) => anchorBox(t).input.props.disabled, `${label}`);
+    assert.equal(anchorBox(tree).input.props.checked, false);
+    assert.equal(find(tree, (n) => n.props?.ariaLabel === "Base year").length, 0);
+    assert.equal(reason(tree).length, 1);
+    assert.ok(shownNotice(tree, notice));
+    assert.ok(!window.location.search.includes("anchor_year"));
+    // A click that reaches the disabled box changes nothing.
+    anchorBox(tree).input.props.onChange({ target: { checked: true } });
+    await settle();
+    assert.equal(anchorBox(page.tree).input.props.checked, false);
+
+    checkRow(label)(page.tree).input.props.onChange({ target: { checked: false } });
+    tree = await until((t) => !anchorBox(t).input.props.disabled, "the base year on offer again");
+    assert.equal(anchorBox(tree).input.props.checked, false);
+    assert.equal(reason(tree).length, 0);
+    // The next change of measure clears the notice.
+    assert.ok(!shownNotice(tree, notice));
+    page.unmount();
+  }
+
+  // The guided steps use the same rule.
+  const { page, until } = open("?variant=spm_anchored_2019_cpi_u", unitsFor);
+  const summaryStep = (t) => find(t, (n) => n.type?.name === "WizardSummary")[0];
+  summaryStep(await until(summaryStep, "the summary")).props.onEditStep(3);
+  let tree = await until(wizardIn, "the expenses step");
+  card(tree, "Health-inclusive accounting (HIPM)").props.onClick();
+  tree = await until((t) => wizardIn(t).props.spec.include_health_insurance_need, "health insurance");
+  assert.equal(wizardIn(tree).props.spec.anchor_year, null);
+  assert.ok(shownNotice(tree, notice));
+  wizardIn(tree).props.setStep(4);
+  tree = await until((t) => wizardIn(t).props.step === 4, "the threshold step");
+  const chip = (t) => find(wizardTree(t), (n) =>
+    n.type?.name === "ToggleChip" && text(n) === "Anchored to base year")[0];
+  assert.equal(chip(tree).props.disabled, true);
+  assert.equal(reason(wizardTree(tree)).length, 1);
+  page.unmount();
+});
+
+test("the notice that the base year is off lasts until the next change of measure", async () => {
+  const off = healthBaseYearNotice("povcalc turned off the base year");
+  const menu = (tree) => find(tree, (n) => n.props?.ariaLabel === "More presets")[0];
+  const changes = {
+    "another preset": click(/^OPM$/),
+    "a variant": (tree) => menu(tree).props.onValueChange("fpl_130"),
+    "a sharing-unit box": (tree) =>
+      checkRow(/^Pool related subfamilies/)(tree).input.props.onChange({ target: { checked: false } }),
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const { page, until } = open("?variant=spm_anchored_2019_cpi_u", unitsFor);
+    click(/^All controls$/)(await until(loaded, "the page"));
+    const tree = await until(anchorBox, "All controls");
+    checkRow(/^Health insurance need/)(tree).input.props.onChange({ target: { checked: true } });
+    await until((t) => shownNotice(t, off), "the notice");
+    change(page.tree);
+    await until((t) => !shownNotice(t, off), name);
+    page.unmount();
+  }
+});
+
+const MICROCOSM_NOTICE =
+  "This page uses CPS ASEC only, so povcalc opened this Microcosm US link on CPS ASEC.";
+
+test("turning off the base year keeps a link's own notice", async () => {
+  const off = healthBaseYearNotice("povcalc turned off the base year");
+  const { page, until } = open("?dataset=microcosm&anchor_year=2019", unitsFor);
+  click(/^All controls$/)(await until(loaded, "the page"));
+  let tree = await until(anchorBox, "All controls");
+  assert.ok(shownNotice(tree, MICROCOSM_NOTICE));
+  const need = checkRow(/^Health insurance need/);
+  need(tree).input.props.onChange({ target: { checked: true } });
+  tree = await until((t) => shownNotice(t, off), "both notices");
+  assert.ok(shownNotice(tree, MICROCOSM_NOTICE));
+  need(tree).input.props.onChange({ target: { checked: false } });
+  tree = await until((t) => !shownNotice(t, off), "the next change of measure");
+  assert.ok(shownNotice(tree, MICROCOSM_NOTICE));
+  need(tree).input.props.onChange({ target: { checked: true } });
+  await settle();
+  assert.ok(!shownNotice(page.tree, off), "the base year was off already");
+  click(/^Dismiss$/)(page.tree);
+  await until((t) => !shownNotice(t, MICROCOSM_NOTICE), "no notice");
+  page.unmount();
+});
+
+test("the health-inclusive preset offers no base year and other presets do", async () => {
+  for (const [query, offered] of [["", true], ["?preset=opm", true], ["?preset=hipm", false]]) {
+    const { page, until } = open(query);
+    click(/^All controls$/)(await until(loaded, "the page"));
+    const tree = await until(anchorBox, query);
+    assert.equal(Boolean(anchorBox(tree).input.props.disabled), !offered, query);
+    assert.equal(text(tree).includes(HEALTH_BASE_YEAR_REASON), !offered, query);
+    page.unmount();
+  }
+});
+
+test("an old link with health insurance and a base year opens without the base year", async () => {
+  const link = "?deduct_medical_oop=false&include_health_insurance_benefit=true" +
+    "&include_health_insurance_need=true";
+  const { page, until } = open(`${link}&anchor_year=2019`, unitsFor);
+  const tree = await until(heroRate, "the rate");
+  assert.ok(shownNotice(tree, healthBaseYearNotice("povcalc ignored this link's base year")));
+  assert.ok(!window.location.search.includes("anchor_year"));
+  page.unmount();
+  const plain = open(link, unitsFor);
+  assert.equal(heroRate(tree), heroRate(await plain.until(heroRate, "the plain rate")));
+  plain.page.unmount();
 });
 
 test("a health-inclusive poverty gap says what it is a share of", async () => {

@@ -281,6 +281,9 @@ measure-specific field names in the core schema:
    to a base year from 2018 to 2025 and uprated using any of **23 BLS and BEA inflation
    indices, BLS's posted FCSUti price index [@bls2026fcsuticpi], and an
    approximate FCSUti composite**.
+   The Explorer offers no base year for health-inclusive measures, because
+   `povcalc` moves their health insurance need with the index but not their
+   insurance benefit.
 6. **Tax-benefit microsimulation overlays.** Users can swap across three tax
    models on identical Census `TAX_ID` units—the Census Tax Model (2018–2025),
    NBER TAXSIM 35 [@feenberg1993taxsim] as modified in `PolicyEngine/taxsim`
@@ -905,8 +908,8 @@ they are not proposed threshold updaters. Uprating by CPI Shelter lifts 2025
 2019-anchored SPM to 10.98% (+0.73 pp vs. CPI-U) and 2021-anchored SPM to
 11.46% (+0.90 pp), whereas CPI Medical Care lowers it to 8.83%. CPI Medical
 Care enters only as one of these deflators: `povcalc` does not tie it to HIPM,
-and an anchored HIPM threshold's health insurance need follows whichever index
-the user picks. BLS's posted FCSUti price index rises slightly faster than the
+and in the Python package an anchored HIPM threshold's health insurance need
+follows whichever index the user picks. BLS's posted FCSUti price index rises slightly faster than the
 composite: 29.3% from 2019 to 2025 against 28.8%, and 22.4% from 2021 against
 21.9% (CPI-U: 25.9% and 18.8% on the 11-month basis; 26.0% and 18.9% in BLS's
 own CPI-U column). It puts 2025 anchored SPM at 10.83% from a 2019 base and
@@ -955,11 +958,16 @@ across five measures.
 
 Three patterns stand out:
 
-1. **The metropolitan–non-metropolitan gap reverses between OPM and SPM:**
-   Under OPM,
-   non-metropolitan poverty (13.25%) exceeds metropolitan poverty (9.72%) by
-   3.54 pp; under SPM, metropolitan poverty (13.30%) exceeds non-metropolitan
-   poverty (12.12%). The SPM changes the family unit, resources, thresholds, and the
+1. **Non-metropolitan poverty is well above metropolitan poverty under the OPM,
+   but not under the SPM:** Under the OPM, non-metropolitan poverty (13.25%)
+   exceeds metropolitan poverty (9.72%) by 3.54 pp; Census prints 13.7% and 9.7%
+   [@census2026poverty2025, Table 1]. Under the SPM, that excess disappears.
+   Census prints 13.2% for metropolitan areas (90 percent margin of error ±0.3
+   points) and 12.8% for non-metropolitan areas (±0.9)
+   [@census2026poverty2025, Table 4]. With those margins, the difference between
+   Census's rates is too small to distinguish from zero. The public-use file
+   gives 13.30% and 12.12%, a wider gap of 1.18 pp, which we do not test.
+   The SPM changes the family unit, resources, thresholds, and the
    geographic housing adjustment at once, so this comparison does not isolate
    the adjustment's effect. Moving from OPM to SPM raises Hispanic (+6.12 pp)
    and Asian non-Hispanic (+5.10 pp) poverty most and leaves AIAN/NHPI/Multi

@@ -93,6 +93,36 @@ export function unsupportedAnchorNotice(refData, outcome) {
   return `povcalc has threshold tables for base years ${coverage} only, so ${outcome}.`;
 }
 
+/** Whether ``spec`` counts health insurance as a need, a resource or both. */
+export function isHealthInclusive(spec) {
+  return Boolean(
+    spec.include_health_insurance_need || spec.include_health_insurance_benefit,
+  );
+}
+
+// A base year moves the health insurance need with prices and leaves the
+// insurance benefit at the year's own cost, so a fully insured family would
+// look poorer or better off, depending on the base year. The Explorer offers
+// no base year for these measures.
+const NO_HEALTH_BASE_YEAR =
+  "The Explorer offers no base year for health-inclusive measures";
+
+export const HEALTH_BASE_YEAR_REASON =
+  `${NO_HEALTH_BASE_YEAR}, because it would move the insurance need with ` +
+  "prices but not the insurance benefit.";
+
+/** Say that the Explorer offers no such base year and ``outcome``. */
+export function healthBaseYearNotice(outcome) {
+  return `${NO_HEALTH_BASE_YEAR}, so ${outcome}.`;
+}
+
+/** ``spec`` without its base year if it is health-inclusive, else as it is. */
+export function withoutHealthBaseYear(spec) {
+  return isHealthInclusive(spec) && spec.anchor_year != null
+    ? { ...spec, anchor_year: null }
+    : spec;
+}
+
 export function snapGrossIncomeLimit(refData, year) {
   return refData.pe_parameters.values["gov.usda.snap.income.limit.gross"][year];
 }
@@ -1419,6 +1449,9 @@ export function exportRefusalNotice(spec, year, refData, dataset = "cps") {
     );
   return (
     unknownRuleNotice(spec, refData) ??
+    (withoutHealthBaseYear(spec) === spec
+      ? null
+      : healthBaseYearNotice("povcalc cannot export these settings")) ??
     overlayCoverageNotice(spec, year, dataset) ??
     ceChoiceRatios(refData, spec.anchor_year || year, spec)?.notice ??
     (sharingUnitMismatch

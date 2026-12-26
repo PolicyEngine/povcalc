@@ -1040,10 +1040,15 @@ select.clean-select {
   transition: all 0.12s ease;
 }
 
-.wiz-chip:hover {
+.wiz-chip:not(:disabled):hover {
   border-color: var(--color-teal-500);
   background: var(--color-teal-50);
   color: var(--primary);
+}
+
+.wiz-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .wiz-chip.selected {
