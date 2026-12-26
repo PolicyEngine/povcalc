@@ -31,3 +31,39 @@ No published rate changed.
   insurance need with prices but not the insurance benefit. A link to a custom
   measure with both opens without the base year and says so. The Python package
   still accepts both.
+- **SPM labels:** The page and the paper no longer call the SPM "official", a word
+  Census keeps for the official measure. The page's trend line is now "SPM as
+  published", and comparisons with the 2020 to 2024 rates say "SPM as first
+  published". Census's corrected rates for all people appear under the chart and in
+  a new column on the Verification tab.
+- **Change from 2024 to 2025:** The notes now say that the 2025 rates also use newer
+  population estimates.
+- **Sampling error:** A sentence under the chart gives Census's margin of error.
+- **SPM without home internet:** For 2019 to 2024, the page now compares this
+  measure with the SPM on corrected thresholds, which it starts from, rather than
+  the SPM as first published. The measure's own rates are the same. The difference
+  printed beside them changes, in percentage points:
+
+  | Year | Before | Now |
+  |---|---:|---:|
+  | 2019 | -0.50 | -0.43 |
+  | 2020 | -0.39 | -0.33 |
+  | 2021 | -0.44 | -0.35 |
+  | 2022 | -0.78 | -0.51 |
+  | 2023 | -0.70 | -0.56 |
+  | 2024 | -0.60 | -0.65 |
+
+- **Groups:** The page now says who its race groups hold and how they differ from
+  Census's, and that "Owners (no mortgage)" includes people who live rent-free.
+- **Stimulus payments:** The line for these payments now says 2020–21 in both
+  control panels and in the decompositions. It read 2021 in some places.
+- **Custom measures:** A notice appears when adding a benefit or an expense also
+  widens the sharing unit. You can choose an equivalence scale only where it
+  changes the thresholds. A measure with only the health insurance need, or only
+  the benefit, is no longer labeled health-inclusive.
+- **Health-inclusive measure (HIPM):** The page now compares our rates for people 65
+  and over with Census's. It also says that each state's premium is an unweighted
+  average of PolicyEngine US's premiums. The package's data file credited KFF as
+  well.
+- **Downloads and code:** The CSV names its measure and links to it. The exported
+  code and the README say how to install `povcalc` from GitHub.

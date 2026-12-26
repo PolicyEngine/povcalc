@@ -8,7 +8,10 @@ import { gunzipSync } from "node:zlib";
 import {
   recoverMgiAt,
   defaultSpecForPreset,
+  appliedEquivalenceScale,
   effectiveEquivalenceScale,
+  fixedScaleReason,
+  INSTALL_POVCALC,
   evaluateBundle,
   exportRefusalNotice,
   generatePythonSnippetFromSpec,
@@ -248,9 +251,53 @@ test("switching the FPL preset to another structure stores the linear scale", ()
   }
 });
 
-test("the scale controls show the effective scale", () => {
-  // The selectors and the summary show effectiveEquivalenceScale(spec), and
-  // offer the HHS scale only under the HHS structure.
+test("the scale the page names is the one that sets the thresholds", () => {
+  const cash = Array.from({ length: 81 }, (_, step) => step * 1000);
+  const bundle = unitBundle(2025, {
+    fips: cash.map(() => 6), nper: cash.map(() => 3), kids: cash.map(() => 0),
+    adults: cash.map(() => 3), cash,
+  });
+  const rate = (spec) => evaluateBundle(bundle, REF, spec).all_pct;
+  const opm = defaultSpecForPreset("opm", REF);
+  const own = {
+    orshansky_food_multiplier: "orshansky_48cell",
+    administrative_guideline: "hhs_guideline",
+  };
+  for (const threshold_structure of ["component_basket", ...Object.keys(own)]) {
+    const seen = new Set();
+    for (const equivalence_scale of [
+      "three_parameter", "orshansky_48cell", "nas_two_parameter", "linear_per_person", "hhs_guideline",
+    ]) {
+      const spec = { ...opm, threshold_structure, equivalence_scale };
+      const applied = appliedEquivalenceScale(spec);
+      assert.equal(rate(spec), rate({ ...spec, equivalence_scale: applied }), `${threshold_structure} ${equivalence_scale}`);
+      assert.equal(Boolean(fixedScaleReason(spec)), threshold_structure in own);
+      if (own[threshold_structure]) assert.equal(applied, own[threshold_structure]);
+      seen.add(rate(spec));
+    }
+    assert.equal(seen.size > 1, !(threshold_structure in own), threshold_structure);
+  }
+  // The basket has no 48-cell matrix, so that choice gives the Betson scale.
+  assert.equal(
+    appliedEquivalenceScale({ threshold_structure: "component_basket", equivalence_scale: "orshansky_48cell" }),
+    "three_parameter",
+  );
+});
+
+test("every export that runs povcalc says how to install it", () => {
+  assert.match(INSTALL_POVCALC, /git\+https:\/\/github\.com\/PolicyEngine\/povcalc/);
+  const spec = defaultSpecForPreset("spm", REF);
+  const python = generatePythonSnippetFromSpec(spec, "spm", 2025, REF);
+  assert.ok(python.startsWith(`# ${INSTALL_POVCALC}\nfrom povcalc import`));
+  assert.ok(generatePythonSnippetFromSpec(spec, "spm", 2025, REF, "microcosm").startsWith(`# ${INSTALL_POVCALC}\n`));
+  assert.ok(generateStataSnippetFromSpec(spec, "spm", 2025, REF).includes(`\n* ${INSTALL_POVCALC}\n`));
+  assert.ok(generateStataSnippetFromSpec(spec, "spm", 2025, REF, "cps", "bridge").includes(`# ${INSTALL_POVCALC}\n`));
+  // The README says the same.
+  const readme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8");
+  assert.ok(readme.includes(INSTALL_POVCALC.split(": ")[1]));
+});
+
+test("the stored scale follows the threshold structure", () => {
   const structures = [
     "component_basket",
     "orshansky_food_multiplier",

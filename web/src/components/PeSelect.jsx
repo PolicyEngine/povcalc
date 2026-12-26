@@ -20,12 +20,14 @@ export function PeSelect({
   size = "default",
   className = "",
   wrap = false,
+  disabled = false,
 }) {
   // An undefined value would let the select go on showing its last choice.
   return (
     <Select
       value={String(value ?? "")}
       onValueChange={onValueChange}
+      disabled={disabled}
     >
       <SelectTrigger
         id={id}

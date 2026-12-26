@@ -5,11 +5,12 @@ import {
   PE_TAX_OVERLAY_YEARS,
   PE_TRANSFER_OVERLAY_YEARS,
   SPM_POOLING,
+  appliedEquivalenceScale,
   defaultSpecForPreset,
-  effectiveEquivalenceScale,
   evaluateBundle,
   exportRefusalNotice,
   fetchGzipJson,
+  fixedScaleReason,
   fplIncomeLimitOptions,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
@@ -31,10 +32,15 @@ import {
 } from "./components/Charts.jsx";
 import {
   DECOMP_AGES,
+  TAX_ITEMS,
   Wizard,
   WizardSummary,
   buildScenarioQuery,
+  halfHealthNote,
+  measureLabel,
   parseScenarioQuery,
+  scaleOptions,
+  sharingUnitClickNotice,
 } from "./components/Wizard.jsx";
 import { CeChoiceControls } from "./components/CeChoices.jsx";
 import { isCeRatioDocument } from "./lib/ceChoices.js";
@@ -43,6 +49,17 @@ import { TrendNotes } from "./components/TrendNotes.jsx";
 import { PeSelect } from "./components/PeSelect.jsx";
 import { AdminBenchmarkTable, loadBenchmarks } from "./components/AdminBenchmarkTable.jsx";
 import { auditTotals, groupRateNote, perlisSentence } from "./lib/microdataAudit.js";
+import {
+  CORRECTED_SPM,
+  CORRECTED_SPM_COLUMN_NOTE,
+  CORRECTED_SPM_NOTE,
+  SAMPLING_NOTE,
+  olderAdultHipmNote,
+  spmComparison,
+  spmName,
+  thresholdsCorrected,
+} from "./lib/censusRates.js";
+import { decompositionLabel } from "./lib/decompositionLabels.js";
 import { depthLabels, headlineResult, sameSpec, unavailableModelNotice } from "./lib/headline.js";
 import {
   dateLabel,
@@ -59,6 +76,7 @@ import { bundleUrl, MICROCOSM_YEARS } from "./lib/bundleYears.js";
 import {
   METRO_BREAK,
   METRO_SOURCES,
+  POPULATION_SOURCES,
   anchorThresholdNote,
   customBreaks,
   historicalMeasure,
@@ -78,6 +96,7 @@ import {
   ANCHORED_SUBSIDIES,
   CE_SHARE_INFO,
   CPS_ONLY_VARIANTS,
+  HIPM_PREMIUMS,
   HOUSING_SUBSIDY_INFO,
   VARIANT_PRESETS,
   YEARS,
@@ -103,6 +122,14 @@ const HOUSEHOLD_OPTION_LIVE = true;
 // for them. While false the app never fetches the ratios, and a shared link
 // carrying CE choices opens with BLS's choices instead.
 const CE_CHOICES_LIVE = false;
+
+// What two breakdowns' groups hold.
+const HOUSING_GROUPS_NOTE = "“Owners (no mortgage)” includes people who live rent-free.";
+const RACE_GROUPS_NOTE =
+  "Hispanic people of any race are one group, and the others leave them out (NH: not Hispanic). " +
+  "“AIAN/NHPI/Multi” combines American Indian and Alaska Native people, Native Hawaiian and other " +
+  "Pacific Islander people, and people of two or more races. Census's reports also count Hispanic " +
+  "people in most race groups, so those rates differ from ours.";
 
 const TOP_PRESETS = [
   ["opm", "OPM"],
@@ -224,9 +251,10 @@ export default function App() {
   const loadedMcYearsRef = useRef(new Set());
   const [error, setError] = useState(null);
   const [datasetNotice, setDatasetNotice] = useState(null);
-  // A change of measure turned off the base year. Kept apart from the notice
-  // above, so that neither replaces the other.
-  const [baseYearOff, setBaseYearOff] = useState(false);
+  // What else the last change of measure moved: it turned off the base year or
+  // widened the sharing unit. Kept apart from the notice above, so that neither
+  // replaces the other.
+  const [changeNotice, setChangeNotice] = useState(null);
 
   const [activePreset, setActivePreset] = useState("spm");
   const [spec, setSpec] = useState(null);
@@ -494,7 +522,7 @@ export default function App() {
   const switchDataset = (nextDs) => {
     setDataset(nextDs);
     setDatasetNotice(null);
-    setBaseYearOff(false);
+    setChangeNotice(null);
     if (nextDs === "microcosm") {
       if (!MICROCOSM_YEARS.includes(year)) setYear(2025);
       if (breakdown === "metro") setBreakdown("overall");
@@ -504,7 +532,7 @@ export default function App() {
         setActivePreset("spm");
         setSpec(defaultSpecForPreset("spm", refData));
         setDatasetNotice(
-          `"${oldLbl}" applies only to CPS ASEC — reset to Official SPM on Microcosm US.`,
+          `"${oldLbl}" applies only to CPS ASEC — reset to the SPM on Microcosm US.`,
         );
       } else if (spec.pool_household || !spec.pool_related_subfamilies) {
         setSpec((prev) => ({
@@ -554,7 +582,9 @@ export default function App() {
     [liveYearResults],
   );
 
-  const setSpecBulk = (updater) => {
+  // ``choseUnit`` marks a change that asks for the sharing unit it sets, which
+  // needs no notice.
+  const setSpecBulk = (updater, { choseUnit = false } = {}) => {
     const update = (prev) => {
       // Adding health insurance turns off a base year.
       const next = withoutHealthBaseYear(updater(prev));
@@ -567,8 +597,13 @@ export default function App() {
     // keeps its published rates and downloads no records.
     const next = update(spec);
     if (sameSpec(next, spec)) return;
-    // Say when this change turns off the base year; the next one clears that.
-    setBaseYearOff(spec.anchor_year !== null && isHealthInclusive(next));
+    // Say what else this change moved; the next one clears that.
+    const widened =
+      !choseUnit && next.pool_cohabiting_partners && !spec.pool_cohabiting_partners;
+    setChangeNotice([
+      spec.anchor_year !== null && isHealthInclusive(next) && BASE_YEAR_OFF_NOTICE,
+      widened && sharingUnitClickNotice(spec, next),
+    ].filter(Boolean).join(" ") || null);
     setVariantSelect("");
     setActivePreset(null);
     setSpec(update);
@@ -600,7 +635,7 @@ export default function App() {
     savedCohabRef.current = null;
     setVariantSelect("");
     setActivePreset(preset);
-    setBaseYearOff(false);
+    setChangeNotice(null);
     setSpec(defaultSpecForPreset(preset, refData));
   };
 
@@ -609,7 +644,7 @@ export default function App() {
     setDataset("cps");
     setYear(2025);
     setDatasetNotice(null);
-    setBaseYearOff(false);
+    setChangeNotice(null);
     setVariantSelect("");
     setActivePreset("spm");
     setSpec(defaultSpecForPreset("spm", refData));
@@ -622,7 +657,7 @@ export default function App() {
     savedCohabRef.current = null;
     setVariantSelect(key);
     setActivePreset(null);
-    setBaseYearOff(false);
+    setChangeNotice(null);
     const nextSpec = VARIANT_PRESETS[key].apply(refData);
     if (nextSpec.transfer_source === "policyengine" && year < 2024) {
       setYear(2025);
@@ -716,7 +751,8 @@ export default function App() {
   const heroShowsBundleFailure =
     yearBundleFailed && !liveResult && !peCoverageNotice && !modelNotice;
   const officialOpm = summary.presets[yrStr].opm;
-  const officialSpm = summary.presets[yrStr].spm;
+  const spmBeside = spmComparison(summary.presets[yrStr], spec, year, refData.methods);
+  const spmDelta = (rate) => `${fmtDelta(rate - spmBeside.all_pct)} vs ${spmBeside.name}`;
   const allIndices = Object.entries(refData.inflation_indices);
   const ceOtherNeedsMultiplier = refData.methods.ce_other_needs_multiplier.value;
   const fplOptions = fplIncomeLimitOptions(refData, year);
@@ -795,9 +831,7 @@ export default function App() {
   });
 
   const depth = depthLabels(spec, refData);
-  const pageNotice = [datasetNotice, baseYearOff && BASE_YEAR_OFF_NOTICE]
-    .filter(Boolean)
-    .join(" ");
+  const pageNotice = [datasetNotice, changeNotice].filter(Boolean).join(" ");
 
   const chartSeries =
     breakdown === "overall"
@@ -812,7 +846,7 @@ export default function App() {
             breaks: measureBreaks(history, "opm"),
           },
           {
-            name: "Official SPM",
+            name: "SPM as published",
             color: "#0ea5e9",
             dashed: true,
             values: YEARS.map((yr) => summary.presets[String(yr)].spm.all_pct),
@@ -1008,6 +1042,9 @@ export default function App() {
     const csv = trendCsv(trend, {
       extraRows: basket,
       notes: [
+        ["Measure", "",
+          `${measureLabel(activePreset, variantSelect, availableVariantPresets)}. ` +
+          `This link opens it: ${window.location.href}`],
         ...(missingNote ? [["Missing", yearList(missingYears), missingNote]] : []),
         ...cautions.map((c) => [
           "Caution", c.when, [c.label, c.note].filter(Boolean).join(": "),
@@ -1039,7 +1076,7 @@ export default function App() {
             ["Black (NH)", liveResult.black_pct, "#b91c1c"],
             ["Hispanic", liveResult.hispanic_pct, "#d97706"],
             ["Asian (NH)", liveResult.asian_pct, "#0ea5e9"],
-            ["AIAN/Multi (NH)", liveResult.other_race_pct || 0, "#7c3aed"],
+            ["AIAN/NHPI/Multi (NH)", liveResult.other_race_pct || 0, "#7c3aed"],
           ]
         : breakdown === "metro"
           ? [
@@ -1107,7 +1144,7 @@ export default function App() {
             className="text-btn"
             onClick={() => {
               setDatasetNotice(null);
-              setBaseYearOff(false);
+              setChangeNotice(null);
             }}
           >
             Dismiss
@@ -1377,18 +1414,14 @@ export default function App() {
                     ariaLabel="Equivalence scale"
                     size="sm"
                     className="w-full"
-                    value={effectiveEquivalenceScale(spec)}
+                    value={appliedEquivalenceScale(spec)}
+                    disabled={Boolean(fixedScaleReason(spec))}
                     onValueChange={(v) => updateToggle("equivalence_scale", v)}
-                    options={[
-                      { value: "orshansky_48cell", label: "48-cell family matrix" },
-                      { value: "three_parameter", label: "Betson 3-parameter" },
-                      { value: "linear_per_person", label: "Linear per-person" },
-                      { value: "nas_two_parameter", label: "1995 NAS (A + 0.7K)^0.7" },
-                      ...(spec.threshold_structure === "administrative_guideline"
-                        ? [{ value: "hhs_guideline", label: "HHS guideline" }]
-                        : []),
-                    ]}
+                    options={scaleOptions(spec)}
                   />
+                  {fixedScaleReason(spec) && (
+                    <p className="wiz-note">{fixedScaleReason(spec)}</p>
+                  )}
                 </div>
                 <div className="field">
                   <label>Threshold multiplier</label>
@@ -1591,7 +1624,7 @@ export default function App() {
                       const on = e.target.checked;
                       setVariantSelect("");
                       setActivePreset(null);
-                      setBaseYearOff(false);
+                      setChangeNotice(null);
                       setSpec((prev) => {
                         if (!on && prev.pool_cohabiting_partners) {
                           savedCohabRef.current = {
@@ -1640,7 +1673,7 @@ export default function App() {
                       const on = e.target.checked;
                       setVariantSelect("");
                       setActivePreset(null);
-                      setBaseYearOff(false);
+                      setChangeNotice(null);
                       setSpec((prev) => {
                         if (!on && prev.pool_cohabiting_partners) {
                           savedCohabRef.current = {
@@ -1734,14 +1767,7 @@ export default function App() {
                 open={openGroups.has("taxes")}
                 onToggle={() => toggleGroup("taxes")}
               >
-                {[
-                  ["include_eitc", "+ EITC"],
-                  ["include_refundable_ctc", "+ Refundable CTC"],
-                  ["include_other_refundable_credits", "+ 2021 EIP / CDCC"],
-                  ["include_federal_income_tax", "− Federal income tax"],
-                  ["include_state_income_tax", "− State income tax"],
-                  ["include_payroll_tax", "− FICA payroll tax"],
-                ].map(([k, lbl]) => (
+                {TAX_ITEMS.map(([k, lbl]) => (
                   <label className="check-row" key={k}>
                     <input
                       type="checkbox"
@@ -1789,6 +1815,9 @@ export default function App() {
                       Standard HIPM turns off MOOP deduction to avoid double-counting medical costs.
                     </p>
                   )}
+                {halfHealthNote(spec) && (
+                  <p className="wiz-note" style={{ marginBottom: 6 }}>{halfHealthNote(spec)}</p>
+                )}
                 <label className="check-row pov-label-tip">
                   <input
                     type="checkbox"
@@ -1816,7 +1845,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance need"
                     concept="Adds a basic health insurance benchmark to the poverty threshold."
-                    method="povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; federal 3-child <21 cap, applied to the NY and VT approximation too) for people under 65 without Medicare; CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024). The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part."
+                    method={"povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; federal 3-child <21 cap, applied to the NY and VT approximation too) for people under 65 without Medicare; CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024). The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part. " + HIPM_PREMIUMS}
                   />
                 </label>
               </Accordion>
@@ -1911,6 +1940,11 @@ export default function App() {
                         This calculation keeps the original ranking.</>
                     )}
                     {!spec.ce_include_inkind && " Food spending still includes purchases made with SNAP."}
+                    {thresholdsCorrected(spec.anchor_year ?? year) &&
+                      ` It starts from the thresholds BLS corrected in July 2026, ${
+                        spec.ce_include_internet || spec.anchor_year
+                          ? "not the ones first published."
+                          : "so we compare it with the SPM on corrected thresholds."}`}
                   </p>
                 )}
               {liveResult ? (
@@ -1924,8 +1958,8 @@ export default function App() {
                       {Math.abs(liveResult.all_pct - officialOpm.all_pct) >= 0.005 && (
                         <> · {fmtDelta(liveResult.all_pct - officialOpm.all_pct)} vs CPS OPM</>
                       )}
-                      {Math.abs(liveResult.all_pct - officialSpm.all_pct) >= 0.005 && (
-                        <> · {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs CPS SPM</>
+                      {Math.abs(liveResult.all_pct - spmBeside.all_pct) >= 0.005 && (
+                        <> · {spmDelta(liveResult.all_pct)}</>
                       )}
                       {dataset === "cps" && selectedVariant?.description && (
                         <InfoTip title={selectedVariant.label} method={selectedVariant.description} />
@@ -2062,24 +2096,24 @@ export default function App() {
                 </div>
                 <p className="chart-sub">
                   {breakdown === "overall"
-                    ? `Your selection (teal) compared with Official OPM and Official SPM across CPS ASEC (${trendSpan}). ${
+                    ? `Your selection (teal) compared with the official measure (OPM) and the SPM as published, from CPS ASEC (${trendSpan}). ${
                         trend.years[0] < activeYears[0]
                           ? `Click any year from ${activeYears[0]} on to inspect it.`
                           : "Click any year to inspect."}`
                     : `Selected measure broken down by ${{
                         age: "age group",
-                        race: "mutually exclusive Census P60 race/ethnicity groups",
+                        race: "race and Hispanic origin, in five groups that don't overlap",
                         metro: "metropolitan vs. non-metropolitan residence",
                         housing: "housing tenure",
                         health: "health insurance coverage",
                       }[breakdown]} across ${
                         dataset === "microcosm" ? "Microcosm US" : "CPS ASEC"} (${{
-                        race: "100% population partition, ",
                         metro: "GTMETSTA, ",
                       }[breakdown] ?? ""}${trendSpan}).${
                         breakdown === "health" && dataset === "cps" && spec.include_health_insurance_need
                           ? " The uninsured group leaves out infants born after the reference year, as Census's HIPM working papers do."
-                          : ""}`}
+                          : ""}${breakdown === "race" ? ` ${RACE_GROUPS_NOTE}` : ""}${
+                        breakdown === "housing" ? ` ${HOUSING_GROUPS_NOTE}` : ""}`}
                 </p>
                 <TrendChart
                   years={trend.years}
@@ -2092,13 +2126,22 @@ export default function App() {
                   }}
                 />
                 <TrendNotes
+                  leads={dataset === "cps"
+                    ? [
+                        ...(activePreset === "hipm" && breakdown === "age"
+                          ? [olderAdultHipmNote(summary)]
+                          : []),
+                        ...(trend.series.some((s) => s.measure === "spm") ? [CORRECTED_SPM_NOTE] : []),
+                        SAMPLING_NOTE,
+                      ]
+                    : []}
                   startNote={startNote}
                   missingNote={missingNote}
                   breaks={gaps}
                   cautions={cautions}
                   measureNote={measureNote}
                   provenance={provenance}
-                  sources={{ ...history?.comparability.sources, ...METRO_SOURCES }}
+                  sources={{ ...history?.comparability.sources, ...METRO_SOURCES, ...POPULATION_SOURCES }}
                   open={showTrendNotes}
                   onToggle={() => setShowTrendNotes((v) => !v)}
                 />
@@ -2329,7 +2372,7 @@ export default function App() {
                   across the six resource and threshold dimensions.
                 </p>
                 <DivergingBarChart
-                  items={sh.components.map((c) => ({ label: c.label, value: c[field] }))}
+                  items={sh.components.map((c) => ({ label: decompositionLabel(c.label), value: c[field] }))}
                 />
               </div>
             );
@@ -2348,7 +2391,7 @@ export default function App() {
                   {" "}The chart counts the OPM as step 1, so its nine steps are numbered 2 to 10. From step 3, where they enter, housing subsidies keep the values Census capped at its own thresholds, so step 9 differs from the SPM without geographic adjustment on the Explore tab.
                 </p>
                 <DivergingBarChart
-                  items={br.steps.slice(1).map((s) => ({ label: s.label, value: s[deltaKey] }))}
+                  items={br.steps.slice(1).map((s) => ({ label: decompositionLabel(s.label), value: s[deltaKey] }))}
                 />
               </div>
             );
@@ -2377,7 +2420,7 @@ export default function App() {
                 </p>
                 {comparison && <p className="chart-sub">{comparison}</p>}
                 <DivergingBarChart
-                  items={td.drivers.map((d) => ({ label: d.label, value: d[field] }))}
+                  items={td.drivers.map((d) => ({ label: decompositionLabel(d.label), value: d[field] }))}
                 />
               </div>
             );
@@ -2390,7 +2433,7 @@ export default function App() {
             return (
               <div>
                 <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-                  {year} Marginal Element Effects on Official SPM
+                  {year} Marginal Element Effects on the {spmName(year)}
                 </h2>
                 <p className="chart-sub">
                   Census P60 style (rates: P60-290 Table 5; Table B-6 in P60-283 and P60-287):
@@ -2572,7 +2615,7 @@ export default function App() {
 
           <div className="section-gap">
             <h2 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>
-              {year} Official OPM vs. Official SPM vs. HIPM
+              {year} Official OPM vs. {spmName(year)} vs. HIPM
             </h2>
             <p className="chart-sub">
               All three measures constructed from the same atomic PovertyMeasure specification.
@@ -2603,7 +2646,7 @@ export default function App() {
                     ["AIAN / NHPI / Multiracial (NH)", "other_race_pct"],
                     ["Metropolitan", "metro_pct"],
                     ["Non-metropolitan", "nonmetro_pct"],
-                    ["Owners (no mortgage)", "owner_without_mortgage_pct"],
+                    ["Owners (no mortgage) and rent-free", "owner_without_mortgage_pct"],
                     ["Renters", "renter_pct"],
                     ["Insured", "insured_pct"],
                     ["Uninsured", "uninsured_pct"],
@@ -2648,9 +2691,11 @@ export default function App() {
               0.20 pp of the all-person rates in Census&apos;s
               HIPM working papers across 2022–2024 (0.08–0.14 pp against the revised 2022–2024
               series). Census links each of the 502 rating areas&apos; benchmark plans at the
-              lowest public-use geography (county where identified, else metro, else state);{" "}
-              <code>povcalc</code> uses state-level SLCSP.
+              lowest public-use geography (county where identified, else metro, else state).{" "}
+              {HIPM_PREMIUMS}
             </p>
+            <p className="chart-sub">{olderAdultHipmNote(summary)}</p>
+            <p className="chart-sub">{CORRECTED_SPM_COLUMN_NOTE}</p>
             <div className="table-scroll">
               <table className="clean-table">
                 <thead>
@@ -2658,6 +2703,7 @@ export default function App() {
                     <th>Benchmark</th>
                     <th>Source</th>
                     <th className="num">Published</th>
+                    <th className="num">Census, corrected</th>
                     <th className="num">povcalc</th>
                     <th className="num">Diff</th>
                   </tr>
@@ -2706,6 +2752,8 @@ export default function App() {
                     return benchRows.map(([label, src, pub, calc, kind]) => {
                       if (calc == null) return null;
                       const diff = calc - pub;
+                      const [, spmYear] = label.match(/^(\d{4}) SPM \(All persons\)$/) ?? [];
+                      const corrected = CORRECTED_SPM[spmYear];
                       const pubFmt =
                         kind === "pct"
                           ? `${pub.toFixed(1)}%`
@@ -2725,6 +2773,7 @@ export default function App() {
                           <td>{label}</td>
                           <td style={{ color: "var(--muted-foreground)" }}>{src}</td>
                           <td className="num">{pubFmt}</td>
+                          <td className="num">{corrected ? `${corrected.toFixed(1)}%` : ""}</td>
                           <td className="num"><strong>{calcFmt}</strong></td>
                           <td className={`num ${isClose ? "neg" : ""}`}>{diffFmt}</td>
                         </tr>
@@ -2872,7 +2921,7 @@ export default function App() {
             </span>
             <span className="pov-mobile-sticky-meta">
               {year} · {(liveResult.poor_thousands / 1000).toFixed(1)}M ·{" "}
-              {fmtDelta(liveResult.all_pct - officialSpm.all_pct)} vs SPM
+              {spmDelta(liveResult.all_pct)}
             </span>
           </div>
           <button

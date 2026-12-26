@@ -14,6 +14,14 @@ Composable US poverty measurement engine, microdata verifier, OPM→SPM deconstr
 - **Reproducible Stata `.do` export:** Emits either pure native Stata scripts (with asserts that recomputed resources equal Census's) or `python:` bridge scripts. Both need Stata 16 or later.
 - **Zero-backend interactive web app (`web/`):** Evaluates any toggle combination directly in the browser, across every unit in a year (~55,400 SPM units and ~60,000 OPM units in 2025), from gzipped unit bundles of 10–12 MB a year. It loads them only for a custom measure; presets use precomputed rates.
 
+## Install
+
+`povcalc` isn't on PyPI, so install it from GitHub. It needs Python 3.11 or later.
+
+```bash
+pip install "git+https://github.com/PolicyEngine/povcalc"
+```
+
 ## Quickstart
 
 ```python

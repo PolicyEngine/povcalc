@@ -15,6 +15,8 @@ import {
 import {
   METRO_BREAK,
   METRO_SOURCES,
+  POPULATION_2025,
+  POPULATION_SOURCES,
   anchorThresholdNote,
   customBreaks,
   historicalMeasure,
@@ -297,7 +299,7 @@ function overall(measure, values = YEARS.map(() => 12)) {
   });
   return layOutTrend(history, [
     line("Official OPM", "opm", "all_pct", true),
-    line("Official SPM", "spm", "all_pct", true),
+    line("SPM as published", "spm", "all_pct", true),
     measure
       ? line("Selected measure", measure, "all_pct", false)
       : {
@@ -441,7 +443,7 @@ test("the note names each break, who it covers and Census's two rates", () => {
   }
   // The official line runs through the SPM's own change, and only that one.
   assert.deepEqual(breaks.map((b) => b.only), [
-    null, null, "Official SPM and Selected measure",
+    null, null, "SPM as published and Selected measure",
   ]);
   assert.ok(short.includes(`${breaks[2].label} (${breaks[2].only} only)`));
   const shared = trendBreaks(overall(null)).at(-1);
@@ -504,17 +506,35 @@ test("a line takes only the notes on years it shows", () => {
     series: [{ name: "a", values: YEARS.map((y) => (y >= from ? 12 : null)), breaks: [], ...extra }],
   });
   const ids = (...args) => trendCautions(history, trend(...args)).map((c) => c.id);
-  assert.deepEqual(ids(2018), ["nonresponse_2019", "population_controls_2021"]);
+  const recent = "population_controls_2025";
+  assert.deepEqual(ids(2018), ["nonresponse_2019", "population_controls_2021", recent]);
   // Census's caution about 2019 covers 2021 as well, in the note's own words.
-  assert.deepEqual(ids(2021), ["nonresponse_2019"]);
+  assert.deepEqual(ids(2021), ["nonresponse_2019", recent]);
   const { note } = history.comparability.year_notes.find((n) => n.id === "nonresponse_2019");
   assert.match(note, /comparing 2019, 2020 and 2021 with other years/);
-  assert.deepEqual(ids(2024), []);
-  assert.deepEqual(ids(2024, { publishedThresholds: true }), ["spm_threshold_correction_2025"]);
+  assert.deepEqual(ids(2024), [recent]);
+  assert.deepEqual(ids(2024, { publishedThresholds: true }), ["spm_threshold_correction_2025", recent]);
   assert.deepEqual(ids(2025, { publishedThresholds: true }), []);
   assert.deepEqual(ids(2030), []);
-  assert.deepEqual(ids(2024, { measure: "spm" }), ["spm_threshold_correction_2025"]);
-  assert.deepEqual(ids(2024, { measure: "opm", publishedThresholds: true }), []);
+  assert.deepEqual(ids(2024, { measure: "spm" }), ["spm_threshold_correction_2025", recent]);
+  assert.deepEqual(ids(2024, { measure: "opm", publishedThresholds: true }), [recent]);
+});
+
+test("every measure's notes say that 2025 rests on newer population counts than 2024", () => {
+  assert.ok(!POPULATION_2025.line_break);
+  for (const id of POPULATION_2025.sources) assert.ok(POPULATION_SOURCES[id].url, id);
+  for (const measure of [...Object.keys(history.measures), null]) {
+    const found = trendCautions(history, overall(measure)).filter((c) => c.id === POPULATION_2025.id);
+    assert.deepEqual(found.map((c) => [c.when, c.note]), [["2024–2025", POPULATION_2025.note]], `${measure}`);
+  }
+});
+
+test("the notes that stay in view come first, whether or not the rest are open", () => {
+  const shown = (props) => renderToStaticMarkup(React.createElement(TrendNotes, {
+    breaks: [], cautions: [], sources: {}, onToggle() {}, ...props,
+  }));
+  assert.equal(shown({ leads: ["One.", "Two."] }), '<div class="trend-notes"><p>One.</p><p>Two.</p></div>');
+  assert.match(shown({ leads: ["One."], startNote: "Starts." }), /<p>One\.<\/p><p>Starts\.<\/p>/);
 });
 
 test("published thresholds are the ones no anchor or rebuilt basket replaces", () => {

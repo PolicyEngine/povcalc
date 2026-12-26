@@ -329,6 +329,20 @@ ALLOWLIST = [
         'value: "older_adult", label: "Older adults',
         REPORTING_AGE,
     ),
+    ExceptionSite(
+        "web/src/lib/censusRates.js",
+        "olderAdultHipmNote",
+        65,
+        "For people 65 and over in 2024",
+        REPORTING_AGE,
+    ),
+    ExceptionSite(
+        "web/src/lib/variantPresets.js",
+        MODULE,
+        65,
+        "For people under 65 without Medicare",
+        HIPM,
+    ),
     *[
         ExceptionSite(
             PAPER,

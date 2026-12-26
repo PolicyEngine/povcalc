@@ -1,9 +1,10 @@
 // The trend chart's 2009-2017 rates and the years where a line breaks. Every
 // rate, break and note on a measure comes from summary.json's
 // historical_series key, which scripts/build_all_artifacts.py writes, so a new
-// line_break entry in the data moves the chart, the table and the CSV. The one
-// break written here, METRO_BREAK, belongs to a breakdown: that key lists
-// breaks by measure.
+// line_break entry in the data moves the chart, the table and the CSV. Two
+// changes between 2024 and 2025 are written here: METRO_BREAK, because that key
+// lists breaks by measure and this one belongs to a breakdown, and
+// POPULATION_2025, which bears on every measure.
 import {
   usesAnyInkind,
   usesAnyTax,
@@ -195,6 +196,28 @@ export const METRO_SOURCES = Object.freeze({
   },
 });
 
+/** The newer population estimates behind the 2025 file, whatever the measure. */
+export const POPULATION_2025 = Object.freeze({
+  id: "population_controls_2025",
+  kind: "population_controls",
+  label: "New population counts",
+  from_year: 2024,
+  to_year: 2025,
+  line_break: false,
+  note: "The 2025 rates use newer population estimates (Vintage 2025) than the 2024 rates. Census has " +
+    "since restated 2024 on the newer estimates, which raised that year's official rate from 10.6% to " +
+    "10.7% and its SPM rate by 0.1 percentage points. The 2024 rates here don't use them.",
+  sources: ["sehsd_wp2026_16"],
+});
+
+/** What POPULATION_2025 cites, in the form of historical_series' sources. */
+export const POPULATION_SOURCES = Object.freeze({
+  sehsd_wp2026_16: {
+    title: "Census Bureau, SEHSD Working Paper 2026-16, the effect of Vintage 2025 population controls on 2024 estimates",
+    url: "https://www2.census.gov/library/working-papers/2026/demo/sehsd-wp2026-16.pdf",
+  },
+});
+
 /** Where a custom measure's line breaks. */
 export function customBreaks(history, spec, methods) {
   if (!history) return [];
@@ -327,8 +350,9 @@ export function trendBreaks({ years, series }) {
  */
 export function trendCautions(history, { years, series }) {
   if (!history) return [];
-  const { breaks, year_notes: yearNotes } = history.comparability;
+  const { year_notes: yearNotes } = history.comparability;
   const all = Object.keys(history.measures);
+  const breaks = [...history.comparability.breaks, { ...POPULATION_2025, measures: all }];
   const sharesThresholds = (s, entry) =>
     !s.measure && s.publishedThresholds && entry.kind === "threshold_correction";
   const applies = (s, entry) => {

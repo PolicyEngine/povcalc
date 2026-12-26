@@ -114,7 +114,7 @@ class PovertyMeasure:
     include_federal_income_tax: bool = False
     include_eitc: bool = False
     include_refundable_ctc: bool = False
-    include_other_refundable_credits: bool = False  # 2021 ARPA EIP + CDCC
+    include_other_refundable_credits: bool = False  # 2020-21 EIP + 2021 CDCC
     include_state_income_tax: bool = False
     include_payroll_tax: bool = False
     # Axis 2d: Nondiscretionary expenses
