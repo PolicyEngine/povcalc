@@ -78,11 +78,12 @@ export const thresholdsCorrected = (year) => year in CORRECTED_SPM;
  * The SPM rate a measure's headline is compared with, and its name. The
  * measure without home internet starts from BLS's corrected thresholds, so in
  * the years BLS corrected its comparison is the SPM on those thresholds. The
- * difference is then the internet alone.
+ * difference is then the internet alone. A base year equal to the year shown
+ * changes nothing.
  */
 export function spmComparison(presets, spec, year, methods) {
   if (
-    thresholdsCorrected(year) && !spec.anchor_year &&
+    thresholdsCorrected(year) && [null, year].includes(spec.anchor_year ?? null) &&
     usesHarmonizedCe(spec, methods) && !spec.ce_include_internet
   ) {
     return { all_pct: presets.spm_consistent_2026.all_pct, name: "SPM on corrected thresholds" };

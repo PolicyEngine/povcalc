@@ -82,6 +82,8 @@ test("the measure without home internet is compared with the SPM on the same thr
   // One year's thresholds carried to every year aren't that year's corrected ones.
   const anchored = { ...VARIANT_PRESETS.spm_ce_no_internet.apply(refData), anchor_year: 2019 };
   assert.equal(spmComparison(summary.presets[2022], anchored, 2022, refData.methods).name, "SPM as first published");
+  const sameYear = { ...anchored, anchor_year: 2022 };
+  assert.equal(spmComparison(summary.presets[2022], sameYear, 2022, refData.methods).name, "SPM on corrected thresholds");
   // Every other measure keeps the published SPM.
   assert.deepEqual(difference("spm_ce_cash_only", 2022), ["-0.89", "SPM as first published"]);
   for (const preset of ["opm", "fpl", "hipm", "spm"]) {

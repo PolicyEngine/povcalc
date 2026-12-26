@@ -8,7 +8,8 @@ paper, newest first.
 No published rate changed.
 
 - **Base year:** Choosing the year shown now gives the same result as leaving
-  the base year blank. Custom measures keep the same housing subsidy adjustment.
+  the base year blank. It had switched off the housing subsidy adjustment, which
+  moved some custom rates by up to 0.21 percentage points.
 
 ## 25 December 2026
 

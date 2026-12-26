@@ -1538,13 +1538,15 @@ test("PolicyEngine housing on legal families retains OPM rates and uses the sour
 test("full insurance adds equal need and benefit at every Explorer cutoff", () => {
   for (const year of REF.reference_years) {
     const bundle = unitBundle(year, {
-      fips: [6], nper: [4], kids: [2], adults: [2], cash: [30000],
+      fips: [6], nper: [4], kids: [2], adults: [2], cash: [24000],
     });
     Object.assign(bundle.cohabiting, {
-      ce_thresh: [30000], orsh_thresh: [28000], hin: [24000], hib: [24000],
+      ce_thresh: [28000], orsh_thresh: [28000], hin: [24000], hib: [24000],
     });
     const { snap, wic } = fplIncomeLimitOptions(REF, year);
-    for (const threshold_multiplier of [0.5, 1, Number(snap.value), 1.38, Number(wic.value), 2]) {
+    const medicaid = PUBLISHED[year].fpl_138pct_medicaid.threshold_multiplier;
+    const cutoffs = [0.5, 1, Number(snap.value), medicaid, Number(wic.value), 2];
+    for (const threshold_multiplier of cutoffs) {
       for (const preset of ["opm", "spm", "fpl", "hipm"]) {
         const run = (insured) => evaluateBundle(bundle, REF, {
           ...defaultSpecForPreset(preset, REF),

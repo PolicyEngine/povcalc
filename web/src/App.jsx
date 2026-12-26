@@ -1946,7 +1946,7 @@ export default function App() {
                     {!spec.ce_include_inkind && " Food spending still includes purchases made with SNAP."}
                     {thresholdsCorrected(spec.anchor_year ?? year) &&
                       ` It starts from the thresholds BLS corrected in July 2026, ${
-                        spec.ce_include_internet || spec.anchor_year
+                        spec.ce_include_internet || (spec.anchor_year ?? year) !== year
                           ? "not the ones first published."
                           : "so we compare it with the SPM on corrected thresholds."}`}
                   </p>

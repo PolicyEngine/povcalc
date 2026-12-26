@@ -202,7 +202,8 @@ def test_housing_scope_and_browser_parity(year):
         _housing(frame, same_year), _housing(frame, HARMONIZED)
     )
     np.testing.assert_array_equal(
-        compute_resources(frame, same_year), compute_resources(frame, HARMONIZED)
+        compute_resources(frame, same_year),
+        compute_resources(frame, HARMONIZED),
     )
     variants = [
         HARMONIZED,

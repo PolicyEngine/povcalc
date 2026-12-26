@@ -562,7 +562,8 @@ export function rentIndexMethod() {
     "It calculates MGI = 1 + (SPM_GEOADJ − 1)/s_h, where s_h is the housing share for the unit's tenure and income reference year.";
 }
 
-// Only a base in another year freezes the subsidy when repricing.
+// A threshold priced from another year leaves subsidies fixed. Callers clear
+// a base year equal to the year shown first.
 // Partial cohabiting pooling resolves to the full SPM unit here, so the cap follows that unit.
 export function adjustsHousingSubsidy(spec, methods) {
   return !spec.anchor_year && spec.threshold_structure === "component_basket" &&
@@ -795,6 +796,7 @@ export function evaluateBundle(
   if (unknownRule) throw new Error(unknownRule);
   const yr = bundle.reference_year ?? bundle.year;
   const yrStr = String(yr);
+  // A base year equal to the year shown inflates nothing.
   if (spec.anchor_year === yr) spec = { ...spec, anchor_year: null };
   const ancYr = spec.anchor_year;
   // Without the base year's tables the thresholds cannot be set, so report
@@ -1180,10 +1182,8 @@ export function evaluateBundle(
     // 2. Threshold
     let baseThresh = 0;
     if (spec.threshold_structure === "orshansky_food_multiplier") {
-      // Python rounds anchored OPM inflation and geography half up. A base
-      // year equal to the year shown inflates nothing, so it rounds as no
-      // base year does.
-      const roundOpm = ancYr && ancYr !== yr ? Math.round : roundHalfEven;
+      // Python rounds anchored OPM inflation and geography half up.
+      const roundOpm = ancYr ? Math.round : roundHalfEven;
       if (!useCohab && !ancYr) {
         baseThresh = u.orsh_thresh[i];
       } else {
@@ -1216,7 +1216,7 @@ export function evaluateBundle(
           baseThresh *= geo10k[i] / 10000.0;
         }
       }
-      if (ancYr && ancYr !== yr) {
+      if (ancYr) {
         baseThresh = Math.round(baseThresh * infFactor);
       }
     } else if (spec.threshold_structure === "component_basket") {

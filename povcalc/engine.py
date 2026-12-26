@@ -941,7 +941,7 @@ def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
 def _adjusts_housing_subsidy(
     spec: PovertyMeasure, reference_year: int
 ) -> bool:
-    """Only a base in another year freezes the subsidy when repricing."""
+    """A threshold priced from another year leaves subsidies fixed."""
     return (
         reference_year in REFERENCE_YEARS
         and spec.threshold_structure == "component_basket"
@@ -1110,6 +1110,7 @@ def _threshold_parts(
         meta["anchor_year"] = anc_yr
         meta["inflation_index"] = spec.inflation_index
         meta["inflation_factor"] = round(factor, 6)
+    # A base year equal to the reference year inflates nothing.
     if anc_yr == ref_year:
         anc_yr = None
     # The base threshold, and the AK/HI ratio applied to a non-HHS one,
@@ -1132,11 +1133,9 @@ def _threshold_parts(
             adjusted = base * _apply_geo_factor(
                 df, spec.geographic_adjustment, base_yr
             )
-            # A base year equal to the reference year inflates nothing, so it
-            # rounds as no base year does.
             base = (
                 np.round(adjusted)
-                if anc_yr in (None, ref_year)
+                if anc_yr is None
                 else _round_half_up(adjusted)
             )
 
@@ -1151,7 +1150,7 @@ def _threshold_parts(
             base = float(g["base_1"]) + float(g["increment"]) * (size - 1)
             if spec.geographic_adjustment == "acs_rent_index":
                 base = base * df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
-        if anc_yr is not None and anc_yr != ref_year:
+        if anc_yr is not None:
             base = _round_half_up(base * factor)
 
     else:  # component_basket
