@@ -1203,7 +1203,7 @@ test("the threshold step disables the base year for a health-inclusive measure",
 // The summary's value beside ``label``.
 const summaryRow = (spec, label) => {
   const tree = renderWith({ slots: [] }, () => WizardSummary({
-    spec, activePreset: null, variantPresets, refData, versions: VERSIONS, baseYear: 2025,
+    spec, activePreset: null, variantPresets, refData, versions: VERSIONS, year: 2025, baseYear: 2025,
   }));
   const [row] = find(tree, (n) =>
     n.props?.className === "wiz-summary-row" && text(find(n, (m) => m.type === "span")[0]) === label);
@@ -1749,6 +1749,8 @@ test("each share of median spending names its method", () => {
   for (const change of [{ pool_household: true }, { housing_tenure_split: false }, { anchor_year: 2019 }]) {
     assert.equal(ceShareLabel({ ...corrected, ...change }, refData, 2022), "82%, BLS corrected tables");
   }
+  // A base year rebuilds the threshold, so the summary names BLS's tables.
+  assert.equal(summaryRow({ ...corrected, anchor_year: 2019 }, "CE basket"), "82%, BLS corrected tables");
   assert.deepEqual(withCeShare(custom, "census", refData), base);
   assert.equal(withCeShare(base, "0.82", refData).harmonize_ce_methodology, true);
 });

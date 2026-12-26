@@ -576,7 +576,7 @@ export function usesCensusCorrectedThreshold(spec, refData, year) {
     !spec.pool_household && !usesCeChoices(spec) && spec.housing_tenure_split &&
     spec.geographic_adjustment === "acs_rent_index" &&
     effectiveEquivalenceScale(spec) === "three_parameter" &&
-    (!spec.anchor_year || Number(spec.anchor_year) === Number(year)) &&
+    (!spec.anchor_year || spec.anchor_year === year) &&
     matchesCorrectedBasket(spec, refData.methods, refData.ce_components.years[String(year)]);
 }
 

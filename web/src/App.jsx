@@ -1245,6 +1245,7 @@ export default function App() {
                   <WizardSummary
                     dataset={dataset}
                     spec={spec}
+                    year={year}
                     baseYear={spec.anchor_year ?? year}
                     activePreset={activePreset}
                     variantSelect={variantSelect}
@@ -1936,7 +1937,7 @@ export default function App() {
                   <p className="wiz-note">
                     {(spec.anchor_year ?? year) === 2018 ? (
                       <>The 2018 basket includes neither home internet nor imputed in-kind benefits,
-                        so leaving them out changes nothing.</>
+                        so this choice takes nothing out of it.</>
                     ) : (
                       <>This preset subtracts {!spec.ce_include_inkind ? "imputed in-kind benefits" : "home internet"} from
                         the original band means. Households trade off spending across items,

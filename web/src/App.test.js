@@ -1293,7 +1293,7 @@ test("retained basket links display the named estimates and explain the base yea
       assert.equal(summaryIn(tree).props.variantSelect, variant);
       const [hero] = find(tree, (n) => n.props?.className === "hero-number");
       assert.equal(text(hero), summary.presets[year][variant].all_pct.toFixed(2) + "%");
-      assert.match(text(tree), year === 2018 ? /same result as the SPM/ : /original ranking/);
+      assert.match(text(tree), year === 2018 ? /takes nothing out of it/ : /original ranking/);
       if (variant === "spm_ce_cash_only") {
         assert.match(text(tree), /purchases made with SNAP/);
         assert.equal(summaryIn(tree).props.variantPresets[variant].label,
@@ -1303,7 +1303,7 @@ test("retained basket links display the named estimates and explain the base yea
     }
     const { page, until } = open(`?variant=${variant}&custom=true&anchor_year=2018`);
     const anchored = await until(summaryIn, "the anchored variant");
-    assert.match(text(anchored), /same result as the SPM/);
+    assert.match(text(anchored), /takes nothing out of it/);
     page.unmount();
   }
 });
@@ -1326,7 +1326,9 @@ test("Harmonized SPM history and CSV keep the basket without notice rows", async
   globalThis.document = { createElement: () => ({ click() {} }) };
   t.after(() => { delete globalThis.document; });
   click(/^Download CSV/)(opened);
-  assert.match(await csv, /^CE basket,.*BLS corrected tables/m);
+  const basket = (await csv).match(/^CE basket,.*$/m)[0];
+  assert.equal(basket.match(/82%, Census's corrected thresholds/g).length, 6);
+  assert.equal(basket.match(/82%, as published by Census/g).length, 2);
   assert.doesNotMatch(await csv, /notice,|povcalc#60/);
 });
 

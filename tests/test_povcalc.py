@@ -2620,6 +2620,24 @@ def _household_ref_data():
     }
 
 
+def test_households_rebuild_censuss_corrected_threshold():
+    """Census has no corrected threshold for a pooled household, so whole
+    households use BLS's tables even when they hold one SPM unit."""
+    df = _synthetic_households()
+    spec = PRESETS["spm_consistent_2026"]
+    pooled = replace(spec, pool_household=True)
+    single = df["PH_SEQ"].ge(3).to_numpy()
+    unit = compute_thresholds(df, spec)[0][single]
+    np.testing.assert_array_equal(unit, df["SPM_POVTHRESHOLD"][single])
+    household = compute_thresholds(df, pooled)[0][single]
+    assert (household != unit).any()
+    # A multiplier just off BLS's makes SPM units rebuild theirs too.
+    rebuilt = replace(spec, other_needs_multiplier=1.2 + 1e-8)
+    np.testing.assert_array_equal(
+        household, compute_thresholds(df, rebuilt)[0][single]
+    )
+
+
 def test_household_browser_fixture_is_current(tmp_path):
     fresh = tmp_path / "household_bundle.json"
     _write_household_fixture(fresh)
