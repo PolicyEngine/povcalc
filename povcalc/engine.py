@@ -941,11 +941,10 @@ def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
 def _adjusts_housing_subsidy(
     spec: PovertyMeasure, reference_year: int
 ) -> bool:
-    """A threshold priced from another year leaves subsidies fixed."""
+    """A base year, health need or cutoff multiple leaves the cap alone."""
     return (
         reference_year in REFERENCE_YEARS
         and spec.threshold_structure == "component_basket"
-        and spec.anchor_year in (None, reference_year)
         and spec.include_housing_subsidies
         and spec.transfer_source != "reported_dollars_only"
         and (
@@ -964,13 +963,22 @@ def _adjusts_housing_subsidy(
 def _recap_housing_subsidy(df, spec, ctx, transfers):
     """Estimate the loss at the new cap, bounded by the fall in housing need.
 
-    The public file does not tell us how much a higher cap would release.
+    The public file does not tell us how much a higher cap would release. The
+    cap follows the reference year's own basket: a base year moves only the
+    threshold.
     """
     benefit = transfers["housing"]
     if not np.any(benefit > 0):
         return benefit
     year = df["reference_year"].iat[0]
-    ratios = ce_choice_ratios(year, spec)
+    try:
+        ratios = ce_choice_ratios(year, spec)
+    except ValueError:
+        # An anchored measure can show a year without CE choice ratios of its
+        # own. Keep the subsidies Census capped.
+        if spec.anchor_year is None:
+            raise
+        return benefit
     comp = _component_basket_2a2c(year, spec)
     shares = census_geoadj_housing_shares(year)
     bases = load_spm_base_thresholds()[year]

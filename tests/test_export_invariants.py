@@ -385,14 +385,11 @@ def test_stata_bridge_runs_housing_adjustments(monkeypatch, spec, year):
 
 def test_stata_bridge_for_policyengine_housing_subsidy():
     spec = replace(PRESETS["spm_no_tenure"], transfer_source="policyengine")
-    native = generate_stata_do(spec, 2025)
-    assert "recomputing the housing subsidy cap" in native
-    assert native.endswith("exit 198\n")
-    native = generate_stata_do(replace(spec, anchor_year=2025), 2025)
-    assert "recomputing the housing subsidy cap" in native
-    assert native.endswith("exit 198\n")
+    for base in (None, 2019, 2025):
+        native = generate_stata_do(replace(spec, anchor_year=base), 2025)
+        assert "recomputing the housing subsidy cap" in native
+        assert native.endswith("exit 198\n")
     for changes in (
-        {"anchor_year": 2019},
         {"include_housing_subsidies": False},
         {"transfer_source": "reported_dollars_only"},
     ):

@@ -562,11 +562,10 @@ export function rentIndexMethod() {
     "It calculates MGI = 1 + (SPM_GEOADJ − 1)/s_h, where s_h is the housing share for the unit's tenure and income reference year.";
 }
 
-// A threshold priced from another year leaves subsidies fixed. Callers clear
-// a base year equal to the year shown first.
+// A base year, health need or cutoff multiple leaves the cap alone.
 // Partial cohabiting pooling resolves to the full SPM unit here, so the cap follows that unit.
 export function adjustsHousingSubsidy(spec, methods) {
-  return !spec.anchor_year && spec.threshold_structure === "component_basket" &&
+  return spec.threshold_structure === "component_basket" &&
     spec.include_housing_subsidies && spec.transfer_source !== "reported_dollars_only" &&
     (spec.pool_household || !usesCohabitingUnit(spec) ||
       usesHarmonizedCe(spec, methods) || usesCeChoices(spec) ||
@@ -827,10 +826,10 @@ export function evaluateBundle(
     };
   }
   const ceRatios = ceChoices?.ratios ?? null;
-  const ceScaled = (value, tCode) =>
-    ceRatios === null
+  const ceScaled = (value, tCode, ratios = ceRatios) =>
+    ratios === null
       ? value
-      : value * ceRatios[spec.housing_tenure_split ? tCode : "pooled"];
+      : value * ratios[spec.housing_tenure_split ? tCode : "pooled"];
   const isCalculatedOnly = Boolean(bundle.calculated_only);
   const useHousehold = Boolean(spec.pool_household);
   const householdUnitAvailable =
@@ -960,7 +959,27 @@ export function evaluateBundle(
     Boolean(u.pe_snap);
 
   // CPS PolicyEngine transfers retain Census caps. Microcosm computes its own.
-  const recap = !isCalculatedOnly && adjustsHousingSubsidy(spec, methods);
+  // An anchored measure can show a year without CE choice ratios of its own.
+  // It then keeps the subsidies Census capped.
+  const capChoices = ancYr ? ceChoiceRatios(refData, yr, spec) : ceChoices;
+  const recap = !isCalculatedOnly && adjustsHousingSubsidy(spec, methods) &&
+    !capChoices?.notice;
+  // A base year moves only the threshold, so the cap follows the basket of the
+  // year shown.
+  const housingNeedByTen = { 1: 0, 2: 0, 3: 0 };
+  if (recap) {
+    const basket = ancYr ? componentBasket2a2c(refData, yrStr, spec) : comp;
+    const pooled = basket.mix.owner_with_mortgage * ceBaseCur["1"] +
+      basket.mix.owner_without_mortgage * ceBaseCur["2"] +
+      basket.mix.renter * ceBaseCur["3"];
+    for (const tCode of [1, 2, 3]) {
+      const need = useHarmonizedCe
+        ? basket.housingByTenure[tCode]
+        : (spec.housing_tenure_split ? ceBaseCur[tCode] : pooled) *
+          factorShares[TENURE_CODE_TO_KEY[tCode]];
+      housingNeedByTen[tCode] = ceScaled(need, tCode, capChoices?.ratios ?? null);
+    }
+  }
 
   // Select tax model arrays (Census Tax Model, NBER TAXSIM 35, or PolicyEngine US).
   // For calculated-only datasets (Microcosm), base arrays are already PolicyEngine US calculated.
@@ -1003,10 +1022,10 @@ export function evaluateBundle(
 
   // Apply HHS's AK/HI convention to non-HHS thresholds using four-person
   // ratios from the year the threshold base uses (the anchor year if any).
-  const akHiRatios = refData.pe_parameters.derived.ak_hi_ratio_4p[targetYrStr];
-  const akHiMultAt = (i) => {
+  const akHiMultAt = (i, year = targetYrStr) => {
+    const ratios = refData.pe_parameters.derived.ak_hi_ratio_4p[year];
     const fp = fipsArr[i];
-    return fp === 2 ? akHiRatios.AK : fp === 15 ? akHiRatios.HI : 1.0;
+    return fp === 2 ? ratios.AK : fp === 15 ? ratios.HI : 1.0;
   };
 
   const geoMultAt = (i) => {
@@ -1056,11 +1075,10 @@ export function evaluateBundle(
     if (!isCalculatedOnly && !useCohab && !u.spm_index) {
       throw new Error("Missing spm_index column for legal-family housing subsidies.");
     }
-    const ten = tenArr[i];
-    const target = useHarmonizedCe
-      ? ceScaled(comp.housingByTenure[ten], ten)
-      : ceRefBaseByTen[ten] * factorShares[TENURE_CODE_TO_KEY[ten]];
-    const selected = target * (eqScaleAt(i) * mgiMultAt(i));
+    const local = spec.geographic_adjustment === "alaska_hawaii"
+      ? akHiMultAt(i, yrStr)
+      : mgiMultAt(i);
+    const selected = housingNeedByTen[tenArr[i]] * (eqScaleAt(i) * local);
     const indices = household
       ? household.subsidySources[i]
       : [useCohab ? i : u.spm_index[i]];
@@ -1683,7 +1701,6 @@ end`;
     );
   }
   if (isHhs) unsupported.push("HHS poverty guideline thresholds");
-  if (spec.anchor_year === year) spec = { ...spec, anchor_year: null };
   const adjustsSubsidy = adjustsHousingSubsidy(spec, refData.methods);
   const recoversRent = usesHarmonizedCe(spec, refData.methods) &&
     spec.geographic_adjustment === "acs_rent_index";

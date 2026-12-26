@@ -7,9 +7,11 @@ paper, newest first.
 
 No published rate changed.
 
-- **Base year:** Choosing the year shown now gives the same result as leaving
-  the base year blank. It had switched off the housing subsidy adjustment, which
-  moved some custom rates by up to 0.21 percentage points.
+- **Base year:** A base year now changes only a custom measure's threshold. It
+  had also switched off the housing subsidy adjustment, which lowered the rate
+  for all people by up to 0.26 percentage points in the measures the Explorer
+  names. Choosing the year shown now gives the same result as leaving the base
+  year blank.
 
 ## 25 December 2026
 

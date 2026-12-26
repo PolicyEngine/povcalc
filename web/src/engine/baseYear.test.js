@@ -14,6 +14,22 @@ const measures = [
   ["pooled tenure", { ...defaultSpecForPreset("spm", ref), housing_tenure_split: false }],
 ];
 
+test("a base year moves no unit's resources", () => {
+  for (const year of ref.reference_years) {
+    const bundle = JSON.parse(gunzipSync(data(`units_${year}.json.gz`)));
+    for (const [name, spec] of measures) {
+      if (isHealthInclusive(spec)) continue;
+      const resources = (anchor_year) =>
+        evaluateBundle(bundle, ref, { ...spec, anchor_year }, { includeUnitResults: true })
+          .unit_results.map((unit) => unit.resources);
+      const plain = resources(null);
+      for (const base of [2019, 2024]) {
+        assert.deepEqual(resources(base), plain, `${year} ${name} from ${base}`);
+      }
+    }
+  }
+});
+
 test("the year shown as base leaves every available measure unchanged", () => {
   for (const year of ref.reference_years) {
     const bundle = JSON.parse(gunzipSync(data(`units_${year}.json.gz`)));

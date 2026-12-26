@@ -5,7 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 from copy import deepcopy
-from dataclasses import fields, replace
+from dataclasses import fields
 from pathlib import Path
 from typing import Dict, Mapping, Optional
 
@@ -178,9 +178,6 @@ def generate_stata_do(
             f"    print(f'{{k}}: {{v}}')\n"
             f"end\n"
         )
-
-    if spec.anchor_year == reference_year:
-        spec = replace(spec, anchor_year=None)
 
     sy = int(ASEC_RELEASES[reference_year]["survey_year"])
     yy = f"{sy % 100:02d}"

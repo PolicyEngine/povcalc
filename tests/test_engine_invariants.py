@@ -54,7 +54,7 @@ from povcalc.household import (
     build_household_frame,
 )
 from povcalc.microcosm import microcosm_uses_cohabiting_unit
-from povcalc.reference import census_geoadj_housing_shares
+from povcalc.reference import census_geoadj_housing_shares, inflation_factor
 from scripts.build_all_artifacts import (
     PE_BUILD_IN,
     TAXSIM_BUILD_IN,
@@ -405,8 +405,7 @@ def test_seeded_boundary_monotonicity_and_households(units, references):
         (baseline, households),
         (paired, spec),
         (paired, households),
-        # Keep subsidies fixed while testing the pooling identity.
-        (paired, replace(households, anchor_year=2019)),
+        (paired, replace(households, include_housing_subsidies=False)),
     ]
     payload = []
     for frame, measure in cases:
@@ -443,18 +442,24 @@ def test_seeded_boundary_monotonicity_and_households(units, references):
         assert np.isfinite(thresholds).all()
     assert browser_results[0] == browser_results[4]
     assert browser_results[0]["all_pct"] <= browser_results[1]["all_pct"]
-    before, adjusted, fixed = browser_results[-3:]
+    before, adjusted, without = browser_results[-3:]
+    # Pooling adds up the units' resources, their subsidies included.
+    subsidy = paired["SPM_CAPHOUSESUB"].where(~paired["SPM_ID"].duplicated())
+    pooled = python[-1][0] + subsidy.groupby(paired["PH_SEQ"]).transform("sum")
     assert python[-3][0][~paired["SPM_ID"].duplicated()].sum() == (
-        python[-1][0][~paired["PH_SEQ"].duplicated()].sum()
+        pytest.approx(pooled[~paired["PH_SEQ"].duplicated()].sum(), abs=1e-6)
     )
-    assert sum(row["resources"] for row in before["unit_results"]) == sum(
-        row["resources"] for row in fixed["unit_results"]
+    unadjusted = subsidy.sum() + sum(
+        row["resources"] for row in without["unit_results"]
+    )
+    assert unadjusted == pytest.approx(
+        sum(row["resources"] for row in before["unit_results"]), abs=1e-6
     )
     # These synthetic pairs mix tenures and areas. A lower pooled housing
     # allowance can reduce assistance, but cannot increase it.
-    assert np.all(python[-2][0] <= python[-1][0])
-    assert sum(row["resources"] for row in adjusted["unit_results"]) < sum(
-        row["resources"] for row in fixed["unit_results"]
+    assert np.all(python[-2][0] <= pooled)
+    assert unadjusted > sum(
+        row["resources"] for row in adjusted["unit_results"]
     )
 
     micro_cases = [
@@ -1132,11 +1137,16 @@ def test_orshansky_lookup_caps_a_large_family(units, references, section):
     frame = _adult_with_ten_children(units)
     spec = replace(
         PRESETS["opm"],
-        anchor_year=YEAR,
+        anchor_year=2021,
         threshold_multiplier=1.0,
         pool_related_subfamilies=section == "related",
     )
-    expected = load_opm_threshold_matrices()[YEAR][9, 8, False]
+    # Thresholds from another year round half up.
+    expected = np.floor(
+        load_opm_threshold_matrices()[2021][9, 8, False]
+        * inflation_factor(spec.inflation_index, 2021, YEAR)
+        + 0.5
+    )
     assert compute_thresholds(frame, spec)[0].tolist() == [expected] * 11
     bundle = build_web_unit_bundle(frame, overlays={})
     (result,) = browser(references, [(bundle, spec)])
