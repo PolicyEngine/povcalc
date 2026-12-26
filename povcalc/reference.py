@@ -178,7 +178,10 @@ def load_spm_base_thresholds() -> Dict[int, Dict[int, float]]:
 def load_hipm_benchmarks() -> Dict[str, object]:
     """Return ACA SLCSP and CMS Medicare schedules for the HIPM approximation."""
     path = DATA_DIR / "hipm_benchmarks.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    # The web export includes this entire result. Keep the new schedules
+    # out of the published reference and the current calculations.
+    return {key: data[key] for key in data["carried_over"]}
 
 
 @lru_cache(maxsize=1)
