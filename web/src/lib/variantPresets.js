@@ -59,9 +59,14 @@ export const CE_SHARE_INFO = {
 
 export const ANCHOR_INFO = {
   title: "Base-year anchoring",
-  concept: "An anchored threshold moves with prices only. Official SPM thresholds reflect spending on necessities as well as prices. BLS uses prices to express each year’s spending in threshold-year dollars.",
+  concept: "An anchored threshold moves with prices only. The SPM's own thresholds reflect spending on necessities as well as prices. BLS uses prices to express each year’s spending in threshold-year dollars.",
   method: "povcalc multiplies the base-year threshold by the ratio of the selected price index in the current year to its value in the base year.",
 };
+
+// Where the HIPM's health insurance need for people without Medicare comes from.
+export const HIPM_PREMIUMS =
+  "For people under 65 without Medicare, povcalc uses one benchmark premium per state: the " +
+  "unweighted average of PolicyEngine US's premiums for the state's rating areas.";
 
 export const ANCHORED_SUBSIDIES =
   "Anchored rates keep housing subsidies at the values Census capped at its own thresholds.";
@@ -114,6 +119,7 @@ export const VARIANT_PRESETS = {
   },
   spm_consistent_2026: {
     label: "Harmonized SPM (2019 Revised–2025, earlier method in 2018)",
+    description: "The SPM on the thresholds the Bureau of Labor Statistics (BLS) corrected in July 2026. For all people in 2019 to 2024, its rates come within 0.1 percentage points of Census's corrected ones.",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       harmonize_ce_methodology: true,

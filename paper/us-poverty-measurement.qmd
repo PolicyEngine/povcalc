@@ -52,8 +52,8 @@ abstract: |
   (11.71% to 10.25%). All of these changes cross Census's 2020 change in SPM
   method, so each mixes a change in method with other changes.
   Before the local rent adjustment, the anchored threshold tracks prices alone.
-  Official
-  SPM thresholds reflect spending on necessities as well as prices because
+  The SPM's own
+  thresholds reflect spending on necessities as well as prices because
   BLS averages five years of families' spending after converting it to
   threshold-year dollars.
   Uprating thresholds from 2019 by BEA PCE instead of CPI-U lowers the 2025 OPM
@@ -121,7 +121,7 @@ The contribution is fourfold:
 
 1. **A measure-agnostic atomic specification.** Official OPM, OPM+ (our label
    for cash plus in-kind benefits, pooled over SPM units, against the 2021
-   official thresholds uprated by CPI-U; not Census's "official+"), Official
+   official thresholds uprated by CPI-U; not Census's "official+"),
    SPM, Harmonized SPM (2019 Revised–2025), Anchored SPM, HHS FPL, and `povcalc`'s
    public-use HIPM approximation are all expressed as presets over a single
    `PovertyMeasure`
@@ -748,7 +748,7 @@ in every line at items 2 and 3, and in the SPM lines at item 4:
 
 `povcalc` provides two complementary decompositions between OPM and SPM. First,
 a **9-step sequential waterfall** moves from 2025 Official OPM (10.20%) to
-Official SPM (13.11%) one block at a time: moving from families to SPM units and
+the SPM (13.11%) one block at a time: moving from families to SPM units and
 adding people outside the official poverty universe
 reduces poverty to 9.04% (-1.17 pp); adding in-kind transfers lowers it to
 7.26% (-1.78 pp; OPM+ gives the same 2025 rate); adding refundable federal credits lowers it to 6.17%
@@ -760,7 +760,7 @@ swapping to a single national SPM threshold (the average of BLS's three tenure
 thresholds weighted by their CE tenure shares, with the SPM equivalence scale)
 lifts it to 13.66% (+5.08 pp);
 splitting by housing tenure lowers it to 12.85% (-0.81 pp); and applying
-geographic rent adjustments brings it to Official SPM at 13.11% (+0.26 pp).
+geographic rent adjustments brings it to the SPM at 13.11% (+0.26 pp).
 Once the in-kind step adds them, housing subsidies keep the values Census capped
 at its own thresholds. The preset without geographic adjustment instead lowers subsidies
 that its own threshold would cap, so its 2025 rate is 13.04%, not 12.85%.
@@ -810,8 +810,8 @@ similar: 44.2, 42.1, and 40.0 percent. Table
   2019–2025 SPM trend from a +1.40 pp rise into a **-1.47 pp decline**
   (11.71% to **10.25%**). The anchored series starts from the as-published
   2019 threshold, which also follows the original method, so its gap from the
-  official SPM trend carries that method change too (2019: 11.71% as
-  published vs. 11.64% harmonized). From 2018 the official SPM rises 0.38 pp and
+  as-published SPM trend carries that method change too (2019: 11.71% as
+  published vs. 11.64% harmonized). From 2018 the as-published SPM rises 0.38 pp and
   the anchored SPM falls 2.79 pp, so the size of each trend depends on the
   starting year; the gap between them does so less. From 2019 the two trends
   differ by 2.87 pp, more than the block's +2.08 pp, because they measure
@@ -847,7 +847,7 @@ similar: 44.2, 42.1, and 40.0 percent. Table
   rates anchored in 2009 and 2012. @fox2015waging find that historical SPM
   thresholds overtook the official ones after about 2000.
 
-  Anchored and official SPM trends differ by design. The NAS Panel
+  Anchored and as-published SPM trends differ by design. The NAS Panel
   recommended, and the ITWG adopted, thresholds that track spending on
   basic necessities as well as prices
   [@citro1995measuring; @garnershort2008; @garnerbetson2010; @itwg2010spm].
@@ -868,7 +868,7 @@ similar: 44.2, 42.1, and 40.0 percent. Table
 Because OPM thresholds (and any anchored SPM) are updated solely by a price
 index, the choice of deflator materially shifts measured poverty over
 multi-year inflation episodes. BLS uses prices to express each year's spending
-in threshold-year dollars before it averages expenditures. Official SPM
+in threshold-year dollars before it averages expenditures. SPM
 thresholds thus track spending on necessities as well as prices, as the NAS
 Panel and ITWG intended. Anchored rates differ from SPM rates by design
 [@citro1995measuring; @garnershort2008; @garnerbetson2010]. Table 4 summarizes
@@ -950,7 +950,7 @@ across five measures.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Official OPM | 10.20% | 7.49% | 17.31% | 13.91% | 7.59% | 12.66% | 9.72% | 13.25% | 4.90% | 24.94% | 5.31% |
 | HHS FPL (100%) | 10.15% | 7.45% | 17.18% | 13.84% | 7.42% | 12.90% | 9.67% | 13.14% | 4.91% | 24.77% | 5.26% |
-| Official SPM | 13.11% | 9.25% | 19.77% | 20.03% | 12.69% | 12.72% | 13.30% | 12.12% | 4.22% | 41.17% | 5.28% |
+| SPM | 13.11% | 9.25% | 19.77% | 20.03% | 12.69% | 12.72% | 13.30% | 12.12% | 4.22% | 41.17% | 5.28% |
 | Anchored SPM (2019, CPI-U) | 10.25% | 7.42% | 15.34% | 15.36% | 9.66% | 9.65% | 10.38% | 9.48% | 3.79% | 35.46% | 4.47% |
 | Health-Inclusive (HIPM) | 14.75% | 10.02% | 21.70% | 24.27% | 13.11% | 14.39% | 14.95% | 13.67% | 5.40% | 42.13% | 6.34% |
 
@@ -1003,7 +1003,7 @@ CPS ASEC, and Table 7 compares 2024 aggregate weighted program dollars (\$B)
 with administrative totals for the periods shown (for EITC and ACTC, FY2024
 IRS refundable credit outlays [@irs2024afr, p. 149]).
 
-| Year | CPS Reported Dollars Only | CPS Reported Receipt (Official SPM) | CPS + TAXSIM 35 Taxes | CPS + PE US Taxes (2021–2025) | CPS + PE US Taxes & Reported-Take-up Transfers (2024–2025) |
+| Year | CPS Reported Dollars Only | CPS Reported Receipt (SPM as published) | CPS + TAXSIM 35 Taxes | CPS + PE US Taxes (2021–2025) | CPS + PE US Taxes & Reported-Take-up Transfers (2024–2025) |
 |---:|---:|---:|---:|---:|---:|
 | 2018 | 14.18% | 12.73% | 12.69% | — | — |
 | 2019 | 12.94% | 11.71% | 11.65% | — | — |

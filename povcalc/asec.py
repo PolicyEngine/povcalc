@@ -645,7 +645,8 @@ def assemble_asec_microdata(
         out["rec_spm_resources"] < out["SPM_POVTHRESHOLD"]
     ).astype(np.int64)
 
-    # Mutually exclusive Census P60 race/ethnicity groups (complete 100% partition)
+    # Five race/ethnicity groups that don't overlap and cover everyone. Census's
+    # P60 race groups, White non-Hispanic aside, also count Hispanic people.
     race_code = out["PRDTRACE"].to_numpy(dtype=np.int64)
     hisp_code = out["PRDTHSP"].to_numpy(dtype=np.int64)
     is_hisp = hisp_code > 0

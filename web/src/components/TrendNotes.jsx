@@ -22,10 +22,12 @@ function Sources({ ids, sources }) {
 }
 
 /**
- * The note under the trend chart: why a line starts late or misses a year, what
- * each lettered gap marks, and, one tap away, the full notes.
+ * The note under the trend chart: ``leads``, which stay in view, why a line
+ * starts late or misses a year, what each lettered gap marks, and, one tap
+ * away, the full notes.
  */
 export function TrendNotes({
+  leads = [],
   startNote = null,
   missingNote = null,
   breaks,
@@ -37,9 +39,10 @@ export function TrendNotes({
   onToggle,
 }) {
   const hasMore = breaks.length > 0 || cautions.length > 0 || measureNote || provenance;
-  if (!startNote && !missingNote && !hasMore) return null;
+  if (!leads.length && !startNote && !missingNote && !hasMore) return null;
   return (
     <div className="trend-notes">
+      {leads.map((lead) => <p key={lead}>{lead}</p>)}
       {startNote && <p>{startNote}</p>}
       {missingNote && <p>{missingNote}</p>}
       {breaks.length > 0 && (
