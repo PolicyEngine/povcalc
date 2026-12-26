@@ -3,6 +3,13 @@
 What changed in the Poverty Explorer, the `povcalc` package and the working
 paper, newest first.
 
+## 26 December 2026
+
+No published rate changed.
+
+- **Base year:** Choosing the year shown now gives the same result as leaving
+  the base year blank. Custom measures keep the same housing subsidy adjustment.
+
 ## 25 December 2026
 
 No published rate changed.

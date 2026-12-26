@@ -388,9 +388,11 @@ def test_stata_bridge_for_policyengine_housing_subsidy():
     native = generate_stata_do(spec, 2025)
     assert "recomputing the housing subsidy cap" in native
     assert native.endswith("exit 198\n")
+    native = generate_stata_do(replace(spec, anchor_year=2025), 2025)
+    assert "recomputing the housing subsidy cap" in native
+    assert native.endswith("exit 198\n")
     for changes in (
         {"anchor_year": 2019},
-        {"anchor_year": 2025},
         {"include_housing_subsidies": False},
         {"transfer_source": "reported_dollars_only"},
     ):

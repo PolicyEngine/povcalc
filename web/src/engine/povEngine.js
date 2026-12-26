@@ -562,7 +562,7 @@ export function rentIndexMethod() {
     "It calculates MGI = 1 + (SPM_GEOADJ − 1)/s_h, where s_h is the housing share for the unit's tenure and income reference year.";
 }
 
-// Price anchors, health need and cutoff multiples leave subsidies fixed.
+// Only a base in another year freezes the subsidy when repricing.
 // Partial cohabiting pooling resolves to the full SPM unit here, so the cap follows that unit.
 export function adjustsHousingSubsidy(spec, methods) {
   return !spec.anchor_year && spec.threshold_structure === "component_basket" &&
@@ -795,6 +795,7 @@ export function evaluateBundle(
   if (unknownRule) throw new Error(unknownRule);
   const yr = bundle.reference_year ?? bundle.year;
   const yrStr = String(yr);
+  if (spec.anchor_year === yr) spec = { ...spec, anchor_year: null };
   const ancYr = spec.anchor_year;
   // Without the base year's tables the thresholds cannot be set, so report
   // the year unavailable instead of reading tables that are not there.
@@ -1682,6 +1683,7 @@ end`;
     );
   }
   if (isHhs) unsupported.push("HHS poverty guideline thresholds");
+  if (spec.anchor_year === year) spec = { ...spec, anchor_year: null };
   const adjustsSubsidy = adjustsHousingSubsidy(spec, refData.methods);
   const recoversRent = usesHarmonizedCe(spec, refData.methods) &&
     spec.geographic_adjustment === "acs_rent_index";

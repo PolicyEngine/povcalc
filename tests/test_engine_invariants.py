@@ -406,7 +406,7 @@ def test_seeded_boundary_monotonicity_and_households(units, references):
         (paired, spec),
         (paired, households),
         # Keep subsidies fixed while testing the pooling identity.
-        (paired, replace(households, anchor_year=YEAR)),
+        (paired, replace(households, anchor_year=2019)),
     ]
     payload = []
     for frame, measure in cases:

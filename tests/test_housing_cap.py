@@ -191,7 +191,18 @@ def test_housing_scope_and_browser_parity(year):
         )
     ]
     published.append(
-        replace(HARMONIZED, anchor_year=2019, inflation_index="pce")
+        replace(
+            HARMONIZED,
+            anchor_year=2018 if year == 2019 else 2019,
+            inflation_index="pce",
+        )
+    )
+    same_year = replace(HARMONIZED, anchor_year=year)
+    np.testing.assert_array_equal(
+        _housing(frame, same_year), _housing(frame, HARMONIZED)
+    )
+    np.testing.assert_array_equal(
+        compute_resources(frame, same_year), compute_resources(frame, HARMONIZED)
     )
     variants = [
         HARMONIZED,
@@ -203,7 +214,7 @@ def test_housing_scope_and_browser_parity(year):
         replace(PRESETS["spm"], ce_reference_share=0.78),
         replace(PRESETS["spm"], other_needs_multiplier=1.15),
     ]
-    cases = published + variants
+    cases = published + variants + [same_year]
     results = browser(build_web_reference(), [(bundle, s) for s in cases])
     for spec, result in zip(cases, results, strict=True):
         np.testing.assert_allclose(
@@ -294,7 +305,7 @@ def test_cps_transfer_overlay_and_household_use_the_same_cap_in_both_engines():
             rtol=0,
         )
         unadjusted = compute_resources(
-            frame, replace(spec, anchor_year=2024), overlays=overlays
+            frame, replace(spec, anchor_year=2019), overlays=overlays
         )
         assert np.any(resources < unadjusted)
 
@@ -366,6 +377,6 @@ def test_legal_families_use_the_original_spm_allowance(pool_related):
         rtol=0,
     )
     published = compute_resources(
-        frame, replace(spec, anchor_year=2024), overlays=overlays
+        frame, replace(spec, anchor_year=2019), overlays=overlays
     )
     assert np.any(resources < published)

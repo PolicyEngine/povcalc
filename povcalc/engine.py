@@ -941,11 +941,11 @@ def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
 def _adjusts_housing_subsidy(
     spec: PovertyMeasure, reference_year: int
 ) -> bool:
-    """Price anchors, health need and cutoff multiples leave subsidies fixed."""
+    """Only a base in another year freezes the subsidy when repricing."""
     return (
         reference_year in REFERENCE_YEARS
         and spec.threshold_structure == "component_basket"
-        and spec.anchor_year is None
+        and spec.anchor_year in (None, reference_year)
         and spec.include_housing_subsidies
         and spec.transfer_source != "reported_dollars_only"
         and (
@@ -1110,6 +1110,8 @@ def _threshold_parts(
         meta["anchor_year"] = anc_yr
         meta["inflation_index"] = spec.inflation_index
         meta["inflation_factor"] = round(factor, 6)
+    if anc_yr == ref_year:
+        anc_yr = None
     # The base threshold, and the AK/HI ratio applied to a non-HHS one,
     # come from the anchor year when anchored, otherwise the reference year.
     base_yr = ref_year if anc_yr is None else anc_yr
