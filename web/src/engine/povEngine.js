@@ -105,7 +105,7 @@ export function isHealthInclusive(spec) {
 // look poorer or better off, depending on the base year. The Explorer offers
 // no base year for these measures.
 const NO_HEALTH_BASE_YEAR =
-  "The Explorer offers no base year for health-inclusive measures";
+  "The Explorer offers no base year for a measure that counts health insurance";
 
 export const HEALTH_BASE_YEAR_REASON =
   `${NO_HEALTH_BASE_YEAR}, because it would move the insurance need with ` +
@@ -516,6 +516,28 @@ export function normalizeEquivalenceScale(spec) {
   const scale = effectiveEquivalenceScale(spec);
   if (scale === spec.equivalence_scale) return spec;
   return { ...spec, equivalence_scale: scale };
+}
+
+/**
+ * The scale that sets ``spec``'s thresholds. Only the component basket applies
+ * the chosen one, and it has no 48-cell matrix of its own, so it uses the
+ * three-parameter scale for that choice. The other two structures carry their
+ * own size adjustment whatever the choice.
+ */
+export function appliedEquivalenceScale(spec) {
+  if (spec.threshold_structure === "orshansky_food_multiplier") return "orshansky_48cell";
+  if (spec.threshold_structure === "administrative_guideline") return "hhs_guideline";
+  const scale = effectiveEquivalenceScale(spec);
+  return scale === "orshansky_48cell" ? "three_parameter" : scale;
+}
+
+/** Why no equivalence scale applies to ``spec``, or null when one does. */
+export function fixedScaleReason(spec) {
+  if (spec.threshold_structure === "component_basket") return null;
+  const lines = spec.threshold_structure === "administrative_guideline"
+    ? "The HHS guidelines set their own amount for each family size"
+    : "The official thresholds already vary by family size and number of children";
+  return `${lines}, so you can't change the scale.`;
 }
 
 export function isDefaultBlsCeBasket(spec, methods) {
@@ -1485,6 +1507,10 @@ function pythonSpecLiteral(spec, activePreset, refData) {
     : `PovertyMeasure.from_preset("${presetKey}")`;
 }
 
+// povcalc isn't on PyPI, so each export that runs it says where to get it.
+export const INSTALL_POVCALC =
+  `Install povcalc from GitHub (it isn't on PyPI): pip install "git+https://github.com/PolicyEngine/povcalc"`;
+
 export function generatePythonSnippetFromSpec(
   spec,
   activePreset,
@@ -1501,7 +1527,8 @@ export function generatePythonSnippetFromSpec(
       : spec;
   const body = pythonSpecLiteral(effectiveSpec, activePreset, refData);
   if (dataset === "microcosm") {
-    return `# Prerequisite: build or download units_microcosm_${year}.json.gz into ~/.cache/povcalc/microcosm/
+    return `# ${INSTALL_POVCALC}
+# Prerequisite: build or download units_microcosm_${year}.json.gz into ~/.cache/povcalc/microcosm/
 #   python scripts/build_microcosm_bundles.py
 from povcalc import PovertyMeasure, evaluate_microcosm_measure
 
@@ -1529,7 +1556,8 @@ print(evaluate_microcosm_measure(${year}, spec))`;
   const ovNote = overlays
     .map((overlay) => `# Prerequisite: precompute the ${overlay}\n`)
     .join("");
-  return `${ovNote}from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata, verify_microdata_identities
+  return `# ${INSTALL_POVCALC}
+${ovNote}from povcalc import PovertyMeasure, evaluate_measure, load_asec_microdata, verify_microdata_identities
 
 df = load_asec_microdata(${year}, download=True)
 assert verify_microdata_identities(df).all_core_zero
@@ -1671,7 +1699,8 @@ end`;
   ).replace(/\n\s*/g, " ");
   const mode = needsBridge ? "python_bridge" : "native";
   const command = `from povcalc import PovertyMeasure, generate_stata_do; print(generate_stata_do(${literal}, ${year}, mode="${mode}"))`;
-  const footer = `* For the full ${needsBridge ? "Python bridge" : "native"} .do file from povcalc:
+  const footer = `* ${INSTALL_POVCALC}
+* For the full ${needsBridge ? "Python bridge" : "native"} .do file from povcalc:
 *   python -c '${command.replaceAll("'", "'\\''")}'`;
   const header = `* Native Stata .do snippet for CPS ASEC RY${year} (survey year ${year + 1})`;
   if (needsBridge) {

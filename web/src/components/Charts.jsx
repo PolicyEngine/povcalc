@@ -395,6 +395,13 @@ export function TrendDrawing({
   );
 }
 
+/** ``label`` on one line of at most ``width`` characters, or on two. */
+export function labelLines(label, width = 44) {
+  if (label.length <= width) return [label];
+  const cut = label.lastIndexOf(" ", width);
+  return [label.slice(0, cut), label.slice(cut + 1)];
+}
+
 /**
  * Horizontal diverging bar chart for Shapley / Waterfall / Trend Divergence / Marginal effects.
  */
@@ -455,16 +462,19 @@ export function DivergingBarChart({ items, unitSuffix = " pp" }) {
         const isPos = it.value >= 0;
         const x = isPos ? zeroX : zeroX - barW;
         const color = isPos ? "#dc2626" : "#0f766e";
+        const lines = labelLines(it.label);
         return (
           <g key={it.label}>
             <text
-              x={labelW - 10}
-              y={y + 15}
               textAnchor="end"
               fontSize="11.5"
               fill="#1e293b"
             >
-              {it.label.length > 44 ? it.label.slice(0, 42) + "…" : it.label}
+              {lines.map((line, i) => (
+                <tspan key={line} x={labelW - 10} y={y + 15 + 13 * (i - (lines.length - 1) / 2)}>
+                  {line}
+                </tspan>
+              ))}
             </text>
             <rect x={x} y={y + 3} width={Math.max(barW, 1)} height={16} rx={3} fill={color} opacity="0.88" />
             <text

@@ -3,11 +3,12 @@ import {
   CE_CHOICE_FIELDS,
   HEALTH_BASE_YEAR_REASON,
   SPM_POOLING,
+  appliedEquivalenceScale,
   ceChoiceRatios,
   cohabitingUnitNeeds,
   cpsSharingUnitFields,
   defaultSpecForPreset,
-  effectiveEquivalenceScale,
+  fixedScaleReason,
   fplIncomeLimitOptions,
   healthBaseYearNotice,
   isHealthInclusive,
@@ -22,7 +23,7 @@ import {
   ceChoiceLabels,
   shownValue,
 } from "../lib/ceChoices.js";
-import { ANCHOR_INFO, ANCHORED_SUBSIDIES, CE_SHARE_INFO, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
+import { ANCHOR_INFO, ANCHORED_SUBSIDIES, CE_SHARE_INFO, HIPM_PREMIUMS, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
 import { modelOptions, takeUp, taxsimCoverage, taxsimMethod, transferHelp } from "../lib/modelVersions.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
@@ -95,6 +96,37 @@ function sharingUnitLinkNotice(spec, unit) {
   return `${reason}, so povcalc ${actions.join(", and ")}.`;
 }
 
+/**
+ * Say that a click on a benefit or an expense also widened the sharing unit
+ * from ``before``'s to ``next``'s. Null when it pooled no one new.
+ */
+export function sharingUnitClickNotice(before, next) {
+  const pooled = Object.entries(POOLED_GROUPS)
+    .filter(([field]) => next[field] && !before[field])
+    .map(([, group]) => group);
+  if (!pooled.length) return null;
+  return `This choice also widened the sharing unit. It now includes ${joinList(pooled)}, as in the ` +
+    "SPM, so the change in the rate includes the effect of the wider unit.";
+}
+
+// What the health insurance settings make of a measure. The health-inclusive
+// measure needs both, so one alone doesn't take its name.
+export function healthAccounting(spec) {
+  const { include_health_insurance_need: need, include_health_insurance_benefit: benefit } = spec;
+  if (need && benefit) return "Health-inclusive (HIPM)";
+  if (need) return "Health insurance need only";
+  if (benefit) return "Health insurance benefit only";
+  return null;
+}
+
+/** Say that a measure with one of the two isn't the HIPM, or null. */
+export function halfHealthNote(spec) {
+  const { include_health_insurance_need: need, include_health_insurance_benefit: benefit } = spec;
+  if (Boolean(need) === Boolean(benefit)) return null;
+  return `Only the health insurance ${need ? "need" : "benefit"} is on. ` +
+    "The health-inclusive measure (HIPM) counts the need and the benefit together.";
+}
+
 const STARTING_CARDS = [
   {
     id: "spm",
@@ -123,9 +155,9 @@ const STARTING_CARDS = [
     kind: "variant",
     title: "Anchored SPM (2019 base, CPI-U prices only)",
     description:
-      "Updates the 2019 SPM threshold for prices alone. Official SPM thresholds also reflect changes in spending. " + ANCHORED_SUBSIDIES,
+      "Updates the 2019 SPM threshold for prices alone. The SPM's own thresholds also reflect changes in spending. " + ANCHORED_SUBSIDIES,
     info: {
-      concept: "BLS updates official SPM thresholds each year with spending on food, clothing, shelter, utilities, telephone and internet as well as prices, as the NAS Panel and the ITWG intended. BLS uses prices to express each year's spending in threshold-year dollars. Anchored thresholds track prices alone, so the rates differ by design.",
+      concept: "BLS updates the SPM's thresholds each year with spending on food, clothing, shelter, utilities, telephone and internet as well as prices, as the NAS Panel and the ITWG intended. BLS uses prices to express each year's spending in threshold-year dollars. Anchored thresholds track prices alone, so the rates differ by design.",
       method: "Scales the exact 2019 BLS/Census SPM tenure base thresholds by official FRED/BLS annual CPI-U ratios (CPIAUCNS) while preserving each year's geographic adjustment and equivalence scale.",
     },
   },
@@ -137,7 +169,7 @@ const STARTING_CARDS = [
       "povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health insurance need to the threshold and net health insurance value to resources in place of the SPM's MOOP deduction.",
     info: {
       concept: "Korenman–Remler / Census SEHSD framework treating health insurance as both a basic need in the threshold and a resource for the insured.",
-      method: "State-level ACA SLCSP for 51 jurisdictions (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; federal 3-child <21 cap, applied to the NY and VT approximation too), statutory CMS Medicare Part B+D base premiums for 65+/Medicare, a full-year benefit for anyone insured during the year, reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM), and non-premium MOOP in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA OOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024). The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part.",
+      method: "State-level ACA SLCSP for 51 jurisdictions (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; federal 3-child <21 cap, applied to the NY and VT approximation too), statutory CMS Medicare Part B+D base premiums for 65+/Medicare, a full-year benefit for anyone insured during the year, reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM), and non-premium MOOP in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA OOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024). The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part. " + HIPM_PREMIUMS,
     },
   },
   {
@@ -162,10 +194,10 @@ const IN_KIND_ITEMS = [
   ["include_broadband_subsidies", "Broadband (2021–24)"],
 ];
 
-const TAX_ITEMS = [
+export const TAX_ITEMS = [
   ["include_eitc", "+ EITC"],
   ["include_refundable_ctc", "+ Refundable CTC"],
-  ["include_other_refundable_credits", "+ 2020–21 EIP / CDCC"],
+  ["include_other_refundable_credits", "+ 2020–21 EIP / 2021 CDCC"],
   ["include_federal_income_tax", "− Federal income tax"],
   ["include_state_income_tax", "− State income tax"],
   ["include_payroll_tax", "− FICA payroll"],
@@ -199,6 +231,17 @@ const SCALE_LABELS = {
   linear_per_person: "Linear per-person",
   hhs_guideline: "HHS guideline",
 };
+
+/**
+ * The scales a reader can choose for ``spec``: the component basket's three,
+ * or, under a threshold that carries its own size adjustment, that one alone.
+ */
+export function scaleOptions(spec) {
+  const scales = fixedScaleReason(spec)
+    ? [appliedEquivalenceScale(spec)]
+    : ["three_parameter", "nas_two_parameter", "linear_per_person"];
+  return scales.map((value) => ({ value, label: SCALE_LABELS[value] }));
+}
 
 function OptionCard({
   selected,
@@ -709,7 +752,7 @@ export function Wizard({
         ...restored,
         ...SPM_POOLING,
         pool_household: mode === "household",
-      }));
+      }), { choseUnit: true });
     } else if (mode === "legal_family") {
       if (spec.pool_cohabiting_partners) {
         savedCohabFlagsRef.current = {
@@ -1280,15 +1323,16 @@ export function Wizard({
                   }
                   title="Health-inclusive accounting (HIPM)"
                   badge={
-                    spec.include_health_insurance_benefit ||
-                    spec.include_health_insurance_need
-                      ? "On"
-                      : "Off"
+                    !healthAccounting(spec)
+                      ? "Off"
+                      : halfHealthNote(spec)
+                        ? "Half on"
+                        : "On"
                   }
                   description="povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction and any base year)."
                   info={{
                     concept: "Korenman–Remler / Census SEHSD Health-Inclusive Poverty Measure: values health insurance coverage in resources and adds basic coverage need to the threshold.",
-                    method: "51-state ACA SLCSP age-40 premiums, adjusted to other ages by CMS's default curve or the MA or DC curve, with per-person NY and VT rates in place of family tiers (federal 3-child <21 cap, applied to the NY and VT approximation too); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; a full-year benefit for anyone insured during the year; subtracts reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM) and non-premium MOOP, in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA MOOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for over half of CPS ASEC public-use households. The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part.",
+                    method: "51-state ACA SLCSP age-40 premiums, adjusted to other ages by CMS's default curve or the MA or DC curve, with per-person NY and VT rates in place of family tiers (federal 3-child <21 cap, applied to the NY and VT approximation too); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; a full-year benefit for anyone insured during the year; subtracts reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM) and non-premium MOOP, in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA MOOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for over half of CPS ASEC public-use households. The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part. " + HIPM_PREMIUMS,
                   }}
                   onClick={() => {
                     const nextOn = !(
@@ -1308,6 +1352,7 @@ export function Wizard({
                     }));
                   }}
                 />
+                {halfHealthNote(spec) && <p className="wiz-note">{halfHealthNote(spec)}</p>}
               </div>
             </div>
           </div>
@@ -1440,23 +1485,21 @@ export function Wizard({
                   <InfoTip
                     title="Equivalence scale"
                     concept="Adjusts the 2-adult, 2-child reference threshold for sharing-unit size and adult/child composition."
-                    method={`Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 48-cell family matrix uses official Census OPM matrices. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds ${linearIncrement} per extra person before normalization. The HHS guideline uses the published increment for the area and year, with increment-to-base ratios of 0.347 to 0.357 in 2018–2025.`}
+                    method={`You can choose a scale for the component basket. Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds ${linearIncrement} per extra person before normalization. The other two structures have their own: Orshansky 1963 food (×3) uses the official Census 48-cell family matrix, and the HHS guideline uses the published increment for the area and year, with increment-to-base ratios of 0.347 to 0.358 in 2018–2025.`}
                   />
                 </label>
                 <PeSelect
                   ariaLabel="Equivalence scale"
                   className="w-full"
                   size="sm"
-                  value={effectiveEquivalenceScale(spec)}
+                  value={appliedEquivalenceScale(spec)}
+                  disabled={Boolean(fixedScaleReason(spec))}
                   onValueChange={(v) => updateToggle("equivalence_scale", v)}
-                  options={Object.entries(SCALE_LABELS)
-                    .filter(
-                      ([k]) =>
-                        k !== "hhs_guideline" ||
-                        spec.threshold_structure === "administrative_guideline",
-                    )
-                    .map(([k, lbl]) => ({ value: k, label: lbl }))}
+                  options={scaleOptions(spec)}
                 />
+                {fixedScaleReason(spec) && (
+                  <p className="wiz-note">{fixedScaleReason(spec)}</p>
+                )}
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
                 <label>Threshold multiplier</label>
@@ -1626,6 +1669,14 @@ export function Wizard({
   );
 }
 
+/** The name of the measure on show: its preset's, its variant's or custom. */
+export function measureLabel(activePreset, variantSelect, variantPresets) {
+  if (variantSelect) return variantPresets[variantSelect]?.label || variantSelect;
+  if (!activePreset) return "Custom measure";
+  return STARTING_CARDS.find((c) => c.id === activePreset)?.title ||
+    activePreset.toUpperCase();
+}
+
 export function WizardSummary({
   dataset = "cps",
   spec,
@@ -1644,12 +1695,7 @@ export function WizardSummary({
   const { taxModels, transferSources } = modelOptions(versions);
   const peVer = versions.policyengine_us || "not recorded";
   const mcRelease = versions.microcosm_release || "not recorded";
-  const presetLabel = variantSelect
-    ? variantPresets[variantSelect]?.label || variantSelect
-    : activePreset
-      ? STARTING_CARDS.find((c) => c.id === activePreset)?.title ||
-        activePreset.toUpperCase()
-      : "Custom measure";
+  const presetLabel = measureLabel(activePreset, variantSelect, variantPresets);
 
   const unitSummary = spec.pool_household
     ? "Whole household"
@@ -1666,16 +1712,12 @@ export function WizardSummary({
     spec.deduct_work_and_childcare && "Work & childcare",
     spec.deduct_child_support_paid && "Child support paid",
   ].filter(Boolean);
-  const activeFlows = [
-    (spec.include_health_insurance_benefit || spec.include_health_insurance_need) &&
-      "Health-inclusive (HIPM)",
-  ].filter(Boolean);
 
   const inflationLabel =
     refData?.inflation_indices?.[spec.inflation_index]?.display_label ||
     refData?.inflation_indices?.[spec.inflation_index]?.label ||
     spec.inflation_index;
-  const scale = effectiveEquivalenceScale(spec);
+  const scale = appliedEquivalenceScale(spec);
   // CE choices stay selected when the thresholds' base year (the anchor
   // year, or the reference year unanchored) or their cell refuses them, so
   // the summary says why beside them, as the results do.
@@ -1815,7 +1857,7 @@ export function WizardSummary({
           <div className="wiz-summary-row">
             <span>Non-cash flows</span>
             <strong>
-              {activeFlows.length ? activeFlows.join(", ") : "None"}
+              {healthAccounting(spec) ?? "None"}
             </strong>
           </div>
         </div>

@@ -86,12 +86,10 @@ def _require_official_units(
     if (spec is not None and spec.is_household_unit) or (
         df.attrs.get("povcalc_unit") == "household"
     ):
-        raise ValueError(
-            "Official SPM decompositions do not support household units."
-        )
+        raise ValueError("SPM decompositions do not support household units.")
     if spec is not None:
         raise ValueError(
-            "Official SPM decompositions use fixed measure specifications."
+            "SPM decompositions use fixed measure specifications."
         )
 
 
@@ -182,7 +180,7 @@ def compute_opm_to_spm_bridge(
         ),
         (
             "refundable_credits",
-            "4. Add refundable federal tax credits (EITC, ACTC, 2021 EIP/CDCC)",
+            "4. Add refundable federal tax credits (EITC, ACTC, 2020-21 EIP, 2021 CDCC)",
             (r_credits < spm_opm_thresh).astype(np.int64),
             all_u,
         ),
@@ -218,7 +216,7 @@ def compute_opm_to_spm_bridge(
         ),
         (
             "spm_official",
-            "10. Apply SPM geographic adjustment -> Official SPM",
+            "10. Apply SPM geographic adjustment -> SPM",
             (r_spm < spm_thresh).astype(np.int64),
             all_u,
         ),
@@ -271,7 +269,7 @@ SHAPLEY_PLAYERS: Tuple[Tuple[str, str], ...] = (
     ),
     (
         "refundable_credits",
-        "Refundable federal tax credits (EITC, ACTC, 2021 EIP/CDCC)",
+        "Refundable federal tax credits (EITC, ACTC, 2020-21 EIP, 2021 CDCC)",
     ),
     ("taxes", "Pre-credit federal tax, state tax, and FICA"),
     (
@@ -450,7 +448,7 @@ def compute_trend_divergence(
 def compute_marginal_element_effects(
     df: pd.DataFrame, spec: Optional[PovertyMeasure] = None
 ) -> List[Dict[str, object]]:
-    """Census Table 5 style marginal effect of each element on official SPM."""
+    """Census Table 5 style marginal effect of each element on the SPM."""
     _require_official_units(df, spec)
     ref_year = int(df["reference_year"].iloc[0])
     w = df["weight"].to_numpy(dtype=np.float64)
@@ -494,7 +492,7 @@ def compute_marginal_element_effects(
         ("actc", "Refundable CTC (ACTC)", "addition", "SPM_ACTC", 1.0),
         (
             "other_credits",
-            "Other refundable credits (2020-21 EIP/CDCC)",
+            "Other refundable credits (2020-21 EIP, 2021 CDCC)",
             "addition",
             "spm_other_credits",
             1.0,

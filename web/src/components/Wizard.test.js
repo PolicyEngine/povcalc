@@ -1200,6 +1200,56 @@ test("the threshold step disables the base year for a health-inclusive measure",
   assert.deepEqual(step(OPM), [false, false]);
 });
 
+// The summary's value beside ``label``.
+const summaryRow = (spec, label) => {
+  const tree = renderWith({ slots: [] }, () => WizardSummary({
+    spec, activePreset: null, variantPresets, refData, versions: VERSIONS, baseYear: 2025,
+  }));
+  const [row] = find(tree, (n) =>
+    n.props?.className === "wiz-summary-row" && text(find(n, (m) => m.type === "span")[0]) === label);
+  return text(find(row, (n) => n.type === "strong")[0]);
+};
+
+test("the summary calls a measure health-inclusive only with the need and the benefit", () => {
+  const spm = defaultSpecForPreset("spm", refData);
+  for (const [need, benefit, said, badge] of [
+    [true, true, "Health-inclusive (HIPM)", "On"],
+    [true, false, "Health insurance need only", "Half on"],
+    [false, true, "Health insurance benefit only", "Half on"],
+    [false, false, "None", "Off"],
+  ]) {
+    const spec = {
+      ...spm, include_health_insurance_need: need, include_health_insurance_benefit: benefit,
+    };
+    assert.equal(summaryRow(spec, "Non-cash flows"), said);
+    const session = guidedSession();
+    session.app.spec = spec;
+    session.app.step = 3;
+    const tree = session.render();
+    assert.equal(find(tree, (n) => n.props?.title === HEALTH)[0].props.badge, badge);
+    assert.equal(/Only the health insurance/.test(text(tree)), badge === "Half on");
+  }
+});
+
+test("the threshold step and the summary show the scale that sets the thresholds", () => {
+  const scale = (threshold_structure, equivalence_scale) => {
+    const spec = { ...defaultSpecForPreset("opm", refData), threshold_structure, equivalence_scale };
+    const session = guidedSession();
+    session.app.spec = spec;
+    session.app.step = 4;
+    const tree = session.render();
+    const [{ props }] = find(tree, (n) => n.props?.ariaLabel === "Equivalence scale");
+    const shown = props.options.find((o) => o.value === props.value).label;
+    assert.equal(summaryRow(spec, "Equivalence scale"), shown);
+    assert.equal(/can't change the scale/.test(text(tree)), props.disabled);
+    return [shown, props.disabled];
+  };
+  assert.deepEqual(scale("component_basket", "orshansky_48cell"), ["Betson 3-parameter", false]);
+  assert.deepEqual(scale("component_basket", "nas_two_parameter"), ["1995 NAS (A + 0.7K)^0.7", false]);
+  assert.deepEqual(scale("orshansky_food_multiplier", "nas_two_parameter"), ["48-cell family matrix", true]);
+  assert.deepEqual(scale("administrative_guideline", "three_parameter"), ["HHS guideline", true]);
+});
+
 test("the household card offers Retry when its bundle failed", () => {
   const unitStep = (extra) => {
     const tree = renderWith({ slots: [] }, () =>

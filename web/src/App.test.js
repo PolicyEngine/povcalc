@@ -23,8 +23,14 @@ import {
   exportRefusalNotice,
   healthBaseYearNotice,
 } from "./engine/povEngine.js";
-import { METRO_BREAK, METRO_SOURCES } from "./lib/trendHistory.js";
-import { VARIANT_PRESETS } from "./lib/variantPresets.js";
+import {
+  CORRECTED_SPM_COLUMN_NOTE,
+  CORRECTED_SPM_NOTE,
+  SAMPLING_NOTE,
+  olderAdultHipmNote,
+} from "./lib/censusRates.js";
+import { METRO_BREAK, METRO_SOURCES, POPULATION_2025 } from "./lib/trendHistory.js";
+import { HIPM_PREMIUMS, VARIANT_PRESETS } from "./lib/variantPresets.js";
 
 const data = (name) =>
   readFileSync(new URL(`../public/data/${name}`, import.meta.url), "utf8");
@@ -2008,7 +2014,7 @@ test("the data table and the CSV carry the breaks", async (t) => {
     const header = lines[0].split(",");
     assert.equal(header.filter((h) => /^\d{4}$/.test(h)).length, 17);
     assert.deepEqual(
-      ["Official OPM", "Official SPM", "Selected measure"].map(
+      ["Official OPM", "SPM as published", "Selected measure"].map(
         (name) => lines.filter((l) => l.startsWith(`"${name}"`)).length),
       breaks.map((n) => n + 1),
     );
@@ -2019,6 +2025,253 @@ test("the data table and the CSV carry the breaks", async (t) => {
       l.includes(HISTORY.versions.povcalc_commit.slice(0, 7))));
     assert.ok(lines.some((l) => l.startsWith('"Source","2018 to 2025"') &&
       l.includes("Figures as of 23 December 2026 (data version 2026-12-23-v1)")));
+    page.unmount();
+  }
+});
+
+const statusText = (tree) =>
+  find(tree, (n) => n.props?.className === "pov-progress-banner" && buttons(n, /^Dismiss$/).length)
+    .map((n) => text(find(n, (m) => m.type === "span")[0])).join();
+
+test("a click on a benefit or an expense that widens the sharing unit says so", async () => {
+  const wider = "This choice also widened the sharing unit. It now includes cohabiting partners, foster " +
+    "children and unrelated children under 15, as in the SPM, so the change in the rate includes the " +
+    "effect of the wider unit.";
+  for (const label of [/^SNAP$/, /Child support paid$/]) {
+    const { page, until } = open("?preset=opm", unitsFor);
+    click(/^All controls$/)(await until(loaded, "the page"));
+    let tree = await until(checkRow(label), `${label}`);
+    assert.equal(statusText(tree), "");
+    checkRow(label)(tree).input.props.onChange({ target: { checked: true } });
+    tree = await until((t) => statusText(t), "the notice");
+    assert.equal(statusText(tree), wider);
+    // The next change leaves the unit alone, so the notice goes.
+    checkRow(/^SSI$/)(tree).input.props.onChange({ target: { checked: false } });
+    await until((t) => !statusText(t), "no notice");
+    page.unmount();
+  }
+  // A change that leaves the unit alone, or that asks for it, has no notice.
+  const { page, until } = open("?preset=opm", unitsFor);
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const tree = await until(checkRow(/^\+ EITC$/), "the EITC");
+  checkRow(/^\+ EITC$/)(tree).input.props.onChange({ target: { checked: true } });
+  await until((t) => checkRow(/^\+ EITC$/)(t).input.props.checked, "the EITC on");
+  assert.equal(statusText(page.tree), "");
+  page.unmount();
+  const guided = open("?preset=opm", unitsFor);
+  const summaryStep = (t) => find(t, (n) => n.type?.name === "WizardSummary")[0];
+  summaryStep(await guided.until(summaryStep, "the summary")).props.onEditStep(1);
+  card(await guided.until(wizardIn, "the unit step"), "Extended sharing unit (SPM)").props.onClick();
+  await guided.until((t) => wizardIn(t).props.spec.pool_cohabiting_partners, "the wider unit");
+  assert.equal(statusText(guided.page.tree), "");
+  // The guided "All" button for in-kind benefits widens it too.
+  wizardIn(guided.page.tree).props.selectTopPreset("opm");
+  wizardIn(guided.page.tree).props.setStep(2);
+  const step = await guided.until((t) => wizardIn(t).props.step === 2, "the income step");
+  buttons(wizardTree(step), /^All$/)[0].props.onClick();
+  assert.match(statusText(await guided.until((t) => statusText(t), "the notice")), /widened the sharing unit/);
+  guided.page.unmount();
+});
+
+const scaleSelect = (tree) => find(tree, (n) => n.props?.ariaLabel === "Equivalence scale")[0];
+
+test("the equivalence scale can be chosen only where it sets the thresholds", async () => {
+  for (const [query, value, reason] of [
+    ["", "three_parameter", null],
+    ["?equivalence_scale=orshansky_48cell", "three_parameter", null],
+    ["?preset=opm", "orshansky_48cell",
+      "The official thresholds already vary by family size and number of children, so you can't change the scale."],
+    ["?preset=fpl", "hhs_guideline",
+      "The HHS guidelines set their own amount for each family size, so you can't change the scale."],
+  ]) {
+    const { page, until } = open(query, unitsFor);
+    click(/^All controls$/)(await until(loaded, "the page"));
+    const { props } = scaleSelect(await until(scaleSelect, query));
+    assert.equal(props.value, value, query);
+    assert.equal(props.disabled, Boolean(reason), query);
+    assert.deepEqual(
+      props.options.map((o) => o.value),
+      reason ? [value] : ["three_parameter", "nas_two_parameter", "linear_per_person"], query,
+    );
+    assert.equal(/can't change the scale/.test(text(page.tree)), Boolean(reason), query);
+    if (reason) assert.ok(text(page.tree).includes(reason), query);
+    page.unmount();
+  }
+});
+
+test("the page warns of double-counted medical costs only when they are", async () => {
+  for (const [query, warned] of [
+    ["?include_health_insurance_need=true", false],
+    ["?include_health_insurance_benefit=true", true],
+    ["?include_health_insurance_need=true&include_health_insurance_benefit=true", true],
+    ["?preset=hipm", false],
+  ]) {
+    const { page, until } = open(query, unitsFor);
+    click(/^All controls$/)(await until(loaded, "the page"));
+    const tree = await until(checkRow(/^Health insurance need/), query);
+    assert.equal(/Medical costs count twice here/.test(text(tree)), warned, query);
+    page.unmount();
+  }
+});
+
+test("the guided steps' HIPM gets the note on older adults too", async () => {
+  const { page, until } = open("?breakdown=age", unitsFor);
+  const summaryStep = (t) => find(t, (n) => n.type?.name === "WizardSummary")[0];
+  summaryStep(await until(summaryStep, "the summary")).props.onEditStep(3);
+  card(await until(wizardIn, "the expenses step"), "Health-inclusive accounting (HIPM)").props.onClick();
+  const tree = await until((t) =>
+    wizardIn(t).props.spec.include_health_insurance_need && notesIn(t), "the HIPM by age");
+  assert.equal(wizardIn(tree).props.activePreset, null);
+  assert.ok(notesIn(tree).leads.includes(olderAdultHipmNote(JSON.parse(DATA["summary.json"]))));
+  page.unmount();
+});
+
+test("a link's notice on its sharing unit goes when the measure changes", async () => {
+  const { page, until } = open(
+    "?pool_cohabiting_partners=false&pool_foster_children=false&pool_unrelated_children_under_15=false",
+    unitsFor,
+  );
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const tree = await until(checkRow(/^SNAP$/), "All controls");
+  assert.match(statusText(tree), /pooled/);
+  click(/^OPM$/)(tree);
+  const opm = await until((t) => !statusText(t) && checkRow(/^SNAP$/)(t), "no notice");
+  checkRow(/^SNAP$/)(opm).input.props.onChange({ target: { checked: true } });
+  await until((t) => statusText(t), "the click's notice");
+  assert.match(statusText(page.tree), /^This choice also widened the sharing unit\./);
+  page.unmount();
+});
+
+test("one health insurance setting alone isn't called the HIPM", async () => {
+  for (const [field, name] of [
+    ["include_health_insurance_need", "need"], ["include_health_insurance_benefit", "benefit"],
+  ]) {
+    const { page, until } = open(`?${field}=true`, unitsFor);
+    click(/^All controls$/)(await until(loaded, "the page"));
+    const tree = await until(checkRow(/^Health insurance need/), "the health settings");
+    assert.ok(text(tree).includes(`Only the health insurance ${name} is on. ` +
+      "The health-inclusive measure (HIPM) counts the need and the benefit together."));
+    page.unmount();
+  }
+  const { page, until } = open("?preset=hipm");
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const tree = await until(checkRow(/^Health insurance need/), "the health settings");
+  assert.doesNotMatch(text(tree), /Only the health insurance/);
+  page.unmount();
+});
+
+test("the result names the SPM it is compared with", async () => {
+  const caption = async (query) => {
+    const { page, until } = open(query);
+    const tree = await until(heroRate, query);
+    const [shown] = find(tree, (n) => n.props?.className === "hero-caption");
+    const said = { caption: text(shown), page: text(tree) };
+    page.unmount();
+    return said;
+  };
+  assert.match((await caption("?preset=opm&year=2022")).caption, /-0\.90 pp vs SPM as first published$/);
+  assert.match((await caption("?preset=opm&year=2025")).caption, /-2\.91 pp vs SPM$/);
+  const net = await caption("?variant=spm_ce_no_internet&year=2022");
+  assert.match(net.caption, /-0\.51 pp vs SPM on corrected thresholds/);
+  assert.ok(net.page.includes("It starts from the thresholds BLS corrected in July 2026, " +
+    "so we compare it with the SPM on corrected thresholds."));
+  const cash = await caption("?variant=spm_ce_cash_only&year=2022");
+  assert.match(cash.caption, /-0\.89 pp vs SPM as first published/);
+  assert.ok(cash.page.includes("It starts from the thresholds BLS corrected in July 2026, not the ones first published."));
+  // The 2025 thresholds were the corrected ones from the start.
+  const recent = await caption("?variant=spm_ce_no_internet&year=2025");
+  assert.match(recent.caption, /-0\.59 pp vs SPM$/);
+  assert.doesNotMatch(recent.page, /It starts from the thresholds/);
+});
+
+test("Census's corrected rates and its margin stay in view under the chart", async () => {
+  for (const [query, corrected] of [
+    ["", true], ["?preset=opm", true], ["?breakdown=age", true], ["?preset=opm&breakdown=age", false],
+  ]) {
+    const { notes } = await trendOf(query);
+    assert.deepEqual(notes.leads, [...(corrected ? [CORRECTED_SPM_NOTE] : []), SAMPLING_NOTE], query);
+    // The full notes add the newer population counts, with their source.
+    assert.equal(notes.cautions.filter((c) => c.id === POPULATION_2025.id).length, 1, query);
+    for (const id of POPULATION_2025.sources) assert.ok(notes.sources[id], query);
+  }
+  // By age, the HIPM's note starts with how older adults' rates compare.
+  const older = olderAdultHipmNote(JSON.parse(DATA["summary.json"]));
+  assert.deepEqual((await trendOf("?preset=hipm&breakdown=age")).notes.leads, [older, SAMPLING_NOTE]);
+  assert.ok(!(await trendOf("?preset=hipm")).notes.leads.includes(older));
+});
+
+test("the Verification table shows Census's corrected SPM rates beside the published ones", async () => {
+  const { page, until } = open("?tab=audit&year=2022");
+  const tree = await until(loaded, "the audit");
+  const [table] = find(tree, (n) => n.type === "table" && text(n).startsWith("BenchmarkSource"));
+  const rows = find(table, (n) => n.type === "tr").map((row) =>
+    find(row, (n) => n.type === "td" || n.type === "th").map(text));
+  assert.deepEqual(rows[0], ["Benchmark", "Source", "Published", "Census, corrected", "povcalc", "Diff"]);
+  const shown = Object.fromEntries(rows.slice(1).filter((r) => r[3]).map((r) => [r[0], r.slice(2, 5)]));
+  assert.deepEqual(shown, {
+    "2024 SPM (All persons)": ["12.9%", "13.0%", "12.93%"],
+    "2023 SPM (All persons)": ["12.9%", "12.7%", "12.93%"],
+    "2022 SPM (All persons)": ["12.4%", "12.1%", "12.39%"],
+    "2021 SPM (All persons)": ["7.8%", "7.7%", "7.77%"],
+    "2020 SPM (All persons)": ["9.1%", "9.1%", "9.13%"],
+    "2019 SPM (All persons)": ["11.7%", "11.7%", "11.71%"],
+  });
+  const said = text(tree).replace(/\s+/g, " ");
+  assert.ok(said.includes(CORRECTED_SPM_COLUMN_NOTE));
+  assert.ok(said.includes(olderAdultHipmNote(JSON.parse(DATA["summary.json"]))));
+  assert.ok(said.includes("2022 Official OPM vs. SPM as first published vs. HIPM"));
+  assert.ok(said.includes(HIPM_PREMIUMS));
+  assert.doesNotMatch(said, /Official SPM/);
+  page.unmount();
+});
+
+test("the race and housing breakdowns say who their groups hold", async () => {
+  const race = (await trendOf("?breakdown=race")).text;
+  assert.match(race, /broken down by race and Hispanic origin, in five groups that don't overlap/);
+  assert.match(race, /count Hispanic people in most race groups, so those rates differ from ours\./);
+  assert.doesNotMatch(race, /P60 race|population partition/);
+  assert.match((await trendOf("?breakdown=housing")).text, /includes people who live rent-free/);
+});
+
+test("both panels say the other credits cover 2020 and 2021", async () => {
+  const { page, until } = open("");
+  let tree = await until(wizardIn, "the wizard");
+  wizardIn(tree).props.setStep(2);
+  tree = await until((t) => wizardIn(t).props.step === 2, "the income step");
+  const label = "+ 2020–21 EIP / 2021 CDCC";
+  assert.ok(text(wizardTree(tree)).includes(label));
+  click(/^All controls$/)(tree);
+  assert.ok(text(await until(checkRow(/EIP \/ 2021 CDCC$/), "the credits")).includes(label));
+  page.unmount();
+  for (const view of ["shapley", "waterfall", "trend_21", "marginal"]) {
+    const session = open(`?tab=decompose&decomp=${view}`);
+    const [{ items }] = find(await session.until(loaded, view), (n) =>
+      n.type?.name === "DivergingBarChart").map((n) => n.props);
+    assert.equal(items.filter((i) => i.label.includes("2020-21 EIP, 2021 CDCC")).length, 1, view);
+    assert.ok(!items.some((i) => i.label.includes("Official SPM")), view);
+    session.page.unmount();
+  }
+});
+
+test("the CSV names the measure it holds and links to it", async (t) => {
+  let csv;
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    csv = blob.text();
+    return "blob:test";
+  });
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  t.after(() => { delete globalThis.document; });
+  for (const [query, name] of [
+    ["", "Supplemental Poverty Measure (SPM)"],
+    ["?preset=opm&breakdown=age", "Official Poverty Measure (OPM)"],
+    ["?variant=spm_no_moop", "SPM excluding medical expenses"],
+    ["?deduct_medical_oop=false", "Custom measure"],
+  ]) {
+    const { page, until } = open(query, unitsFor);
+    click(/^Download CSV/)(await until(trendIn, query));
+    const rows = (await csv).split("\n").filter((l) => l.startsWith('"Measure"'));
+    assert.equal(rows.length, 1, query);
+    assert.ok(rows[0].endsWith(`"${name}. This link opens it: ${window.location.href}"`), rows[0]);
     page.unmount();
   }
 });
