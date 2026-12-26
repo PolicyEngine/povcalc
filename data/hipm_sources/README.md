@@ -17,7 +17,7 @@ of the first 276 were discarded before anyone recorded their checksums.
 | `sbe/plans*.csv.gz`, `sbe/rate*.csv.gz` | The audit's reduced extracts of the State-based Exchange public use files, which CMS publishes from insurers' filings in the SERFF system. The state and year in each filename identify the download in the list below. |
 | `dl/sbe_list.txt.gz` | The audit's list of states, years and CMS download links for state exchanges. |
 | `dl/gra_raw.csv.gz` | Tables from the CMS geographic rating area pages for each state. They give county names or the first three digits of ZIP codes. |
-| `dl/federal_county_areas.csv.gz` | Each county's rating area in the HealthCare.gov states, from the individual medical plan lists ("QHP Landscape") that CMS publishes for each year on data.healthcare.gov, fetched on December 26, 2026. Columns: county FIPS code, area, first year, last year. |
+| `dl/federal_county_areas.csv.gz` | Each county's rating area in the HealthCare.gov states, from the individual medical plan lists ("QHP Landscape") that CMS publishes for each year on data.healthcare.gov, fetched on December 26, 2026. Kalawao County, Hawaii is missing from the 2018 and 2019 lists. Columns: county FIPS code, area, first year, last year. |
 | `dl/dd/county.txt.gz` | Census Bureau national county code file with state abbreviations, state and county FIPS codes, county names and class codes. |
 | `dl/dd/l13.csv.gz`, `l18.csv.gz`, `l23.csv.gz` | Census Bureau List 1 of core based statistical areas (CBSAs). The Office of Management and Budget defined these areas in February 2013, September 2018 and July 2023. |
 
@@ -53,7 +53,8 @@ Insurance Exchange Public Use Files (Plan Attributes PUF and Rate PUF), plan
 years 2018 to 2025.
 
 HealthCare.gov's plan lists give each county's rating area for each year in the
-states that used it. For states with their own exchange, the areas come from
+states that used it, except Kalawao County, Hawaii in 2018 and 2019. For that
+county and for states with their own exchange, the areas come from
 the current CMS pages, with the changes in `rating_area_fixes.json`. A state
 exchange that moved a county during these years without a change in its number
 of areas could escape us.
@@ -92,6 +93,8 @@ Each rating area gets the second cheapest distinct plan by age-40 price
 (or the only plan). New York and Vermont use the single-adult price. Each
 county gets its area's benchmark. A state or its part of a CBSA gets the
 highest county price. We try the oldest CBSA list
-first. The output gives the monthly price at age 21, followed by the same
-plan's annual limits for one person and for the family. The family amount
-comes from the figure marked "per group".
+first. The first output column, `age21_monthly`, is the age-40 price divided by
+1.278, the federal age factor for 40, in every state except New York and
+Vermont. States with their own age curve therefore have a different actual
+price at 21. The same plan's annual limits for one person and for the family
+follow. The family amount comes from the figure marked "per group".

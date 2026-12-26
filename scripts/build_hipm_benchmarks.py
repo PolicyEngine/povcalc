@@ -89,19 +89,17 @@ def areas_for_year(areas, overrides, year):
     """Give each county its one rating area for the year."""
     # The CMS pages describe the current map. Some states use ZIP codes
     # instead of counties, and several maps changed during these years.
-    replacements = {
-        county: {area}
-        for group in overrides
-        if int(year) <= group.get("through", int(year))
-        for area, counties in group["areas"].items()
-        for county in counties
-    }
+    replacements = defaultdict(set)
+    for group in overrides:
+        if int(year) <= group.get("through", int(year)):
+            for area, counties in group["areas"].items():
+                for county in counties:
+                    replacements[county].add(area)
     # HealthCare.gov's yearly plan lists name the area for each county.
-    federal = {
-        county: {area}
-        for county, area, first, last in rows("dl/federal_county_areas.csv.gz")
-        if int(first) <= int(year) <= int(last)
-    }
+    federal = defaultdict(set)
+    for county, area, first, last in rows("dl/federal_county_areas.csv.gz"):
+        if int(first) <= int(year) <= int(last):
+            federal[county].add(area)
     matched = areas | replacements | federal
     split = [county for county, codes in matched.items() if len(codes) > 1]
     if split:
@@ -242,6 +240,7 @@ def area_prices(schedules):
                     )
             monthly, individual, family = price
             if state not in schedules["family_tiers"]:
+                # Every state uses the federal curve here, its own or not.
                 monthly /= schedules["federal_age_factors"][40]
             output[level][key] = [round(monthly, 2), individual, family]
     return {
