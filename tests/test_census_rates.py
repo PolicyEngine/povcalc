@@ -70,13 +70,11 @@ def check_rate(presets, key):
     assert isinstance(ours, (int, float)), context
     gap = ours - row["rate"]
     if preset == "hipm":
-        # HIPM approximates Census's rules. Track the size of each gap.
+        # HIPM approximates Census's rules, so each gap has a baseline.
         baseline = HIPM_GAPS[year, field]
-        change = abs(gap) - abs(baseline)
         action = "update the HIPM baseline"
     elif key in EXCEPTIONS:
         baseline = EXCEPTIONS[key]
-        change = gap - baseline
         action = "the exception needs a new look"
     else:
         # The same survey underlies both rates. Allow 0.15 points for
@@ -86,9 +84,9 @@ def check_rate(presets, key):
         return
 
     direction = "grew" if abs(gap) > abs(baseline) else "shrank"
-    if gap == -baseline:
+    if gap * baseline < 0:
         direction = "changed sign"
-    assert abs(change) <= 0.05 + EPSILON, (
+    assert abs(gap - baseline) <= 0.05 + EPSILON, (
         f"{context}: gap {direction} from {baseline:+.4f} to {gap:+.4f}, "
         f"{action}"
     )
@@ -136,3 +134,11 @@ def test_detects_missing_field(copy_of_presets):
     del copy_of_presets["2024"]["hipm"]["deep_50_pct"]
     with pytest.raises(AssertionError, match="hipm 2024 deep_50_pct.*missing"):
         check_rate(copy_of_presets, ("hipm", "2024", "deep_50_pct"))
+
+
+def test_detects_gap_that_changes_sign(copy_of_presets):
+    rates = copy_of_presets["2024"]["hipm"]
+    printed = RATES["hipm", "2024", "child_pct"]["rate"]
+    rates["child_pct"] = 2 * printed - rates["child_pct"]
+    with pytest.raises(AssertionError, match="gap changed sign"):
+        check_rate(copy_of_presets, ("hipm", "2024", "child_pct"))
