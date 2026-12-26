@@ -1935,8 +1935,8 @@ export default function App() {
                 (!spec.ce_include_inkind || !spec.ce_include_internet) && (
                   <p className="wiz-note">
                     {(spec.anchor_year ?? year) === 2018 ? (
-                      <>povcalc reconstructs 2018 components to approximate BLS’s earlier thresholds.
-                        This preset gives the same result as that reconstruction.</>
+                      <>The 2018 basket includes neither home internet nor imputed in-kind benefits.
+                        In 2018 this preset gives the same result as the SPM.</>
                     ) : (
                       <>This preset subtracts {!spec.ce_include_inkind ? "imputed in-kind benefits" : "home internet"} from
                         the original band means. Households trade off spending across items,

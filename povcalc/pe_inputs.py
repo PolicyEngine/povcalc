@@ -8,7 +8,7 @@ disability finding, it takes reported receipt as proof.
 import numpy as np
 import pandas as pd
 
-from .asec import PERSON_INCOME_COLUMNS, dependent_ancestors
+from .asec import PERSON_INCOME_COLUMNS, cannot_work, dependent_ancestors
 
 _DISABILITY = "PEDISDRS PEDISEAR PEDISEYE PEDISOUT PEDISPHY PEDISREM".split()
 CPS_HOUSEHOLD_COLUMNS = ("H_SEQ", "GESTFIPS", "GTCO", "HSUP_WGT")
@@ -34,7 +34,7 @@ CPS_PERSON_COLUMNS = (
     *PERSON_INCOME_COLUMNS,
     *_DISABILITY,
     *"""PH_SEQ PF_SEQ P_SEQ A_LINENO A_SPOUSE A_AGE A_SEX TAX_ID DEP_STAT SPM_ID
-    PEPAR1 PEPAR2 A_HSCOL A_FTPT HRSWK WKSWORK TRDINT_VAL CAP_VAL
+    PEPAR1 PEPAR2 A_HSCOL A_FTPT RSNNOTW HRSWK WKSWORK TRDINT_VAL CAP_VAL
     PEN_SC1 PEN_SC2 PEN_VAL1 PEN_VAL2 DST_SC1 DST_SC2 DST_VAL1 DST_VAL2
     SUR_SC1 SUR_SC2 SUR_VAL1 SUR_VAL2
     RESNSS1 RESNSS2 RESNSSI1 RESNSSI2 PAW_TYP DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2
@@ -403,13 +403,13 @@ def build_tables(persons, households, policy, mode="tax"):
         | person.is_full_time_college_student
         | (student_age & (p.A_HSCOL == 1) & (p.A_FTPT == 1))
     )
-    # Census counts older child dependents only if they study or have a
-    # disability. Parents and grandparents qualify as relatives at any age
-    # without disability (26 U.S.C. 152(d)), so do not infer disability for
-    # them.
+    # Parents and grandparents can qualify as relatives at any age.
     enrolled = person.is_full_time_student | (p.A_FTPT == 2)
     person["is_permanently_and_totally_disabled"] = (
-        older & ~(parent | grandparent) & ~(student_age & enrolled)
+        older
+        & ~(parent | grandparent)
+        & ~(student_age & enrolled)
+        & cannot_work(p)
     )
     person["weekly_hours_worked_before_lsr"] = p.HRSWK.clip(0).astype(float)
     person["weeks_worked"] = p.WKSWORK.clip(0, 52).astype(int)

@@ -220,7 +220,7 @@ def _population(policy, year, mode="tax"):
         "gov.irs.credits.eitc.phase_out.start"
     )(f"{year}-01-01")
     worker = dict(A_AGE=50, WSAL_VAL=start.amounts[1])
-    home("adult-dependent", worker, child(30))
+    home("adult-dependent", worker, child(30, RSNNOTW=1))
     home("part-time", worker, child(21, A_HSCOL=2, A_FTPT=2))
     home(
         "disabled-parent",
@@ -734,7 +734,11 @@ def test_school_lunch_families(year):
     variables = build.model_variables(system, year, mode="tax")
     results = build.run_year(tables, year, variables, 1)
     _, transfer = build.overlay_frames(
-        persons, households, results, year, transfer_results=benefits
+        persons.assign(state_rebates_paid=0),
+        households,
+        results,
+        year,
+        transfer_results=benefits,
     )
     meals = system.parameters.get_child("gov.usda.school_meals")(
         f"{year}-01-01"
@@ -773,7 +777,7 @@ def test_adjusted_gross_income(model):
 def test_college_dependents_count_for_eitc(model):
     counts = model.amounts("eitc_child_count")
     assert (counts[counts.index.str.startswith("college-")] == 1).all()
-    assert (counts[counts.index.str.startswith("nonstudent-")] == 1).all()
+    assert (counts[counts.index.str.startswith("nonstudent-")] == 0).all()
 
 
 def test_disabled_dependent_eitc(model):
@@ -843,7 +847,7 @@ def test_taxsim_income_by_source(model):
     assert wrong.empty, wrong.tolist()
     for name in ("adjusted_earnings", "eitc_earned_income"):
         actual = model.amounts(name).loc[people.index]
-        wrong = people.index[actual != taxsim.nonprop]
+        wrong = people.index[actual != taxsim.wages]
         assert wrong.empty, (name, wrong.tolist())
 
 
@@ -1052,7 +1056,9 @@ def test_tax_unit_roles_2021():
     variables = build.model_variables(system, year)
     variables["test"] = ["spm_unit_federal_tax"]
     results = build.run_year(tables, year, variables, 1)
-    tax, transfer = build.overlay_frames(persons, households, results, year)
+    tax, transfer = build.overlay_frames(
+        persons.assign(state_rebates_paid=0), households, results, year
+    )
     assert transfer is None
     _assert_net_federal_tax(tax, persons, results)
 
@@ -1071,7 +1077,9 @@ def test_joint_payroll_tax(year, wages, spouse_wages):
     tables = pe.build_tables(persons, households, pe.read_policy(system, year))
     variables = build.model_variables(system, year)
     results = build.run_year(tables, year, variables, 1)
-    tax, _ = build.overlay_frames(persons, households, results, year)
+    tax, _ = build.overlay_frames(
+        persons.assign(state_rebates_paid=0), households, results, year
+    )
     q, t = results.entities["person"], results.entities["tax_unit"]
     assert t.tax_unit_is_joint.item()
     expected = t.employee_payroll_tax.item() + sum(q.self_employment_tax)
@@ -1148,7 +1156,11 @@ def test_chunked_overlays():
             )
 
         frames = build.overlay_frames(
-            persons, households, results, year, transfer_results=bresults
+            persons.assign(state_rebates_paid=0),
+            households,
+            results,
+            year,
+            transfer_results=bresults,
         )
         overlays.append(frames)
         problems = build.check_year(

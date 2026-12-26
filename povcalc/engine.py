@@ -18,11 +18,13 @@ import numpy as np
 import pandas as pd
 
 from .asec import (
+    CORRECTED_SPM_EXTRACTS,
     FAMILY_CODE_COLUMNS,
     UNRECORDED_FAMILY_CODE,
     _apply_aca_3child_cap,
     _id_values,
     _split_unit_ids,
+    require_corrected_spm,
 )
 from .household import (
     SOURCE_SPM_ID,
@@ -44,6 +46,7 @@ from .reference import (
     load_inflation_indices,
     load_opm_threshold_matrices,
     load_pe_parameters,
+    load_spm_all_tenure_bases,
     load_spm_base_thresholds,
     lookup_ce_choice_ratios,
     lookup_fpl_guidelines,
@@ -633,10 +636,14 @@ def _resolve_transfer_vectors(
         return reported_cash, inkind
 
     if spec.transfer_source == "reported_receipt":
-        # Standard CPS ASEC reported receipt + Census dollar valuation of yes/no in-kind
+        year = df["reference_year"].iat[0]
+        housing = "SPM_CAPHOUSESUB"
+        if _corrected_resources(spec, year):
+            require_corrected_spm(df, year)
+            housing = "corrected_housing_subsidy"
         inkind = {
             "snap": df["SPM_SNAPSUB"].to_numpy(dtype=np.float64),
-            "housing": df["SPM_CAPHOUSESUB"].to_numpy(dtype=np.float64),
+            "housing": df[housing].to_numpy(dtype=np.float64),
             "school_lunch": df["SPM_SCHLUNCH"].to_numpy(dtype=np.float64),
             "liheap": df["SPM_ENGVAL"].to_numpy(dtype=np.float64),
             "wic": df["SPM_WICVAL"].to_numpy(dtype=np.float64),
@@ -694,6 +701,9 @@ def compute_resources(
     tax_vecs = _resolve_tax_vectors(df, spec, ctx, overlays)
 
     total = ctx["cash"].copy()
+    year = df["reference_year"].iat[0]
+    if _corrected_resources(spec, year):
+        total += df["corrected_other_resources"].to_numpy()
 
     # Cash transfer sub-toggles (also swaps in modeled cash transfers if provided)
     for flag, key in (
@@ -731,7 +741,10 @@ def compute_resources(
         total += inkind_vecs["snap"]
     if spec.include_housing_subsidies:
         housing = inkind_vecs["housing"]
-        if _adjusts_housing_subsidy(spec, df["reference_year"].iat[0]):
+        if _adjusts_housing_subsidy(spec, year) and not (
+            spec.transfer_source == "reported_receipt"
+            and _exact_corrected(spec, year)
+        ):
             housing = _recap_housing_subsidy(df, spec, ctx, inkind_vecs)
         total += housing
     if spec.include_school_lunch:
@@ -852,11 +865,19 @@ def _component_basket_2a2c(
     }
     housing_share_by_tenure = {
         t_code: (
-            housing_by_tenure[t_code] / total_by_tenure[t_code]
+            np.floor(
+                housing_by_tenure[t_code] / total_by_tenure[t_code] * 1000
+                + 0.5
+            )
+            / 1000
             if total_by_tenure[t_code] > 0.0
             else 0.0
         )
         for t_code in (1, 2, 3)
+    }
+    housing_by_tenure = {
+        code: total_by_tenure[code] * share
+        for code, share in housing_share_by_tenure.items()
     }
     pub_082 = ce_yr["published_bls_thresholds_082"]
     default_bls_by_tenure = {
@@ -910,24 +931,6 @@ def _ce_choice_scaled(
     return value * ratios[t_code if tenure_split else "pooled"]
 
 
-def _pooled_base(
-    terms: Sequence[float], ratios: Optional[Dict[object, float]]
-) -> float:
-    """Sum the tenure-weighted bases for the pooled published threshold.
-
-    Under CE choices this adds left to right, as the browser engine does,
-    so the two engines agree to the dollar. Python 3.12's ``sum`` uses
-    compensated summation and can differ from that in the last bit. The
-    default path keeps ``sum`` so its published numbers do not move.
-    """
-    if ratios is None:
-        return sum(terms)
-    total = 0.0
-    for term in terms:
-        total += term
-    return total
-
-
 def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
     return (
         spec.ce_include_internet
@@ -935,6 +938,50 @@ def _is_default_bls_ce_basket(spec: PovertyMeasure) -> bool:
         and abs(float(spec.ce_reference_share) - CE_REFERENCE_SHARE) < 1e-9
         and abs(float(spec.other_needs_multiplier) - CE_OTHER_NEEDS_MULTIPLIER)
         < 1e-9
+    )
+
+
+def _corrected_basket(spec):
+    return spec.threshold_structure == "component_basket" and (
+        spec.harmonize_ce_methodology or not _is_default_bls_ce_basket(spec)
+    )
+
+
+def _corrected_resources(spec, year):
+    return (
+        year in CORRECTED_SPM_EXTRACTS
+        and spec.transfer_source == "reported_receipt"
+        and spec.uses_spm_unit_columns
+        and _corrected_basket(spec)
+    )
+
+
+def _exact_corrected(spec, year):
+    """Can we use Census's threshold directly? Omitted items cost $0 in 2018."""
+    if not (
+        _corrected_basket(spec)
+        and spec.is_full_cohabiting_unit
+        and not spec.uses_ce_choices
+        and spec.anchor_year in (None, year)
+        and spec.housing_tenure_split
+        and spec.geographic_adjustment == "acs_rent_index"
+        and spec.effective_equivalence_scale == "three_parameter"
+        and abs(spec.ce_reference_share - CE_REFERENCE_SHARE) < 1e-9
+        and abs(spec.other_needs_multiplier - CE_OTHER_NEEDS_MULTIPLIER) < 1e-9
+    ):
+        return False
+    omitted = set()
+    if not spec.ce_include_inkind:
+        omitted.update(
+            ("nslp", "wic", "liheap", "rental_assistance", "broadband")
+        )
+    if not spec.ce_include_internet:
+        omitted.update(("internet", "broadband"))
+    row = load_ce_components()["years"][str(year)]
+    return all(
+        basket.get(key, 0) == 0
+        for basket in (row["pooled"], *row["by_tenure"].values())
+        for key in omitted
     )
 
 
@@ -973,10 +1020,8 @@ def _recap_housing_subsidy(df, spec, ctx, transfers):
     ratios = ce_choice_ratios(year, spec)
     comp = _component_basket_2a2c(year, spec)
     shares = census_geoadj_housing_shares(year)
-    bases = load_spm_base_thresholds()[year]
-    custom = spec.harmonize_ce_methodology or not _is_default_bls_ce_basket(
-        spec
-    )
+    custom = _corrected_basket(spec)
+    corrected = _corrected_resources(spec, year)
     amounts = {}
     for code, key in TENURE_CODE_TO_KEY.items():
         if custom:
@@ -984,10 +1029,7 @@ def _recap_housing_subsidy(df, spec, ctx, transfers):
         else:
             # A rescaled published cutoff retains the unit's geographic
             # factor and housing share, even with a pooled national base.
-            amount = (
-                _published_ce_base(bases, comp, spec, code, ratios)
-                * shares[key]
-            )
+            amount = _published_ce_base(year, spec, code) * shares[key]
         amounts[code] = _ce_choice_scaled(
             amount, ratios, code, spec.housing_tenure_split
         )
@@ -1003,12 +1045,17 @@ def _recap_housing_subsidy(df, spec, ctx, transfers):
     )
     if spec.is_household_unit:
         # All three inputs have been summed once per source SPM unit.
-        original = df["_household_housing_need"].to_numpy()
+        need = (
+            "_household_corrected_need"
+            if corrected
+            else "_household_housing_need"
+        )
+        original = df[need].to_numpy()
         payment = df["_household_payment"].to_numpy()
     else:
         # A legal family carries the subsidy of its source SPM unit. Use
         # that unit's published scale and payment inputs for the old cap.
-        original, payment = census_housing_inputs(df)
+        original, payment = census_housing_inputs(df, corrected=corrected)
 
     fall = np.maximum(original - selected, 0)
     excess = np.maximum(benefit + payment - selected, 0)
@@ -1016,16 +1063,10 @@ def _recap_housing_subsidy(df, spec, ctx, transfers):
     return benefit - loss
 
 
-def _published_ce_base(bases, comp, spec, code, ratios):
+def _published_ce_base(year, spec, code):
     if spec.housing_tenure_split:
-        return bases[code]
-    return _pooled_base(
-        [
-            float(comp["tenure_mix"][key]) * bases[t]
-            for t, key in TENURE_CODE_TO_KEY.items()
-        ],
-        ratios,
-    )
+        return load_spm_base_thresholds()[year][code]
+    return load_spm_all_tenure_bases()[year]
 
 
 def _round_half_up(values: np.ndarray) -> np.ndarray:
@@ -1176,9 +1217,7 @@ def _threshold_parts(
                 sh[tenure == tc] = float(housing_share_map[tc])
             return sh * mgi + (1.0 - sh)
 
-        use_harmonized = spec.harmonize_ce_methodology or (
-            not _is_default_bls_ce_basket(spec)
-        )
+        use_harmonized = _corrected_basket(spec)
         exact_census_ce = (
             not use_harmonized
             and ce_ratios is None
@@ -1188,7 +1227,11 @@ def _threshold_parts(
             and scale == "three_parameter"
             and anc_yr is None
         )
-        if exact_census_ce:
+        exact_corrected = _exact_corrected(spec, ref_year)
+        if exact_corrected and ref_year in CORRECTED_SPM_EXTRACTS:
+            require_corrected_spm(df, ref_year)
+            base = df["corrected_spm_threshold"].to_numpy(dtype=np.float64)
+        elif exact_census_ce or exact_corrected:
             base = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
         elif use_harmonized:
             # The component totals already apply the selected share. Use
@@ -1209,9 +1252,7 @@ def _threshold_parts(
             bases = load_spm_base_thresholds()
             ref_base = np.empty(len(df), dtype=np.float64)
             for t_code in (1, 2, 3):
-                val = _published_ce_base(
-                    bases[base_yr], comp, spec, t_code, ce_ratios
-                )
+                val = _published_ce_base(base_yr, spec, t_code)
                 ref_base[tenure == t_code] = _ce_choice_scaled(
                     val, ce_ratios, t_code, spec.housing_tenure_split
                 )

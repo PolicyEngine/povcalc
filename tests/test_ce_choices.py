@@ -25,11 +25,7 @@ from test_povcalc import (
 )
 
 from povcalc import PRESETS, PovertyMeasure, engine, reference
-from povcalc.engine import (
-    TENURE_CODE_TO_KEY,
-    _pooled_base,
-    compute_thresholds,
-)
+from povcalc.engine import compute_thresholds
 from povcalc.export import (
     build_web_unit_bundle,
     generate_python_snippet,
@@ -50,6 +46,7 @@ from povcalc.reference import (
     load_methods,
     load_opm_threshold_matrices,
     load_pe_parameters,
+    load_spm_all_tenure_bases,
     load_spm_base_thresholds,
 )
 from povcalc.spec import CE_CHOICE_DEFAULT_KEY
@@ -84,14 +81,8 @@ SUPPRESSED = "owner_without_mortgage rests on 19 interviews (fewer than 30)"
 # exact binary form, so it checks float order too.
 HALF = "5|1|fcsuti|with_children|45_55|pooled_band"
 HALF_RENTER = 1.015625
-# Under this pooled ratio a 2021-anchored renter's threshold is 17,167.5
-# with Python's compensated sum of the 2021 pooled base and 17,167.4999...
-# with a left-to-right one, so the two round to different dollars.
-SUM_ORDER = "5|1|fcsuti|with_children|30_36|pooled_band"
-SUM_ORDER_POOLED = 0.977252012132404
 SYNTHETIC = {
     HALF: [HALF_RENTER, 0.9412, 1.1093, 1.0187],
-    SUM_ORDER: [0.9621, 1.0412, 0.9733, SUM_ORDER_POOLED],
     BAND: [1.0731, 0.9412, 1.1093, 1.0187],
     ONE_YEAR: [1.0623, 0.9707, None, 1.0391],
     THREE_YEARS: [
@@ -245,21 +236,6 @@ def test_ratio_file_covers_every_combination_or_names_why_not():
                     assert math.isfinite(value) and value > 0, key
                     assert math.isfinite(error) and error >= 0, key
     assert data["min_group_rows"] == 30
-
-
-def test_ce_pooled_base_adds_left_to_right_as_the_browser_does():
-    # 2021's tenure-weighted bases are a case where Python's compensated
-    # sum and a left-to-right sum differ in the last bit.
-    mix = load_ce_components()["years"]["2021"]["tenure_mix"]
-    bases = load_spm_base_thresholds()[2021]
-    terms = [
-        float(mix[key]) * bases[code]
-        for code, key in TENURE_CODE_TO_KEY.items()
-    ]
-    browser = terms[0] + terms[1] + terms[2]
-    assert _pooled_base(terms, {"pooled": 1.0}) == browser
-    # The default path keeps the sum its published numbers came from.
-    assert _pooled_base(terms, None) == sum(terms)
 
 
 def test_importer_keeps_reasons_and_rejects_unexplained_nulls():
@@ -541,9 +517,6 @@ def _parity_cases():
         "2021-anchored band 40-60 without tenure split": replace(
             spm, anchor_year=2021, ce_band="40_60", housing_tenure_split=False
         ),
-        "2021-anchored pooled base on a float boundary": replace(
-            spm, anchor_year=2021, ce_band="30_36", housing_tenure_split=False
-        ),
         "Households, band 40-60": replace(
             spm, pool_household=True, ce_band="40_60"
         ),
@@ -683,22 +656,13 @@ def _write_ce_fixture(path, monkeypatch):
         }
         for name, spec in _parity_cases().items()
     ]
-    # The boundary case moves a dollar when the pooled base is summed
-    # exactly (as Python 3.12's sum nearly does) instead of left to right,
-    # so the fixture checks the summation order end to end.
-    boundary = _parity_cases()["2021-anchored pooled base on a float boundary"]
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            engine, "_pooled_base", lambda terms, ratios: math.fsum(terms)
-        )
-        compensated = python_thresholds(boundary)
-    assert list(compensated) != next(
-        c["thresholds"] for c in cases if c["spec"] == asdict(boundary)
-    )
     years = (2021, 2025)
     cpi = load_inflation_indices()["cpi_u"]
     hipm = load_hipm_benchmarks()["years"]
     ref_data = {
+        "spm_all_tenure_bases": {
+            y: load_spm_all_tenure_bases()[y] for y in years
+        },
         "spm_base_thresholds": {
             y: load_spm_base_thresholds()[y] for y in years
         },

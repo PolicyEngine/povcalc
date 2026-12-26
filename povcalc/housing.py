@@ -35,11 +35,22 @@ def _tenant_payment(cash, children, head_age, medical):
     )
 
 
-def census_housing_inputs(df):
+def census_housing_inputs(df, corrected=False):
     """Return each source SPM unit's local housing need and tenant payment."""
     year = df["reference_year"].iat[0]
-    shares = census_geoadj_housing_shares(year)
-    bases = load_spm_base_thresholds()[year]
+    if corrected:
+        row = load_ce_components()["years"][str(year)]
+        shares = {
+            k: np.floor(v * 1000 + 0.5) / 1000
+            for k, v in row["housing_share_of_threshold"].items()
+        }
+        bases = {
+            t: row["published_bls_thresholds_082"][k]
+            for t, k in TENURE_CODE_TO_KEY.items()
+        }
+    else:
+        shares = census_geoadj_housing_shares(year)
+        bases = load_spm_base_thresholds()[year]
     tenure = df["SPM_TENMORTSTATUS"]
     national = tenure.map(
         {t: bases[t] * shares[k] for t, k in TENURE_CODE_TO_KEY.items()}

@@ -216,6 +216,11 @@ def test_disabled_dependents(cps, school, load, expected):
     p["A_AGE"] = [18, 19, 23, 24] * 3
     p["DEP_STAT"] = [1] * 4 + [2] * 4 + [0] * 4
     p[["A_HSCOL", "A_FTPT"]] = [school, load]
+    p[["RSNNOTW", "SS_VAL", "SSI_VAL"]] = 0
+    assert not pe.build_tables(p, h, POLICY)[
+        "person"
+    ].is_permanently_and_totally_disabled.any()
+    p["RSNNOTW"] = 1
     out = pe.build_tables(p, h, POLICY)["person"]
     disabled = out.is_permanently_and_totally_disabled.tolist()
     assert disabled == expected * 2 + [False] * 4
@@ -233,6 +238,28 @@ def test_school_age_imputation(cps):
     p["A_FTPT"] = 0
     out = pe.build_tables(p, h, POLICY)["person"]
     assert out.is_full_time_student.tolist() == [False, True, True, False] * 3
+
+
+def test_disability_evidence_for_adult_dependents(cps):
+    p, h = cps
+    p = p.reset_index(drop=True)
+    p.loc[:5, "DEP_STAT"] = 1
+    p.loc[:5, "A_AGE"] = [30, 30, 30, 30, 67, 21]
+    p.loc[
+        :5, ["A_HSCOL", "A_FTPT", "SS_VAL", "SSI_VAL", "RSNNOTW", "RESNSSI2"]
+    ] = 0
+    p.loc[0, ["SSI_VAL", "RESNSSI1"]] = [500, 1]
+    p.loc[1, ["SS_VAL", "RESNSS2"]] = [500, 2]
+    p.loc[2, "RSNNOTW"] = 1
+    p.loc[3, "WSAL_VAL"] = 20000
+    p.loc[4, ["SSI_VAL", "RESNSSI1", "RSNNOTW"]] = [500, 5, 2]
+    p.loc[5, ["A_HSCOL", "A_FTPT"]] = [2, 1]
+    out = pe.build_tables(p, h, POLICY)["person"]
+    assert out.is_tax_unit_dependent.iloc[:6].all()
+    assert (
+        out.is_permanently_and_totally_disabled.iloc[:6].tolist()
+        == [True] * 3 + [False] * 3
+    )
 
 
 def test_dependent_ancestors(cps):

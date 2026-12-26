@@ -160,6 +160,14 @@ def linear_per_person_scale(nper: np.ndarray) -> np.ndarray:
 
 
 @lru_cache(maxsize=1)
+def load_spm_all_tenure_bases() -> Dict[int, float]:
+    """BLS all-tenure amounts for the thresholds Census used."""
+    path = DATA_DIR / "spm_all_tenure_bases.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))["years"]
+    return {int(year): float(base) for year, base in raw.items()}
+
+
+@lru_cache(maxsize=1)
 def load_spm_base_thresholds() -> Dict[int, Dict[int, float]]:
     """Return BLS/Census SPM base thresholds by tenure (1=mort, 2=nomort, 3=rent)."""
     path = DATA_DIR / "spm_base_thresholds.json"

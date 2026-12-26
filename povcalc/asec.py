@@ -128,6 +128,57 @@ ASEC_RELEASES: Dict[int, Dict[str, object]] = {
     },
 }
 
+CORRECTED_SPM_EXTRACTS = {
+    year: {
+        "year": year,
+        "file_name": f"spm_{year}_extract.xlsx",
+        "url": (
+            "https://www2.census.gov/programs-surveys/"
+            f"supplemental-poverty-measure/extracts/spm_{year}_extract.xlsx"
+        ),
+        "bytes": size,
+        "sha256": digest,
+    }
+    for year, size, digest in (
+        (
+            2019,
+            5366571,
+            "c2aa3f84a434fea6f71b2f62d3fc6ae435a5ca58c8ad2d4738f12af89a6a1141",
+        ),
+        (
+            2020,
+            5551933,
+            "10ff10ce5d38effd19dd352fa41edcce89ece9e9b4f511152b40e8adc33f69a1",
+        ),
+        (
+            2021,
+            5203548,
+            "a6f830cc0ff63ecb6f259af7b11eac2e000e4d862c9e01e4a87caa1f1ed9be74",
+        ),
+        (
+            2022,
+            5014325,
+            "51ee1a9b21d461ec00fcad5b32d2ba1013c89300a531adfc6d31b647ef16e972",
+        ),
+        (
+            2023,
+            4973763,
+            "65d9bb57f35cd5712f09ea1a4c1fdad9493d69a2179415b9fbc966260029c970",
+        ),
+        (
+            2024,
+            4892797,
+            "c35c8a55f07bccde3efc266afc02e9a5b7f603d1bd8a337802664c6192c06d13",
+        ),
+    )
+}
+
+CORRECTED_COLUMNS = {
+    "corrected_spm_threshold": "c_thresh",
+    "corrected_housing_subsidy": "c_house",
+    "corrected_other_resources": "c_other",
+}
+
 EARNINGS_COLUMNS: Tuple[str, ...] = ("WSAL_VAL", "SEMP_VAL", "FRSE_VAL")
 
 OTHER_INCOME_COLUMNS: Tuple[str, ...] = (
@@ -306,6 +357,10 @@ def ensure_asec_zip(
         if zip_path is not None
         else default_asec_zip_path(reference_year)
     )
+    return _verified_file(path, meta, download)
+
+
+def _verified_file(path: Path, meta: dict, download: bool) -> Path:
     if not path.exists():
         if not download:
             raise FileNotFoundError(
@@ -345,6 +400,39 @@ def _id_values(values: pd.Series, limit: int = 2**63) -> np.ndarray:
             f"{values.name} must contain integers in [0, {limit})"
         )
     return values.to_numpy(dtype=np.int64)
+
+
+def cannot_work(p: pd.DataFrame) -> pd.Series:
+    """Survey evidence of inability to work for the dependent age test."""
+    if "RSNNOTW" not in p:
+        raise ValueError("The dependent age test requires RSNNOTW")
+
+    def column(name):
+        if name not in p:
+            return pd.Series(0, index=p.index)
+        return p[name].fillna(0)
+
+    own_ssi = (column("SSI_VAL") > 0) & (
+        column("RESNSSI1").isin([1, 2]) | column("RESNSSI2").isin([1, 2])
+    )
+    disability_ss = (column("SS_VAL") > 0) & (
+        (column("RESNSS1") == 2) | (column("RESNSS2") == 2)
+    )
+    return own_ssi | disability_ss | (column("RSNNOTW") == 1)
+
+
+def taxsim_dependent_ages(deps, ancestor):
+    """TAXSIM treats age 18 as passing the qualifying child's age test."""
+    age = deps["A_AGE"].clip(lower=1)
+    student_age = age.between(19, 23)
+    part_time = student_age & (deps["A_FTPT"] == 2)
+    full_time = (
+        student_age & deps["A_HSCOL"].isin([1, 2]) & (deps["A_FTPT"] == 1)
+    )
+    return age.where(
+        (age < 19) | part_time | ancestor | ~(full_time | cannot_work(deps)),
+        18,
+    )
 
 
 def dependent_ancestors(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
@@ -824,6 +912,83 @@ def find_zip_member(archive: zipfile.ZipFile, filename: str) -> str:
     raise KeyError(f"{filename!r} not found in archive {archive.filename}")
 
 
+def corrected_extract_path(year: int) -> Path:
+    return default_cache_dir() / CORRECTED_SPM_EXTRACTS[year]["file_name"]
+
+
+def require_corrected_spm(df: pd.DataFrame, year: int) -> None:
+    if year in CORRECTED_SPM_EXTRACTS and not CORRECTED_COLUMNS.keys() <= set(
+        df
+    ):
+        meta = CORRECTED_SPM_EXTRACTS[year]
+        raise ValueError(
+            f"Corrected SPM values require {corrected_extract_path(year)} "
+            f"from {meta['url']}."
+        )
+
+
+def attach_corrected_spm(
+    df: pd.DataFrame, extract: pd.DataFrame
+) -> pd.DataFrame:
+    """Match Census's corrected file by person, keeping the survey order."""
+    if len(df) != len(extract):
+        raise ValueError("Corrected SPM row count differs from the survey")
+    extract = extract.rename(columns=str.upper)
+    keys = ["PH_SEQ", "PPPOS"]
+    fields = [
+        "SPM_ID",
+        "SPM_POVTHRESHOLD",
+        "SPM_CAPHOUSESUB",
+        "SPM_RESOURCES",
+        "SPM_GEOADJ",
+        "SPM_POOR",
+    ]
+    match = df[keys].join(
+        extract.rename(columns={"H_SEQ": "PH_SEQ"}).set_index(keys)[fields],
+        on=keys,
+        validate="1:1",
+    )
+    if not np.isfinite(match.to_numpy()).all():
+        raise ValueError("Unmatched person or missing corrected SPM value")
+    # Labels need not match, but each unit must map to exactly one in both files.
+    units = pd.DataFrame(
+        {"survey": df.SPM_ID, "extract": match.SPM_ID}
+    ).drop_duplicates()
+    if (
+        units.isna().any().any()
+        or units.survey.duplicated().any()
+        or units.extract.duplicated().any()
+    ):
+        raise ValueError("Corrected SPM_ID groups differ from the survey")
+    if match[fields].drop_duplicates().SPM_ID.duplicated().any():
+        raise ValueError("Corrected SPM values vary within SPM_ID")
+
+    threshold, resources = match.SPM_POVTHRESHOLD, match.SPM_RESOURCES
+    for poor in (
+        resources < threshold,
+        resources.round(2) < threshold.round(2),
+    ):
+        if not match.SPM_POOR.eq(poor).all():
+            raise ValueError(
+                "Corrected SPM_POOR disagrees with resources and threshold"
+            )
+    subsidy = match.SPM_CAPHOUSESUB.round(2)
+    # Census also changed resources for some units beyond the subsidy change.
+    other = (
+        resources.round(2) - (df.SPM_RESOURCES - df.SPM_CAPHOUSESUB + subsidy)
+    ).round(2)
+    if (
+        not np.isfinite(other).all()
+        or other.groupby(df.SPM_ID).nunique().gt(1).any()
+    ):
+        raise ValueError("Invalid change in other resources within SPM_ID")
+    return df.assign(
+        corrected_spm_threshold=threshold.round(2),
+        corrected_housing_subsidy=subsidy,
+        corrected_other_resources=other,
+    )
+
+
 def load_asec_microdata(
     reference_year: int,
     zip_path: Optional[Path] = None,
@@ -849,9 +1014,17 @@ def load_asec_microdata(
             find_zip_member(archive, f"hhpub{yy}.csv")
         ) as handle:
             households = pd.read_csv(handle, usecols=list(HOUSEHOLD_COLUMNS))
-    return assemble_asec_microdata(
+    df = assemble_asec_microdata(
         persons, families, households, reference_year=reference_year
     )
+    if reference_year in CORRECTED_SPM_EXTRACTS:
+        path = corrected_extract_path(reference_year)
+        if download or path.exists():
+            _verified_file(
+                path, CORRECTED_SPM_EXTRACTS[reference_year], download
+            )
+            df = attach_corrected_spm(df, pd.read_excel(path))
+    return df
 
 
 @dataclass(frozen=True)

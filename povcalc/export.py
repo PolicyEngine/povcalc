@@ -14,6 +14,8 @@ import pandas as pd
 
 from .asec import (
     ASEC_RELEASES,
+    CORRECTED_COLUMNS,
+    CORRECTED_SPM_EXTRACTS,
     FAMILY_NUMBER_LIMIT,
     HOUSEHOLD_NUMBER_LIMIT,
     PERSON_INCOME_COLUMNS,
@@ -43,6 +45,7 @@ from .reference import (
     load_methods,
     load_opm_threshold_matrices,
     load_pe_parameters,
+    load_spm_all_tenure_bases,
     load_spm_base_thresholds,
     lookup_opm_thresholds,
 )
@@ -67,6 +70,9 @@ def build_web_reference() -> dict:
         "opm_thresholds": opm_mats,
         "fpl_guidelines": {
             str(yr): v for yr, v in load_fpl_guidelines().items()
+        },
+        "spm_all_tenure_bases": {
+            str(yr): base for yr, base in load_spm_all_tenure_bases().items()
         },
         "spm_base_thresholds": {
             str(yr): {str(k): v for k, v in d.items()}
@@ -613,13 +619,6 @@ def generate_stata_do(
         and not spec.include_health_insurance_need
     ):
         bases = load_spm_base_thresholds()
-        ce_mix = load_ce_components()["years"][
-            str(
-                reference_year
-                if spec.anchor_year is None
-                else spec.anchor_year
-            )
-        ]["tenure_mix"]
         lines.append("gen double alt_threshold = SPM_POVTHRESHOLD")
         if spec.anchor_year is not None or not spec.housing_tenure_split:
             anc_yr = (
@@ -634,11 +633,7 @@ def generate_stata_do(
                     spec.inflation_index, spec.anchor_year, reference_year
                 )
             )
-            asec_pooled = (
-                float(ce_mix["owner_with_mortgage"]) * bases[anc_yr][1]
-                + float(ce_mix["owner_without_mortgage"]) * bases[anc_yr][2]
-                + float(ce_mix["renter"]) * bases[anc_yr][3]
-            )
+            asec_pooled = load_spm_all_tenure_bases()[anc_yr]
             lines.append("gen double _base_ratio = 1")
             for t_code in (1, 2, 3):
                 target_b = (
@@ -867,6 +862,14 @@ def build_web_unit_bundle(
         .astype(int)
         .tolist(),
     }
+
+    if ref_year in CORRECTED_SPM_EXTRACTS:
+        for field, key in CORRECTED_COLUMNS.items():
+            if field in cohab_u:
+                values = cohab_u[field].to_numpy()
+                cohab_cols[key] = (
+                    values.astype(int) if (values % 1 == 0).all() else values
+                ).tolist()
 
     if set(HOUSEHOLD_MEMBERSHIP_COLUMNS).issubset(df.columns):
         unit_ids, is_reference, _ = household_membership(df)

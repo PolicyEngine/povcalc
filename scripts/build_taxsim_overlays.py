@@ -33,6 +33,7 @@ from povcalc.asec import (
     dependent_ancestors,
     ensure_asec_zip,
     find_zip_member,
+    taxsim_dependent_ages,
 )
 from povcalc.reference import pe_parameter
 
@@ -124,7 +125,7 @@ TAXSIM_PERSON_COLS = tuple(
     """
     PH_SEQ P_SEQ A_LINENO PEPAR1 PEPAR2 TAX_ID DEP_STAT A_AGE A_HSCOL A_FTPT
     WSAL_VAL SEMP_VAL FRSE_VAL TRDINT_VAL DIV_VAL RNT_VAL ANN_VAL UC_VAL OI_VAL OI_OFF
-    SS_VAL RESNSS1 RESNSS2
+    SS_VAL RESNSS1 RESNSS2 RSNNOTW RESNSSI1 RESNSSI2 SSI_VAL
     PEN_SC1 PEN_SC2 PEN_VAL1 PEN_VAL2 DST_SC1 DST_SC2 DST_VAL1 DST_VAL2
     SUR_SC1 SUR_SC2 SUR_VAL1 SUR_VAL2 DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2
     SPM_ID SPM_CHILDCAREXPNS
@@ -159,7 +160,9 @@ def _load_tax_inputs(reference_year: int) -> pd.DataFrame:
     )
 
 
-def _taxable_income(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
+def _taxable_income(
+    pp: pd.DataFrame, reference_year: int, *, payroll: bool = False
+) -> pd.DataFrame:
     """Sort each person's taxable income into TAXSIM's fields.
 
     A source is taxable if Census's own tax model taxes it (Lin 2022, "Methods
@@ -179,21 +182,20 @@ def _taxable_income(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
     def other(*sources: int) -> pd.Series:
         return pp["OI_VAL"].where(pp["OI_OFF"].isin(sources), 0)
 
-    # TAXSIM counts nonprop as earnings for the EITC. Strike pay (source 12)
-    # belongs there, as does an employer's disability pay until the plan's
-    # retirement age (IRS Publication 596). Use Social Security's earliest age
-    # for every plan.
+    # Employer disability before retirement and strike pay count as earnings
+    # for income tax (IRS Publication 596). Leave payroll wages unchanged.
     retirement_age = pe_parameter(
         "gov.ssa.social_security.minimum_retirement_age", reference_year
     )
     earned = paid("DIS", 2, 3, 5).where(pp["A_AGE"] < retirement_age, 0)
+    extra = earned + other(12)
     # Benefits paid on behalf of children are the children's income.
     reasons = pp[["RESNSS1", "RESNSS2"]]
     childrens = reasons.eq(7).any(axis=1) & reasons.isin([0, 7]).all(axis=1)
     railroad = paid("PEN", 7) + paid("SUR", 5) + paid("DIS", 6)
     return pd.DataFrame(
         {
-            "wages": pp["WSAL_VAL"],
+            "wages": pp["WSAL_VAL"] if payroll else pp["WSAL_VAL"] + extra,
             "semp": pp["SEMP_VAL"] + pp["FRSE_VAL"],
             "ui": pp["UC_VAL"],
             "dividends": pp["DIV_VAL"],
@@ -211,19 +213,21 @@ def _taxable_income(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
             "gssi": pp["SS_VAL"].mask(childrens, 0) + railroad,
             # Rents, royalties, estates and trusts
             "otherprop": pp["RNT_VAL"] + other(7, 8) + paid("SUR", 8),
-            "nonprop": earned + other(12),
+            "nonprop": extra if payroll else 0,
         }
     )
 
 
-def build_taxsim_inputs(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
+def build_taxsim_inputs(
+    pp: pd.DataFrame, reference_year: int, *, payroll: bool = False
+) -> pd.DataFrame:
     """Return one row per tax return, indexed by the filer's row position.
 
     Each tax unit's nondependents (one person or a married couple) file one
     return, and each dependent with income of their own files another.
     """
     pp = pp.reset_index(drop=True)
-    income = _taxable_income(pp, reference_year)
+    income = _taxable_income(pp, reference_year, payroll=payroll)
     is_dep = pp["DEP_STAT"] > 0
     deps = pp[is_dep]
     filers = pp[~is_dep].sort_values(["TAX_ID", "P_SEQ"])
@@ -243,16 +247,10 @@ def build_taxsim_inputs(pp: pd.DataFrame, reference_year: int) -> pd.DataFrame:
     joint = spouse >= 0
     own = deps[(income.loc[deps.index] != 0).any(axis=1)]
 
-    # TAXSIM knows dependents only by age. Census counts someone over 18 as a
-    # dependent only if they study or have a disability. Full-time students
-    # under 24 and people with a permanent disability pass the EITC age test.
-    # Keep parents' and grandparents' ages so they don't count as children.
-    # TAXSIM reads age 0 as no dependent, so infants count as 1.
+    # Parents and grandparents keep their ages so they don't count as children.
     parent, grandparent = dependent_ancestors(pp)
     ancestor = (parent | grandparent)[is_dep]
-    part_time = deps["A_AGE"].between(19, 23) & (deps["A_FTPT"] == 2)
-    age = deps["A_AGE"].clip(lower=1)
-    age = age.where((age < 19) | part_time | ancestor, 18)
+    age = taxsim_dependent_ages(deps, ancestor)
     ages = (
         deps.assign(age=age)
         .sort_values("age", kind="stable")
@@ -389,8 +387,23 @@ def build_taxsim_year(
         ts_in = ts_in.assign(opt1=27, opt1v=2)
     ts_out = _run_taxsim(ts_in, taxsim_bin).set_axis(ts_in.index)
 
+    payroll = build_taxsim_inputs(pp, reference_year, payroll=True)
+    fica = ts_out["tfica"]
+    if payroll["nonprop"].any():
+        fica = _run_taxsim(payroll, taxsim_bin).set_axis(payroll.index)[
+            "tfica"
+        ]
+
     fiitax, siitax, cares = ts_out["fiitax"], ts_out["siitax"], ts_out["cares"]
     eitc, actc = ts_out["v25"], ts_out["actc"]
+    rebates = pd.Series(0.0, index=ts_in.index)
+    if reference_year in (2021, 2023, 2024, 2025):
+        # Option 27 can change federal tax too. Only compare state tax.
+        without = _run_taxsim(ts_in.assign(opt1=27, opt1v=2), taxsim_bin)
+        difference = without.set_axis(ts_in.index)["siitax"] - siitax
+        # Oregon's standing kicker stays in PolicyEngine's return-year tax.
+        eligible = (pp.loc[ts_in.index, "GESTFIPS"] != 41) & (ts_in.mstat != 8)
+        rebates = difference.where(eligible, 0)
     if reference_year == 2020:
         # The law pays the two stimulus payments for children under 17 (26
         # U.S.C. 6428 and 6428A), but TAXSIM stops at 12. Take the payments,
@@ -413,13 +426,17 @@ def build_taxsim_year(
             "actc": actc,
             "other_credits": other_credits,
             "sttax": siitax,
+            "state_rebates_paid": rebates,
             # tfica leaves out the employer's share, which fica includes
-            "fica": ts_out["tfica"],
+            "fica": fica,
         }
     ).reindex(range(len(pp)), fill_value=0)
     if reference_year == 2022:
         # Census records the rebate on each person who files, and -1 for none.
-        out["sttax"] -= pp["STTAXREB"].clip(lower=0)
+        out["state_rebates_paid"] = pp["STTAXREB"].clip(lower=0)
+        out["sttax"] -= out["state_rebates_paid"]
+    if (out["state_rebates_paid"] < -0.01).any():
+        raise ValueError(f"Negative state rebate in {reference_year}")
     out = pd.concat([pp[["PH_SEQ", "P_SEQ"]], out.round(2)], axis=1)
     print(
         f"TAXSIM35 RY{reference_year}: {len(ts_in):,} returns in "

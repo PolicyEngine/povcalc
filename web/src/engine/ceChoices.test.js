@@ -535,8 +535,7 @@ test("Live CE choices apply finite ratios and standard errors across the grid", 
   const sample = referenceFamilyBundle(2025, [1, 2, 3]);
   const names = ["owner_with_mortgage", "owner_without_mortgage", "renter"];
   const bases = refData.spm_base_thresholds[2025];
-  const mix = refData.ce_components.years[2025].tenure_mix;
-  const pooled = names.reduce((total, name, i) => total + mix[name] * bases[i + 1], 0);
+  const pooled = refData.spm_all_tenure_bases[2025];
   for (const spec of variants) {
     const live = normalizeCeChoices(spec, doc, true);
     const key = ceChoiceKey(spec);
@@ -574,6 +573,13 @@ test("Live BLS defaults reproduce the published whole-dollar reference threshold
       { ...spm, harmonize_ce_methodology: true }, ratioData, true,
     );
     const published = refData.ce_components.years[year].published_bls_thresholds_082;
+    if (year === 2021) {
+      Object.assign(sample.cohabiting, {
+        c_thresh: names.map((name) => Math.round(published[name])),
+        c_house: [0, 0, 0],
+        c_other: [0, 0, 0],
+      });
+    }
     const result = evaluateBundle(sample, refData, live, options);
     assert.deepEqual(
       result.unit_results.map(({ threshold }) => threshold),

@@ -653,9 +653,9 @@ def test_variant_spec_matches_python_preset(
 
 @pytest.mark.parametrize("year", range(2018, 2026))
 def test_ce_share_methods_by_tenure(year):
-    refs = json.loads(
-        (invariants.ROOT / "web/public/data/reference.json").read_text()
-    )
+    from povcalc.export import build_web_reference
+
+    refs = build_web_reference()
     bases = load_spm_base_thresholds()[year]
     frame = _frame(
         [
@@ -664,6 +664,14 @@ def test_ce_share_methods_by_tenure(year):
         ]
     )
     frame["reference_year"] = year
+    from povcalc import load_ce_components
+
+    corrected = load_ce_components()["years"][str(year)][
+        "published_bls_thresholds_082"
+    ]
+    frame["corrected_spm_threshold"] = frame.SPM_TENMORTSTATUS.map(
+        {t: round(corrected[k]) for t, k in TENURE_CODE_TO_KEY.items()}
+    )
     bundle = build_web_unit_bundle(frame, overlays={})
     specs = [
         replace(

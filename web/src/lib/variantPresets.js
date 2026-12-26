@@ -75,7 +75,7 @@ export const ANCHORED_SUBSIDIES =
 
 export const HOUSING_SUBSIDY_INFO = {
   title: "Housing subsidies",
-  method: "Census caps each housing subsidy at the housing part of its own threshold minus the tenant's payment. For other thresholds built from CE spending, povcalc estimates the tenant's payment from income and deductions. HHS guideline and official poverty thresholds keep Census's subsidies. It lowers a subsidy only if it exceeds the new cap, and by no more than the drop in the housing amount. It can't raise a subsidy when the cap rises, because the public file leaves out the uncapped benefit. " + ANCHORED_SUBSIDIES,
+  method: "Census caps each housing subsidy at the housing part of its own threshold minus the tenant's payment. For corrected baskets in 2019 to 2024, the estimate starts from the corrected subsidy Census published. For other thresholds built from CE spending, povcalc estimates the tenant's payment from income and deductions. HHS guideline and official poverty thresholds keep Census's subsidies. It lowers a subsidy only if it exceeds the new cap, and by no more than the drop in the housing amount. It can't raise a subsidy when the cap rises, because the public file leaves out the uncapped benefit. " + ANCHORED_SUBSIDIES,
 };
 
 function anchoredSpm(year, index) {
@@ -121,7 +121,7 @@ export const VARIANT_PRESETS = {
   },
   spm_consistent_2026: {
     label: "Harmonized SPM (2019 Revised–2025, earlier method in 2018)",
-    description: "The SPM on one threshold method from 2019 on. The Bureau of Labor Statistics (BLS) corrected its 2019 to 2024 thresholds in July 2026 and used the corrected method for 2025 from the start. The 2018 thresholds approximate its earlier method. For all people in 2019 to 2024, its rates come within 0.1 percentage points of Census's corrected ones.",
+    description: "The SPM on corrected thresholds. The Bureau of Labor Statistics (BLS) corrected its 2019 to 2024 thresholds in July 2026, and for those years this measure uses the thresholds and housing subsidies Census published with the correction. In 2018 and 2025 it equals the SPM. For all people in 2019 to 2024, its rates come within 0.1 percentage points of Census's corrected ones.",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       harmonize_ce_methodology: true,

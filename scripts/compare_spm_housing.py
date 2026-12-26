@@ -2,7 +2,7 @@
 
 Run with uv run python -m scripts.compare_spm_housing. Use only verified,
 cached CPS ASEC archives. Print aggregates for the 2019 changes in Table 2
-and the corrected national rates in Table 4.
+and the corrected group and national rates in Tables 3 and 4.
 """
 
 import zipfile
@@ -33,8 +33,10 @@ def table_2(df):
     https://www2.census.gov/library/working-papers/2026/demo/sehsd-wp2026-17.pdf
     https://www2.census.gov/programs-surveys/cps/datasets/2020/march/ASEC2020ddl_pub_full.pdf
     """
-    with zipfile.ZipFile(default_asec_zip_path(2019)) as archive:
-        with archive.open(find_zip_member(archive, "pppub20.csv")) as f:
+    year = int(df.reference_year.iat[0])
+    yy = (year + 1) % 100
+    with zipfile.ZipFile(default_asec_zip_path(year)) as archive:
+        with archive.open(find_zip_member(archive, f"pppub{yy}.csv")) as f:
             people = pd.read_csv(
                 f,
                 usecols=[
@@ -47,7 +49,7 @@ def table_2(df):
                     "PRDISFLG",
                 ],
             )
-        with archive.open(find_zip_member(archive, "hhpub20.csv")) as f:
+        with archive.open(find_zip_member(archive, f"hhpub{yy}.csv")) as f:
             households = pd.read_csv(f, usecols=["H_SEQ", "GEREG", "GTCBSAST"])
     df = df.join(
         people.set_index(["PH_SEQ", "P_SEQ"]),
@@ -114,12 +116,125 @@ def table_2(df):
     }
 
 
+# Table 3, pp. 9-10, in the same order as Table 2. Count ages 18-64 once.
+TABLE_3 = {
+    2023: (
+        12.7,
+        12.3,
+        13.2,
+        13.5,
+        12.1,
+        14.0,
+        7.9,
+        13.1,
+        23.6,
+        14.9,
+        22.4,
+        11.5,
+        8.7,
+        18.3,
+        13.5,
+        18.8,
+        13.1,
+        20.6,
+        11.2,
+        21.1,
+        15.2,
+        26.6,
+        11.9,
+        30.5,
+        15.9,
+        10.6,
+        5.8,
+        5.7,
+        11.3,
+        23.6,
+        12.9,
+        16.1,
+        11.0,
+        11.8,
+        11.8,
+        9.8,
+        13.5,
+        14.8,
+        5.9,
+        25.4,
+        25.8,
+        6.9,
+        4.0,
+        14.6,
+        30.9,
+        22.6,
+        11.2,
+    ),
+    2024: (
+        13.0,
+        12.3,
+        13.6,
+        13.4,
+        12.2,
+        15.1,
+        7.7,
+        12.9,
+        24.7,
+        16.1,
+        22.7,
+        11.5,
+        8.8,
+        20.6,
+        12.1,
+        19.9,
+        13.6,
+        20.3,
+        11.6,
+        20.3,
+        15.8,
+        24.6,
+        12.3,
+        30.4,
+        16.5,
+        11.2,
+        6.1,
+        6.1,
+        11.9,
+        23.1,
+        13.1,
+        16.3,
+        11.3,
+        12.1,
+        12.5,
+        9.4,
+        14.0,
+        14.6,
+        6.1,
+        26.2,
+        26.5,
+        7.0,
+        4.1,
+        14.9,
+        30.9,
+        22.6,
+        11.3,
+    ),
+}
+
+
 def compare(year):
     df = load_asec_microdata(year)
     spec = PRESETS["spm_consistent_2026"]
     resources = compute_resources(df, PRESETS["spm"])
     original = resources < df.SPM_POVTHRESHOLD.to_numpy()
-    threshold = compute_thresholds(df, spec)[0]
+    corrected = compute_thresholds(df, spec)[0]
+    revised = (
+        df.SPM_RESOURCES
+        - df.SPM_CAPHOUSESUB
+        + df.corrected_housing_subsidy
+        + df.corrected_other_resources
+    ).to_numpy()
+    np.testing.assert_array_equal(corrected, df.corrected_spm_threshold)
+    np.testing.assert_allclose(
+        compute_resources(df, spec), revised, rtol=0, atol=1e-8
+    )
     tenure = df.SPM_TENMORTSTATUS
     rent = recover_acs_rent_index(df.SPM_GEOADJ, tenure, year)
     scale = df.SPM_EQUIVSCALE.to_numpy() * rent
@@ -131,12 +246,15 @@ def compare(year):
         ).to_numpy()
         * scale
     )
-    new = (
-        tenure.map(
-            _component_basket_2a2c(year, spec)["housing_by_tenure"]
-        ).to_numpy()
-        * scale
+    # Reproduce the earlier estimates A-D with unrounded housing shares.
+    basket = _component_basket_2a2c(year, spec)
+    total = tenure.map(basket["total_by_tenure"]).to_numpy()
+    housing = total - basket["non_housing_4p"]
+    share = housing / total
+    threshold = np.round(
+        total * df.SPM_EQUIVSCALE.to_numpy() * (share * rent + (1 - share))
     )
+    new = housing * scale
     benefit = df.SPM_CAPHOUSESUB.to_numpy()
     payment = _tenant_payment(
         df.rec_spm_totval.to_numpy(),
@@ -146,11 +264,7 @@ def compare(year):
     )
     full = np.minimum(np.maximum(benefit, 0), np.maximum(old - new, 0))
     bound = np.where(benefit + payment >= old, full, 0)
-    # Check the production estimate against a separate calculation of D.
-    adjusted = compute_resources(df, spec)
-    recapped = resources - adjusted
-    expected = np.minimum(full, np.maximum(benefit + payment - new, 0))
-    assert np.max(np.abs(recapped - expected)) < 1e-8
+    recapped = np.minimum(full, np.maximum(benefit + payment - new, 0))
     unit = ~df.SPM_ID.duplicated().to_numpy() & (benefit > 0)
     print(
         year,
@@ -164,7 +278,8 @@ def compare(year):
             resources < threshold,
             resources - full < threshold,
             resources - bound < threshold,
-            adjusted < threshold,
+            resources - recapped < threshold,
+            revised < corrected,
         ],
         dtype=float,
     )
@@ -186,12 +301,16 @@ def compare(year):
             print(
                 label, "within $10 of implied payment", (unit & within).sum()
             )
-        print("|Group|Census|A|B|C|D|")
-        print("|---|---:|---:|---:|---:|---:|")
+    if year == 2019 or year in TABLE_3:
+        print("|Group|Census|A|B|C|D|Extract|")
+        print("|---|---:|---:|---:|---:|---:|---:|")
         differences = []
         groups = table_2(df)
-        changes = flags - original
-        for name, (mask, target) in groups.items():
+        changes = flags - original if year == 2019 else flags
+        targets = TABLE_3.get(year, [target for _, target in groups.values()])
+        for (name, (mask, _)), target in zip(
+            groups.items(), targets, strict=True
+        ):
             w = weight * mask.to_numpy()
             change = changes @ w / w.sum() * 100
             differences.append(abs(change - target))
@@ -213,8 +332,8 @@ if __name__ == "__main__":
     # SEHSD-WP2026-17 Table 4, corrected series for all people.
     census_rates = dict(enumerate((11.7, 9.1, 7.7, 12.1, 12.7, 13.0), 2019))
     results = {year: compare(year) for year in census_rates}
-    print("|Year|Published CPS|A|B|C|D|Census corrected|")
-    print("|---|---:|---:|---:|---:|---:|---:|")
+    print("|Year|Published CPS|A|B|C|D|Extract|Census corrected|")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|")
     errors = []
     for year, (published, rates) in results.items():
         target = census_rates[year]

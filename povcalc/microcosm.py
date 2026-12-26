@@ -18,7 +18,6 @@ import numpy as np
 from .engine import (
     _ce_choice_scaled,
     _is_default_bls_ce_basket,
-    _pooled_base,
     _round_half_up,
     ce_choice_ratios,
     poverty_gap,
@@ -31,6 +30,7 @@ from .reference import (
     load_ce_components,
     load_fpl_guidelines,
     load_hipm_benchmarks,
+    load_spm_all_tenure_bases,
     load_spm_base_thresholds,
     lookup_opm_thresholds,
     recover_acs_rent_index,
@@ -398,7 +398,7 @@ def evaluate_microcosm_measure(
         total_by_ten = {tc: non_housing4p + h_by_ten[tc] for tc in (1, 2, 3)}
         h_share_by_ten = {
             tc: (
-                h_by_ten[tc] / total_by_ten[tc]
+                np.floor(h_by_ten[tc] / total_by_ten[tc] * 1000 + 0.5) / 1000
                 if total_by_ten[tc] > 0
                 else 0.0
             )
@@ -426,16 +426,9 @@ def evaluate_microcosm_measure(
             )
             thresh = np.round(ref_base * eq * geo_h)
         else:
-            mix = ce_yr["tenure_mix"]
             base_c = ce_bases[yr]
             base_t = ce_bases[target_yr]
-            asec_pool = _pooled_base(
-                [
-                    mix[_TENURE_CODE_TO_KEY[tc]] * base_t[tc]
-                    for tc in (1, 2, 3)
-                ],
-                ce_ratios,
-            )
+            asec_pool = load_spm_all_tenure_bases()[target_yr]
             ref_base = np.empty(len(ten), dtype=np.float64)
             cur_base = np.empty(len(ten), dtype=np.float64)
             for tc in (1, 2, 3):

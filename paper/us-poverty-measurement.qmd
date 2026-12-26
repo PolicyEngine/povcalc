@@ -265,7 +265,8 @@ measure-specific field names in the core schema:
    housing part of the selected basket.
    [Census](https://www2.census.gov/programs-surveys/supplemental-poverty-measure/datasets/spm/spm_techdoc.pdf#page=15)
    caps each housing subsidy at the housing part of its threshold minus the
-   tenant's payment. For other CE-based thresholds, `povcalc` estimates that payment
+   tenant's payment. For corrected baskets in 2019–2024, the estimate starts
+   from Census's corrected subsidy. For other CE-based thresholds, `povcalc` estimates that payment
    as the greater of 10% of nonnegative SPM unit cash income and 30% of
    [adjusted income](https://www.census.gov/content/dam/Census/library/working-papers/2010/demo/spm-housingassistancejuly2011.pdf#page=9).
    It deducts \$480 per child and, for a unit head aged 62 or older, \$400
@@ -693,18 +694,14 @@ in every line at items 2 and 3, and in the SPM lines at item 4:
    `povcalc` provides both the as-published SPM series (**12.73%** in 2018,
    **11.71%** in 2019, **9.13%** in 2020, **7.77%** in 2021, **12.39%** in
    2022, **12.93%** in 2023–2024, **13.11%** in 2025) and a **Harmonized
-   SPM** built from spending components backed out of BLS's published threshold
-   and share tables for
-   2019 Revised–2025 (**11.64%** in 2019, **9.06%** in 2020, **7.68%** in 2021,
-   **12.11%** in 2022, **12.79%** in 2023, **12.97%** in 2024, **13.11%** in
-   2025). This series rebuilds the thresholds and the housing-subsidy cap. Other
-   noncash benefits in 2019 keep the original method's values, so 2019 to 2020
-   still crosses that part of the revision. For comparison, the preset also reports **12.74%** for 2018.
-   `povcalc` reconstructs components to approximate BLS's earlier thresholds
-   for that year. In August 2026, Census published a corrected 2019–2024 SPM series
+   SPM**. For 2019 to 2024 this series uses the thresholds and resources
+   Census published with the correction (**11.64%** in 2019, **9.06%** in 2020,
+   **7.68%** in 2021, **12.12%** in 2022, **12.80%** in 2023, **12.97%** in 2024).
+   It equals the SPM in 2018 (**12.73%**) and 2025 (**13.11%**).
+   In August 2026, Census published a corrected 2019–2024 SPM series
    on BLS's July 17, 2026 thresholds (11.7, 9.1, 7.7, 12.1, 12.7, and 13.0
    percent for 2019–2024) [@creamer2026spmcorrected]; the Harmonized
-   SPM preset tracks it within 0.091 pp.
+   SPM preset tracks it within 0.099 pp.
 5. **Nonresponse since March 2020 (2019 to 2025):** Census interviewed for
    reference year 2019 in March 2020, when the Basic CPS response rate fell
    about 10 percentage points [@rothbaum2020covid]. Census advises caution when comparing 2019, 2020, and
@@ -756,8 +753,8 @@ reduces poverty to 9.04% (-1.17 pp); adding in-kind transfers lowers it to
 income tax, and FICA raises it to
 6.52% (+0.35 pp); subtracting work/childcare expenses and child support paid
 raises it to 7.10% (+0.58 pp); subtracting MOOP raises it to 8.58% (+1.47 pp);
-swapping to a single national SPM threshold (the average of BLS's three tenure
-thresholds weighted by their CE tenure shares, with the SPM equivalence scale)
+swapping to BLS's single amount for all tenures (implied by its other-needs
+component), adjusted with the SPM equivalence scale,
 lifts it to 13.66% (+5.08 pp);
 splitting by housing tenure lowers it to 12.85% (-0.81 pp); and applying
 geographic rent adjustments brings it to the SPM at 13.11% (+0.26 pp).
@@ -1022,10 +1019,11 @@ IRS refundable credit outlays [@irs2024afr, p. 149]).
    rate for all people within 0.02–0.14 pp of the Census Tax Model's in every
    year (including +0.02 pp in 2021), while PolicyEngine US puts it within
    0.00–0.10 pp across 2021–2025 (within 0.03–0.04 pp of TAXSIM in 2021 and
-   2023–2025, and 0.15 pp in 2022). For 2022 we subtract the state tax rebates in
-   the Census data from TAXSIM's state tax. PolicyEngine US calculates its own
-   rebates but counts each in the tax year that sets eligibility, so many paid in
-   2022 count in 2021 or 2020 instead. PolicyEngine US's payroll tax also
+   2023–2025, and 0.15 pp in 2022). Both options count one-time state
+   rebates in the year paid. They use Census's amounts for 2022 and TAXSIM's
+   estimates from the payment year's income for other years. Oregon's kicker
+   stays in the return year. Only the PolicyEngine option includes New York's
+   2024 extra child payment, using 2023 rules on 2024 incomes. PolicyEngine US's payroll tax also
    includes state contributions, such as those for California's disability
    insurance. They total \$28.9B across all states in 2024. Census's and TAXSIM's
    payroll taxes are federal only.
@@ -1200,6 +1198,13 @@ Python package:
   benchmark plan's out-of-pocket maximum [@creamer2024hipm2022]. The 0.20 pp agreement
   therefore compares different methods; it does not replicate Census's
   estimates.
+- **TAXSIM earnings.** Strike pay counts as wages for income tax. Employer
+  disability pay does too, until Social Security's earliest retirement age.
+  Payroll tax excludes both from wages.
+- **Adult dependents.** For both tax models, a nonstudent adult dependent
+  other than a parent or grandparent counts as permanently and totally
+  disabled if they get SSI or Social Security for a disability or did not
+  work during the year because of illness or disability.
 - **PolicyEngine US CPS overlay inputs:** Because public-use CPS ASEC does not
   disaggregate taxable vs. tax-exempt interest, qualified vs. ordinary
   dividends, or long-term vs. short-term capital gains, the PolicyEngine US tax

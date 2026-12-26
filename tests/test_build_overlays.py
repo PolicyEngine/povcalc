@@ -42,6 +42,7 @@ def sample():
     cols = [*pe.CPS_PERSON_COLUMNS, "FILESTAT", "MARSUPWT"]
     cols += build.TRANSFER_COLUMNS
     p = pd.DataFrame(0, index=range(6 + len(extra)), columns=cols)
+    p["state_rebates_paid"] = 0.0
     p["PH_SEQ"] = [8, 8, 8, 2, 2, 5, *extra]
     p["P_SEQ"] = p["A_LINENO"] = p.groupby("PH_SEQ").cumcount() + 1
     p["TAX_ID"] = [11, 11, 9, 3, 3, 4, *extra]
@@ -97,6 +98,7 @@ def sample():
         tax_unit_is_joint=False,
     )
     t.loc[0] = [11, 100.236, 40.236, 10, 20, 30, -6, 94, 5, 99, True]
+    t["state_income_tax_before_one_time_rebates"] = t.state_income_tax
     s = pd.DataFrame(
         0,
         index=tables["spm_unit"].index,
@@ -114,6 +116,48 @@ def problems(sample, checks=None, h=None, year=2024):
     h = homes(p) if h is None else h
     checks = {} if checks is None else checks
     return build.check_year(p, h, year, *rest, POLICY, ["06001"], checks)
+
+
+def test_rebates_follow_the_person_who_received_them(sample, tmp_path):
+    p, _, results, _ = sample
+    unit = results.entities["tax_unit"]
+    unit.loc[0, "state_income_tax"] = -750
+    unit.loc[0, "state_income_tax_before_one_time_rebates"] = 100
+    path = tmp_path / "rebates.csv"
+    amounts = p[build.KEYS].assign(state_rebates_paid=0)
+    amounts.loc[1, "state_rebates_paid"] = 400
+    amounts.iloc[::-1].to_csv(path, index=False)
+    people = build.with_rebates(p.drop(columns="state_rebates_paid"), path)
+    tax, _ = overlay(people, results, 2024)
+    assert tax.sttax.tolist() == [0, -300] + [0] * (len(p) - 2)
+    amounts.iloc[1:].to_csv(path, index=False)
+    with pytest.raises(ValueError, match="rebates"):
+        build.with_rebates(p.drop(columns="state_rebates_paid"), path)
+
+
+def test_new_york_payment(sample, monkeypatch):
+    p, _, _, _ = sample
+    h = homes(p)
+    h.loc[h.H_SEQ == 8, "GESTFIPS"] = 36
+    monkeypatch.setattr(pe, "read_policy", lambda system, year: POLICY)
+
+    def run(tables, year, variables, chunks):
+        assert year == 2023 and variables == {"tax": ["ny_additional_ctc"]}
+        assert len(tables["household"]) == 1
+        return build.Results(
+            {
+                "tax_unit": tables["tax_unit"].assign(
+                    ny_additional_ctc=[200, 0]
+                )
+            },
+            variables,
+            [],
+        )
+
+    monkeypatch.setattr(build, "run_year", run)
+    for y in [2023, 2024, 2025]:
+        amounts = build.ny_payment(p, h, y, None)
+        assert amounts.sum() == amounts.iloc[1] == (200 if y == 2024 else 0)
 
 
 def test_amounts_and_record(sample):
@@ -678,7 +722,7 @@ ENV = dict(
 )
 
 
-def fake_year(year, out, chunks):
+def fake_year(year, out, chunks, taxsim_overlays):
     if year == 2024:
         raise RuntimeError("synthetic failure")
     source = out / f"input_{year}.zip"
@@ -707,7 +751,9 @@ def test_output_under_source(tmp_path, monkeypatch, capsys, folder):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(build, "_environment", pytest.fail)
     with pytest.raises(SystemExit, match="2"):
-        build.main(["--out", f"{folder}/staging"])
+        build.main(
+            ["--taxsim-overlays", "overlays", "--out", f"{folder}/staging"]
+        )
     assert "Choose an output directory outside" in capsys.readouterr().err
     assert not (tmp_path / folder).exists()
 
@@ -717,7 +763,7 @@ def test_nonempty_output(tmp_path, monkeypatch, capsys):
     existing.write_text("keep")
     monkeypatch.setattr(build, "_environment", pytest.fail)
     with pytest.raises(SystemExit, match="2"):
-        build.main(["--out", str(tmp_path)])
+        build.main(["--taxsim-overlays", "overlays", "--out", str(tmp_path)])
     assert "--out must be a new or empty directory" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == [existing]
     assert existing.read_text() == "keep"
@@ -728,7 +774,7 @@ def test_claimed_output(tmp_path, monkeypatch, capsys):
     claim.touch()
     monkeypatch.setattr(build, "_environment", pytest.fail)
     with pytest.raises(SystemExit, match="2"):
-        build.main(["--out", str(tmp_path)])
+        build.main(["--taxsim-overlays", "overlays", "--out", str(tmp_path)])
     assert "Another build has claimed --out" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == [claim]
 
@@ -783,7 +829,17 @@ def fake_build(monkeypatch):
 
 
 def test_failed_years(tmp_path, fake_build, capsys):
-    args = ["--out", str(tmp_path), "--years", "2021", "2023", "2024", "2025"]
+    args = [
+        "--taxsim-overlays",
+        "overlays",
+        "--out",
+        str(tmp_path),
+        "--years",
+        "2021",
+        "2023",
+        "2024",
+        "2025",
+    ]
     assert build.main(args) == 1
     assert "2024" in capsys.readouterr().err
     record = json.loads((tmp_path / "policyengine_us_build.json").read_text())
@@ -849,7 +905,14 @@ def test_failed_years(tmp_path, fake_build, capsys):
 )
 def test_new_output(tmp_path, fake_build, year, issues):
     out = tmp_path / "new"
-    args = ["--out", str(out), "--years", str(year)]
+    args = [
+        "--taxsim-overlays",
+        "overlays",
+        "--out",
+        str(out),
+        "--years",
+        str(year),
+    ]
     assert build.main(args) == int(bool(issues))
     record = json.loads((out / "policyengine_us_build.json").read_text())
     assert record["failed_checks"] == issues

@@ -15,7 +15,7 @@ gssi pui sui otherprop nonprop""".split()
 def people():
     """Two couples, one with a child; a parent and child; a single person."""
     columns = [*ts.TAXSIM_PERSON_COLS, *ts.OPTIONAL_COLS, "GESTFIPS"]
-    columns += ["INT_VAL", "ED_VAL", "FIN_VAL", "VET_VAL", "WC_VAL", "SSI_VAL"]
+    columns += ["INT_VAL", "ED_VAL", "FIN_VAL", "VET_VAL", "WC_VAL"]
     p = pd.DataFrame(0, index=range(8), columns=columns)
     p["PH_SEQ"] = p["TAX_ID"] = [2, 2, 2, 1, 1, 3, 3, 4]
     p["P_SEQ"] = [1, 2, 3, 1, 2, 1, 2, 1]
@@ -40,7 +40,7 @@ SOURCES = {
         None: [6, 7],
     },
     "DIS": {
-        "nonprop": [2, 3, 5],
+        "pwages": [2, 3, 5],
         "pensions": [4, 9, 10],
         "gssi": [6],
         None: [1, 7, 8],
@@ -68,7 +68,7 @@ SOURCES = {
         *[
             (
                 ("OI_VAL", "OI_OFF", code),
-                {7: "otherprop", 8: "otherprop", 12: "nonprop"}.get(
+                {7: "otherprop", 8: "otherprop", 12: "pwages"}.get(
                     code, "pensions" if code == 20 else None
                 ),
             )
@@ -101,7 +101,32 @@ def test_employer_disability_pay_is_earned_until_62():
     p = people()
     p["DIS_SC1"], p["DIS_VAL1"], p["A_AGE"] = 2, 50, [62, 61] + [61] * 6
     out = sent(p).loc[0]
-    assert (out.pensions, out.nonprop) == (50, 50)
+    assert (out.pensions, out.swages, out.nonprop) == (50, 50, 0)
+    payroll = ts.build_taxsim_inputs(p, 2021, payroll=True).loc[0]
+    assert (payroll.pensions, payroll.swages, payroll.nonprop) == (50, 0, 50)
+
+
+@pytest.mark.parametrize("year, credit", [(2021, 3618), (2025, 4080)])
+def test_disability_credit_and_payroll(monkeypatch, year, credit):
+    p = people().iloc[[5, 6]].reset_index(drop=True)
+    p["A_AGE"] = [40, 8]
+    p.loc[0, ["DIS_SC1", "DIS_VAL1"]] = [2, 12000]
+    income = ts.build_taxsim_inputs(p, year).loc[0]
+    payroll = ts.build_taxsim_inputs(p, year, payroll=True).loc[0]
+    assert (income.pwages, income.nonprop, payroll.pwages) == (12000, 0, 0)
+    if not ts.DEFAULT_TAXSIM_BIN.exists():
+        pytest.skip("TAXSIM not cached")
+    monkeypatch.setattr(ts, "_load_tax_inputs", lambda y: p)
+    tax = ts.build_taxsim_year(year)
+    assert tax.eitc.sum() == credit
+    assert tax.fica.sum() == 0
+
+
+def test_dependent_strike_pay():
+    p = people()
+    p.loc[2, ["OI_OFF", "OI_VAL"]] = [12, 700]
+    assert ts.build_taxsim_inputs(p, 2024).loc[2, "pwages"] == 700
+    assert ts.build_taxsim_inputs(p, 2024, payroll=True).loc[2, "pwages"] == 0
 
 
 @pytest.mark.parametrize(
@@ -151,11 +176,32 @@ def test_dependents_go_in_by_age():
     p = people()
     p["TAX_ID"], p["DEP_STAT"] = [1] + [2] * 7, [0, 0] + [1] * 6
     p["A_AGE"] = [40, 40, 23, 0, 17, 19, 24, 5]
-    for enrolled in (0, 1):  # not enrolled means disabled; full-time student
-        p["A_FTPT"] = enrolled
-        assert dependent_ages(p) == ([0, 6], [[], [1, 5, 17, 18, 18, 18]])
+    assert dependent_ages(p) == ([0, 6], [[], [1, 5, 17, 19, 23, 24]])
+    p["A_HSCOL"], p["A_FTPT"] = 2, 1
+    assert dependent_ages(p)[1][1] == [1, 5, 17, 18, 18, 24]
+    p["RSNNOTW"] = 1
+    assert dependent_ages(p)[1][1] == [1, 5, 17, 18, 18, 18]
     p["A_FTPT"] = 2  # part-time student
     assert dependent_ages(p)[1][1] == [1, 5, 17, 18, 19, 23]
+
+
+def test_disability_evidence_for_adult_dependents():
+    p = people().iloc[:7].copy()
+    p["PH_SEQ"] = p["TAX_ID"] = 1
+    p["P_SEQ"] = range(1, 8)
+    p["DEP_STAT"] = [0] + [1] * 6
+    p["A_AGE"] = [60, 30, 30, 30, 30, 67, 21]
+    p.loc[1, ["SSI_VAL", "RESNSSI1"]] = [500, 1]
+    p.loc[2, ["SS_VAL", "RESNSS2"]] = [500, 2]
+    p.loc[3, "RSNNOTW"] = 1
+    p.loc[4, "WSAL_VAL"] = 20000
+    p.loc[5, ["SSI_VAL", "RESNSSI1", "RSNNOTW"]] = [500, 5, 2]
+    p.loc[6, ["A_HSCOL", "A_FTPT"]] = [2, 1]
+    out = ts.build_taxsim_inputs(p, 2024).loc[0]
+    assert out.depx == 6
+    assert [out[f"age{i}"] for i in range(1, 7)] == [18, 18, 18, 18, 30, 67]
+    with pytest.raises(ValueError, match="RSNNOTW"):
+        ts.build_taxsim_inputs(p.drop(columns="RSNNOTW"), 2024)
 
 
 def test_a_large_family_sends_its_ten_youngest():
@@ -268,10 +314,34 @@ def test_2020_payments_reach_children_under_17(monkeypatch):
         assert out.sttax[1] == 100 - 8 * 2
 
 
+def test_state_rebates_use_only_the_state_difference(monkeypatch):
+    p = people()
+    p.loc[3, "GESTFIPS"] = 41
+
+    def run(frame, binary):
+        zero = dict.fromkeys("tfica v24 v25 actc cares".split(), 0)
+        off = "opt1" in frame
+        if off:
+            assert (frame.opt1 == 27).all() and (frame.opt1v == 2).all()
+        return pd.DataFrame(
+            dict(**zero, fiitax=99 if off else 0, siitax=20 if off else -580),
+            index=frame.index,
+        )
+
+    monkeypatch.setattr(ts, "_load_tax_inputs", lambda year: p)
+    monkeypatch.setattr(ts, "_run_taxsim", run)
+    out = ts.build_taxsim_year(2021)
+    assert out.loc[0, "state_rebates_paid"] == 600
+    assert out.loc[3, "state_rebates_paid"] == 0
+    assert out.loc[0, "sttax"] == -580
+    assert not out.fedtax_bc.any()
+
+
 def test_2022_state_rebates_are_censuss(monkeypatch):
     """Census records a rebate on each person who files, and -1 for none."""
     p = people()
-    p["STTAXREB"] = [0, 500, 60, -1, -1, 0, 0, 350]
+    p.loc[7, "GESTFIPS"] = 41
+    p["STTAXREB"] = [0, 500, 60, -1, -1, 0, 0, 600]
     options = []
 
     def run(frame, binary):
@@ -284,8 +354,9 @@ def test_2022_state_rebates_are_censuss(monkeypatch):
     out = ts.build_taxsim_year(2021)
     assert out.sttax.tolist() == [20, 0, 0, -90, 0, 20, 0, 20]
     out = ts.build_taxsim_year(2022)
-    assert out.sttax.tolist() == [20, -500, -60, -90, 0, 20, 0, -330]
-    assert options == [{}, {"opt1": {3: 27}, "opt1v": {3: 2}}]
+    assert out.sttax.tolist() == [20, -500, -60, -90, 0, 20, 0, -580]
+    assert out.state_rebates_paid.tolist() == [0, 500, 60, 0, 0, 0, 0, 600]
+    assert options == [{}] + [{"opt1": {3: 27}, "opt1v": {3: 2}}] * 2
 
 
 def test_results_must_match_the_returns_sent(tmp_path):
@@ -366,7 +437,7 @@ def test_build_record_and_stable_hashes(tmp_path, monkeypatch):
     out = tmp_path / "out"
     args = ["--out", str(out), "--years", "2025"]
     ts.main(args)
-    assert batches == [14, 4]
+    assert batches == [14, 4, 4]
     overlay = out / "taxsim_2025.csv.gz"
     assert pd.read_csv(overlay).fedtax_bc.tolist() == [2, 0, 0, 1, 0, 3, 0, 4]
     data = overlay.read_bytes()

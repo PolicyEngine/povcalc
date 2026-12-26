@@ -1651,9 +1651,9 @@ test("a link carries a tab's own controls only while that tab shows", () => {
   }
 });
 
-// Queries and rates from main at 6da3c92, before one control replaced the CE
-// band share list and the harmonize switch. Its buildScenarioQuery wrote every
-// query, and its parser and engine gave each rate on this fixture.
+// Queries from main at 6da3c92, before one control replaced the CE band
+// share list and the harmonize switch. In 2025 the harmonized preset now
+// uses the survey threshold, just like the SPM.
 const OLD_CE_LINKS = [
   ["?", 44.27584571779591],
   ["?housing_tenure_split=false", 33.0021230507269],
@@ -1663,7 +1663,7 @@ const OLD_CE_LINKS = [
   ["?other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
   ["?other_needs_multiplier=1.25", 44.27584571779591],
   ["?other_needs_multiplier=1.25&housing_tenure_split=false", 55.08939444558201],
-  ["?harmonize_ce_methodology=true", 33.0021230507269],
+  ["?harmonize_ce_methodology=true", 44.27584571779591],
   ["?harmonize_ce_methodology=true&housing_tenure_split=false", 55.08939444558201],
   ["?harmonize_ce_methodology=true&other_needs_multiplier=1", 33.0021230507269],
   ["?harmonize_ce_methodology=true&other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
@@ -1687,12 +1687,12 @@ const OLD_CE_LINKS = [
   ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
   ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.25", 44.27584571779591],
   ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.25&housing_tenure_split=false", 66.36311711265101],
-  ["?variant=spm_consistent_2026", 33.0021230507269],
+  ["?variant=spm_consistent_2026", 44.27584571779591],
   ["?variant=spm_ce_no_internet", 33.0021230507269],
   ["?variant=spm_ce_cash_only", 33.0021230507269],
 ];
 
-test("links the old CE controls wrote keep their estimates", () => {
+test("links the old CE controls wrote select the intended baskets", () => {
   for (const [query, rate] of OLD_CE_LINKS) {
     const parsed = parseLink(query);
     assert.equal(parsed?.notice ?? null, null, query);

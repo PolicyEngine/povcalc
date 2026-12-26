@@ -1,0 +1,18 @@
+{
+ "source": "BLS threshold component shares before the July 2026 correction and BLS pooled expenditures for 2025.",
+ "url": "https://www.bls.gov/pir/spm/spm_shares_200524.xlsx",
+ "archive_url": "https://web.archive.org/web/20251122064543/https://www.bls.gov/pir/spm/spm_shares_200524.xlsx",
+ "archive_date": "2025-11-22",
+ "workbook_sha256": "9f3105b1b8eb5548d2eb64d4aacf873d98baf38e4d425f2b3c7b018c9e33ea13",
+ "method": "For 2018 to 2024 average six times Other Share times the applied base across the three tenures, then round to dollars. Use 2019 Published. The three amounts for 2020 differ by up to $34. For 2025 multiply the sum of the eleven pooled components by 0.82 and 1.2 and round to dollars.",
+ "years": {
+  "2018": 27687,
+  "2019": 28472,
+  "2020": 29629,
+  "2021": 30834,
+  "2022": 33929,
+  "2023": 36612,
+  "2024": 38637,
+  "2025": 40754
+ }
+}

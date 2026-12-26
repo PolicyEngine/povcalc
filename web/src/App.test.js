@@ -717,7 +717,7 @@ const anchoredDisclosure = "Anchored rates keep housing subsidies at the values 
 test("live and cached results explain rents and subsidies in help without warnings", async () => {
   for (const [query, bundle] of [
     ["?year=2019&variant=spm_consistent_2026", () => null],
-    ["?year=2019&ce_reference_share=0.78", (year) => ({ ...fixture.bundle, reference_year: year })],
+    ["?year=2019&ce_reference_share=0.78", unitsFor],
   ]) {
     const { page, until } = open(query, bundle);
     const tree = await until(
@@ -855,7 +855,16 @@ const wizardTree = (t) => {
 const card = (t, title) =>
   find(wizardTree(t), (n) => n.props?.title === title)[0];
 const householdCard = (t) => card(t, HOUSEHOLD_CARD);
-const unitsFor = (year) => ({ ...fixture.bundle, reference_year: year });
+function unitsFor(year) {
+  const bundle = { ...fixture.bundle, reference_year: year };
+  if (year >= 2019 && year <= 2024) {
+    const u = bundle.cohabiting;
+    bundle.cohabiting = {
+      ...u, c_thresh: u.ce_thresh, c_house: u.house, c_other: u.house.map(() => 0),
+    };
+  }
+  return bundle;
+}
 const unitRequests = (requests) => requests.filter((p) => p.includes("units_"));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const heroRate = (t) =>
@@ -1284,7 +1293,7 @@ test("retained basket links display the named estimates and explain the base yea
       assert.equal(summaryIn(tree).props.variantSelect, variant);
       const [hero] = find(tree, (n) => n.props?.className === "hero-number");
       assert.equal(text(hero), summary.presets[year][variant].all_pct.toFixed(2) + "%");
-      assert.match(text(tree), year === 2018 ? /same result as that reconstruction/ : /original ranking/);
+      assert.match(text(tree), year === 2018 ? /same result as the SPM/ : /original ranking/);
       if (variant === "spm_ce_cash_only") {
         assert.match(text(tree), /purchases made with SNAP/);
         assert.equal(summaryIn(tree).props.variantPresets[variant].label,
@@ -1294,7 +1303,7 @@ test("retained basket links display the named estimates and explain the base yea
     }
     const { page, until } = open(`?variant=${variant}&custom=true&anchor_year=2018`);
     const anchored = await until(summaryIn, "the anchored variant");
-    assert.match(text(anchored), /same result as that reconstruction/);
+    assert.match(text(anchored), /same result as the SPM/);
     page.unmount();
   }
 });
@@ -2172,7 +2181,7 @@ test("the result names the SPM it is compared with", async () => {
   assert.match((await caption("?preset=opm&year=2022")).caption, /-0\.90 pp vs SPM as first published$/);
   assert.match((await caption("?preset=opm&year=2025")).caption, /-2\.91 pp vs SPM$/);
   const net = await caption("?variant=spm_ce_no_internet&year=2022");
-  assert.match(net.caption, /-0\.51 pp vs SPM on corrected thresholds/);
+  assert.match(net.caption, /-0\.50 pp vs SPM on corrected thresholds/);
   assert.ok(net.page.includes("It starts from the thresholds BLS corrected in July 2026, " +
     "so we compare it with the SPM on corrected thresholds."));
   const cash = await caption("?variant=spm_ce_cash_only&year=2022");

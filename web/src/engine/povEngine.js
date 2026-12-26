@@ -552,6 +552,19 @@ export function isDefaultBlsCeBasket(spec, methods) {
   );
 }
 
+function matchesCorrectedBasket(spec, methods, row) {
+  const omitted = [];
+  if (!spec.ce_include_internet) omitted.push("internet", "broadband");
+  if (!spec.ce_include_inkind) {
+    omitted.push("nslp", "wic", "liheap", "rental_assistance", "broadband");
+  }
+  return isDefaultBlsCeBasket(
+    { ...spec, ce_include_inkind: true, ce_include_internet: true }, methods,
+  ) && [row.pooled, ...Object.values(row.by_tenure)].every((basket) =>
+    omitted.every((key) => (basket[key] ?? 0) === 0),
+  );
+}
+
 export function usesHarmonizedCe(spec, methods) {
   return spec.threshold_structure === "component_basket" &&
     (Boolean(spec.harmonize_ce_methodology) || !isDefaultBlsCeBasket(spec, methods));
@@ -627,11 +640,12 @@ function componentBasket2a2c(refData, yearStr, spec) {
     2: nonHousing4p + housingByTenure[2],
     3: nonHousing4p + housingByTenure[3],
   };
-  const housingShareByTenure = {
-    1: totalByTenure[1] > 0 ? housingByTenure[1] / totalByTenure[1] : 0,
-    2: totalByTenure[2] > 0 ? housingByTenure[2] / totalByTenure[2] : 0,
-    3: totalByTenure[3] > 0 ? housingByTenure[3] / totalByTenure[3] : 0,
-  };
+  const housingShareByTenure = {};
+  for (const t of [1, 2, 3]) {
+    const share = totalByTenure[t] > 0 ? housingByTenure[t] / totalByTenure[t] : 0;
+    housingShareByTenure[t] = Math.round(share * 1000) / 1000;
+    housingByTenure[t] = totalByTenure[t] * housingShareByTenure[t];
+  }
 
   const pub = ceYr.published_bls_thresholds_082;
   const defaultBlsByTenure = {
@@ -674,7 +688,7 @@ function roundHalfEven(value) {
 }
 
 const HOUSEHOLD_REFERENCE_COLUMNS = new Set([
-  "hage", "ten", "geo10k", "fips", "eq10k", "ce_thresh",
+  "hage", "ten", "geo10k", "fips", "eq10k", "ce_thresh", "c_thresh",
 ]);
 
 function aggregateHouseholdUnitData(cohabiting, baseThresholds) {
@@ -702,7 +716,7 @@ function aggregateHouseholdUnitData(cohabiting, baseThresholds) {
   const subsidySources = [];
   for (let i = 0; i < hh.length; i++) {
     const h = hh[i];
-    if (units.house?.[h] > 0 || units.pe_house?.[h] > 0) {
+    if (units.house?.[h] > 0 || units.c_house?.[h] > 0 || units.pe_house?.[h] > 0) {
       (subsidySources[h] ??= []).push(i);
     }
   }
@@ -914,13 +928,12 @@ export function evaluateBundle(
   const useHarmonizedCe = usesHarmonizedCe(spec, methods);
   const recoverRentIndex = useHarmonizedCe && spec.geographic_adjustment === "acs_rent_index";
 
-  let asecPooledTarget = 0.0;
   const ceRefBaseByTen = { 1: 0, 2: 0, 3: 0 };
   if (comp) {
-    asecPooledTarget =
-      comp.mix.owner_with_mortgage * ceBaseTarget["1"] +
-      comp.mix.owner_without_mortgage * ceBaseTarget["2"] +
-      comp.mix.renter * ceBaseTarget["3"];
+    const asecPooledTarget = refData.spm_all_tenure_bases?.[targetYrStr];
+    if (!spec.housing_tenure_split && !Number.isFinite(asecPooledTarget)) {
+      throw new Error(`Missing all-tenure SPM base for ${targetYrStr}`);
+    }
     for (const tCode of [1, 2, 3]) {
       if (useHarmonizedCe) {
         ceRefBaseByTen[tCode] =
@@ -949,6 +962,22 @@ export function evaluateBundle(
     eqScale === "three_parameter" &&
     !ancYr;
 
+  const correctedCps = !isCalculatedOnly && useCohab && useHarmonizedCe;
+  const exactCorrected = correctedCps && !useHousehold && ceRatios === null &&
+    spec.housing_tenure_split && spec.geographic_adjustment === "acs_rent_index" &&
+    eqScale === "three_parameter" && (!ancYr || ancYr === yr) &&
+    matchesCorrectedBasket(spec, methods, refData.ce_components.years[yrStr]);
+  const hasExtract = yr >= 2019 && yr <= 2024;
+  const correctedResources = correctedCps && hasExtract &&
+    spec.transfer_source === "reported_receipt";
+  if (hasExtract && (exactCorrected || correctedResources)) {
+    for (const key of ["c_thresh", "c_house", "c_other"]) {
+      if (u[key]?.length !== n || !u[key].every(Number.isFinite)) {
+        throw new Error(`Missing or invalid ${key} from spm_${yr}_extract.xlsx`);
+      }
+    }
+  }
+
   const isReportedDollarsOnly =
     !isCalculatedOnly && spec.transfer_source === "reported_dollars_only";
   const isPeTransfers =
@@ -957,7 +986,8 @@ export function evaluateBundle(
     Boolean(u.pe_snap);
 
   // CPS PolicyEngine transfers retain Census caps. Microcosm computes its own.
-  const recap = !isCalculatedOnly && adjustsHousingSubsidy(spec, methods);
+  const recap = !isCalculatedOnly && adjustsHousingSubsidy(spec, methods) &&
+    !(exactCorrected && spec.transfer_source === "reported_receipt");
 
   // Select tax model arrays (Census Tax Model, NBER TAXSIM 35, or PolicyEngine US).
   // For calculated-only datasets (Microcosm), base arrays are already PolicyEngine US calculated.
@@ -1068,9 +1098,14 @@ export function evaluateBundle(
         throw new Error("Invalid spm_index for housing subsidy.");
       }
       const t = source.ten[j];
-      const share = factorShares[TENURE_CODE_TO_KEY[t]];
+      const key = TENURE_CODE_TO_KEY[t];
+      const row = refData.ce_components.years[yrStr];
+      const share = correctedResources
+        ? Math.round(row.housing_share_of_threshold[key] * 1000) / 1000
+        : factorShares[key];
+      const base = correctedResources ? row.published_bls_thresholds_082[key] : ceBaseCur[t];
       const rent = recoverMgiAt(source.geo10k[j] / 10000, t, factorShares);
-      original += ceBaseCur[t] * share * (source.eq10k[j] / 10000 * rent);
+      original += base * share * (source.eq10k[j] / 10000 * rent);
       payment += tenantPayment(source, j, refData.ce_components.census_housing_cap);
     }
     // Apply the selected allowance once, bounded by the fall in housing need.
@@ -1119,6 +1154,7 @@ export function evaluateBundle(
   for (let i = 0; i < n; i++) {
     // 1. Resources
     let res = u.cash[i];
+    if (correctedResources) res += u.c_other[i];
     if (!spec.include_social_security) res -= u.ss[i];
     if (isPeTransfers) {
       if (spec.include_ssi) res += u.pe_ssi[i] - u.ssi[i];
@@ -1156,7 +1192,7 @@ export function evaluateBundle(
       // Housing, school lunch, WIC, broadband are yes/no-only in ASEC ($0 here)
     } else if (useCohab) {
       if (spec.include_snap) res += u.snap[i];
-      if (spec.include_housing_subsidies) res += housingAt(i, u.house[i]);
+      if (spec.include_housing_subsidies) res += housingAt(i, correctedResources ? u.c_house[i] : u.house[i]);
       if (spec.include_school_lunch) res += u.lunch[i];
       if (spec.include_liheap) res += u.liheap[i];
       if (spec.include_wic) res += u.wic[i];
@@ -1219,8 +1255,8 @@ export function evaluateBundle(
         baseThresh = Math.round(baseThresh * infFactor);
       }
     } else if (spec.threshold_structure === "component_basket") {
-      if (isExactCensusCe) {
-        baseThresh = u.ce_thresh[i];
+      if (isExactCensusCe || exactCorrected) {
+        baseThresh = exactCorrected && hasExtract ? u.c_thresh[i] : u.ce_thresh[i];
       } else if (useHarmonizedCe) {
         const targetB = ceRefBaseByTen[ten];
         let gCustom = geoMultAt(i);
