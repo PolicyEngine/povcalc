@@ -60,14 +60,15 @@ function unmultipliedThreshold(spec, refData) {
   return THRESHOLD_NAMES[preset] ?? "the unmultiplied threshold";
 }
 
-// ``multiple`` times ``multiplier`` as a percentage, with every digit a link's
-// multiplier gave it: rounding would name a line the rate doesn't use. Fifteen
-// digits is as far as a number keeps the decimals it was written with.
-const percentOf = (multiple, multiplier) =>
-  `${(100 * multiple * multiplier).toLocaleString("en-US", {
+// ``share`` as a percentage with all its digits, or null when it has more than
+// the fifteen a number keeps: rounding would name a line the rate doesn't use.
+function exactPercent(share) {
+  const shown = (100 * share + 0).toLocaleString("en-US", {
     maximumSignificantDigits: 15,
     useGrouping: false,
-  })}%`;
+  });
+  return Number(`${shown}e-2`) === share ? `${shown}%` : null;
+}
 
 /**
  * Labels for a result's ``deep_50_pct`` and ``near_200_pct``. Without a health
@@ -75,7 +76,8 @@ const percentOf = (multiple, multiplier) =>
  * measure's poverty line. A threshold multiplier moves that line, so with one
  * the labels give each line as a share of the threshold before it. With a
  * health need, each line scales only the rest of the threshold and adds the
- * full need, so the labels say that whatever the multiplier.
+ * full need, so the labels say that whatever the multiplier. A multiplier with
+ * too many digits to print gives each line as a share of the measure's own.
  */
 export function depthLabels(spec, refData) {
   const multiplier = spec.threshold_multiplier;
@@ -83,6 +85,14 @@ export function depthLabels(spec, refData) {
     return { deep: "Deep (<50%)", near: "Below 200%" };
   }
   const threshold = unmultipliedThreshold(spec, refData);
-  const below = (multiple) => `Below ${percentOf(multiple, multiplier)} of ${threshold}`;
+  const own = spec.include_health_insurance_need
+    ? "this measure's non-health threshold, plus the full health need"
+    : "this measure's threshold";
+  const below = (multiple) => {
+    const percent = exactPercent(multiple * multiplier);
+    return percent
+      ? `Below ${percent} of ${threshold}`
+      : `Below ${100 * multiple}% of ${own}`;
+  };
   return { deep: below(0.5), near: below(2) };
 }

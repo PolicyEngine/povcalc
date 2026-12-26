@@ -826,10 +826,41 @@ test("each depth label names the line its rate uses, however precise the multipl
       for (const [label, rate] of [
         [labels.deep, result.deep_50_pct], [labels.near, result.near_200_pct],
       ]) {
-        const [, stated] = /^Below ([\d.]+)% of /.exec(label);
-        const own = { ...plain, threshold_multiplier: Number(stated) / 100 };
+        const [, stated, whose] = /^Below ([\d.]+)% of (this measure's)?/.exec(label);
+        assert.equal(Boolean(whose), multiplier === 1 / 3, label);
+        const share = Number(`${stated}e-2`) * (whose ? multiplier : 1);
+        const own = { ...plain, threshold_multiplier: share };
         assert.equal(evaluateBundle(bundle, REF, own).all_pct, rate, `${label}, ${multiplier}`);
       }
+    }
+  }
+});
+
+test("a depth label never rounds its line, even in the last digit", () => {
+  const spm = defaultSpecForPreset("spm", REF);
+  const labels = (threshold_multiplier, fields = {}) =>
+    Object.values(depthLabels({ ...spm, ...fields, threshold_multiplier }, REF));
+  const need = { include_health_insurance_need: true };
+  const rest = "non-health threshold, plus the full health need";
+  // 1 + 2^-52 lifts the half line above a renter whose resources are exactly
+  // half the threshold, so "Below 50% of the SPM threshold" would be untrue.
+  assert.deepEqual(labels(1 + 2 ** -52), [
+    "Below 50% of this measure's threshold", "Below 200% of this measure's threshold",
+  ]);
+  // Doubling a 15-digit multiplier can take a sixteenth digit.
+  assert.equal(labels(0.666666666666667)[1], "Below 200% of this measure's threshold");
+  assert.deepEqual(labels(1 / 3, need), [
+    `Below 50% of this measure's ${rest}`, `Below 200% of this measure's ${rest}`,
+  ]);
+  assert.deepEqual(labels(-0), ["Below 0% of the SPM threshold", "Below 0% of the SPM threshold"]);
+  // Every multiplier with up to six decimals prints in full.
+  for (let i = 0; i < 4000; i += 1) {
+    const written = (i * 0.000997).toFixed(6);
+    if (Number(written) === 1) continue;
+    for (const [k, label] of labels(Number(written)).entries()) {
+      const digits = (BigInt(written.replace(".", "")) * [50n, 200n][k]).toString().padStart(7, "0");
+      const exact = `${digits.slice(0, -6)}.${digits.slice(-6)}`.replace(/\.?0+$/, "");
+      assert.equal(label, `Below ${exact}% of the SPM threshold`, written);
     }
   }
 });
