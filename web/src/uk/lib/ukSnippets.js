@@ -3,9 +3,9 @@
 // the generated text come from the spec and the reference data at run time.
 import {
   UK_PRESET_KEYS,
-  UK_PRESET_META,
   defaultUkSpecForPreset,
   normalizeUkSpec,
+  ukLineSpec,
   ukMethodValue,
 } from "../engine/ukEngine.js";
 
@@ -40,7 +40,7 @@ function basePreset(activePreset) {
  * Why povcalc UK cannot export ``spec`` (as code of ``kind`` "python" or
  * "stata"), or null when it can.
  */
-export function ukExportRefusalNotice(spec, activePreset, refData, kind = "python") {
+export function ukExportRefusalNotice(spec, activePreset, refData, kind = "python", year = null) {
   const { notices } = normalizeUkSpec(spec, refData);
   if (notices.length > 0) return notices[0];
   if (kind !== "stata") return null;
@@ -49,6 +49,13 @@ export function ukExportRefusalNotice(spec, activePreset, refData, kind = "pytho
   }
   if (specOverrides(spec, activePreset, refData).length > 0) {
     return "povcalc UK writes Stata code for the official HBAI measures only, so it cannot export changed settings.";
+  }
+  const published =
+    refData?.medians_and_lines?.published_median_week?.[
+      spec.housing_costs === "none" ? "bhc" : "ahc"
+    ] ?? {};
+  if (year !== null && published[String(year)] === undefined) {
+    return "HBAI has not published this year, so there is no HBAI dataset for the Stata code to read.";
   }
   return null;
 }
@@ -67,7 +74,9 @@ export function generateUkPythonSnippet(spec, activePreset, year, refData) {
       : `UKPovertyMeasure.from_preset("${preset}")`;
   const needsYears =
     spec.anchor === "bundle_year" || Number(spec.median_smoothing_years) > 1;
-  const fixedFrom = UK_PRESET_META[preset]?.fixed_line_from;
+  // evaluate_uk_measure names a changed preset "<preset>_custom" and holds
+  // its line only while the fields that set it are unchanged.
+  const heldAt = ukLineSpec({ ...spec, name: preset }, refData);
   const imports = ["UKPovertyMeasure", "evaluate_uk_measure", "load_uk_bundle"];
   if (needsYears) imports.push("UK_BUNDLE_YEARS");
   const lines = [
@@ -85,9 +94,10 @@ export function generateUkPythonSnippet(spec, activePreset, year, refData) {
   } else {
     lines.push(`bundle = load_uk_bundle(${year})`);
   }
-  if (fixedFrom) {
-    // evaluate_uk_measure applies the preset's fixed line itself.
-    lines.push(`# Evaluated at the ${fixedFrom} line (fixed line).`);
+  if (heldAt) {
+    lines.push(
+      `# evaluate_uk_measure holds this measure at the line of ${heldAt.name}.`,
+    );
   }
   lines.push(`spec = ${body}`);
   const extra = options.length > 0 ? `, ${options.join(", ")}` : "";
@@ -102,7 +112,7 @@ export function generateUkPythonSnippet(spec, activePreset, year, refData) {
  * them against the SN 5828 variables guide.
  */
 export function generateUkStataSnippet(spec, activePreset, year, refData, fiscalYearLabel = null) {
-  const refusal = ukExportRefusalNotice(spec, activePreset, refData, "stata");
+  const refusal = ukExportRefusalNotice(spec, activePreset, refData, "stata", year);
   if (refusal) throw new Error(refusal);
   const hc = spec.housing_costs === "none" ? "bhc" : "ahc";
   const label = fiscalYearLabel ?? String(year);

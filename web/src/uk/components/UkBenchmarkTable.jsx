@@ -53,7 +53,7 @@ export function SourceLegend({ publisher, approx = false }) {
     <ul className="uk-source-legend" aria-label="Sources">
       <li>
         <SourceTag kind={approx ? "pe-approx" : "pe"} />
-        <span>Estimated by PolicyEngine on Microcosm UK</span>
+        <span>Estimated by PolicyEngine on the data this page names</span>
       </li>
       <li>
         <SourceTag kind="official" publisher={publisher} />
@@ -331,6 +331,11 @@ function BenchGroup({
                       <span className="uk-hint uk-bench-context">{r.contextLabel}</span>
                     )}
                     <span className="uk-bench-chips">
+                      {r.approximate && (
+                        <StatusChip status="approximation" tip="Few survey households behind this PolicyEngine figure">
+                          Thin support
+                        </StatusChip>
+                      )}
                       {r.differentlyDefined && <StatusChip status="differentlyDefined" />}
                       {notes.length > 0 && (
                         <InfoChip icon="about" tip={notes}>
@@ -428,6 +433,11 @@ function BenchDetail({ r, presetMeta }) {
             : null,
         ]}
       />
+      {isFiniteNumber(r.relativeGap) && isFiniteNumber(r.medianEffect) && (
+        <Note icon="median">
+          {`Gap in the relative rate ${fmtPp(r.relativeGap)}, plus ${fmtPp(r.medianEffect)} from the published line sitting apart from the model's median`}
+        </Note>
+      )}
       {r.note && <Note icon="about">{r.note}</Note>}
       {r.flagged && (
         <Note icon={r.explanation ? "explained" : "unexplained"}>

@@ -3,14 +3,15 @@ import { Icon, cx, hasContent } from "./Icon.jsx";
 
 // kind -> [label, compact label, icon key, tooltip without a publisher]
 const KINDS = Object.freeze({
-  pe: ["PolicyEngine", "PE", "engineUk", "PolicyEngine estimate on Microcosm UK"],
+  pe: ["PolicyEngine", "PE", "engineUk", "PolicyEngine estimate on the data this page names"],
   "pe-approx": [
     "PolicyEngine (approximation)",
     "PE (approx.)",
     "engineUk",
-    "PolicyEngine approximation on Microcosm UK",
+    "PolicyEngine approximation on the data this page names",
   ],
   official: ["Official", "Official", "published", "Published official statistic"],
+  published: ["Published", "Published", "published", "Published figure, not an official statistic"],
 });
 
 /** The kinds SourceTag knows. */
@@ -30,7 +31,7 @@ function tooltip(kind, publisher) {
 
 /**
  * Where a number comes from, as a small pill: a teal "PolicyEngine" tag
- * (cpu icon) for model estimates on Microcosm UK, "PolicyEngine
+ * (cpu icon) for model estimates, "PolicyEngine
  * (approximation)" for approximations, and a grey "Official" tag
  * (landmark icon) for published statistics, with the publisher (DWP HBAI,
  * Scottish Government, DESNZ, ...) in the tooltip and for screen readers.
@@ -40,7 +41,7 @@ function tooltip(kind, publisher) {
 export function SourceTag({ kind = "pe", publisher, compact = false, children, className = "" }) {
   const k = KINDS[kind] ? kind : "pe";
   const [label, short, icon] = KINDS[k];
-  const official = k === "official";
+  const official = k === "official" || k === "published";
   return (
     <span
       className={cx(

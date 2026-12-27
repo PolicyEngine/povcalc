@@ -8,6 +8,8 @@ import { test } from "node:test";
 import {
   UK_COMPONENT_FLAGS,
   UK_PRESET_KEYS,
+  UK_PRESET_META,
+  UK_REPORTED_GROUPS,
   computeUkResources,
   ukComponentGroups,
   defaultUkSpecForPreset,
@@ -123,7 +125,8 @@ test("each include/deduct flag changes resources by exactly its columns", () => 
   for (const flag of UK_COMPONENT_FLAGS) {
     const off = resOf(spec("hbai_relative_bhc", { ...noReset, [flag]: false }));
     for (let i = 0; i < N; i++) {
-      let expected = full[i] - table.resid_bhc[i];
+      // The rounding residual stays: it belongs to no one component.
+      let expected = full[i];
       for (const [column, group] of Object.entries(REF.component_groups)) {
         if (group.flag === flag) expected -= group.sign * table[column][i];
       }
@@ -364,11 +367,26 @@ test("energy burden compares energy spending with a share of income", () => {
   let total = 0;
   for (let i = 0; i < N; i++) {
     total += t.w_all[i];
-    if (bhc[i] > 0 && t.energy[i] > limit * bhc[i]) poor += t.w_all[i];
+    if (bhc[i] <= 0 || t.energy[i] > limit * bhc[i]) poor += t.w_all[i];
   }
   assert.ok(poor > 0);
   close(result.all_pct, (poor / total) * 100, "burden");
   assert.equal(typeof result.fgt1_pct, "number");
+  // Rent leaves less income to pay for energy when the basis is after
+  // housing costs, and changes nothing before housing costs.
+  const rented = structuredClone(BUNDLE);
+  rented.household.rent = bhc.map((income) => Math.round(Math.max(income, 0) * 0.9));
+  const other = ["water", "mortint", "strins", "svc"];
+  let burdened = 0;
+  for (let i = 0; i < N; i++) {
+    const costs = other.reduce((sum, c) => sum + (t[c]?.[i] ?? 0), rented.household.rent[i]);
+    const income = Math.max(bhc[i], 0) - costs;
+    if (income <= 0 || t.energy[i] > limit * income) burdened += t.w_all[i];
+  }
+  const ahc = evaluateUkBundle(rented, spec("energy_burden_10pct", { housing_costs: "hbai" }), REF);
+  close(ahc.all_pct, (burdened / total) * 100, "burden after housing costs");
+  assert.ok(ahc.all_pct > result.all_pct);
+  close(evaluateUkBundle(rented, spec("energy_burden_10pct"), REF).all_pct, result.all_pct, "BHC");
 });
 
 test("unavailable data returns a notice instead of throwing", () => {
@@ -388,8 +406,12 @@ test("benefit-unit table and reported benefits evaluate when present", () => {
   const bundle = structuredClone(BUNDLE);
   bundle.benefit_unit = structuredClone(BUNDLE.household);
   const n = bundle.household.w_all.length;
-  bundle.household.rep_ben = new Array(n).fill(0);
-  bundle.household.mod_ben = bundle.household.uc.slice();
+  for (const group of UK_REPORTED_GROUPS) {
+    bundle.household[`rep_${group}`] = bundle.household[group].slice();
+    bundle.household[`mod_${group}`] = bundle.household[group].slice();
+  }
+  bundle.household.rep_uc = new Array(n).fill(0);
+  bundle.benefit_unit.hh = [...Array(n).keys()];
   const bu = evaluateUkBundle(bundle, spec("hbai_relative_bhc", { unit: "benefit_unit" }), REF);
   assert.equal(bu.available, true);
   assert.ok(bu.notices.some((n) => n.includes("experimental")));
@@ -397,6 +419,9 @@ test("benefit-unit table and reported benefits evaluate when present", () => {
   const reported = evaluateUkBundle(bundle, spec("hbai_absolute_bhc", { benefit_source: "reported" }), REF);
   const noUc = evaluateUkBundle(bundle, spec("hbai_absolute_bhc", { include_universal_credit: false }), REF);
   assert.equal(reported.all_pct, noUc.all_pct);
+  // With UC out of the measure there is nothing to replace.
+  const off = spec("hbai_absolute_bhc", { include_universal_credit: false, benefit_source: "reported" });
+  assert.equal(evaluateUkBundle(bundle, off, REF).all_pct, noUc.all_pct);
 });
 
 test("validation rules become notices and defaults", () => {
@@ -454,6 +479,45 @@ test("pre_tax_benefit is evaluated at the hbai_relative_bhc line", () => {
   assert.equal(evaluateUkBundle(BUNDLE, changed, REF).line_mode, "floating");
   const renamed = spec("pre_tax_benefit", { name: "pre_tax_benefit_custom" });
   assert.equal(evaluateUkBundle(BUNDLE, renamed, REF).line_mode, "fixed");
+  // Who is reported on does not move the line; a local median does.
+  for (const change of [{ universe: "children" }, { geography: "scotland" }]) {
+    const s = spec("pre_tax_benefit", { ...change, name: "pre_tax_benefit_custom" });
+    assert.equal(evaluateUkBundle(BUNDLE, s, REF).line_annual, headline.line_annual);
+  }
+  const local = spec("pre_tax_benefit", { geography: "scotland", median_geography: "same_as_geography" });
+  assert.equal(evaluateUkBundle(BUNDLE, local, REF).line_mode, "floating");
+});
+
+test("the LILEE line is set before energy costs", () => {
+  const s = spec("lilee_low_income_leg");
+  const result = evaluateUkBundle(BUNDLE, s, REF);
+  const before = evaluateUkBundle(BUNDLE, { ...s, name: "x", deduct_energy_costs: false }, REF);
+  assert.equal(result.line_annual, before.line_annual);
+  assert.equal(result.median_annual, before.median_annual);
+  assert.equal(result.line_from, "lilee_low_income_leg_line");
+});
+
+test("measures relative to the line are absent at a line of zero", () => {
+  const result = evaluateUkBundle(BUNDLE, spec("hbai_relative_ahc", { threshold_multiplier: 0 }), REF);
+  for (const key of ["deep_50_pct", "near_200_pct", "fgt1_pct", "fgt2_pct"]) {
+    assert.equal(result[key], null, key);
+  }
+  assert.equal(typeof result.all_pct, "number");
+});
+
+test("preset rules and notices match the reference data written by Python", { skip: !existsSync(new URL("../../../public/data/uk/reference.json", import.meta.url)) }, () => {
+  const ref = JSON.parse(readFileSync(new URL("../../../public/data/uk/reference.json", import.meta.url), "utf8"));
+  const pick = (field) =>
+    Object.fromEntries(
+      Object.entries(UK_PRESET_META).filter(([, m]) => m[field]).map(([k, m]) => [k, m[field]]),
+    );
+  assert.deepEqual(pick("fixed_line_from"), ref.preset_fixed_line_from);
+  assert.deepEqual(pick("line_overrides"), ref.preset_line_overrides);
+  assert.deepEqual(pick("approximation"), ref.preset_approximations);
+  for (const key of UK_PRESET_KEYS) {
+    const { label, ...fields } = ref.presets[key];
+    assert.deepEqual({ ...defaultUkSpecForPreset(key, ref) }, fields, `${key} (${label})`);
+  }
 });
 
 // Money amounts in the generated table span the case bundle's largest one.
@@ -497,7 +561,9 @@ function largeBundle(n) {
   return { ...BUNDLE, household: t };
 }
 
-test("one evaluation of an 80,000-household bundle takes under 30 ms", () => {
+// A guard against an accidental quadratic step, not a benchmark: shared CI
+// runners and busy laptops are several times slower than the usual 15 ms.
+test("one evaluation of an 80,000-household bundle takes well under a second", () => {
   const big = largeBundle(80000);
   const s = spec("hbai_relative_ahc");
   for (let k = 0; k < 3; k++) evaluateUkBundle(big, s, REF);
@@ -507,7 +573,7 @@ test("one evaluation of an 80,000-household bundle takes under 30 ms", () => {
     evaluateUkBundle(big, s, REF);
     best = Math.min(best, performance.now() - t0);
   }
-  assert.ok(best < 30, `best of 7: ${best.toFixed(1)} ms`);
+  assert.ok(best < 500, `best of 7: ${best.toFixed(1)} ms`);
 });
 
 // The committed fixture (piece 1) carries its own synthetic reference
@@ -537,20 +603,66 @@ test("committed fixture: absolute and relative presets reproduce pe flags", { sk
   }
 });
 
-// Written by piece 8 from the Python engine; parity to 1e-9.
+// Written by scripts/uk/make_uk_expected_results.py from the Python engine;
+// parity to 1e-9 on every figure and exactly on every unit.
 const EXPECTED = new URL("expected_results.json", FIXTURES);
-test("committed fixture: results equal the Python engine's", { skip: !existsSync(EXPECTED) && "expected_results.json not written yet (piece 8)" }, () => {
-  const bundle = JSON.parse(readFileSync(FIXTURE, "utf8"));
-  const expected = JSON.parse(readFileSync(EXPECTED, "utf8"));
-  const ref = bundle.fixture_ref;
-  const cases = expected.cases ?? Object.entries(expected.presets ?? {}).map(([preset, result]) => ({ preset, result }));
-  for (const c of cases) {
-    const s = c.spec ?? defaultUkSpecForPreset(c.preset, ref);
-    const result = evaluateUkBundle(bundle, s, ref);
-    for (const [key, value] of Object.entries(c.result)) {
-      if (typeof value === "number") close(result[key], value, `${c.preset ?? s.name} ${key}`);
-    }
+const WEB_DATA = new URL("../../../public/data/uk/", import.meta.url);
+function moved(bundle, country) {
+  const code = bundle.codes.country.indexOf(country);
+  const out = { ...bundle };
+  for (const table of ["household", "benefit_unit"]) {
+    out[table] = {
+      ...bundle[table],
+      country: bundle[table].country.map((c) => (c === code ? 0 : c)),
+    };
   }
+  return out;
+}
+test("committed fixture: results equal the Python engine's", { skip: !existsSync(EXPECTED) && "expected_results.json not written yet" }, () => {
+  const fixture = JSON.parse(readFileSync(FIXTURE, "utf8"));
+  const expected = JSON.parse(readFileSync(EXPECTED, "utf8"));
+  const ref = fixture.fixture_ref;
+  const shipped = Object.fromEntries(
+    [2024, 2025, 2026].map((year) => [
+      year,
+      JSON.parse(gunzipSync(readFileSync(new URL(`units_uk_synthetic_${year}.json.gz`, WEB_DATA)))),
+    ]),
+  );
+  const bits = (mask) => Array.from(mask, (x) => (x ? "1" : "0")).join("");
+  const seen = { breakdowns: 0, absent: 0, years: 0 };
+  for (const c of expected.cases) {
+    const s = c.spec ?? defaultUkSpecForPreset(c.preset, ref);
+    const name = `${c.preset ?? s.name} ${c.year ?? ""} ${JSON.stringify(c.without ?? "")}`;
+    const bundles = { ...shipped };
+    if (c.without) bundles[c.without.year] = moved(bundles[c.without.year], c.without.country);
+    const result = evaluateUkBundle(c.year ? bundles[c.year] : fixture, s, ref, {
+      bundlesByYear: c.year ? bundles : null,
+      returnUnits: true,
+    });
+    assert.equal(result.available, true, `${name}: ${result.unavailable_notice}`);
+    for (const [key, value] of Object.entries(c.result)) {
+      if (typeof value === "number") close(result[key], value, `${name} ${key}`);
+    }
+    for (const key of c.absent) assert.equal(result[key], null, `${name} ${key}`);
+    assert.deepEqual(result.median_years, c.median_years, `${name} median years`);
+    assert.equal(bits(result.unit_results.poor), c.poor, `${name} poor units`);
+    assert.equal(bits(result.unit_results.in_universe), c.in_universe, `${name} units counted`);
+    for (const [key, cells] of Object.entries(c.breakdowns ?? {})) {
+      assert.deepEqual(Object.keys(result[key]), Object.keys(result[key]).filter((k) => k in cells));
+      for (const [label, cell] of Object.entries(cells)) {
+        for (const [field, value] of Object.entries(cell)) {
+          const got = result[key][label][field];
+          if (value === null) assert.equal(got, null, `${name} ${key} ${label} ${field}`);
+          else close(got, value, `${name} ${key} ${label} ${field}`);
+        }
+      }
+      seen.breakdowns++;
+    }
+    seen.absent += c.absent.length;
+    if (c.median_years?.length > 1) seen.years++;
+  }
+  // The cases reach what a plain preset run does not.
+  assert.ok(seen.breakdowns > 100 && seen.absent > 0 && seen.years > 0, JSON.stringify(seen));
 });
 
 test("component groups nested under component_groups.groups resolve", () => {

@@ -6,8 +6,6 @@
  * injectable so tests can pass a stub.
  */
 import {
-  UK_DEDUCTION_FLAGS,
-  UK_STATE_SUPPORT_FLAGS,
   defaultUkSpecForPreset,
   evaluateUkBundle,
 } from "./ukEngine.js";
@@ -27,9 +25,14 @@ function rates(result) {
   return Object.fromEntries(UK_DECOMPOSE_GROUPS.map((key) => [key, result[key]]));
 }
 
+// A group with nobody in it has no rate (null), so no change either.
+function minus(after, before) {
+  return after === null || before === null ? null : after - before;
+}
+
 function diff(after, before) {
   return Object.fromEntries(
-    UK_DECOMPOSE_GROUPS.map((key) => [key, after[key] - before[key]]),
+    UK_DECOMPOSE_GROUPS.map((key) => [key, minus(after[key], before[key])]),
   );
 }
 
@@ -123,6 +126,7 @@ export function shapleyHbaiToSmc(
   const start = defaultUkSpecForPreset("hbai_relative_ahc", refData);
   const target = defaultUkSpecForPreset("smc_style", refData);
   const factors = SMC_FACTORS.map(([key, fields]) => ({ key, fields }));
+  let full = null;
   const values = shapleyValues(factors.length, (mask) => {
     const spec = { ...start, name: "shapley" };
     factors.forEach((factor, i) => {
@@ -132,10 +136,16 @@ export function shapleyHbaiToSmc(
     });
     if (mask === (1 << factors.length) - 1) spec.name = "smc_style";
     if (mask === 0) spec.name = "hbai_relative_ahc";
-    return rates(evaluate(bundle, spec, refData, { bundlesByYear }));
+    const result = evaluate(bundle, spec, refData, { bundlesByYear });
+    if (mask === (1 << factors.length) - 1) full = result;
+    return rates(result);
   });
   return {
     line_mode: "floating",
+    // The years the SMC-style median averages, and why it is an
+    // approximation, so a short window shows beside the split.
+    median_years: full?.median_years ?? null,
+    notices: [...(full?.notices ?? [])],
     start: values.start,
     end: values.end,
     total: diff(values.end, values.start),
@@ -172,7 +182,11 @@ export function shapleyValues(count, valueOf) {
       const withI = cache[mask | (1 << i)];
       const without = cache[mask];
       for (const key of UK_DECOMPOSE_GROUPS) {
-        total[key] += weight * (withI[key] - without[key]);
+        const change = minus(withI[key], without[key]);
+        total[key] =
+          change === null || total[key] === null
+            ? null
+            : total[key] + weight * change;
       }
     }
     contributions.push(total);
@@ -180,8 +194,28 @@ export function shapleyValues(count, valueOf) {
   return { start: cache[0], end: cache[size - 1], contributions };
 }
 
-// The order state support and deductions enter the waterfall.
-const WATERFALL_ORDER = [...UK_STATE_SUPPORT_FLAGS, ...UK_DEDUCTION_FLAGS];
+// The order state support and deductions enter the waterfall, the same as
+// WATERFALL_ORDER in povcalc/uk/decompose.py: a step's size depends on it.
+export const UK_WATERFALL_ORDER = Object.freeze([
+  "include_state_pension",
+  "include_universal_credit",
+  "include_legacy_means_tested",
+  "include_pension_credit",
+  "include_child_benefit",
+  "include_scottish_child_payment",
+  "include_disability_benefits",
+  "include_carer_benefits",
+  "include_contributory_benefits",
+  "include_other_benefits",
+  "include_inkind_benefits",
+  "include_council_tax_support",
+  "deduct_income_tax",
+  "deduct_national_insurance",
+  "deduct_council_tax",
+  "deduct_pension_contributions",
+  "deduct_student_loan_repayments",
+  "deduct_maintenance_paid",
+]);
 
 /**
  * Fixed-line waterfall from pre_tax_benefit (market and private income,
@@ -201,7 +235,7 @@ export function taxBenefitWaterfall(
   const fixedLine = baseline.line_annual;
   let spec = defaultUkSpecForPreset("pre_tax_benefit", refData);
   const steps = [{ key: "pre_tax_benefit", label: "Before taxes and state support", spec, fixedLine }];
-  for (const flag of WATERFALL_ORDER) {
+  for (const flag of UK_WATERFALL_ORDER) {
     spec = { ...spec, [flag]: true, name: "waterfall" };
     steps.push({ key: flag, label: flag, spec, fixedLine });
   }

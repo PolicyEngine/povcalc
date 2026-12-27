@@ -80,15 +80,15 @@ const LINE_SOURCES = {
   published_median: ["official", "DWP HBAI median"],
   published_absolute_line: ["official", "DWP HBAI absolute line"],
   published_anchor_median: ["official", "DWP HBAI anchor-year median, uprated"],
-  mis: ["official", "Minimum Income Standard (CRSP/JRF)"],
-  destitution: ["official", "Destitution income threshold (JRF)"],
+  mis: ["published", "Minimum Income Standard (CRSP/JRF)"],
+  destitution: ["published", "Destitution income threshold (JRF)"],
 };
 
 /**
  * [kind, publisher] for the poverty line and for the median, from the
  * result's line_source, falling back to the spec when it is missing.
  */
-export function lineSources(result, spec) {
+export function lineSources(result, spec, headlineShare = null) {
   let src = result?.line_source;
   if (!src && spec) {
     if (spec.threshold_structure === "budget_standard") src = spec.budget_standard;
@@ -97,9 +97,35 @@ export function lineSources(result, spec) {
     } else if (spec.median_source === "published") src = "published_median";
     else src = "model";
   }
-  const line = LINE_SOURCES[src] || ["pe"];
-  const median = src === "published_median" ? line : ["pe"];
+  const published = LINE_SOURCES[src] || ["pe"];
+  const median = src === "published_median" ? published : ["pe"];
+  // Only the published line itself carries the publisher's tag: a line at
+  // another share or multiple is PolicyEngine's, built from their figure.
+  const own = published[0] !== "pe" && isOwnLine(spec, headlineShare);
+  const line = own ? ["pe", `scaled from the ${published[1]}`] : published;
   return { line, median };
+}
+
+function isOwnLine(spec, headlineShare) {
+  if (!spec) return false;
+  if ((spec.threshold_multiplier ?? 1) !== 1) return true;
+  if (spec.threshold_structure === "budget_standard") {
+    return (spec.budget_share ?? 1) !== 1;
+  }
+  return headlineShare !== null && spec.median_share !== headlineShare;
+}
+
+/** "72% of the median": the share the line is, multiplier included. */
+function lineShareText(spec) {
+  const multiplier = spec?.threshold_multiplier ?? 1;
+  if (spec?.threshold_structure === "budget_standard") {
+    const share = (spec.budget_share ?? 1) * multiplier;
+    return share === 1 ? null : `${fmtPct(share * 100, 0)} of the budget`;
+  }
+  if ((spec?.threshold_structure || "median_share") !== "median_share") return null;
+  return isFiniteNumber(spec?.median_share)
+    ? `${fmtPct(spec.median_share * multiplier * 100, 0)} of the median`
+    : null;
 }
 
 /**
@@ -201,6 +227,7 @@ export function UkHeadline({
   approximation,
   approximationReason,
   projection = false,
+  headlineShare = null,
 }) {
   if (!result) return null;
   const group = UK_GROUPS.find((g) => g.id === universeGroup(universe));
@@ -222,7 +249,7 @@ export function UkHeadline({
     <SourceTag kind={peKind} publisher={approximation ? approximationReason : undefined} compact />
   );
   const comparatorPublisher = publisherOf(comparator, "Official statistics");
-  const sources = lineSources(result, spec);
+  const sources = lineSources(result, spec, headlineShare);
   // An official line in a projection year is uprated with forecast indices.
   const UPRATED = ["published_absolute_line", "published_anchor_median"];
   const forecastLine = projection && UPRATED.includes(result.line_source);
@@ -246,7 +273,9 @@ export function UkHeadline({
         label="Poverty line"
         badge={srcTag(sources.line)}
         value={fmtPounds(result.line_week)}
-        sub="per week, couple with no children"
+        sub={["per week, couple with no children", lineShareText(spec)]
+          .filter(Boolean)
+          .join("; ")}
       />
     ),
     isFiniteNumber(result.median_week) && (
@@ -316,6 +345,8 @@ export function UkHeadline({
     ),
   ].filter(Boolean);
 
+  // A benefit-unit measure counts members of the person's own benefit unit.
+  const unitWords = spec?.unit === "benefit_unit" ? "benefit units" : "households";
   const groupRows = [
     ...UK_GROUPS.filter((g) => g.id !== "all").map((g) => ({
       key: g.id,
@@ -326,14 +357,14 @@ export function UkHeadline({
     })),
     isFiniteNumber(result.disabled_household_pct) && {
       key: "disability",
-      label: "In households with a disabled member",
+      label: `In ${unitWords} with a disabled member`,
       icon: "disability",
       value: result.disabled_household_pct,
       valueText: fmtPct(result.disabled_household_pct),
     },
     isFiniteNumber(result.in_work_pct) && {
       key: "in_work",
-      label: "In working households",
+      label: `In working ${unitWords}`,
       icon: "inWork",
       value: result.in_work_pct,
       valueText: fmtPct(result.in_work_pct),

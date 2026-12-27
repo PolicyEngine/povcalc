@@ -166,6 +166,10 @@ export function normaliseBenchmarkRow(r, presets, limits = {}) {
     thresholdRole: role,
     flagged: comparable ? Boolean(flagged) : false,
     explanation: r.explanation ?? null,
+    // Thin support behind the model's figure, as the build recorded it.
+    approximate: r.model_support === "approximate",
+    relativeGap: pickNumber(r, ["relative_gap_pp"]),
+    medianEffect: pickNumber(r, ["median_level_effect_pp"]),
     note: r.note ?? null,
     source: recordSource(r) || recordSource(r.published_source),
   };

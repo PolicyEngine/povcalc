@@ -16,6 +16,7 @@ import * as ukBundleYears from "./lib/ukBundleYears.js";
 import * as ukScenarioQuery from "./lib/ukScenarioQuery.js";
 import * as ukSnippets from "./lib/ukSnippets.js";
 import * as ukDataVersion from "./lib/ukDataVersion.js";
+import { fiscalYearLabel } from "./lib/ukData.js";
 import UkApp from "./UkApp.jsx";
 // Styles: the shell and tokens, the shared primitives, then each tab's
 // own stylesheet. Only this file imports CSS (component imports would
@@ -95,8 +96,11 @@ export function createUkEngine({
       TOP_SHORT_LABELS[k] || k,
     ]),
     defaultPreset: presets.UK_DEFAULT_PRESET,
+    defaultYear: bundleYears.UK_DEFAULT_YEAR,
     bundleYears: [...(bundleYears.UK_BUNDLE_YEARS || [])],
     defaultSpec: (key, refData) => engine.defaultUkSpecForPreset(key, refData),
+    matchPreset: (spec, basePreset, refData) =>
+      engine.ukPresetWithFields(spec, refData, basePreset),
     normalizeSpec: (spec, refData) => engine.normalizeUkSpec(spec, refData),
     evaluate: (bundle, spec, refData, opts = {}) =>
       engine.evaluateUkBundle(bundle, spec, refData, {
@@ -126,7 +130,9 @@ export function createUkEngine({
       : undefined,
     stataSnippet: snippets.generateUkStataSnippet
       ? (spec, year, refData, preset) =>
-          snippets.generateUkStataSnippet(spec, preset, year, refData)
+          snippets.generateUkStataSnippet(
+            spec, preset, year, refData, fiscalYearLabel(year),
+          )
       : undefined,
     decompose: {
       bridge: wrap(decompose.bhcToAhcBridge),

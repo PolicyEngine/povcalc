@@ -547,7 +547,7 @@ export function UkWizard({
                   <IconBullets
                     items={[
                       { key: "without", icon: "counterfactual", text: "Unticking one: poverty without it" },
-                      { key: "fixed", icon: "lineFixed", text: "Everything else held fixed" },
+                      { key: "fixed", icon: "lineFloating", text: "Other settings unchanged; a relative line is recomputed from the new median" },
                     ]}
                   />
                 }

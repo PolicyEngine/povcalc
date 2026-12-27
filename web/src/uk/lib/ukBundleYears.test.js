@@ -57,6 +57,7 @@ test("real bundles load only for years reference.json publishes", () => {
   assert.equal(ukBundleKindForYear({}, first, { local: true }), "local");
 });
 
-test("the default year is the latest listed bundle year", () => {
-  assert.equal(UK_DEFAULT_YEAR, UK_BUNDLE_YEARS[UK_BUNDLE_YEARS.length - 1]);
+test("the default year is the validation year, not a projection", () => {
+  assert.equal(UK_DEFAULT_YEAR, 2024);
+  assert.equal(UK_DEFAULT_YEAR, Math.min(...UK_BUNDLE_YEARS));
 });

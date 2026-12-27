@@ -226,7 +226,7 @@ export function UkBreakdowns({
             {
               key: "pe",
               icon: "engineUk",
-              text: "Bars and table: PolicyEngine estimates on Microcosm UK data",
+              text: "Bars and table: PolicyEngine estimates on the data this page names",
             },
             geo && {
               key: "single",
@@ -363,7 +363,7 @@ export function UkTrend({
             {
               key: "pe",
               icon: "engineUk",
-              text: "Solid line: PolicyEngine estimates on Microcosm UK data",
+              text: "Solid line: PolicyEngine estimates on the data this page names",
             },
             published && {
               key: "dash",

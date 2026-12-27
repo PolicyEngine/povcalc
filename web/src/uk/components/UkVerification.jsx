@@ -317,6 +317,7 @@ export function UkVerification({
           <IconBullets
             items={[
               { key: "us", icon: "country", text: "Same two tiers as the US calculator" },
+              synthetic && { key: "self", icon: "dataSynthetic", text: "On synthetic data, tier 1 uses the test bundle's own weeks per year and line share: it checks the arithmetic, not the rates shown on this page" },
               { key: "t1", icon: "audit", text: "Tier 1: PolicyEngine UK's own HBAI incomes and poverty flags, reproduced exactly" },
               dataModeLabel ? { key: "data", icon: "dataSource", text: `Data: ${dataModeLabel}` } : null,
             ]}

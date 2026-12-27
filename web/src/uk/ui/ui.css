@@ -839,6 +839,13 @@ a.uk-chip:focus-visible,
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  /* A shadow at an edge says there are more tabs that way: the white
+     covers scroll with the tabs and hide it at the end. */
+  background:
+    linear-gradient(to right, #fff 40%, transparent) left / 32px 100% no-repeat local,
+    linear-gradient(to left, #fff 40%, transparent) right / 32px 100% no-repeat local,
+    linear-gradient(to right, rgb(0 0 0 / 22%), transparent) left / 14px 100% no-repeat scroll,
+    linear-gradient(to left, rgb(0 0 0 / 22%), transparent) right / 14px 100% no-repeat scroll;
 }
 
 .uk-app .uk-tabbar::-webkit-scrollbar {

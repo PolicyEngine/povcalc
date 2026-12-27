@@ -457,10 +457,10 @@ export function UkControls({
               min={0.01}
               max={2}
               onChange={(v) => onField("median_share", v)}
-              hint="Fraction of the median; chips: official lines"
+              hint="Fraction of the median; chips: shares the named measures use"
             />
             <ShareChips
-              label="Official shares"
+              label="Shares used by named measures"
               values={shareOptions}
               current={spec.median_share}
               onPick={(v) => onField("median_share", v)}
@@ -595,7 +595,7 @@ export function UkControls({
               onChange={(v) => onField("budget_share", v)}
             />
             <ShareChips
-              label="Official shares"
+              label="Shares used by named measures"
               values={budgetShareOptions}
               current={spec.budget_share}
               onPick={(v) => onField("budget_share", v)}

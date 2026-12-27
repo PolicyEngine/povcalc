@@ -4,6 +4,7 @@
 // preset, as the US buildScenarioQuery does. Parsing ignores parameters it
 // doesn't know and refuses invalid values with a notice instead of
 // guessing.
+import { countryFromSearch } from "../../lib/country.js";
 import {
   UK_BOOLEAN_FIELDS,
   UK_PRESET_KEYS,
@@ -86,7 +87,8 @@ function parseField(field, raw, base) {
  */
 export function parseUkScenarioQuery(search, refData) {
   const params = new URLSearchParams(search);
-  if (params.get("country") !== "uk") return null;
+  // As Root.jsx picks the country, so "UK" keeps the rest of the link.
+  if (countryFromSearch(search) !== "uk") return null;
   const notices = [];
   let preset = params.get("preset") ?? UK_DEFAULT_PRESET;
   if (!UK_PRESET_KEYS.includes(preset)) {

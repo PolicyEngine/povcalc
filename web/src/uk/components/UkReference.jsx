@@ -113,7 +113,7 @@ export function RecordTable({ data, caption, empty, latest = false, exclude, off
               <th scope="col" className="uk-num">
                 {official ? (
                   <SourceTag
-                    kind="official"
+                    kind={official === "published" ? "published" : "official"}
                     publisher={sources.map((x) => shortSource(x)).join(", ") || undefined}
                   />
                 ) : (
@@ -337,7 +337,7 @@ function TargetsFullTable({ items, presets, fyLabel }) {
           </tr>
         </thead>
         <tbody>
-          {items.map(({ r, v }) => (
+          {items.map(({ r, v, withheld }) => (
             <tr key={`${r.act}-${r.measure}-${r.stage}`}>
               <th scope="row">
                 <span title={r.preset ? presetLabel(presets, r.preset) : undefined}>
@@ -352,6 +352,8 @@ function TargetsFullTable({ items, presets, fyLabel }) {
               <td className="uk-num">
                 {isFiniteNumber(v.model)
                   ? fmtPct(v.model)
+                  : withheld
+                    ? "Withheld"
                   : r.preset
                     ? "Loading…"
                     : "Not computed (needs panel data)"}
@@ -399,7 +401,7 @@ function TargetsFullTable({ items, presets, fyLabel }) {
   );
 }
 
-function TargetRow({ r, v, presets, max, projection }) {
+function TargetRow({ r, v, withheld, presets, max, projection }) {
   const label = TARGET_MEASURE_LABELS[r.measure] || codeLabel(r.measure);
   const pubName = (rec) => (recordSource(rec) ? shortSource(recordSource(rec)) : undefined);
   const chips = (
@@ -412,7 +414,8 @@ function TargetRow({ r, v, presets, max, projection }) {
       </StatusChip>
       {r.year != null && <Chip icon="year">by {fiscalYearLabel(r.year)}</Chip>}
       {!r.preset && <StatusChip status="notComputed" tip="Needs panel data" />}
-      {r.preset && !isFiniteNumber(v.model) && (
+      {withheld && <StatusChip status="withheld" />}
+      {r.preset && !withheld && !isFiniteNumber(v.model) && (
         <Chip icon="loading">Loading…</Chip>
       )}
       {!v.comparable && <StatusChip status="legOnly" tip={v.gapText} />}
@@ -457,6 +460,7 @@ function TargetRow({ r, v, presets, max, projection }) {
         target={v.target}
         targetText={v.target !== null ? fmtPct(v.target) : null}
         max={max}
+        comparable={v.comparable}
         delta={v.comparable && isFiniteNumber(v.gap) ? v.gap : null}
         deltaText={
           v.comparable && isFiniteNumber(v.gap)
@@ -470,10 +474,11 @@ function TargetRow({ r, v, presets, max, projection }) {
 }
 
 /** Rows and their views, computed once per render. */
-function targetItems(statutory, presets, resultForPreset, refData) {
+function targetItems(statutory, presets, resultForPreset, refData, withheldPreset) {
   return statutoryTargetRows(statutory, presets).map((r) => ({
     r,
     v: targetView(r, r.preset ? resultForPreset?.(r.preset) : null, refData),
+    withheld: Boolean(r.preset && withheldPreset?.(r.preset)),
   }));
 }
 
@@ -488,11 +493,12 @@ export function StatutoryTargets({
   statutory,
   presets,
   resultForPreset,
+  withheldPreset,
   refData,
   fyLabel,
   projection = false,
 }) {
-  const items = targetItems(statutory, presets, resultForPreset, refData);
+  const items = targetItems(statutory, presets, resultForPreset, refData, withheldPreset);
   if (!items.length) {
     return (
       <p className="uk-ref-empty">
@@ -529,11 +535,12 @@ export function StatutoryTargets({
               </span>
             </header>
             <ul className="uk-ref-target-list">
-              {actItems.map(({ r, v }) => (
+              {actItems.map(({ r, v, withheld }) => (
                 <TargetRow
                   key={`${r.act}-${r.measure}-${r.stage}`}
                   r={r}
                   v={v}
+                  withheld={withheld}
                   presets={presets}
                   max={max}
                   projection={projection}
@@ -578,6 +585,7 @@ export function UkReference({
   fyLabel,
   presets,
   resultForPreset,
+  withheldPreset,
   synthetic,
   projection = false,
 }) {
@@ -589,7 +597,7 @@ export function UkReference({
   const misTable = budgets.mis || refData?.mis?.budgets;
   const destTable = budgets.destitution || refData?.destitution?.thresholds;
 
-  const items = targetItems(statutory, presets, resultForPreset, refData);
+  const items = targetItems(statutory, presets, resultForPreset, refData, withheldPreset);
   const compared = items.filter(({ v }) => v.comparable && isFiniteNumber(v.gap));
   const above = compared.filter(({ v }) => v.gap > 0).length;
   const takeaway = compared.length
@@ -654,6 +662,7 @@ export function UkReference({
               { key: "scot", icon: "scotland", text: "Scottish targets: in force" },
               { key: "leg", icon: "legOnly", text: "Combined low income and material deprivation: PolicyEngine computes the low-income leg only" },
               { key: "items", icon: "withheld", text: "No material deprivation items in the data" },
+              synthetic && { key: "same", icon: "dataSynthetic", text: "Synthetic data reuse the same households each year, so relative and absolute rates can be equal" },
               { key: "ctx", icon: "contextOnly", text: "Official combined rate: context only, no gap to target" },
             ]}
           />
@@ -692,6 +701,7 @@ export function UkReference({
             statutory={statutory}
             presets={presets}
             resultForPreset={resultForPreset}
+            withheldPreset={withheldPreset}
             refData={refData}
             fyLabel={fyLabel}
             projection={projection}
@@ -742,7 +752,7 @@ export function UkReference({
             <IconBullets
               items={[
                 { key: "costs", icon: "published", text: "Official measures: required fuel costs from a housing survey" },
-                { key: "epc", icon: "households", text: "LILEE also uses the EPC band" },
+                { key: "epc", icon: "households", text: "LILEE also needs a Fuel Poverty Energy Efficiency Rating (FPEER) of band D or below" },
                 { key: "leg", icon: "approximation", text: "PolicyEngine (approximation): LILEE low-income leg only" },
                 { key: "burden", icon: "approximation", text: "PolicyEngine (approximation): energy-spending burden" },
                 { key: "nation", icon: "nation", text: "Each nation's official figure: its own definition" },
@@ -772,7 +782,7 @@ export function UkReference({
           watermark={false}
         >
           {BudgetTable({ table: misTable, year, caption: "MIS weekly budgets" }) || (
-            <RecordTable latest data={refData?.mis} caption="Minimum Income Standard" official />
+            <RecordTable latest data={refData?.mis} caption="Minimum Income Standard" official="published" />
           )}
         </ChartCard>
 
@@ -797,14 +807,14 @@ export function UkReference({
             table: destTable,
             year,
             caption: "Destitution income thresholds",
-          }) || <RecordTable latest data={refData?.destitution} caption="Destitution" official />}
+          }) || <RecordTable latest data={refData?.destitution} caption="Destitution" official="published" />}
         </ChartCard>
 
         <ChartCard
           id="uk-ref-smc"
           icon="smc"
           title="Social Metrics Commission"
-          subtitle="Official SMC figures beside the PolicyEngine SMC-style preset"
+          subtitle="The Commission's own estimates (not official statistics) beside the PolicyEngine SMC-style preset"
           badge={
             <StatusChip
               status="approximation"
@@ -816,7 +826,7 @@ export function UkReference({
           <RecordTable
             latest
             data={refData?.smc ?? bench.smc}
-            caption="Social Metrics Commission" official
+            caption="Social Metrics Commission" official="published"
           />
         </ChartCard>
       </StoryStep>

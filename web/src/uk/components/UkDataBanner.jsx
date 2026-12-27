@@ -52,7 +52,8 @@ const BANNERS = {
     title: "Synthetic demonstration data",
     className: "uk-banner uk-banner-synthetic",
     items: [
-      { key: "all", icon: "dataSynthetic", text: "Every figure, named measures included: computed on synthetic households" },
+      { key: "all", icon: "dataSynthetic", text: "Every PolicyEngine figure, named measures included: computed on synthetic households" },
+      { key: "published", icon: "published", text: "Figures tagged Official or Published: real, from the source named" },
       { key: "purpose", icon: "allControls", text: "Generated to exercise the workbench" },
       { key: "not", icon: "notComparable", text: "Not estimates of UK poverty" },
       { key: "live", icon: "live", text: "Live custom measures: run on synthetic demonstration data" },

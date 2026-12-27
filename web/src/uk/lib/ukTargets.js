@@ -60,7 +60,7 @@ export function statutoryTargetRows(statutory, presets) {
           share: m.target_share,
           note: m.note || null,
           repealed,
-          source: recordSource(m),
+          source: recordSource(m.target_source || m),
           preset: presetFor(act, measure, presets),
         });
       }

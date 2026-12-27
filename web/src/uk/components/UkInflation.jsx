@@ -318,7 +318,7 @@ export function UkInflation({
               {
                 key: "rates",
                 icon: "engineUk",
-                text: "Rates: PolicyEngine estimates on Microcosm UK data",
+                text: "Rates: PolicyEngine estimates on the data this page names",
               },
               {
                 key: "relative",

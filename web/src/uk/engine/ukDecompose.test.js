@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   UK_DECOMPOSE_GROUPS,
+  UK_WATERFALL_ORDER,
   bhcToAhcBridge,
   shapleyHbaiToSmc,
   shapleyValues,
@@ -81,6 +82,37 @@ test("Shapley values: two-player case solved by hand, and symmetry", () => {
   // Symmetric players get equal values.
   const sym = shapleyValues(3, (mask) => asRates([0, 1, 1, 5, 3, 6, 6, 9][mask]));
   assert.equal(sym.contributions[0].all_pct, sym.contributions[1].all_pct);
+});
+
+test("the waterfall adds components in the Python order", () => {
+  const source = readFileSync(new URL("../../../../povcalc/uk/decompose.py", import.meta.url), "utf8");
+  const block = source.match(/^WATERFALL_ORDER[^=]*= \(([^)]*)\)/m)[1];
+  const python = [...block.matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  const listed = new Set(UK_WATERFALL_ORDER);
+  assert.deepEqual(python.filter((flag) => listed.has(flag)), [...UK_WATERFALL_ORDER]);
+});
+
+test("a group with nobody in it has no change, not a zero or NaN", () => {
+  const { contributions } = shapleyValues(2, (mask) => ({
+    all_pct: mask,
+    child_pct: null,
+    working_age_pct: mask,
+    pensioner_pct: null,
+  }));
+  assert.equal(contributions[0].child_pct, null);
+  assert.equal(contributions[0].all_pct, 1);
+  const bundle = caseBundle();
+  bundle.household.w_child = bundle.household.w_child.map(() => 0);
+  const bridge = bhcToAhcBridge(bundle, CASES.ref);
+  assert.equal(bridge.total.child_pct, null);
+  assert.equal(bridge.steps[1].change.child_pct, null);
+  assert.equal(typeof bridge.total.all_pct, "number");
+});
+
+test("the SMC split says how many years its median averages", () => {
+  const shapley = shapleyHbaiToSmc(caseBundle(), CASES.ref);
+  assert.equal(shapley.median_years.length, 1);
+  assert.ok(shapley.notices.some((n) => n.includes("1 of 3 years")));
 });
 
 test("decompositions take an injected evaluator", () => {

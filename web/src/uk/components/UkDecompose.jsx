@@ -1,6 +1,7 @@
 import React from "react";
 import { DEDUCTION_FIELDS, MARKET_FIELDS, STATE_FIELDS } from "./UkControls.jsx";
 import {
+  fiscalYearLabel,
   UK_GROUPS,
   codeLabel,
   fmtPct,
@@ -44,6 +45,10 @@ const LINE_MODE_TEXT = {
   fixed: [
     { key: "held", icon: "lineFixed", text: "Fixed line: the baseline measure's line is held" },
     { key: "res", icon: "income", text: "Only resources change between steps" },
+  ],
+  bridge: [
+    { key: "held", icon: "lineFixed", text: "Line held at the before-housing-costs level while costs and the scale change" },
+    { key: "median", icon: "lineFloating", text: "Last step: median and line recomputed after housing costs" },
   ],
   floating: [
     { key: "median", icon: "lineFloating", text: "Floating line: median and line recomputed per definition" },
@@ -228,12 +233,12 @@ function displayLabel(label) {
   return String(label ?? "").replace(/^\s*\d+\s*[.):]\s*/, "");
 }
 
-function lineModeChip(mode) {
+function lineModeChip(mode, text = mode) {
   if (!LINE_MODE_TEXT[mode]) return null;
   return (
     <StatusChip
       status={mode === "fixed" ? "fixedLine" : "floatingLine"}
-      tip={<IconBullets items={LINE_MODE_TEXT[mode]} />}
+      tip={<IconBullets items={LINE_MODE_TEXT[text]} />}
     />
   );
 }
@@ -393,7 +398,8 @@ function BridgeMode({ steps, data, fyLabel, origin }) {
         subtitle={withYear(fyLabel, "one housing-cost step per row")}
         badge={
           <>
-            <SourceTag kind="pe" /> {lineModeChip(data?.line_mode || "floating")}
+            <SourceTag kind="pe" />{" "}
+            {lineModeChip(data?.line_mode || "floating", "bridge")}
           </>
         }
         legend={legendWithSource(BRIDGE_LEGEND)}
@@ -411,6 +417,9 @@ function ShapleyMode({ sh, data, fyLabel, origin }) {
   }
   const bridgeable = isFiniteNumber(sh.start) && isFiniteNumber(sh.end);
   const maxAbs = Math.max(0, ...sh.factors.map((f) => Math.abs(f.value ?? 0)));
+  // A median over fewer years than the Commission's is said beside the
+  // chart, not only behind "About".
+  const shortWindow = (data?.notices || []).find((n) => /^Median averaged over/.test(n));
   return (
     <Result takeaway={shapleyTakeaway(sh)} origin={origin} kind="pe-approx">
       <ChartCard
@@ -418,7 +427,12 @@ function ShapleyMode({ sh, data, fyLabel, origin }) {
         level={2}
         icon={decompIcon("shapley")}
         title="HBAI relative AHC to SMC-style"
-        subtitle={withYear(fyLabel, "one factor's average contribution per row")}
+        subtitle={
+          <>
+            {withYear(fyLabel, "one factor's average contribution per row")}
+            {shortWindow && <span className="uk-hint">{shortWindow}</span>}
+          </>
+        }
         badge={
           <>
             <SourceTag kind="pe-approx" /> {lineModeChip(data?.line_mode || "floating")}
@@ -442,6 +456,13 @@ function ShapleyMode({ sh, data, fyLabel, origin }) {
                 key: "sum",
                 icon: "povertyGap",
                 text: `Bars sum to the total gap: ${fmtPp(sh.total, 2)}`,
+              },
+              Array.isArray(data?.median_years) && {
+                key: "window",
+                icon: "median",
+                text: `SMC-style median: average of ${data.median_years.length} ${
+                  data.median_years.length === 1 ? "year" : "years"
+                } (${data.median_years.map((y) => fiscalYearLabel(y)).join(", ")})`,
               },
               {
                 key: "approx",
@@ -614,7 +635,7 @@ function MarginalMode({ rows, fyLabel, origin }) {
         }
       >
         <DivergingList
-          ariaLabel="Change in the rate when each element is removed"
+          ariaLabel="Rate with each element minus the rate without it"
           max={maxAbs || null}
           rows={sorted.map((r) => ({
             key: r.key,

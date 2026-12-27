@@ -53,7 +53,10 @@ test("Python snippet loads every bundle year when the spec needs them", () => {
   assert.ok(code.includes("UK_BUNDLE_YEARS"));
   assert.ok(code.includes("bundles_by_year=bundles"));
   const pre = generateUkPythonSnippet(defaultUkSpecForPreset("pre_tax_benefit", REF), "pre_tax_benefit", YEAR, REF);
-  assert.ok(pre.includes("at the hbai_relative_bhc line"));
+  assert.ok(pre.includes("at the line of hbai_relative_bhc"));
+  // The comment follows the spec: a changed measure floats its own line.
+  const changed = { ...defaultUkSpecForPreset("pre_tax_benefit", REF), include_child_benefit: true };
+  assert.ok(!generateUkPythonSnippet(changed, "pre_tax_benefit", YEAR, REF).includes("at the line of"));
 });
 
 test("Stata export covers the official HBAI presets only", () => {
@@ -73,6 +76,16 @@ test("Stata export covers the official HBAI presets only", () => {
   }
   const changed = { ...defaultUkSpecForPreset("hbai_relative_bhc", REF), include_child_benefit: false };
   assert.throws(() => generateUkStataSnippet(changed, "hbai_relative_bhc", YEAR, REF), /changed settings/);
+});
+
+test("Stata export needs a year HBAI has published", () => {
+  const later = UK_BUNDLE_YEARS.at(-1);
+  for (const preset of ["hbai_relative_bhc", "hbai_absolute_ahc"]) {
+    const spec = defaultUkSpecForPreset(preset, REF);
+    assert.match(ukExportRefusalNotice(spec, preset, REF, "stata", later), /has not published/);
+    assert.throws(() => generateUkStataSnippet(spec, preset, later, REF), /has not published/);
+    assert.equal(ukExportRefusalNotice(spec, preset, REF, "python", later), null);
+  }
 });
 
 test("Stata absolute line is the reference line in pounds per week", () => {

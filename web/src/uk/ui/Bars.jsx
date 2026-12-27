@@ -253,14 +253,16 @@ export function ProgressToTarget({
   delta,
   deltaText,
   title,
+  comparable = true,
   className = "",
 }) {
   const top =
     isFiniteNumber(max) && max > 0 ? max : maxOf([value, target]);
   const hasValue = isFiniteNumber(value);
   const hasTarget = isFiniteNumber(target);
-  const base = hasValue && hasTarget ? Math.min(value, target) : value;
-  const over = hasValue && hasTarget && value > target;
+  // No excess is drawn against a target the value does not measure.
+  const over = comparable && hasValue && hasTarget && value > target;
+  const base = over ? target : value;
   const vBase = frac(base, top);
   const vTarget = frac(target, top);
   const vOver = over ? frac(value - target, top) : null;

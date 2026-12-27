@@ -7,9 +7,10 @@
 // 2026 are projections from the 2024 base (design D12).
 export const UK_BUNDLE_YEARS = Object.freeze([2024, 2025, 2026]);
 
-// The year the workbench opens on and links omit: the latest bundle year
-// (FYE 2027), so the page opens on the most recent figures.
-export const UK_DEFAULT_YEAR = UK_BUNDLE_YEARS[UK_BUNDLE_YEARS.length - 1];
+// The year the workbench opens on and links omit: the validation year (FYE
+// 2025), the latest DWP has published, so the page opens with official
+// figures beside its own. The later years are projections.
+export const UK_DEFAULT_YEAR = UK_BUNDLE_YEARS[0];
 
 // "synthetic": the committed demonstration bundles. "microcosm_uk": real
 // bundles, requested only when reference.json lists them under

@@ -246,7 +246,11 @@ const PRESET_OVERRIDES = {
     ...AHC,
   }),
   energy_burden_10pct: fixed({ threshold_structure: "expenditure_share" }),
-  lilee_low_income_leg: fixed({ ...AHC, deduct_energy_costs: true }),
+  lilee_low_income_leg: fixed({
+    housing_costs: "hbai_plus_mortgage_capital",
+    include_disability_benefits: false,
+    deduct_energy_costs: true,
+  }),
   pre_tax_benefit: fixed(
     Object.fromEntries(
       [...AXIS_2B_FLAGS, ...AXIS_2C_FLAGS].map((flag) => [flag, false]),
@@ -258,20 +262,31 @@ const PRESET_OVERRIDES = {
 export const UK_PRESET_KEYS = Object.freeze(Object.keys(PRESET_OVERRIDES));
 
 // Presets that are approximations for a reason their fields do not show
-// (UK_PRESET_APPROXIMATIONS in spec.py), and presets evaluated at another
-// preset's line (UK_PRESET_FIXED_LINE_FROM, Appendix A).
+// (UK_PRESET_APPROXIMATIONS in spec.py), presets evaluated at another
+// preset's line (UK_PRESET_FIXED_LINE_FROM, Appendix A), and presets whose
+// line comes from their own spec with some fields changed
+// (UK_PRESET_LINE_OVERRIDES: LILEE's line is set before energy costs).
 export const UK_PRESET_META = Object.freeze({
   cpa2010_combined_low_income: {
     approximation:
-      "Low-income leg only: the statutory measure also requires material deprivation, which the data do not hold.",
+      "Low-income leg only. The statutory measure also requires material deprivation, which the data do not hold.",
   },
   scotland2017_combined_low_income: {
     approximation:
-      "Low-income leg only: the statutory measure also requires material deprivation, which the data do not hold.",
+      "Low-income leg only. The statutory measure also requires material deprivation, which the data do not hold.",
   },
   destitution_income: {
     approximation:
-      "Income criterion of destitution only: JRF's definition also counts lacking essentials, which no household survey reproduces.",
+      "Income criterion of destitution only. JRF's definition also counts lacking essentials, which no household survey reproduces.",
+  },
+  smc_style: {
+    approximation:
+      "The Social Metrics Commission also counts people in overcrowded homes and people sleeping rough differently, and treats unrelated people in one household as separate sharing units. This version does none of these: everyone in a household shares.",
+  },
+  lilee_low_income_leg: {
+    approximation:
+      "Low-income leg only: LILEE also requires an energy efficiency rating of band D or below. LILEE covers England; this line uses a UK median. LILEE deducts required fuel costs, equivalised with their own factors, where this deducts imputed spending on the income scale. LILEE's housing costs are rent and mortgage payments only, where this also deducts water, insurance and service charges.",
+    line_overrides: { deduct_energy_costs: false },
   },
   pre_tax_benefit: { fixed_line_from: "hbai_relative_bhc" },
 });
@@ -307,10 +322,6 @@ export function ukPresetOfName(name) {
 
 function hcVariant(housingCosts) {
   return housingCosts === "none" ? "bhc" : "ahc";
-}
-
-function usesHbaiIncome(spec) {
-  return UK_COMPONENT_FLAGS.every((flag) => spec[flag] === true);
 }
 
 /** Why the published HBAI median does not fit ``spec`` (empty if it does). */
@@ -487,11 +498,11 @@ export function ukApproximationNotices(spec, refData = null) {
     notes.push("SMC-style equivalence scale (approximation).");
   }
   if (spec.add_liquid_assets) {
-    notes.push("Liquid assets from WAS-imputed savings (approximation).");
+    notes.push("Liquid assets count as resources (approximation).");
   }
   if (spec.housing_costs === "hbai_plus_mortgage_capital") {
     notes.push(
-      "Housing costs include mortgage capital repayment (SMC-style approximation).",
+      "Housing costs include mortgage capital repayment (approximation).",
     );
   }
   if (spec.threshold_structure === "budget_standard") {
@@ -539,11 +550,57 @@ export function ukMatchingPreset(spec, refData) {
   return preset;
 }
 
+/**
+ * The preset whose fields ``spec`` has, whatever its name, or null. A preset
+ * held at another line counts only when it is ``basePreset``: the same
+ * fields reached from another measure float their own line.
+ */
+export function ukPresetWithFields(spec, refData, basePreset = null) {
+  const floats = (key) =>
+    !UK_PRESET_META[key]?.fixed_line_from && !UK_PRESET_META[key]?.line_overrides;
+  return (
+    [basePreset, ...UK_PRESET_KEYS.filter(floats)].find(
+      (key) => key && ukMatchingPreset({ ...spec, name: key }, refData) === key,
+    ) ?? null
+  );
+}
+
+/**
+ * The spec whose own line ``spec`` is held at, or null, as
+ * UKPovertyMeasure.line_spec decides: a preset held at another line keeps
+ * it when only the reporting group or, with a UK median, the reporting
+ * geography changes.
+ */
+export function ukLineSpec(spec, refData) {
+  const preset = ukPresetOfName(spec?.name);
+  const meta = preset ? UK_PRESET_META[preset] : null;
+  if (!refData || !(meta?.fixed_line_from || meta?.line_overrides)) return null;
+  const base = defaultUkSpecForPreset(preset, refData);
+  const reporting = { universe: base.universe };
+  if (spec.median_geography === "uk") reporting.geography = base.geography;
+  if (ukMatchingPreset({ ...spec, ...reporting }, refData) === null) return null;
+  return meta.fixed_line_from
+    ? defaultUkSpecForPreset(meta.fixed_line_from, refData)
+    : { ...base, ...meta.line_overrides, name: `${preset}_line` };
+}
+
 // ---------------------------------------------------------------------------
 // Resources (design 4.1)
 
 // Bundle columns deducted after housing costs (section 3.5).
 const AHC_COLUMNS = ["rent", "water", "mortint", "strins", "svc"];
+
+// The benefit groups with reported receipt (REPORTED_GROUPS in bundle.py):
+// each has a rep_ (reported) and a mod_ (modelled) column.
+export const UK_REPORTED_GROUPS = Object.freeze([
+  "sp",
+  "uc",
+  "legacy",
+  "pc",
+  "cb",
+  "carer",
+  "cts",
+]);
 
 /** The unit table ``spec.unit`` selects, or null if the bundle lacks it. */
 export function ukUnitTable(bundle, spec) {
@@ -579,8 +636,9 @@ export function ukComponentGroups(refData) {
 
 /**
  * Annual resources per unit under ``spec`` (already normalised), in £.
- * Returns ``{ bhc, res, notices }``: ``bhc`` after the zero reset (the base
- * of the energy burden), ``res`` after the section 4.1 cost adjustments.
+ * Returns ``{ bhc, burden, res, notices }``: ``bhc`` after the zero reset,
+ * ``burden`` after housing costs where the spec deducts them (the income the
+ * energy burden divides by), ``res`` after every section 4.1 cost.
  */
 export function computeUkResources(bundle, table, spec, refData) {
   const n = table.w_all.length;
@@ -599,12 +657,16 @@ export function computeUkResources(bundle, table, spec, refData) {
     }
     addColumn(bhc, values, Number(group.sign?.value ?? group.sign));
   }
+  // The whole-pound rounding residual belongs to the household, not to any
+  // one component, so removing a component leaves it in place (3.6 check 1).
+  if (table.resid_bhc) addColumn(bhc, table.resid_bhc, 1);
   if (spec.benefit_source === "reported") {
-    addColumn(bhc, table.rep_ben, 1);
-    addColumn(bhc, table.mod_ben, -1);
-  } else if (usesHbaiIncome(spec) && table.resid_bhc) {
-    // The integer residual makes the HBAI identity exact (3.6 check 1).
-    addColumn(bhc, table.resid_bhc, 1);
+    for (const name of UK_REPORTED_GROUPS) {
+      // A group the spec leaves out has nothing to replace.
+      if (spec[groups[name]?.flag] === false) continue;
+      addColumn(bhc, table[`rep_${name}`], 1);
+      addColumn(bhc, table[`mod_${name}`], -1);
+    }
   }
   if (spec.reset_negative_bhc_to_zero) {
     for (let i = 0; i < n; i++) if (bhc[i] < 0) bhc[i] = 0;
@@ -619,6 +681,10 @@ export function computeUkResources(bundle, table, spec, refData) {
     subtract(column, spec.housing_costs !== "none");
   }
   subtract("mortcap", spec.housing_costs === "hbai_plus_mortgage_capital");
+  const burden =
+    spec.threshold_structure === "expenditure_share"
+      ? Float64Array.from(res)
+      : null;
   subtract("childcare", spec.deduct_childcare);
   subtract("energy", spec.deduct_energy_costs);
   if (spec.add_liquid_assets) {
@@ -630,7 +696,7 @@ export function computeUkResources(bundle, table, spec, refData) {
       `The bundle has no ${missing.join(", ")} column, so povcalc UK counts it as zero.`,
     );
   }
-  return { bhc, res, notices };
+  return { bhc, burden, res, notices };
 }
 
 // ---------------------------------------------------------------------------
@@ -890,7 +956,10 @@ function prepareUnits(bundle, spec, refData) {
   }
   if (spec.benefit_source === "reported") {
     const year = bundle.year;
-    if (year !== bundle.base_year || !table.rep_ben || !table.mod_ben) {
+    const held = UK_REPORTED_GROUPS.every(
+      (name) => table[`rep_${name}`] && table[`mod_${name}`],
+    );
+    if (year !== bundle.base_year || !held) {
       return {
         error: `Reported benefit receipt exists only for the base year ${bundle.base_year}, so povcalc UK cannot use it for ${year}.`,
       };
@@ -898,7 +967,7 @@ function prepareUnits(bundle, spec, refData) {
   }
   const geo = geographyMask(bundle, table, spec.geography);
   if (geo.error) return { error: geo.error };
-  const { bhc, res, notices } = computeUkResources(
+  const { burden, res, notices } = computeUkResources(
     bundle,
     table,
     spec,
@@ -925,7 +994,7 @@ function prepareUnits(bundle, spec, refData) {
   return {
     table,
     n,
-    bhc,
+    burden,
     res,
     eq,
     factor,
@@ -1018,23 +1087,25 @@ function medianLine(bundle, prepared, spec, refData, bundlesByYear) {
             };
           }
           indexYears.push(y, year);
-          m = other.median * ratio;
+          m = other.median === null ? null : other.median * ratio;
         }
+        // Nobody in the median geography that year.
+        if (m === null) continue;
         entered.push(y);
         deflated.push(m);
       }
       let sum = 0;
       for (const m of deflated) sum += m;
-      median = sum / deflated.length;
+      median = deflated.length > 0 ? sum / deflated.length : null;
       info.median_years = entered;
       if (entered.length < span) {
         notices.push(
-          `Median averaged over ${entered.length} of ${span} years (${entered.join(", ")}): the other bundle years are not loaded or do not exist.`,
+          `Median averaged over ${entered.length} of ${span} years (${entered.join(", ")}): the other years are not loaded, do not exist or hold nobody in the area.`,
         );
       }
     }
     info.median = median;
-    info.line = share * median;
+    info.line = median === null ? null : share * median;
     info.line_source = "model";
   } else if (spec.anchor === "fye2025" || spec.anchor === "fye2011") {
     const anchorYear = Number(finiteOrNull(lines.anchor_year?.[spec.anchor]));
@@ -1089,6 +1160,11 @@ function medianLine(bundle, prepared, spec, refData, bundlesByYear) {
       if (other.error) return { error: other.error };
       anchorMedian = other.median;
     }
+    if (anchorMedian === null) {
+      return {
+        error: `The ${anchorYear} bundle holds nobody in ${spec.geography}, so it gives no median to anchor to.`,
+      };
+    }
     const ratio = ukInflationFactor(
       refData,
       spec.inflation_index,
@@ -1096,7 +1172,7 @@ function medianLine(bundle, prepared, spec, refData, bundlesByYear) {
       year,
       spec.housing_costs,
     );
-    if (ratio === null || anchorMedian === null) {
+    if (ratio === null) {
       return {
         error: `povcalc UK has no ${spec.inflation_index} values to carry the ${anchorYear} median to ${year}.`,
       };
@@ -1106,7 +1182,7 @@ function medianLine(bundle, prepared, spec, refData, bundlesByYear) {
     info.line_source = "bundle_year_model_median";
     info.anchor_year = anchorYear;
   }
-  info.line = info.line * spec.threshold_multiplier;
+  if (info.line !== null) info.line *= spec.threshold_multiplier;
   const projection = projectionNotice(
     refData,
     spec.inflation_index,
@@ -1130,6 +1206,14 @@ function budgetLines(bundle, table, spec, refData) {
   const byCode = labels.map((label, code) =>
     finiteOrNull(budgets[label] ?? budgets[String(code)]),
   );
+  const published = refData.budget_formulas?.[spec.budget_standard]?.[year];
+  const rule = published
+    ? {
+        first: finiteOrNull(published.first_adult),
+        additional: finiteOrNull(published.additional_adult),
+        child: finiteOrNull(published.child),
+      }
+    : null;
   const n = table.w_all.length;
   const lines = new Float64Array(n);
   const covered = new Uint8Array(n);
@@ -1138,6 +1222,14 @@ function budgetLines(bundle, table, spec, refData) {
     let weekly = code >= 0 ? byCode[code] : null;
     if (weekly === undefined && code >= 0) {
       weekly = finiteOrNull(budgets[String(code)]);
+    }
+    if ((weekly === null || weekly === undefined) && rule) {
+      // A standard with published amounts per adult and child covers every
+      // household, not only the named family types.
+      weekly =
+        rule.first +
+        rule.additional * Math.max(table.n_adult[i] - 1, 0) +
+        rule.child * (table.n_ch_u14[i] + table.n_ch_14p[i]);
     }
     if (weekly === null || weekly === undefined) continue;
     covered[i] = 1;
@@ -1157,6 +1249,9 @@ function contextNotices(bundle, spec, refData) {
     notices.push("Synthetic demonstration data: figures do not describe the UK.");
   }
   notices.push(...ukApproximationNotices(spec, refData));
+  if (spec.add_liquid_assets && !bundle.synthetic) {
+    notices.push("Savings are imputed from the Wealth and Assets Survey.");
+  }
   if (spec.unit === "benefit_unit") {
     notices.push(
       "Benefit-unit measures are experimental: household-level items are allocated to the household head's benefit unit.",
@@ -1188,8 +1283,8 @@ function contextNotices(bundle, spec, refData) {
  * bundle years for bundle-year anchors and median smoothing; ``fixedLine``
  * (annual £ for the reference household, equivalised) replaces the
  * computed line, as counterfactuals with a fixed line need (design 4.4);
- * pre_tax_benefit takes the hbai_relative_bhc line by default, as in
- * Python. Returns the result object of design 4.3. A spec povcalc UK
+ * a preset held at another spec's line (ukLineSpec) takes that line by
+ * default, as in Python. Returns the result object of design 4.3. A spec povcalc UK
  * cannot evaluate on this bundle returns ``available: false`` and a notice
  * where the Python engine raises.
  */
@@ -1229,7 +1324,7 @@ export function evaluateUkBundle(
   const prepared = prepareUnits(bundle, s, refData);
   if (prepared.error) return unavailable(prepared.error);
   addNotices(prepared.notices);
-  const { table, n, bhc, res, eq, factor, mask } = prepared;
+  const { table, n, burden, res, eq, factor, mask } = prepared;
   const weeks = Number(ukMethodValue(refData, "weeks_per_year"));
   const scale = Number(bundle.weight_scale ?? 1);
 
@@ -1241,7 +1336,6 @@ export function evaluateUkBundle(
   let lineU;
   let threshold;
   let covered = null;
-  let eligible = null;
   let info = {
     median: null,
     line: null,
@@ -1250,16 +1344,19 @@ export function evaluateUkBundle(
   };
   let lineMode = "floating";
   if (structure === "median_share") {
-    let fixed = fixedLine;
-    if (fixed === null || fixed === undefined) {
-      fixed = presetFixedLine(bundle, s, refData, bundlesByYear);
-      if (fixed && fixed.error) return unavailable(fixed.error);
-    }
-    if (fixed !== null && fixed !== undefined) {
+    const given = fixedLine !== null && fixedLine !== undefined;
+    const held = given ? null : heldLine(bundle, s, refData, bundlesByYear);
+    if (held?.error) return unavailable(held.error);
+    if (held) {
+      lineMode = "fixed";
+      addNotices(held.notices);
+      // The median shown is the one the line is a share of.
+      info = { ...held.info, line_source: "fixed", line_from: held.from };
+    } else if (given) {
       lineMode = "fixed";
       info = {
         median: modelMedian(prepared, refData),
-        line: Number(fixed),
+        line: Number(fixedLine),
         median_years: null,
         line_source: "fixed",
       };
@@ -1273,7 +1370,7 @@ export function evaluateUkBundle(
     lineU = null; // one line for every unit: info.line
     if (returnUnits) {
       threshold = new Float64Array(n);
-      for (let i = 0; i < n; i++) threshold[i] = info.line * factor[i];
+      for (let i = 0; i < n; i++) threshold[i] = scaleLine(info.line, factor[i]);
     }
   } else if (fixedLine !== null && fixedLine !== undefined) {
     return unavailable(
@@ -1295,11 +1392,13 @@ export function evaluateUkBundle(
     }
     const limit = s.expenditure_share_limit * s.threshold_multiplier;
     compare = new Float64Array(n);
-    for (let i = 0; i < n; i++) compare[i] = limit * bhc[i];
+    // A household with no income is above any limit (DESNZ handbook 2026,
+    // section 8.1).
+    for (let i = 0; i < n; i++) {
+      compare[i] = burden[i] > 0 ? limit * burden[i] : -Infinity;
+    }
     lineU = Float64Array.from(table.energy);
     threshold = lineU;
-    eligible = new Uint8Array(n);
-    for (let i = 0; i < n; i++) eligible[i] = bhc[i] > 0 ? 1 : 0;
     info.line_source = "expenditure_share";
   }
 
@@ -1315,7 +1414,7 @@ export function evaluateUkBundle(
     head: weightOf(UNIVERSE_WEIGHTS[s.universe]),
   };
   const wHead = groups.head;
-  const scalarLine = lineU === null ? info.line : 0;
+  const scalarLine = lineU === null ? (info.line ?? NaN) : 0;
 
   // Pass 1: the universe, the poor, and the gap measures (headline group).
   const inUniverse = new Uint8Array(n);
@@ -1327,6 +1426,10 @@ export function evaluateUkBundle(
   let near = 0;
   let fgt1 = 0;
   let fgt2 = 0;
+  // Shares of a line mean nothing at a line of zero or less, so the gap,
+  // deep and near measures are then not reported. An energy burden has no
+  // such line: a household with no energy spending is simply not burdened.
+  let ratios = true;
   for (let i = 0; i < n; i++) {
     const wa = wAll[i];
     if (!(wa > 0)) continue;
@@ -1336,9 +1439,9 @@ export function evaluateUkBundle(
     geoCovered += wa;
     units++;
     inUniverse[i] = 1;
-    if (eligible !== null && eligible[i] !== 1) continue;
     const value = compare[i];
     const line = lineU === null ? scalarLine : lineU[i];
+    if (!(line > 0) && structure !== "expenditure_share") ratios = false;
     const wu = wHead ? wHead[i] : 0;
     if (2 * value < line) deep += wu;
     if (value < 2 * line) near += wu;
@@ -1368,7 +1471,17 @@ export function evaluateUkBundle(
   // Pass 3: breakdowns of the headline group by code.
   const breakdowns = Object.entries(BREAKDOWNS).map(([key, column]) => {
     const labels = codeList(bundle, column);
-    const codes = table[column] ?? null;
+    // DWP classes people by the family type of their own benefit unit and
+    // poverty by the household's income, so a household measure takes the
+    // first from the benefit-unit table.
+    const byUnit =
+      key === "by_family_type" &&
+      s.unit === "household" &&
+      Boolean(bundle.benefit_unit?.hh);
+    const members = byUnit ? bundle.benefit_unit : table;
+    const owner = byUnit ? members.hh : null;
+    const weight = byUnit ? members[UNIVERSE_WEIGHTS[s.universe]] : wHead;
+    const codes = members[column] ?? null;
     const cell = {
       key,
       codes,
@@ -1377,15 +1490,23 @@ export function evaluateUkBundle(
       poor: new Float64Array(labels.length),
       units: new Float64Array(labels.length),
     };
-    if (!codes || !wHead) return cell;
+    if (!codes || !weight) return cell;
     const size = labels.length;
-    for (let i = 0; i < n; i++) {
+    // Each household counts once in a cell, however many of its benefit
+    // units fall there.
+    const seen = owner === null ? null : labels.map(() => new Uint8Array(n));
+    for (let j = 0; j < codes.length; j++) {
+      const i = owner === null ? j : owner[j];
       if (inUniverse[i] === 0) continue;
-      const code = codes[i];
+      const code = codes[j];
       if (!(code >= 0 && code < size)) continue;
-      cell.tot[code] += wHead[i];
+      cell.tot[code] += weight[j];
+      if (poorFlags[i] === 1) cell.poor[code] += weight[j];
+      if (seen !== null) {
+        if (seen[code][i]) continue;
+        seen[code][i] = 1;
+      }
       cell.units[code] += 1;
-      if (poorFlags[i] === 1) cell.poor[code] += wHead[i];
     }
     return cell;
   });
@@ -1403,6 +1524,7 @@ export function evaluateUkBundle(
     n_units: units,
     line_mode: lineMode,
     line_source: info.line_source ?? null,
+    line_from: info.line_from ?? null,
     median_years: info.median_years ?? null,
     median_annual: median ?? null,
     line_annual: line ?? null,
@@ -1416,10 +1538,10 @@ export function evaluateUkBundle(
     poor_thousands: thousands(poorW.head ?? 0),
     child_poor_thousands: thousands(poorW.child ?? 0),
     universe_thousands: thousands(tot.head ?? 0),
-    deep_50_pct: wHead ? pct(deep, tot.head) : null,
-    near_200_pct: wHead ? pct(near, tot.head) : null,
-    fgt1_pct: wHead ? pct(fgt1, tot.head) : null,
-    fgt2_pct: wHead ? pct(fgt2, tot.head) : null,
+    deep_50_pct: ratios && wHead ? pct(deep, tot.head) : null,
+    near_200_pct: ratios && wHead ? pct(near, tot.head) : null,
+    fgt1_pct: ratios && wHead ? pct(fgt1, tot.head) : null,
+    fgt2_pct: ratios && wHead ? pct(fgt2, tot.head) : null,
     disabled_household_pct: groupPct("dis"),
     in_work_pct: groupPct("work"),
     covered_share:
@@ -1457,32 +1579,28 @@ export function evaluateUkBundle(
   return result;
 }
 
-// The fixed line a spec's preset takes from another preset (Appendix A),
-// null when it floats its own, or { error }.
-function presetFixedLine(bundle, spec, refData, bundlesByYear) {
-  const preset = ukMatchingPreset(spec, refData);
-  const from = preset ? UK_PRESET_META[preset]?.fixed_line_from : null;
-  if (!from) return null;
-  const base = defaultUkSpecForPreset(from, refData);
-  const prepared = prepareUnits(bundle, base, refData);
+// The line and median of the spec a preset is held at (ukLineSpec), null
+// when it floats its own, or { error }.
+function heldLine(bundle, spec, refData, bundlesByYear) {
+  const source = ukLineSpec(spec, refData);
+  if (source === null) return null;
+  const prepared = prepareUnits(bundle, source, refData);
   if (prepared.error) return { error: prepared.error };
-  const ml = medianLine(bundle, prepared, base, refData, bundlesByYear);
-  if (ml.error) return { error: ml.error };
-  return ml.info.line;
+  const ml = medianLine(bundle, prepared, source, refData, bundlesByYear);
+  return ml.error ? ml : { ...ml, from: source.name };
+}
+
+function scaleLine(line, factor) {
+  return line === null ? NaN : line * factor;
 }
 
 /**
- * The fixed line (annual £) a spec's preset is evaluated at, or null when
- * its preset floats its own line.
+ * The line (annual £) a spec's preset is held at, or null when it floats
+ * its own.
  */
 export function ukFixedLineFor(bundle, spec, refData, options = {}) {
-  const line = presetFixedLine(
-    bundle,
-    spec,
-    refData,
-    options.bundlesByYear ?? null,
-  );
-  return line && typeof line === "object" ? null : line;
+  const held = heldLine(bundle, spec, refData, options.bundlesByYear ?? null);
+  return held?.info?.line ?? null;
 }
 
 /** Evaluate a named preset (its fixed line applied, as for any spec). */

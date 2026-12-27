@@ -10,6 +10,7 @@
 //   bundleYears           [year, ...]                     (UK_BUNDLE_YEARS)
 //   defaultPreset         preset key opened with no link
 //   defaultSpec(key, ref) -> spec
+//   matchPreset(spec, basePreset, ref) -> preset key | null
 //   normalizeSpec(spec, ref) -> {spec, notices}
 //   evaluate(bundle, spec, ref, {bundlesByYear}) -> result (design 4.3)
 //   buildQuery({spec, activePreset, basePreset, year, refData}) -> string
@@ -46,6 +47,7 @@ import { UkReference } from "./components/UkReference.jsx";
 import { UkVerification } from "./components/UkVerification.jsx";
 import { benchmarkRows } from "./components/UkBenchmarkTable.jsx";
 import { indexLabel } from "./lib/ukDisplay.js";
+import { isWithheld, withholdLive } from "./lib/ukDisclosure.js";
 import { UkOverview } from "./components/UkOverview.jsx";
 import {
   UkWizard,
@@ -176,7 +178,7 @@ export default function UkApp({
   const [bundleRetry, setBundleRetry] = useState(0);
   const loadedYearsRef = useRef(new Set());
 
-  const [activePreset, setActivePreset] = useState(defaultPreset);
+  const [chosenPreset, setActivePreset] = useState(defaultPreset);
   const [basePreset, setBasePreset] = useState(defaultPreset);
   const [spec, setSpec] = useState(null);
   const [linkNotices, setLinkNotices] = useState([]);
@@ -243,10 +245,12 @@ export default function UkApp({
           sum,
           refPublished.years.length ? refPublished.years : engine.bundleYears,
         );
-        // The latest year the data cover, unless the summary names one.
+        // The summary's year, else the engine's default (the latest year DWP
+        // has published), else the latest year the data cover.
         const fallbackYear =
-          [sum?.default_year].find((y) => yearsAvailable.includes(Number(y))) ??
-          yearsAvailable.at(-1);
+          [sum?.default_year, engine.defaultYear].find((y) =>
+            yearsAvailable.includes(Number(y)),
+          ) ?? yearsAvailable.at(-1);
         const linkYear = Number(parsed?.year);
         setYear(
           yearsAvailable.includes(linkYear) ? linkYear : Number(fallbackYear),
@@ -337,6 +341,14 @@ export default function UkApp({
     }
   }, [spec, refData]);
 
+  // Settings that equal a named measure are that measure, however they were
+  // reached: the same label, build-time result, withheld cells and
+  // published comparison.
+  const activePreset = useMemo(() => {
+    if (chosenPreset || !normalized || !engine.matchPreset) return chosenPreset;
+    return engine.matchPreset(normalized.spec, basePreset, refData);
+  }, [chosenPreset, normalized, basePreset, refData]);
+
   const evaluate = (bundle, s) => {
     if (!bundle || !s) return { result: null, error: null };
     try {
@@ -351,7 +363,9 @@ export default function UkApp({
           error: result.unavailable_notice || "unavailable on this bundle",
         };
       }
-      return { result, error: null };
+      const shown = withholdLive(result, summary, bundle.year, s);
+      if (shown?.suppressed) return { result: null, error: null, withheld: true };
+      return { result: shown, error: null };
     } catch (err) {
       return { result: null, error: errorText(err) };
     }
@@ -359,6 +373,8 @@ export default function UkApp({
   const evaluatePreset = (key, yr) => {
     const fromSummary = summaryResult(summary, yr, key);
     if (fromSummary) return fromSummary;
+    // Withheld at build time: never recomputed here.
+    if (isWithheld(summary, yr, key)) return null;
     if (!bundles[yr] || !presets[key]) return null;
     try {
       const s = engine.defaultSpec(key, refData);
@@ -377,7 +393,10 @@ export default function UkApp({
     [normalized, bundles, year],
   );
   const named = activePreset ? summaryResult(summary, year, activePreset) : null;
-  const headline = named || live?.result || null;
+  const headlineWithheld =
+    (activePreset && isWithheld(summary, year, activePreset)) ||
+    (!named && Boolean(live?.withheld));
+  const headline = named || (headlineWithheld ? null : live?.result) || null;
   const headlineOrigin = named
     ? `Named measure, computed at build time on ${dataLabel}`
     : `Computed live in your browser on ${dataLabel}`;
@@ -428,16 +447,17 @@ export default function UkApp({
   const trendValues = useMemo(
     () =>
       years.map((y) => {
-        const r =
-          (activePreset && summaryResult(summary, y, activePreset)) ||
-          (normalized && bundles[y]
-            ? evaluate(bundles[y], normalized.spec).result
-            : null);
+        const r = isWithheld(summary, y, activePreset)
+          ? null
+          : (activePreset && summaryResult(summary, y, activePreset)) ||
+            (normalized && bundles[y]
+              ? evaluate(bundles[y], normalized.spec).result
+              : null);
         return r && isFiniteNumber(r[groupKey]) ? r[groupKey] : null;
       }),
     [years, activePreset, summary, normalized, bundles, groupKey],
   );
-  const pubSeries = publishedSeries(refData, activePreset || basePreset, group);
+  const pubSeries = publishedSeries(refData, activePreset, group);
 
   const shareOptions = useMemo(() => {
     if (!refData) return { median: [], budget: [] };
@@ -1036,6 +1056,19 @@ export default function UkApp({
                         approximation={approximation}
                         approximationReason={measureDescription}
                         projection={isProjection}
+                        headlineShare={refData.methods?.headline_median_share?.value}
+                      />
+                    </div>
+                  ) : headlineWithheld ? (
+                    <div className="hero-row" role="status">
+                      <EmptyState
+                        icon="withheld"
+                        role={null}
+                        title={`Withheld for ${fyLabel}`}
+                        items={[
+                          { key: "why", icon: "withheld", text: "Too few survey households behind this figure to show it" },
+                          { key: "live", icon: "live", text: "Not recomputed in the browser either" },
+                        ]}
                       />
                     </div>
                   ) : live?.error ? (
@@ -1162,6 +1195,7 @@ export default function UkApp({
               year={year}
               fyLabel={fyLabel}
               presets={presets}
+              withheldPreset={(p) => isWithheld(summary, year, p)}
               synthetic={mode === "synthetic"}
               resultForPreset={(p) => evaluatePreset(p, year)}
               projection={isProjection}

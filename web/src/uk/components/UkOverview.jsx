@@ -279,6 +279,7 @@ function TargetsSummary({ items, presets, fyLabel, moreNote = null }) {
                         target={v.target}
                         targetText={v.target !== null ? fmtPct(v.target) : null}
                         max={max}
+                        comparable={v.comparable}
                         delta={gap}
                         deltaText={
                           gap !== null
@@ -312,6 +313,17 @@ function TargetsSummary({ items, presets, fyLabel, moreNote = null }) {
       )}
     </Card>
   );
+}
+
+/** "SMC, FYE 2023, people": who published a figure and whom it covers. */
+function publishedName(p) {
+  const title = String(p.source?.title || "");
+  const publisher = /Social Metrics/.test(title) ? "SMC" : title.split(",")[0];
+  const place = p.geography && codeLabel(p.geography);
+  const unit = /household/.test(p.unit) ? "households" : "people";
+  return [publisher, p.period, [place, unit].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(", ");
 }
 
 function publishedTip(p) {
@@ -856,19 +868,19 @@ export function UkOverview({
               {
                 key: "approx",
                 icon: "approximation",
-                text: "Each: a PolicyEngine approximation of an official measure",
+                text: "Each: a PolicyEngine approximation of a published measure",
               },
               {
                 key: "def",
                 icon: "differentlyDefined",
-                text: "Official figures: differently defined, context only",
+                text: "Published figures: differently defined, context only",
               },
             ]}
           />
           <SourceLegend
             peKind="pe-approx"
             pe="Tile values"
-            official="Official chips: publisher in each tooltip"
+            official="Published figures: publisher, year and who they cover"
             publisher={null}
           />
           <div className="uk-ov-alt-grid">
@@ -889,7 +901,7 @@ export function UkOverview({
                       <span className="uk-ov-alt-chips">
                         {a.published ? (
                           <InfoChip icon="published" tip={publishedTip(a.published)}>
-                            Official {fmtPct(a.published.value)}
+                            {publishedName(a.published)} {fmtPct(a.published.value)}
                           </InfoChip>
                         ) : (
                           <StatusChip status="pending">No official figure pinned</StatusChip>

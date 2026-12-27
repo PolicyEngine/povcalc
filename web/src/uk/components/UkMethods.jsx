@@ -205,7 +205,7 @@ export function UkMethods({ refData, presets }) {
           items={[
             { key: "measure", icon: "measure", text: "Every measure: one set of choices on unit, income, housing costs, threshold and data" },
             { key: "one", icon: "allControls", text: "Each control: changes one choice, holds the rest fixed" },
-            { key: "pe", icon: "engineUk", text: "PolicyEngine tag: estimates computed by PolicyEngine on Microcosm UK" },
+            { key: "pe", icon: "engineUk", text: "PolicyEngine tag: estimates computed by PolicyEngine on the data the page names" },
             { key: "official", icon: "published", text: "Official tag: published statistics, publisher named on hover" },
             { key: "approx", icon: "approximation", text: "Approximations: labelled wherever they appear" },
             { key: "docs", icon: "document", text: "Full definitions and sources: in the documents below" },
