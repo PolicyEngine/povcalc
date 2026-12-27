@@ -21,7 +21,7 @@ export function AdminBenchmarkTable({ summary, bench }) {
             <tr>
               <th>Program</th>
               <th className="num">CPS ASEC Estimates</th>
-              <th className="num">PE US Simulated (CPS)</th>
+              <th className="num">PolicyEngine US on CPS ASEC</th>
               <th className="num">Administrative Benchmark</th>
               <th>Period</th>
             </tr>

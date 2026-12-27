@@ -42,6 +42,7 @@ from povcalc.microcosm import (
 )
 from povcalc.reference import (
     CE_CHOICE_FIELDS,
+    census_geoadj_housing_shares,
     load_ce_components,
     load_fpl_guidelines,
     load_hipm_benchmarks,
@@ -470,6 +471,8 @@ def test_exports_carry_or_flag_the_choices(ratio_file):
     assert eval(literal, {"PovertyMeasure": PovertyMeasure}) == spec
     native = generate_stata_do(spec, 2025)
     assert "CE threshold choices 3|1|fcsuti|with_children|40_60" in native
+    assert "recomputing the housing subsidy cap" in native
+    assert native.endswith("exit 198\n")
 
 
 def test_exports_of_bls_choices_name_no_ce_field():
@@ -710,7 +713,19 @@ def _write_ce_fixture(path, monkeypatch):
         },
         "fpl_guidelines": {y: load_fpl_guidelines()[y] for y in years},
         "ce_components": {
-            "years": {y: load_ce_components()["years"][str(y)] for y in years}
+            "census_housing_cap": load_ce_components()["census_housing_cap"],
+            "microcosm_geoadj_housing_share": load_ce_components()[
+                "microcosm_geoadj_housing_share"
+            ],
+            "years": {
+                y: {
+                    **load_ce_components()["years"][str(y)],
+                    "census_geoadj_housing_shares": census_geoadj_housing_shares(
+                        y
+                    ),
+                }
+                for y in years
+            },
         },
         "hipm_benchmarks": {
             "years": {
@@ -817,4 +832,37 @@ def test_paper_table_matches_the_ratio_file():
     assert table == rows
     assert f"commit `{data['source']['commit'][:7]}`" in " ".join(
         block.split()
+    )
+
+
+def test_ce_choice_scales_housing_before_comparing_caps(ratio_file):
+    from test_engine_invariants import browser
+
+    from povcalc.export import build_web_reference
+
+    ratios = ratio_file({BAND: [0.9, 1, 1, 1]})
+    frame = _synthetic_households().assign(
+        SPM_TENMORTSTATUS=3,
+        SPM_GEOADJ=1.0,
+        SPM_EQUIVSCALE=1.0,
+        SPM_CAPHOUSESUB=15000,
+        rec_spm_totval=20000,
+    )
+    year = int(frame["reference_year"].iat[0])
+    original = (
+        load_spm_base_thresholds()[year][3]
+        * census_geoadj_housing_shares(year)["renter"]
+    )
+    spec = replace(PRESETS["spm"], ce_band="40_60")
+    baseline = engine.compute_resources(frame, PRESETS["spm"])
+    resources = engine.compute_resources(frame, spec)
+    np.testing.assert_allclose(baseline - resources, 0.1 * original)
+    refs = {**build_web_reference(), "ce_choice_ratios": ratios}
+    bundle = build_web_unit_bundle(frame, overlays={})
+    (result,) = browser(refs, [(bundle, spec)])
+    np.testing.assert_allclose(
+        [row["resources"] for row in result["unit_results"]],
+        resources[_first_rows(frame)],
+        rtol=0,
+        atol=1e-8,
     )

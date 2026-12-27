@@ -1,23 +1,30 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   CE_CHOICE_FIELDS,
+  HEALTH_BASE_YEAR_REASON,
   SPM_POOLING,
+  appliedEquivalenceScale,
   ceChoiceRatios,
   cohabitingUnitNeeds,
   cpsSharingUnitFields,
   defaultSpecForPreset,
-  effectiveEquivalenceScale,
+  fixedScaleReason,
   fplIncomeLimitOptions,
+  healthBaseYearNotice,
+  isHealthInclusive,
   normalizeEquivalenceScale,
+  rentIndexMethod,
   supportedAnchorYear,
   unsupportedAnchorNotice,
+  withoutHealthBaseYear,
 } from "../engine/povEngine.js";
 import {
   applyCeLinkChoices,
   ceChoiceLabels,
   shownValue,
 } from "../lib/ceChoices.js";
-import { YEARS } from "../lib/variantPresets.js";
+import { ANCHOR_INFO, ANCHORED_SUBSIDIES, CE_SHARE_INFO, HIPM_PREMIUMS, HOUSING_SUBSIDY_INFO, YEARS, ceShareLabel, ceShareOptions, ceShareValue, withCeShare } from "../lib/variantPresets.js";
+import { modelOptions, takeUp, taxsimCoverage, taxsimMethod, transferHelp } from "../lib/modelVersions.js";
 import { InfoTip } from "./InfoTip.jsx";
 import { PeSelect } from "./PeSelect.jsx";
 
@@ -89,6 +96,37 @@ function sharingUnitLinkNotice(spec, unit) {
   return `${reason}, so povcalc ${actions.join(", and ")}.`;
 }
 
+/**
+ * Say that a click on a benefit or an expense also widened the sharing unit
+ * from ``before``'s to ``next``'s. Null when it pooled no one new.
+ */
+export function sharingUnitClickNotice(before, next) {
+  const pooled = Object.entries(POOLED_GROUPS)
+    .filter(([field]) => next[field] && !before[field])
+    .map(([, group]) => group);
+  if (!pooled.length) return null;
+  return `This choice also widened the sharing unit. It now includes ${joinList(pooled)}, as in the ` +
+    "SPM, so the change in the rate includes the effect of the wider unit.";
+}
+
+// What the health insurance settings make of a measure. The health-inclusive
+// measure needs both, so one alone doesn't take its name.
+export function healthAccounting(spec) {
+  const { include_health_insurance_need: need, include_health_insurance_benefit: benefit } = spec;
+  if (need && benefit) return "Health-inclusive (HIPM)";
+  if (need) return "Health insurance need only";
+  if (benefit) return "Health insurance benefit only";
+  return null;
+}
+
+/** Say that a measure with one of the two isn't the HIPM, or null. */
+export function halfHealthNote(spec) {
+  const { include_health_insurance_need: need, include_health_insurance_benefit: benefit } = spec;
+  if (Boolean(need) === Boolean(benefit)) return null;
+  return `Only the health insurance ${need ? "need" : "benefit"} is on. ` +
+    "The health-inclusive measure (HIPM) counts the need and the benefit together.";
+}
+
 const STARTING_CARDS = [
   {
     id: "spm",
@@ -115,11 +153,11 @@ const STARTING_CARDS = [
   {
     id: "spm_anchored_2019_cpi_u",
     kind: "variant",
-    title: "Anchored SPM (2019 base, CPI-U)",
+    title: "Anchored SPM (2019 base, CPI-U prices only)",
     description:
-      "Holds the pre-pandemic 2019 SPM threshold fixed in real terms via CPI-U, so the threshold moves with prices only.",
+      "Updates the 2019 SPM threshold for prices alone. The SPM's own thresholds also reflect changes in spending. " + ANCHORED_SUBSIDIES,
     info: {
-      concept: "Fixes the 2019 SPM standard of living in real terms. BLS updates official SPM thresholds each year with spending on food, clothing, shelter, utilities, telephone and internet, as the NAS Panel and the ITWG intended, so anchored and SPM rates differ by design.",
+      concept: "BLS updates the SPM's thresholds each year with spending on food, clothing, shelter, utilities, telephone and internet as well as prices, as the NAS Panel and the ITWG intended. BLS uses prices to express each year's spending in threshold-year dollars. Anchored thresholds track prices alone, so the rates differ by design.",
       method: "Scales the exact 2019 BLS/Census SPM tenure base thresholds by official FRED/BLS annual CPI-U ratios (CPIAUCNS) while preserving each year's geographic adjustment and equivalence scale.",
     },
   },
@@ -131,7 +169,7 @@ const STARTING_CARDS = [
       "povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health insurance need to the threshold and net health insurance value to resources in place of the SPM's MOOP deduction.",
     info: {
       concept: "Korenman–Remler / Census SEHSD framework treating health insurance as both a basic need in the threshold and a resource for the insured.",
-      method: "State-level ACA SLCSP for 51 jurisdictions (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; statutory 3-child <21 cap, applied to the NY and VT approximation too), statutory CMS Medicare Part B+D base premiums for 65+/Medicare, a full-year benefit for anyone insured during the year, actual PHIP_VAL+PEMCPREM premiums, and non-premium MOOP in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA OOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024).",
+      method: "State-level ACA SLCSP for 51 jurisdictions (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; federal 3-child <21 cap, applied to the NY and VT approximation too), statutory CMS Medicare Part B+D base premiums for 65+/Medicare, a full-year benefit for anyone insured during the year, reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM), and non-premium MOOP in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA OOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024). The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part. " + HIPM_PREMIUMS,
     },
   },
   {
@@ -156,10 +194,10 @@ const IN_KIND_ITEMS = [
   ["include_broadband_subsidies", "Broadband (2021–24)"],
 ];
 
-const TAX_ITEMS = [
+export const TAX_ITEMS = [
   ["include_eitc", "+ EITC"],
   ["include_refundable_ctc", "+ Refundable CTC"],
-  ["include_other_refundable_credits", "+ 2020–21 EIP / CDCC"],
+  ["include_other_refundable_credits", "+ 2020–21 EIP / 2021 CDCC"],
   ["include_federal_income_tax", "− Federal income tax"],
   ["include_state_income_tax", "− State income tax"],
   ["include_payroll_tax", "− FICA payroll"],
@@ -173,18 +211,6 @@ const CASH_ITEMS = [
   ["include_workers_comp", "Workers' Comp"],
   ["include_child_support_received", "Child support received"],
 ];
-
-const TAX_MODEL_LABELS = {
-  census_tax_model: "Census Tax Model",
-  taxsim: "NBER TAXSIM 35",
-  policyengine: "PolicyEngine US",
-};
-
-const TRANSFER_SOURCE_LABELS = {
-  reported_receipt: "Reported receipt (CPS ASEC)",
-  reported_dollars_only: "Reported dollars only",
-  policyengine: "PolicyEngine US (full take-up)",
-};
 
 const STRUCTURE_LABELS = {
   component_basket: "Component basket",
@@ -205,6 +231,17 @@ const SCALE_LABELS = {
   linear_per_person: "Linear per-person",
   hhs_guideline: "HHS guideline",
 };
+
+/**
+ * The scales a reader can choose for ``spec``: the component basket's three,
+ * or, under a threshold that carries its own size adjustment, that one alone.
+ */
+export function scaleOptions(spec) {
+  const scales = fixedScaleReason(spec)
+    ? [appliedEquivalenceScale(spec)]
+    : ["three_parameter", "nas_two_parameter", "linear_per_person"];
+  return scales.map((value) => ({ value, label: SCALE_LABELS[value] }));
+}
 
 function OptionCard({
   selected,
@@ -250,11 +287,12 @@ function OptionCard({
   );
 }
 
-function ToggleChip({ selected, onClick, children }) {
+function ToggleChip({ selected, disabled = false, onClick, children }) {
   return (
     <button
       type="button"
       aria-pressed={selected}
+      disabled={disabled}
       onClick={onClick}
       className={`wiz-chip${selected ? " selected" : ""}`}
     >
@@ -284,6 +322,13 @@ const TAB_CONTROLS = {
   infBase: ["inflation", "inflation_measure", ["opm", "spm"]],
   infAnchor: ["inflation", "inflation_base", [2019, 2021]],
   infFilter: ["inflation", "inflation_series", ["aggregate", "all"]],
+};
+
+// These published variants still have results. Link edits to a variant
+// by its name so a custom link never writes a retired basket switch.
+const BASKET_VARIANTS = {
+  ce_include_inkind: "spm_ce_cash_only",
+  ce_include_internet: "spm_ce_no_internet",
 };
 
 export function buildScenarioQuery(
@@ -321,11 +366,18 @@ export function buildScenarioQuery(
     if (dataset === "microcosm" && (k === "tax_model" || k === "transfer_source")) {
       continue;
     }
+    if (REMOVED_FIELDS.includes(k)) {
+      if (v === false && BASKET_VARIANTS[k]) {
+        params.set("variant", BASKET_VARIANTS[k]);
+      }
+      continue;
+    }
     if (v !== base[k]) {
       params.set(k, v === null ? "null" : String(v));
       diffs += 1;
     }
   }
+  if (diffs && params.has("variant")) params.set("custom", "true");
   if (
     diffs === 0 &&
     year === 2025 &&
@@ -341,9 +393,13 @@ export const MICROCOSM_LINK_NOTICE =
 
 const CE_LINK_FIELDS = new Set(CE_CHOICE_FIELDS.map(([field]) => field));
 
-// Settings the page offered before 0770980 removed them. Links carried them
-// only when they changed the measure, so any value gets the notice.
+// Links carried these former controls only when they changed the measure.
+// Even a field the engine still uses for a published preset gets a notice.
 const REMOVED_FIELDS = [
+  "ce_include_clothing",
+  "ce_include_telephone",
+  "ce_include_internet",
+  "ce_include_inkind",
   "food_standard",
   "housing_standard",
   "include_homeowner_net_flow",
@@ -363,17 +419,19 @@ function linkFieldValues(refData, variantPresets) {
     ([, field, options]) => [field, options.map(String)],
   );
   const removed = REMOVED_FIELDS.map((field) => [field, []]);
+  const { taxModels, transferSources } = modelOptions();
   return {
     dataset: ["cps", "microcosm"],
     year: YEARS.map(String),
     variant: Object.keys(variantPresets),
     preset: ["opm", "spm", "fpl", "hipm"],
+    ce_reference_share: ceShareOptions(refData).slice(1).map(({ value }) => value),
     threshold_structure: Object.keys(STRUCTURE_LABELS),
     geographic_adjustment: Object.keys(GEO_LABELS),
     equivalence_scale: Object.keys(SCALE_LABELS),
     inflation_index: Object.keys(refData.inflation_indices),
-    tax_model: Object.keys(TAX_MODEL_LABELS),
-    transfer_source: Object.keys(TRANSFER_SOURCE_LABELS),
+    tax_model: taxModels.map((o) => o.value),
+    transfer_source: transferSources.map((o) => o.value),
     ...Object.fromEntries([...flags, ...tabControls, ...removed]),
   };
 }
@@ -387,7 +445,10 @@ function dropUnknownValues(params, known) {
   const dropped = [];
   for (const [field, values] of Object.entries(known)) {
     const raw = params.get(field);
-    if (raw === null || values.includes(raw)) continue;
+    if (raw === null) continue;
+    // A share of 0.80 is the same choice the page writes as 0.8.
+    const value = field === "ce_reference_share" ? String(Number(raw)) : raw;
+    if (values.includes(value)) continue;
     params.delete(field);
     if (raw.trim()) dropped.push(`${field}=${shownValue(raw)}`);
   }
@@ -477,7 +538,7 @@ export function parseScenarioQuery(
       anchor = { year: null };
     }
   }
-  const anchorNotice = anchor?.unsupported
+  let anchorNotice = anchor?.unsupported
     ? unsupportedAnchorNotice(refData, "it ignored this link's base year")
     : null;
   let multiplierNotice = null;
@@ -506,9 +567,6 @@ export function parseScenarioQuery(
   // preset's or variant's spec.
   const next = { ...base };
   let changed = household;
-  // A link that carried only the removed 0.86 share still names a scenario,
-  // but leaves the spec at its default (so the SPM preset still applies).
-  let legacyShareOnly = false;
   for (const [k, defVal] of Object.entries(base)) {
     if (!params.has(k) || CE_LINK_FIELDS.has(k)) continue;
     const raw = params.get(k);
@@ -542,11 +600,6 @@ export function parseScenarioQuery(
       // Other numeric fields keep their default when the link leaves them blank.
       if (blank) continue;
       if (finite) {
-        // Old links may carry the removed 0.86 share: keep the default share.
-        if (k === "ce_reference_share" && ![defVal, 0.83].includes(n)) {
-          legacyShareOnly = true;
-          continue;
-        }
         next[k] = n;
         changed = true;
       }
@@ -556,12 +609,20 @@ export function parseScenarioQuery(
     }
   }
   if (household) Object.assign(next, SPM_POOLING, { pool_household: true });
-  const ce = withCe(next);
-  // A named link opens as its preset or variant and, apart from the
-  // notices, ignores its other fields, unless its CE choices take effect on
-  // the measure those fields describe: then the measure is the preset's or
-  // variant's no longer, so the link opens, and links, as a custom one.
-  if (!household && (validVariant || preset) && !ce.moved) {
+  // The page wrote links that pair a base year with health insurance before it
+  // stopped offering the two together.
+  const annual = withoutHealthBaseYear(next);
+  const healthNotice = annual === next
+    ? null
+    : healthBaseYearNotice("povcalc ignored this link's base year");
+  const ce = withCe(annual);
+  // Most named links ignore other fields. A custom measure keeps any CE
+  // choices it can use and may name a published basket variant as its base.
+  const editedBasket =
+    changed &&
+    params.get("custom") === "true" &&
+    Object.values(BASKET_VARIANTS).includes(variant);
+  if (!household && (validVariant || preset) && !ce.moved && !editedBasket) {
     const named = withCe(base);
     return {
       tab,
@@ -581,14 +642,16 @@ export function parseScenarioQuery(
     };
   }
   if (ce.moved) changed = true;
+  // The health notice covers a base year without threshold tables too.
+  if (healthNotice) anchorNotice = null;
   const unit = household ? null : cpsSharingUnitFields(ce.spec);
   const notice = linkNotice(
+    healthNotice,
     ce.notice,
     unit && sharingUnitLinkNotice(ce.spec, unit),
   );
   if (
     !changed &&
-    !legacyShareOnly &&
     !notice &&
     !params.has("year") &&
     !params.has("dataset") &&
@@ -629,7 +692,7 @@ export function Wizard({
   years,
   year,
   refData,
-  versions,
+  versions = {},
   selectTopPreset,
   selectVariantPreset,
   updateToggle,
@@ -638,9 +701,10 @@ export function Wizard({
   canReset = false,
   onDone,
 }) {
-  const peVer = versions?.policyengine_us || "1.822.5 + 2 MD CCS commits (a03e82e)";
-  const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
-  const mcBuild = versions?.microcosm_build || "populace-us-2024-spm-20260915";
+  const { taxModels, transferSources } = modelOptions(versions);
+  const peVer = versions.policyengine_us || "not recorded";
+  const mcRelease = versions.microcosm_release || "not recorded";
+  const mcBuild = versions.microcosm_build || "not recorded";
   const [showCashDetails, setShowCashDetails] = useState(false);
   const savedCohabFlagsRef = useRef(null);
   const savedMoopBeforeHipmRef = useRef(true);
@@ -657,7 +721,6 @@ export function Wizard({
     () => Object.entries(refData?.inflation_indices || {}),
     [refData],
   );
-  const ceReferenceShare = refData.methods.ce_reference_share.value;
   const ceOtherNeedsMultiplier = refData.methods.ce_other_needs_multiplier.value;
   const linearIncrement = refData.methods.linear_per_person_increment.value;
   const akHiTable = refData.pe_parameters.derived.ak_hi_ratio_4p;
@@ -678,6 +741,9 @@ export function Wizard({
         : "split_subfamilies";
 
   function applyUnitMode(mode) {
+    // The OPM presets already use this unit with a transfer source of their
+    // own, so choosing it again must not rewrite their settings.
+    if (mode === unitMode) return;
     if (mode === "extended" || mode === "household") {
       const restored = savedCohabFlagsRef.current || {};
       savedCohabFlagsRef.current = null;
@@ -686,7 +752,7 @@ export function Wizard({
         ...restored,
         ...SPM_POOLING,
         pool_household: mode === "household",
-      }));
+      }), { choseUnit: true });
     } else if (mode === "legal_family") {
       if (spec.pool_cohabiting_partners) {
         savedCohabFlagsRef.current = {
@@ -780,7 +846,7 @@ export function Wizard({
           <div className="wiz-step-body">
             <p className="wiz-subtitle">
               Pick a standard measure as your baseline. Every choice updates the
-              2018–2025 chart live.
+              chart live.
             </p>
             <div className="wiz-card-stack">
               {STARTING_CARDS.map((card) => {
@@ -937,10 +1003,10 @@ export function Wizard({
               <OptionCard
                 selected={unitMode === "legal_family"}
                 title="Legal family only (OPM)"
-                description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Keeps SNAP & LIHEAP via reported household dollars."
+                description="Pools people related by birth, marriage, or adoption; evaluates cohabiting partners separately and excludes unrelated children under 15. Keeps SNAP & LIHEAP: from reported household dollars, or from PolicyEngine US if you use its transfers."
                 info={{
                   concept: "Official Poverty Measure legal family (related by birth, marriage, or adoption; unrelated individuals evaluated alone).",
-                  method: "Merges CPS ASEC related subfamilies (FTYPE == 3) into primary families (FTYPE == 1) and applies POV_UNIV == 1 (excludes unrelated children <15). Taxes, MOOP, and reported-dollar SNAP/LIHEAP aggregate cleanly; Census SPM-unit-only imputed benefits & work/childcare are suspended until extended pooling is restored.",
+                  method: "Merges CPS ASEC related subfamilies (FTYPE == 3) into primary families (FTYPE == 1) and applies POV_UNIV == 1 (excludes unrelated children <15). Taxes, MOOP, SNAP, and LIHEAP are available for these families; Census SPM-unit-only imputed benefits & work/childcare are suspended until extended pooling is restored.",
                 }}
                 onClick={() => applyUnitMode("legal_family")}
               />
@@ -966,8 +1032,10 @@ export function Wizard({
               <p className="wiz-note" style={{ marginTop: 8 }}>
                 In CPS ASEC, Census publishes imputed housing, school lunch, WIC, broadband,
                 work/childcare, and child support paid only at the cohabiting-unit (<code>SPM_ID</code>)
-                level. SNAP and LIHEAP switch to reported household dollars (<code>HFDVAL</code>/<code>HENGVAL</code>)
-                while SPM-unit-only fields are temporarily suspended; switching back to Extended restores them.
+                level, so those fields are suspended until you select Extended or Whole household.
+                {spec.transfer_source === "reported_dollars_only" && (
+                  <>{" "}SNAP and LIHEAP use reported household dollars (<code>HFDVAL</code>/<code>HENGVAL</code>).</>
+                )}
               </p>
             )}
           </div>
@@ -1015,13 +1083,15 @@ export function Wizard({
               </div>
               <div className="wiz-chip-group">
                 {IN_KIND_ITEMS.map(([k, lbl]) => (
-                  <ToggleChip
-                    key={k}
-                    selected={spec[k]}
-                    onClick={() => updateToggle(k, !spec[k])}
-                  >
-                    {lbl}
-                  </ToggleChip>
+                  <span className="pov-label-tip" key={k}>
+                    <ToggleChip
+                      selected={spec[k]}
+                      onClick={() => updateToggle(k, !spec[k])}
+                    >
+                      {lbl}
+                    </ToggleChip>
+                    {k === "include_housing_subsidies" && <InfoTip {...HOUSING_SUBSIDY_INFO} />}
+                  </span>
                 ))}
               </div>
             </div>
@@ -1093,24 +1163,24 @@ export function Wizard({
                     <InfoTip
                       title="Tax microsimulation model"
                       concept="Because CPS ASEC does not ask respondents for their tax returns, taxes and refundable credits (EITC, ACTC) are simulated by a tax model."
-                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). NBER TAXSIM 35 (PolicyEngine/taxsim@550e194, federal & state law through 2025) covers 2018–2025 on TAX_ID units. PolicyEngine US (v${peVer}) covers 2021–2025 on TAX_ID units (50-state tax rules validated against TAXSIM; splits CPS interest 90/10 taxable/exempt, dividends 75/25 qualified, pensions 85/15 taxable).`}
+                      method={`Census Tax Model uses exact CPS ASEC columns (SPM_FEDTAXBC, SPM_EITC, SPM_ACTC, SPM_STTAX, SPM_FICA). ${taxsimMethod(versions)} ${taxsimCoverage(versions)}. PolicyEngine US (${peVer}) covers 2021–2025 on TAX_ID units (it covers income tax in DC and every state that has one; splits interest, dividends, and capital gains using annual IRS SOI totals and disaggregates pensions, withdrawals, survivor, and disability pay by CPS source codes).`}
                     />
                   </span>
                   <div className="wiz-chip-group">
-                    {Object.entries(TAX_MODEL_LABELS).map(([k, lbl]) => (
+                    {taxModels.map(({ value, label }) => (
                       <ToggleChip
-                        key={k}
-                        selected={spec.tax_model === k}
-                        onClick={() => updateToggle("tax_model", k)}
+                        key={value}
+                        selected={spec.tax_model === value}
+                        onClick={() => updateToggle("tax_model", value)}
                       >
-                        {lbl}
+                        {label}
                       </ToggleChip>
                     ))}
                   </div>
                   {spec.tax_model === "policyengine" && (
                     <p className="wiz-note">
                       Federal, state, and payroll taxes calculated on CPS ASEC
-                      units with <code>policyengine-us v{peVer}</code> (2021–2025).
+                      units with <code>policyengine-us {peVer}</code> (2021–2025).
                     </p>
                   )}
                 </div>
@@ -1118,39 +1188,32 @@ export function Wizard({
                 <div className="wiz-subsection">
                   <span className="wiz-label pov-label-tip">
                     Transfer source
-                    <InfoTip
-                      title="Transfer valuation & take-up source"
-                      concept="Controls whether non-cash and cash safety-net transfers use survey-reported receipt, raw survey dollar fields only, or full take-up among units PolicyEngine US models as eligible."
-                      method={`Reported receipt uses exact CPS ASEC SPM columns (SPM_SNAPSUB, SPM_CAPHOUSESUB, SPM_SCHLUNCH, SPM_ENGVAL, SPM_WICVAL, SPM_BBSUBVAL). Reported dollars only uses raw HFDVAL (SNAP) and HENGVAL (LIHEAP) allocated by unit share and sets yes/no-only programs to $0. PolicyEngine US (v${peVer}, 2024–2025) gives full take-up to SNAP, SSI, TANF, WIC, and school meals among units PolicyEngine US models as eligible while retaining CPS ASEC housing, LIHEAP, and broadband. Because public-use CPS ASEC omits rent paid and liquid assets, PolicyEngine US overlays pass $0 rent and $0 assets, so the SNAP shelter deduction counts only the utility allowance in always-SUA states, and every unit passes the SSI resource test.`}
-                    />
+                    <InfoTip {...transferHelp(versions)} />
                   </span>
                   <div className="wiz-chip-group">
-                    {Object.entries(TRANSFER_SOURCE_LABELS).map(([k, lbl]) => (
+                    {transferSources.map(({ value, label }) => (
                       <ToggleChip
-                        key={k}
-                        selected={spec.transfer_source === k}
-                        onClick={() => updateToggle("transfer_source", k)}
+                        key={value}
+                        selected={spec.transfer_source === value}
+                        onClick={() => updateToggle("transfer_source", value)}
                       >
-                        {lbl}
+                        {label}
                       </ToggleChip>
                     ))}
                   </div>
                   {spec.transfer_source === "reported_dollars_only" && (
                     <p className="wiz-note">
-                      Uses survey-reported cash, SNAP (HFDVAL), and LIHEAP
-                      (HENGVAL); sets yes/no-only Census-valued housing, lunch,
-                      WIC &amp; broadband to $0.
+                      Counts the dollars people report for cash benefits, SNAP
+                      and energy help. Housing help, school lunch, WIC and
+                      broadband count as $0.
                     </p>
                   )}
                   {spec.transfer_source === "policyengine" && (
                     <p className="wiz-note">
-                      Modeled SNAP, SSI, TANF, WIC &amp; school meals via{" "}
-                      <code>policyengine-us v{peVer}</code> (2024–2025, full
-                      take-up among units PolicyEngine US models as eligible;
-                      CPS ASEC omits rent &amp; assets, so the SNAP shelter
-                      deduction counts only the utility allowance in always-SUA
-                      states, and every unit passes the SSI resource test; keeps
-                      CPS ASEC housing, LIHEAP &amp; broadband).
+                      SNAP, SSI, TANF, WIC &amp; school lunch calculated with{" "}
+                      <code>policyengine-us {peVer}</code> (2024–2025), which{" "}
+                      {takeUp(versions).rule}. {takeUp(versions).kept}{" "}
+                      start from their CPS ASEC values.
                     </p>
                   )}
                 </div>
@@ -1202,8 +1265,8 @@ export function Wizard({
                   badge={spec.deduct_medical_oop ? "Deducted" : "Off"}
                   description="Subtracts insurance premiums (including Medicare Part B) and out-of-pocket medical care spending from resources."
                   info={{
-                    concept: "SPM subtracts actual out-of-pocket medical spending and insurance premiums as non-discretionary expenses.",
-                    method: "Uses exact CPS ASEC SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL) (0 diffs across 2018–2025).",
+                    concept: "SPM subtracts out-of-pocket medical spending and insurance premiums as non-discretionary expenses.",
+                    method: "For full SPM units, uses the CPS ASEC's SPM_MEDXPNS, the unit's total of PHIP_VAL, PEMCPREM, PMED_VAL, and POTC_VAL. For family units, adds up the same four amounts for the family's members. PEMCPREM is a Medicare Part B premium simulated in the CPS ASEC.",
                   }}
                   onClick={() =>
                     updateToggle("deduct_medical_oop", !spec.deduct_medical_oop)
@@ -1260,15 +1323,16 @@ export function Wizard({
                   }
                   title="Health-inclusive accounting (HIPM)"
                   badge={
-                    spec.include_health_insurance_benefit ||
-                    spec.include_health_insurance_need
-                      ? "On"
-                      : "Off"
+                    !healthAccounting(spec)
+                      ? "Off"
+                      : halfHealthNote(spec)
+                        ? "Half on"
+                        : "On"
                   }
-                  description="povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction)."
+                  description="povcalc's public-use HIPM approximation: adds an ACA SLCSP / CMS Medicare health need to the threshold and net insurance benefit to resources (toggling on turns off MOOP deduction and any base year)."
                   info={{
                     concept: "Korenman–Remler / Census SEHSD Health-Inclusive Poverty Measure: values health insurance coverage in resources and adds basic coverage need to the threshold.",
-                    method: "51-state ACA SLCSP age-40 premiums, adjusted to other ages by CMS's default curve or the MA or DC curve, with per-person NY and VT rates in place of family tiers (statutory 3-child <21 cap, applied to the NY and VT approximation too); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; a full-year benefit for anyone insured during the year; subtracts actual PHIP_VAL+PEMCPREM premiums and non-premium MOOP, in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA MOOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. Within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for over half of CPS ASEC public-use households.",
+                    method: "51-state ACA SLCSP age-40 premiums, adjusted to other ages by CMS's default curve or the MA or DC curve, with per-person NY and VT rates in place of family tiers (federal 3-child <21 cap, applied to the NY and VT approximation too); statutory CMS Medicare Part B+D base premiums for 65+/Medicare; a full-year benefit for anyone insured during the year; subtracts reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM) and non-premium MOOP, in full for the uninsured and, for insured people, capped at the statutory ACA OOP max, the CMS MA MOOP cap, or $0 for Medicaid, CHIP, or other means-tested coverage. Census uses rating-area benchmark plans, the average government contribution to Medicare plus a drug plan, zero value for unsubsidized coverage, part-year benefits for part-year Medicaid, and capped premium spending. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024); uses state-average SLCSP because county is suppressed for over half of CPS ASEC public-use households. The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part. " + HIPM_PREMIUMS,
                   }}
                   onClick={() => {
                     const nextOn = !(
@@ -1288,6 +1352,7 @@ export function Wizard({
                     }));
                   }}
                 />
+                {halfHealthNote(spec) && <p className="wiz-note">{halfHealthNote(spec)}</p>}
               </div>
             </div>
           </div>
@@ -1307,7 +1372,7 @@ export function Wizard({
                 <InfoTip
                   title="Threshold structure"
                   concept="How the baseline poverty line is constructed before equivalence scaling and geographic adjustment."
-                  method="Component basket uses BLS CE FCSUti means backed out of BLS's published spm_shares.xlsx & spm_thresholds.xlsx. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
+                  method="The component basket follows the share of median spending you pick. “As published by Census” starts from each year's published SPM thresholds. A percentage builds them from BLS's corrected tables for 2019 Revised–2025, or, for 2018, from components povcalc reconstructs to approximate BLS's earlier thresholds. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1327,28 +1392,14 @@ export function Wizard({
               <>
                 <div className="wiz-subsection">
                   <span className="wiz-label pov-label-tip">
-                    BLS CE basket components
+                    CE threshold method
                     <InfoTip
-                      title="BLS Consumer Expenditure (CE) FCSUti components"
-                      concept="SPM thresholds are built from 5-year Consumer Expenditure outlays on Food, Clothing, Shelter, Utilities, Telephone, and Internet (FCSUti) for units with children."
-                      method="2-adult, 2-child component estimates derived from BLS's published spm_shares.xlsx & spm_thresholds.xlsx (2019R–2025). When any component or share differs from the annual Census release, povcalc re-weights the exact tenure-invariant ACS rent index MGI recovered by inverting SPM_GEOADJ."
+                      title="BLS Consumer Expenditure (CE) basket"
+                      concept="BLS builds SPM thresholds from five years of Consumer Expenditure Interview Survey data. Since the revised 2019 thresholds, the basket includes food, clothing, shelter, utilities, telephone and home internet (FCSUti). The thresholds first published for 2018 and 2019 used food, clothing, shelter and utilities (FCSU), with telephone in utilities and no internet."
+                      method="With the housing tenure split on, renters, owners with a mortgage and owners without one each get their own threshold, because their shelter and utility costs differ. With it off, povcalc pools them into one national threshold. Under “As published by Census”, the local rent adjustment still differs by tenure, so similar families in one area can have different thresholds."
                     />
                   </span>
                   <div className="wiz-chip-group">
-                    {[
-                      ["ce_include_clothing", "Clothing"],
-                      ["ce_include_telephone", "Telephone"],
-                      ["ce_include_internet", "Internet"],
-                      ["ce_include_inkind", "In-kind in CE"],
-                    ].map(([k, lbl]) => (
-                      <ToggleChip
-                        key={k}
-                        selected={spec[k]}
-                        onClick={() => updateToggle(k, !spec[k])}
-                      >
-                        {lbl}
-                      </ToggleChip>
-                    ))}
                     <ToggleChip
                       selected={spec.housing_tenure_split}
                       onClick={() =>
@@ -1360,38 +1411,24 @@ export function Wizard({
                     >
                       Housing tenure split
                     </ToggleChip>
-                    <ToggleChip
-                      selected={spec.harmonize_ce_methodology}
-                      onClick={() =>
-                        updateToggle(
-                          "harmonize_ce_methodology",
-                          !spec.harmonize_ce_methodology,
-                        )
-                      }
-                    >
-                      Harmonize 2026 BLS 0.82
-                    </ToggleChip>
                   </div>
                 </div>
 
                 <div className="wiz-two-col">
                   <div className="field" style={{ marginBottom: 0 }}>
-                    <label>CE band share</label>
+                    <label className="pov-label-tip">
+                      Share of median spending
+                      <InfoTip {...CE_SHARE_INFO} />
+                    </label>
                     <PeSelect
-                      ariaLabel="CE band share"
+                      ariaLabel="Share of median spending"
                       className="w-full"
                       size="sm"
-                      value={String(spec.ce_reference_share)}
+                      value={ceShareValue(spec, refData)}
                       onValueChange={(v) =>
-                        updateToggle("ce_reference_share", Number(v))
+                        setSpecBulk((prev) => withCeShare(prev, v, refData))
                       }
-                      options={[
-                        {
-                          value: String(ceReferenceShare),
-                          label: `${Math.round(ceReferenceShare * 100)}% (BLS current)`,
-                        },
-                        { value: "0.83", label: "83% (Pre-2026 BLS)" },
-                      ]}
+                      options={ceShareOptions(refData)}
                     />
                   </div>
                   <div className="field" style={{ marginBottom: 0 }}>
@@ -1425,7 +1462,7 @@ export function Wizard({
                 <InfoTip
                   title="Geographic cost-of-living adjustment"
                   concept="Adjusts the housing share of the threshold for local rent differences across metropolitan areas and states."
-                  method={`ACS metro/non-metro rent index uses exact CPS ASEC SPM_GEOADJ (and recovers tenure-invariant MGI = 1 + (SPM_GEOADJ − 1)/s_h for custom CE baskets). The Alaska and Hawaii option uses the exact HHS schedules for FPL. For other thresholds it uses the ratios of each state's four-person HHS guideline to the contiguous guideline in the threshold's base year, ${akHiYear} here (${akHiRatios.AK.toFixed(4)}× for Alaska and ${akHiRatios.HI.toFixed(4)}× for Hawaii).`}
+                  method={`${rentIndexMethod()} The Alaska and Hawaii option uses the exact HHS schedules for FPL. For other thresholds it uses the ratios of each state's four-person HHS guideline to the contiguous guideline in the threshold's base year, ${akHiYear} here (${akHiRatios.AK.toFixed(4)}× for Alaska and ${akHiRatios.HI.toFixed(4)}× for Hawaii).`}
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1448,23 +1485,21 @@ export function Wizard({
                   <InfoTip
                     title="Equivalence scale"
                     concept="Adjusts the 2-adult, 2-child reference threshold for sharing-unit size and adult/child composition."
-                    method={`Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 48-cell family matrix uses official Census OPM matrices. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds ${linearIncrement} per extra person before normalization. The HHS guideline uses the published increment for the area and year, with increment-to-base ratios of 0.347 to 0.357 in 2018–2025.`}
+                    method={`You can choose a scale for the component basket. Betson 3-parameter matches exact Census SPM_EQUIVSCALE. 1995 NAS uses (A + 0.7K)^0.7 / 3.4^0.7. Linear per-person adds ${linearIncrement} per extra person before normalization. The other two structures have their own: Orshansky 1963 food (×3) uses the official Census 48-cell family matrix, and the HHS guideline uses the published increment for the area and year, with increment-to-base ratios of 0.347 to 0.358 in 2018–2025.`}
                   />
                 </label>
                 <PeSelect
                   ariaLabel="Equivalence scale"
                   className="w-full"
                   size="sm"
-                  value={effectiveEquivalenceScale(spec)}
+                  value={appliedEquivalenceScale(spec)}
+                  disabled={Boolean(fixedScaleReason(spec))}
                   onValueChange={(v) => updateToggle("equivalence_scale", v)}
-                  options={Object.entries(SCALE_LABELS)
-                    .filter(
-                      ([k]) =>
-                        k !== "hhs_guideline" ||
-                        spec.threshold_structure === "administrative_guideline",
-                    )
-                    .map(([k, lbl]) => ({ value: k, label: lbl }))}
+                  options={scaleOptions(spec)}
                 />
+                {fixedScaleReason(spec) && (
+                  <p className="wiz-note">{fixedScaleReason(spec)}</p>
+                )}
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
                 <label>Threshold multiplier</label>
@@ -1491,11 +1526,7 @@ export function Wizard({
             <div className="wiz-subsection">
               <span className="wiz-label pov-label-tip">
                 Base-year anchoring
-                <InfoTip
-                  title="Base-year anchoring & inflation indexing"
-                  concept="Holds a chosen base year's poverty threshold fixed in real terms with a price index, so the threshold moves with prices only. BLS updates official SPM thresholds with spending as well, by design, so anchored and SPM trends differ."
-                  method="Multiplies the exact base-year threshold by index[year] / index[base_year] across 23 BLS and BEA annual indices (via FRED), BLS's posted FCSUti price index (a research series) and an approximate FCSUti composite (2005–2025)."
-                />
+                <InfoTip {...ANCHOR_INFO} />
               </span>
               <div className="wiz-chip-group">
                 <ToggleChip
@@ -1506,6 +1537,7 @@ export function Wizard({
                 </ToggleChip>
                 <ToggleChip
                   selected={spec.anchor_year !== null}
+                  disabled={isHealthInclusive(spec)}
                   onClick={() =>
                     updateToggle("anchor_year", spec.anchor_year ?? 2019)
                   }
@@ -1513,6 +1545,9 @@ export function Wizard({
                   Anchored to base year
                 </ToggleChip>
               </div>
+              {isHealthInclusive(spec) && (
+                <p className="wiz-note">{HEALTH_BASE_YEAR_REASON}</p>
+              )}
               {spec.anchor_year !== null && (
                 <div className="wiz-two-col" style={{ marginTop: 10 }}>
                   <div className="field" style={{ marginBottom: 0 }}>
@@ -1532,7 +1567,13 @@ export function Wizard({
                     />
                   </div>
                   <div className="field" style={{ marginBottom: 0 }}>
-                    <label>Inflation index</label>
+                    <label className="pov-label-tip">
+                      Inflation index
+                      <InfoTip
+                        title="FCSUti approximation"
+                        method={refData.inflation_indices.fcsuti_cpi.note}
+                      />
+                    </label>
                     <PeSelect
                       ariaLabel="Inflation index"
                       className="w-full"
@@ -1541,7 +1582,7 @@ export function Wizard({
                       onValueChange={(v) => updateToggle("inflation_index", v)}
                       options={allIndices.map(([k, info]) => ({
                         value: k,
-                        label: info.label,
+                        label: info.display_label ?? info.label,
                       }))}
                     />
                   </div>
@@ -1628,6 +1669,14 @@ export function Wizard({
   );
 }
 
+/** The name of the measure on show: its preset's, its variant's or custom. */
+export function measureLabel(activePreset, variantSelect, variantPresets) {
+  if (variantSelect) return variantPresets[variantSelect]?.label || variantSelect;
+  if (!activePreset) return "Custom measure";
+  return STARTING_CARDS.find((c) => c.id === activePreset)?.title ||
+    activePreset.toUpperCase();
+}
+
 export function WizardSummary({
   dataset = "cps",
   spec,
@@ -1636,21 +1685,17 @@ export function WizardSummary({
   variantSelect,
   variantPresets,
   refData,
-  versions,
+  versions = {},
   copyLinkStatus,
   onCopyLink,
   onReset,
   onEditStep,
   onSwitchAllControls,
 }) {
-  const peVer = versions?.policyengine_us || "1.822.5 + 2 MD CCS commits (a03e82e)";
-  const mcRelease = versions?.microcosm_release || "microcosm-us-2024-national";
-  const presetLabel = variantSelect
-    ? variantPresets[variantSelect]?.label || variantSelect
-    : activePreset
-      ? STARTING_CARDS.find((c) => c.id === activePreset)?.title ||
-        activePreset.toUpperCase()
-      : "Custom measure";
+  const { taxModels, transferSources } = modelOptions(versions);
+  const peVer = versions.policyengine_us || "not recorded";
+  const mcRelease = versions.microcosm_release || "not recorded";
+  const presetLabel = measureLabel(activePreset, variantSelect, variantPresets);
 
   const unitSummary = spec.pool_household
     ? "Whole household"
@@ -1667,15 +1712,12 @@ export function WizardSummary({
     spec.deduct_work_and_childcare && "Work & childcare",
     spec.deduct_child_support_paid && "Child support paid",
   ].filter(Boolean);
-  const activeFlows = [
-    (spec.include_health_insurance_benefit || spec.include_health_insurance_need) &&
-      "Health-inclusive (HIPM)",
-  ].filter(Boolean);
 
   const inflationLabel =
+    refData?.inflation_indices?.[spec.inflation_index]?.display_label ||
     refData?.inflation_indices?.[spec.inflation_index]?.label ||
     spec.inflation_index;
-  const scale = effectiveEquivalenceScale(spec);
+  const scale = appliedEquivalenceScale(spec);
   // CE choices stay selected when the thresholds' base year (the anchor
   // year, or the reference year unanchored) or their cell refuses them, so
   // the summary says why beside them, as the results do.
@@ -1778,8 +1820,8 @@ export function WizardSummary({
               {dataset === "microcosm"
                 ? "PolicyEngine US"
                 : spec.tax_model === "policyengine"
-                  ? `policyengine-us v${peVer}`
-                  : TAX_MODEL_LABELS[spec.tax_model] || spec.tax_model}
+                  ? `policyengine-us ${peVer}`
+                  : taxModels.find((o) => o.value === spec.tax_model)?.label || spec.tax_model}
             </strong>
           </div>
           <div className="wiz-summary-row">
@@ -1788,8 +1830,8 @@ export function WizardSummary({
               {dataset === "microcosm"
                 ? "PolicyEngine US (calibrated)"
                 : spec.transfer_source === "policyengine"
-                  ? `policyengine-us v${peVer} (modeled, full take-up)`
-                  : TRANSFER_SOURCE_LABELS[spec.transfer_source] ||
+                  ? `policyengine-us ${peVer} (modeled, ${takeUp(versions).label})`
+                  : transferSources.find((o) => o.value === spec.transfer_source)?.label ||
                     spec.transfer_source}
             </strong>
           </div>
@@ -1815,7 +1857,7 @@ export function WizardSummary({
           <div className="wiz-summary-row">
             <span>Non-cash flows</span>
             <strong>
-              {activeFlows.length ? activeFlows.join(", ") : "None"}
+              {healthAccounting(spec) ?? "None"}
             </strong>
           </div>
         </div>
@@ -1842,7 +1884,7 @@ export function WizardSummary({
             <div className="wiz-summary-row">
               <span>CE basket</span>
               <strong>
-                {spec.harmonize_ce_methodology ? "2026 BLS 0.82 (harmonized)" : `${Math.round(spec.ce_reference_share * 100)}% BLS CE`}
+                {ceShareLabel(spec, refData, baseYear)}
               </strong>
             </div>
           )}

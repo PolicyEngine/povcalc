@@ -42,7 +42,14 @@ METHOD_KEYS = {
 }
 # Data files the value scan skips, with the reason.
 DATA_SKIPS = {
-    HIPM_BENCHMARKS: "Checked key by key until package C4 migrates it.",
+    HIPM_BENCHMARKS: (
+        "The offline rebuild checks the new schedules. The scan still "
+        "checks the carried-over schedules key by key."
+    ),
+    "povcalc/data/hipm_area_prices.json": (
+        "Plan prices and limits rebuilt from CMS files and compared byte "
+        "for byte by scripts/build_hipm_benchmarks.py --check."
+    ),
     "povcalc/data/receipt_2021_2025.json": (
         "Model output that scripts/build_all_artifacts.py writes; over 1 MB."
     ),
@@ -90,7 +97,6 @@ REPORTING_AGE = "Poverty reporting age group."
 MEDICAID = "PE-US has no national Medicaid income limit yet."
 HIPM = "Package C4 will migrate HIPM policy inputs."
 HIPM_PAPER = "Package C6 will rebuild the paper after the HIPM migration."
-OVERLAY = "Package C2 will replace the Social Security age split."
 COINCIDENCE = "Published poverty threshold equal to an HHS guideline amount."
 CE_TABLE = (
     "A standard error in percentage points in the CE choices table, which "
@@ -124,7 +130,100 @@ class ExceptionSite(NamedTuple):
         ] and self.source_fragment in literal.source
 
 
+CENSUS_RENT = (
+    "Census's historical tenant payment imputation uses the age of the "
+    "unit head. Its cutoff happens to equal Social Security's minimum age."
+)
+
 ALLOWLIST = [
+    *[
+        ExceptionSite(
+            "povcalc/data/asec2010_layout.json",
+            scope,
+            val,
+            str(val),
+            "CPS ASEC fixed-width byte offset from cpsmar10.pdf; coincides "
+            "with a PE policy age or income-limit percentage by chance.",
+        )
+        for scope, val in (
+            ("records.F.FDISVAL", 125),
+            ("records.F.FINC_DIS", 125),
+            ("records.F.FINC_FR", 62),
+            ("records.F.FSEVAL", 62),
+            ("records.H.HSSIVAL", 138),
+            ("records.H.HSSI_YN", 138),
+            ("records.H.HSSVAL", 130),
+            ("records.H.HSS_YN", 130),
+            ("records.P.A_ERNLWT", 65),
+            ("records.P.A_GRSWK", 138),
+            ("records.P.A_HRLYWK", 130),
+            ("records.P.A_HRSPAY", 130),
+            ("records.P.A_UNMEM", 138),
+            ("records.P.MARSUPWT", 65),
+            ("records.P.PEAFWHN3", 125),
+            ("records.P.PEAFWHN4", 125),
+        )
+    ],
+    ExceptionSite(
+        "scripts/build_historical_2009_2017.py",
+        "_rates",
+        65,
+        "ages < 65",
+        REPORTING_AGE,
+    ),
+    ExceptionSite(
+        "scripts/build_historical_2009_2017.py",
+        "_rates",
+        65,
+        "ages >= 65",
+        REPORTING_AGE,
+    ),
+    ExceptionSite(
+        "povcalc/data/policyengine_us_build.json",
+        "checks.2025.programs.tanf.paid_units",
+        115,
+        "115",
+        "Count of 2025 TANF units paid in overlay build diagnostics, "
+        "coinciding by chance with a policy literal.",
+    ),
+    ExceptionSite(
+        "povcalc/data/policyengine_us_build.json",
+        "checks.2025.census_school_lunch.summer_ebt_only.units",
+        138,
+        "138",
+        "Count of 2025 units with only Summer EBT in their Census lunch "
+        "value, coinciding by chance with a policy literal.",
+    ),
+    ExceptionSite(
+        "povcalc/data/policyengine_us_build.json",
+        "checks.2025.census_school_lunch.kept.units",
+        138,
+        "138",
+        "Count of 2025 units with only Summer EBT in their Census lunch "
+        "value, coinciding by chance with a policy literal.",
+    ),
+    ExceptionSite(
+        "povcalc/data/ce_components.json",
+        "census_housing_cap.older_head_age",
+        62,
+        "62",
+        CENSUS_RENT,
+    ),
+    ExceptionSite(
+        PAPER,
+        "Atomic specification (`PovertyMeasure`)",
+        62,
+        "for a unit head aged",
+        CENSUS_RENT,
+    ),
+    ExceptionSite(
+        "scripts/compare_spm_housing.py",
+        "table_2",
+        65,
+        "df.A_AGE >=",
+        REPORTING_AGE,
+        count=2,
+    ),
     ExceptionSite(
         "povcalc/reference.py",
         "lookup_opm_thresholds",
@@ -216,6 +315,17 @@ ALLOWLIST = [
         for value, label in ((1.15, "(NAS low)"), (1.25, "(NAS high)"))
     ],
     *[
+        ExceptionSite(
+            "web/src/components/Wizard.test.js",
+            MODULE,
+            value,
+            f"other_needs_multiplier={value}",
+            "NAS other-needs option in an old Explorer link.",
+            count=8,
+        )
+        for value in (1.15, 1.25)
+    ],
+    *[
         ExceptionSite(APP, "App", 65, fragment, REPORTING_AGE)
         for fragment in (
             'name: "Older adults (65+)"',
@@ -232,6 +342,20 @@ ALLOWLIST = [
         65,
         'value: "older_adult", label: "Older adults',
         REPORTING_AGE,
+    ),
+    ExceptionSite(
+        "web/src/lib/censusRates.js",
+        "olderAdultHipmNote",
+        65,
+        "For people 65 and over in 2024",
+        REPORTING_AGE,
+    ),
+    ExceptionSite(
+        "web/src/lib/variantPresets.js",
+        MODULE,
+        65,
+        "For people under 65 without Medicare",
+        HIPM,
     ),
     *[
         ExceptionSite(
@@ -317,19 +441,6 @@ KNOWN_FAILURES = [
         "g_starts) >=",
         HIPM,
     ),
-    *[
-        ExceptionSite(
-            "scripts/build_policyengine_overlays.py",
-            "_write_pe_h5",
-            62,
-            fragment,
-            OVERLAY,
-        )
-        for fragment in (
-            'pp["A_AGE"].to_numpy() >=',
-            'pp["A_AGE"].to_numpy() <',
-        )
-    ],
     ExceptionSite(APP, "App", 65, "CMS MA MOOP cap for", HIPM),
     ExceptionSite(
         APP, "App", 65, "for people under 65 without Medicare", HIPM, count=2
@@ -1233,7 +1344,7 @@ def _hipm_schedules():
         return
     config = json.loads(_read_source(HIPM_BENCHMARKS))
     if config.get("generated_by") == "scripts/build_hipm_benchmarks.py":
-        return
+        config = {key: config[key] for key in config["carried_over"]}
     year_fields = {
         key for year in config.get("years", {}).values() for key in year
     }

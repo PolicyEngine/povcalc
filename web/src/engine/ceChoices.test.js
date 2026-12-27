@@ -581,3 +581,12 @@ test("Live BLS defaults reproduce the published whole-dollar reference threshold
     );
   }
 });
+
+test("Microcosm retains modeled assistance even if a lower CPS cap would bind", () => {
+  const data = structuredClone(microcosm.bundle);
+  const spec = { ...spm, ce_reference_share: 0.78 };
+  const before = evaluateBundle(data, refData, spec, options);
+  data.cohabiting.house[0] += 50000;
+  const result = evaluateBundle(data, refData, spec, options);
+  assert.equal(result.unit_results[0].resources, before.unit_results[0].resources + 50000);
+});

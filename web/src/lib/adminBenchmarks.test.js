@@ -94,6 +94,16 @@ test("the rendered table matches Table 7 cell for cell", () => {
   assert.deepEqual(renderedCells(SUMMARY, { status: "ok", data: BENCH }), md);
 });
 
+test("the rendered table names its dollar columns as Table 7 does", () => {
+  const header = TABLE7.split("\n").find((l) => l.startsWith("| 2024 Program"));
+  const html = renderToStaticMarkup(
+    createElement(AdminBenchmarkTable, { summary: SUMMARY, bench: { status: "ok", data: BENCH } }),
+  );
+  const shown = [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map(([, th]) => th);
+  assert.deepEqual(shown.slice(1), header.slice(2, -2).split(" | ").slice(1));
+  assert.equal(shown[2], "PolicyEngine US on CPS ASEC");
+});
+
 test("each rendered column shows its own source", () => {
   // Distinct values in every row and column, with literal expected cells, so a
   // swapped column or row fails.
@@ -206,8 +216,8 @@ test("the audit heading and PERLIS note come from summary.json", async () => {
   const years = Object.keys(SUMMARY.microdata_audits).map(Number);
   const { arithmetic, perlis } = auditTotals(SUMMARY.microdata_audits, years);
   assert.equal(arithmetic, 0);
-  assert.deepEqual(perlis, [{ year: 2020, persons: 3, of: 163543 }]);
-  assert.match(perlisSentence(perlis), /PERLIS flag differ from the recomputed OPM status for 3 of 163,543 persons in reference year 2020\.$/);
+  assert.deepEqual(perlis, [{ year: 2020, persons: 3, of: 163253 }]);
+  assert.match(perlisSentence(perlis), /PERLIS flag differs from the recomputed OPM status for 3 of 163,253 people in the official poverty universe in reference year 2020\.$/);
   assert.equal(perlisSentence([]), "");
   const bad = clone(SUMMARY.microdata_audits);
   bad["2024"].spm_poor_mismatches = 2;

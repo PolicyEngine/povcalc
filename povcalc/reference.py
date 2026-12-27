@@ -178,7 +178,10 @@ def load_spm_base_thresholds() -> Dict[int, Dict[int, float]]:
 def load_hipm_benchmarks() -> Dict[str, object]:
     """Return ACA SLCSP and CMS Medicare schedules for the HIPM approximation."""
     path = DATA_DIR / "hipm_benchmarks.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    # The web export includes this entire result. Keep the new schedules
+    # out of the published reference and the current calculations.
+    return {key: data[key] for key in data["carried_over"]}
 
 
 @lru_cache(maxsize=1)
@@ -306,6 +309,22 @@ def lookup_ce_choice_ratios(
     return ratios
 
 
+@lru_cache(maxsize=1)
+def load_trend_comparability() -> Dict[str, object]:
+    """Return what a reader needs to compare poverty rates across years.
+
+    ``measures`` maps each 2009-2017 series to its key in the historical
+    receipt and to the 2018-2025 summary series it ``continues``. ``breaks``
+    lists changes between two consecutive years. A true ``line_break`` marks
+    a year Census published both ways, before and after the change, so the
+    chart doesn't join the two years. ``year_notes`` lists cautions about
+    one year, ``custom_measures`` says how a reader's own measure behaves, and
+    ``sources`` holds the citations.
+    """
+    path = DATA_DIR / "trend_comparability.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def lookup_opm_thresholds(
     nper: np.ndarray,
     kids: np.ndarray,
@@ -420,26 +439,43 @@ def lookup_state_aca_silver_annual(
     return base_monthly * 12.0 * age_ratio
 
 
+@lru_cache(maxsize=1)
+def _census_shares() -> dict:
+    path = DATA_DIR / "census_geoadj_housing_shares.json"
+    return json.loads(path.read_text(encoding="utf-8"))["years"]
+
+
+def census_geoadj_housing_shares(year: int) -> Dict[str, float]:
+    """Shares Census used to construct SPM_GEOADJ, at Census precision."""
+    return _census_shares()[str(year)]
+
+
 def recover_acs_rent_index(
     spm_geoadj: np.ndarray,
     tenure_code: np.ndarray,
     reference_year: int,
+    *,
+    factor_shares: Optional[Dict[str, float]] = None,
 ) -> np.ndarray:
-    """Invert Census composite ``SPM_GEOADJ`` to recover the tenure-invariant
-    ACS Median Gross Rent Index ``MGI = 1 + (SPM_GEOADJ - 1) / s_{h,t}``.
+    """Undo the income reference year's composite factor before pricing a new basket.
+
+    Microcosm supplies the shares used by its PolicyEngine model.
     """
-    ce_yr = load_ce_components()["years"][str(reference_year)]
-    shares = ce_yr["housing_share_of_threshold"]
+    shares = factor_shares
+    if shares is None:
+        # Census rounds even the 2018 and 2025 threshold shares to
+        # thousandths when forming the public-use geographic factors.
+        shares = {
+            key: round(value, 3)
+            for key, value in census_geoadj_housing_shares(
+                reference_year
+            ).items()
+        }
     ten = np.asarray(tenure_code, dtype=np.int64)
     geo = np.asarray(spm_geoadj, dtype=np.float64)
     s_h = np.where(
         ten == 1,
-        float(shares["owner_with_mortgage"]),
-        np.where(
-            ten == 2,
-            float(shares["owner_without_mortgage"]),
-            float(shares["renter"]),
-        ),
+        shares["owner_with_mortgage"],
+        np.where(ten == 2, shares["owner_without_mortgage"], shares["renter"]),
     )
-    mgi = 1.0 + (geo - 1.0) / np.where(s_h > 0.0, s_h, 0.43)
-    return np.clip(mgi, 0.4, 3.0)
+    return np.clip(1.0 + (geo - 1.0) / s_h, 0.4, 3.0)

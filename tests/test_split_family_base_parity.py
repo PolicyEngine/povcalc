@@ -47,6 +47,14 @@ def test_split_family_outputs_match_base_with_related_subfamilies():
     resources = compute_resources(frame, spec, ctx=context, overlays={})
     thresholds, _ = compute_thresholds(frame, spec, ctx=context)
     bundle = build_web_unit_bundle(frame, overlays={})
+    # The original digest predates the links. Both parts of the split
+    # family must still point to the same cohabiting unit.
+    assert bundle["related"].pop("spm_index") == [0, 1, 2]
+    assert bundle["split_related"].pop("spm_index") == [0, 0, 1, 2]
+    # It also predates the column for infants without a coverage answer, and
+    # nobody in this frame is one.
+    for table in ("cohabiting", "related", "split_related"):
+        assert not any(bundle[table].pop("w_cov0"))
     # Check the three corrections for the subfamily with a minor relative,
     # then compare all other fields and positions to the original digest.
     split = bundle["split_related"]

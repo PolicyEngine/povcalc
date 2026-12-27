@@ -347,6 +347,29 @@ def _id_values(values: pd.Series, limit: int = 2**63) -> np.ndarray:
     return values.to_numpy(dtype=np.int64)
 
 
+def dependent_ancestors(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """Identify dependents who are a filer's or spouse's parent or grandparent."""
+    unit = ["PH_SEQ", "TAX_ID"]
+    links = ["PEPAR1", "PEPAR2"]
+
+    def parents_of(children):
+        lines = children.melt(unit, links, value_name="A_LINENO")
+        return lines.loc[lines.A_LINENO > 0, [*unit, "A_LINENO"]]
+
+    # Follow both links within the household. The intervening parent may
+    # file separately, so carry the original tax unit through both steps.
+    parents = parents_of(p.loc[p.DEP_STAT == 0, unit + links])
+    line = ["PH_SEQ", "A_LINENO"]
+    linked = parents.merge(p[line + links], on=line)
+    grandparents = parents_of(linked[unit + links])
+    people = pd.MultiIndex.from_frame(p[[*unit, "A_LINENO"]])
+    dependent = p.DEP_STAT > 0
+    return (
+        dependent & people.isin(pd.MultiIndex.from_frame(parents)),
+        dependent & people.isin(pd.MultiIndex.from_frame(grandparents)),
+    )
+
+
 def _split_unit_ids(frame: pd.DataFrame) -> np.ndarray:
     """Keep the old sort order, breaking ties by the number's source."""
     household = _id_values(frame["PH_SEQ"], HOUSEHOLD_NUMBER_LIMIT)
@@ -622,7 +645,8 @@ def assemble_asec_microdata(
         out["rec_spm_resources"] < out["SPM_POVTHRESHOLD"]
     ).astype(np.int64)
 
-    # Mutually exclusive Census P60 race/ethnicity groups (complete 100% partition)
+    # Five race/ethnicity groups that don't overlap and cover everyone. Census's
+    # P60 race groups, White non-Hispanic aside, also count Hispanic people.
     race_code = out["PRDTRACE"].to_numpy(dtype=np.int64)
     hisp_code = out["PRDTHSP"].to_numpy(dtype=np.int64)
     is_hisp = hisp_code > 0
@@ -688,7 +712,7 @@ def assemble_asec_microdata(
         person_nonprem_moop,
     )
     # Include both private/other premiums (PHIP_VAL) and Medicare Part B premiums (PEMCPREM),
-    # matching SPM_MEDXPNS == sum(PHIP_VAL + PEMCPREM + PMED_VAL + POTC_VAL) to $0 across 2019-2025.
+    # as SPM_MEDXPNS does: it is the SPM unit's total of PHIP_VAL, PEMCPREM, PMED_VAL and POTC_VAL.
     person_prem = out["PHIP_VAL"].to_numpy(dtype=np.float64) + out[
         "PEMCPREM"
     ].to_numpy(dtype=np.float64)

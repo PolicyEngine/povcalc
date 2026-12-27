@@ -21,6 +21,8 @@ from .engine import (
     _pooled_base,
     _round_half_up,
     ce_choice_ratios,
+    poverty_gap,
+    poverty_line,
 )
 from .reference import (
     alaska_hawaii_factors,
@@ -150,6 +152,10 @@ def evaluate_microcosm_measure(
     w_old = np.asarray(u["w_old"], dtype=np.float64)
     w_ins = np.asarray(u["w_ins"], dtype=np.float64)
     w_unins = np.asarray(u["w_unins"], dtype=np.float64)
+    if spec.include_health_insurance_need and "w_cov0" in u:
+        # A CPS bundle's infants without a coverage answer, whom the HIPM
+        # leaves out. See summarize_poverty_flags.
+        w_unins = w_unins - np.asarray(u["w_cov0"], dtype=np.float64)
     w_white = np.asarray(
         u.get("w_white", np.zeros_like(w_all)), dtype=np.float64
     )
@@ -250,7 +256,11 @@ def evaluate_microcosm_measure(
     ce_comp = load_ce_components()
     ce_bases = load_spm_base_thresholds()
 
-    mgi = recover_acs_rent_index(geo, ten, yr)
+    # Historical bundles predate the metadata and use fixed district shares.
+    shares = b.get(
+        "geoadj_housing_share", ce_comp["microcosm_geoadj_housing_share"]
+    )
+    mgi = recover_acs_rent_index(geo, ten, yr, factor_shares=shares)
     if spec.geographic_adjustment == "none":
         geo_mult = np.ones_like(geo)
     elif spec.geographic_adjustment == "acs_rent_index":
@@ -314,7 +324,7 @@ def evaluate_microcosm_measure(
                 adjusted = thresh * geo_mult
                 thresh = (
                     np.round(adjusted)
-                    if anc_yr is None
+                    if anc_yr in (None, yr)
                     else _round_half_up(adjusted)
                 )
     elif spec.threshold_structure == "administrative_guideline":
@@ -353,8 +363,8 @@ def evaluate_microcosm_measure(
         food4p = share * (
             p["food"] + (p["nslp"] + p["wic"] if inc_ik else 0.0)
         )
-        cloth4p = share * p["clothing"] if spec.ce_include_clothing else 0.0
-        tel4p = share * p["telephone"] if spec.ce_include_telephone else 0.0
+        cloth4p = share * p["clothing"]
+        tel4p = share * p["telephone"]
         net4p = (
             share * (p["internet"] + (p["broadband"] if inc_ik else 0.0))
             if spec.ce_include_internet
@@ -456,6 +466,7 @@ def evaluate_microcosm_measure(
             else:
                 thresh = np.round(ref_base * eq * geo_mult)
 
+    with_need = None
     if spec.include_health_insurance_need:
         health_scale = (
             (
@@ -466,24 +477,14 @@ def evaluate_microcosm_measure(
             if anc_yr is not None
             else 1.0
         )
-        thresh = np.round(
+        with_need = np.round(
             thresh + np.asarray(u["hin"], dtype=np.float64) * health_scale
         )
 
-    thresh = thresh * mult
-    poor = res < thresh
-    deep_50 = res < 0.5 * thresh
-    near_200 = res < 2.0 * thresh
-    gap_norm = np.where(
-        (thresh > 0.0) & poor,
-        np.clip(
-            (thresh - np.maximum(res, 0.0))
-            / np.where(thresh > 0.0, thresh, 1.0),
-            0.0,
-            1.0,
-        ),
-        0.0,
-    )
+    poor = res < poverty_line(thresh, with_need, mult)
+    deep_50 = res < poverty_line(thresh, with_need, mult, 0.5)
+    near_200 = res < poverty_line(thresh, with_need, mult, 2.0)
+    gap_norm = poverty_gap(res, thresh, with_need, mult)
 
     def _pct(w_sub: np.ndarray, flag: np.ndarray = poor) -> float:
         tot = float(np.sum(w_sub))

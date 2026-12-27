@@ -105,7 +105,7 @@ export function tableRows(summary, bench) {
 export function noteText(bench) {
   if (bench.status === "ok") return bench.data.explorer_note;
   if (bench.status === "error") {
-    return "Administrative benchmarks unavailable: the benchmark file did not load. The CPS ASEC and PolicyEngine US columns are unaffected.";
+    return "Administrative benchmarks unavailable: the benchmark file did not load. The CPS ASEC Estimates and PolicyEngine US on CPS ASEC columns are unaffected.";
   }
   return "Loading administrative benchmarks…";
 }

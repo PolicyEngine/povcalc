@@ -11,19 +11,25 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import {
+  HEALTH_BASE_YEAR_REASON,
   SPM_POOLING,
   aggregateHouseholdUnits,
   defaultSpecForPreset,
   evaluateBundle,
   exportRefusalNotice,
   fplIncomeLimitOptions,
+  healthBaseYearNotice,
   requiresCohabitingUnit,
+  withoutHealthBaseYear,
 } from "../engine/povEngine.js";
 import {
   CPS_ONLY_VARIANTS,
   VARIANT_PRESETS,
+  ceShareLabel,
+  withCeShare,
   YEARS,
 } from "../lib/variantPresets.js";
+import { transferHelp } from "../lib/modelVersions.js";
 
 const refData = JSON.parse(
   readFileSync(
@@ -79,6 +85,7 @@ export default { createElement, Fragment, useMemo, useRef, useState };
 
 const {
   Wizard,
+  WizardSummary,
   buildScenarioQuery,
   parseScenarioQuery,
   renderWith,
@@ -87,7 +94,7 @@ const {
   const result = await build({
     stdin: {
       contents:
-        'export { Wizard, buildScenarioQuery, parseScenarioQuery, MICROCOSM_LINK_NOTICE } from "./Wizard.jsx";\n' +
+        'export { Wizard, WizardSummary, buildScenarioQuery, parseScenarioQuery, MICROCOSM_LINK_NOTICE } from "./Wizard.jsx";\n' +
         'export { renderWith } from "react";',
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
     },
@@ -144,7 +151,12 @@ const variantPresets = {
   },
 };
 
-function guidedSession() {
+const VERSIONS = {
+  policyengine_us: "9.8.7-wizard",
+  policyengine_us_build: { version: "9.8.7-wizard", take_up: "reported" },
+};
+
+function guidedSession(versions = VERSIONS) {
   const app = {
     spec: defaultSpecForPreset("spm", refData),
     activePreset: "spm",
@@ -169,7 +181,7 @@ function guidedSession() {
     years: refData.reference_years,
     year: 2025,
     refData,
-    versions: {},
+    versions,
     selectTopPreset: (preset) => {
       app.variantSelect = "";
       app.activePreset = preset;
@@ -185,7 +197,9 @@ function guidedSession() {
       app.variantSelect = "";
       app.activePreset = null;
       setSpec((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
+        const next = withoutHealthBaseYear(
+          typeof updater === "function" ? updater(prev) : updater,
+        );
         if (requiresCohabitingUnit(next)) Object.assign(next, SPM_POOLING);
         return next;
       });
@@ -289,6 +303,159 @@ const anchoredRate = (spec) => {
   assert.notEqual(result.anchor_year_available, false);
   return result.all_pct;
 };
+
+test("the Wizard explains both CE baskets, local rents and Census's subsidy cap", () => {
+  const session = guidedSession();
+  const tip = (title) => find(session.render(), (n) => n.props?.title === title)[0].props;
+  session.app.step = 2;
+  const subsidy = tip("Housing subsidies").method;
+  assert.match(subsidy, /estimates the tenant's payment/);
+  assert.match(subsidy, /A base year changes only the threshold/);
+  session.app.step = 4;
+  const basket = tip("BLS Consumer Expenditure (CE) basket").concept;
+  assert.match(basket, /five years of Consumer Expenditure/);
+  assert.match(basket, /revised 2019 thresholds.*FCSUti/);
+  assert.match(basket, /first published for 2018 and 2019.*\(FCSU\).*telephone in utilities and no internet/);
+  const geography = tip("Geographic cost-of-living adjustment").method;
+  assert.match(geography, /housing shares Census used/);
+});
+
+test("the Wizard's transfer help is the shared text, without survey field names", () => {
+  const session = guidedSession();
+  session.app.step = 2;
+  const help = transferHelp(VERSIONS);
+  const [tip] = find(session.render(), (n) => n.props?.title === help.title);
+  assert.match(tip.props.method, /version 9\.8\.7-wizard,/);
+  assert.equal(tip.props.concept, help.concept);
+  assert.equal(tip.props.method, help.method);
+  assert.doesNotMatch(help.concept + help.method, /SPM_|[A-Z]VAL\b|<code>/);
+});
+
+test("the Wizard's transfer choice, help, note and summary read one take-up setting", () => {
+  for (const [take_up, own, other] of [
+    ["reported", /reported take-up/, /full take-up|everyone eligible/],
+    ["full", /full take-up/, /reported take-up|benefits families report/],
+  ]) {
+    const versions = {
+      ...VERSIONS,
+      policyengine_us_build: { ...VERSIONS.policyengine_us_build, take_up },
+    };
+    const session = guidedSession(versions);
+    session.app.step = 2;
+    session.app.spec = { ...session.app.spec, transfer_source: "policyengine" };
+    const tree = session.render();
+    const [tip] = find(tree, (n) => n.props?.title === "Where benefit amounts come from");
+    const [note] = find(tree, (n) => n.props?.className === "wiz-note" && /SNAP, SSI/.test(text(n)));
+    const summary = renderWith({ slots: [] }, () => WizardSummary({
+      spec: session.app.spec, activePreset: "spm", variantPresets, refData, versions,
+    }));
+    assert.match(tip.props.method, own);
+    for (const shown of [tip.props.method, text(tree), text(note), text(summary)]) {
+      assert.doesNotMatch(shown, other);
+    }
+    assert.match(text(tree), own);
+    assert.match(text(summary), own);
+    const rule = take_up === "reported"
+      ? "starts from the benefits families report and checks who is eligible"
+      : "counts everyone eligible as taking part";
+    assert.ok(tip.props.method.includes(rule));
+    // Builds with full take-up calculated all SSI and left out Summer EBT.
+    const kept = take_up === "reported"
+      ? "Some SSI, cash aid and Summer EBT, and all other benefits,"
+      : "Housing, energy and internet help";
+    assert.ok(tip.props.method.includes(`${kept} start from their survey values.`));
+    assert.ok(text(note).includes(
+      `(2024–2025), which ${rule}. ${kept} start from their CPS ASEC values.`,
+    ));
+  }
+});
+
+test("the Wizard offers whole shares from 78% to 83% and defaults to Census", () => {
+  const session = guidedSession();
+  session.app.step = 4;
+  const tree = session.render();
+  const [select] = find(tree, (n) => n.props?.ariaLabel === "Share of median spending");
+  const { value, options } = select.props;
+  assert.equal(value, "census");
+  assert.equal(options[0].label, "As published by Census");
+  assert.deepEqual(
+    options.slice(1).map((o) => Number(o.value)),
+    [0.78, 0.79, 0.8, 0.81, 0.82, 0.83],
+  );
+  assert.deepEqual(
+    options.filter((o) => o.label.includes("BLS")),
+    [{ value: "0.82", label: "82% (BLS share)" }],
+  );
+  for (const { value } of [...options.slice(1), { value: "0.80" }]) {
+    const parsed = parseLink(`?ce_reference_share=${value}`);
+    assert.equal(parsed.spec.ce_reference_share, Number(value), value);
+    assert.equal(parsed.notice, null, value);
+  }
+});
+
+test("the Wizard has no individual CE basket switches", () => {
+  const session = guidedSession();
+  session.app.step = 4;
+  const chips = find(session.render(), (n) => typeof n.props?.selected === "boolean");
+  const labels = chips.map(text);
+  assert.ok(labels.includes("Housing tenure split"));
+  for (const label of ["Clothing", "Telephone", "Internet", "In-kind in CE"]) {
+    assert.ok(!labels.includes(label), label);
+  }
+  for (const [name, variant] of Object.entries(VARIANT_PRESETS)) {
+    const spec = variant.apply(refData);
+    assert.ok(!("ce_include_clothing" in spec), name);
+    assert.ok(!("ce_include_telephone" in spec), name);
+  }
+});
+
+test("edits to published CE variants link by name and keep the edits", () => {
+  for (const variant of [
+    "spm_ce_cash_only",
+    "spm_ce_no_internet",
+  ]) {
+    const base = parseLink(`?variant=${variant}`);
+    assert.equal(base.variantSelect, variant);
+    const summary = JSON.parse(readFileSync(
+      new URL("../../public/data/summary.json", import.meta.url), "utf8",
+    ));
+    const session = guidedSession();
+    session.app.spec = base.spec;
+    session.app.step = 4;
+    for (const share of ["0.83", "0.82"]) {
+      const [control] = find(session.render(), (n) => n.props?.ariaLabel === "Share of median spending");
+      control.props.onValueChange(share);
+      assert.equal(session.app.spec.ce_reference_share, Number(share));
+      assert.equal(session.app.spec.harmonize_ce_methodology, true);
+    }
+    // The new percentage control explicitly selects the corrected method.
+    const corrected = parseLink(buildScenarioQuery(session.app.spec, null, "", 2025, refData));
+    assert.deepEqual(corrected.spec, session.app.spec);
+    assert.equal(anchoredRate(corrected.spec), anchoredRate(base.spec));
+    assert.deepEqual(withCeShare(corrected.spec, "census", refData), defaultSpecForPreset("spm", refData));
+    // Older links could also reverse just the share with harmonization off.
+    for (const year of [2024, 2025]) {
+      const edited = { ...base.spec, ce_reference_share: 0.83 };
+      const restored = { ...edited, ce_reference_share: base.spec.ce_reference_share };
+      const link = buildScenarioQuery(restored, null, "", year, refData);
+      for (const query of [link, link + "&custom=true"]) {
+        const opened = parseLink(query);
+        assert.deepEqual(opened.spec, base.spec);
+        assert.equal(opened.variantSelect, variant);
+        assert.equal(summary.presets[opened.year][opened.variantSelect].all_pct,
+          summary.presets[year][variant].all_pct);
+      }
+    }
+    const spec = { ...base.spec, ce_reference_share: 0.83, include_snap: false };
+    const query = buildScenarioQuery(spec, null, "", 2025, refData);
+    assert.equal(new URLSearchParams(query).get("variant"), variant);
+    assert.doesNotMatch(query, /ce_include_/);
+    const parsed = parseLink(query);
+    assert.equal(parsed.notice, null);
+    assert.equal(parsed.variantSelect, "");
+    assert.deepEqual(parsed.spec, spec);
+  }
+});
 
 test("a link's unsupported base year opens with a notice, not a crash", () => {
   const parse = parseLink;
@@ -970,6 +1137,119 @@ test("a link's CE choices a measure cannot honor open with BLS's and say so", ()
   assert.ok(long.notice.includes(`ce_band=${"x".repeat(24)}…`));
 });
 
+test("a link with health insurance and a base year drops the base year and says so", () => {
+  const notice = healthBaseYearNotice("povcalc ignored this link's base year");
+  const both = "include_health_insurance_benefit=true&include_health_insurance_need=true";
+  for (const health of [
+    `${both}&deduct_medical_oop=false`,
+    "include_health_insurance_need=true",
+    "include_health_insurance_benefit=true",
+    `variant=opm_plus&pool_household=true&${both}`,
+    "preset=hipm&pool_household=true",
+  ]) {
+    const plain = parseLink(`?${health}&anchor_year=null`);
+    for (const year of YEARS) {
+      const link = `?${health}&anchor_year=${year}`;
+      const parsed = parseLink(link);
+      assert.equal(parsed.spec.anchor_year, null, link);
+      assert.equal(parsed.notice, notice, link);
+      const { notice: _notice, ...opened } = parsed;
+      const { notice: _none, ...expected } = plain;
+      assert.deepEqual(opened, expected, link);
+      // The page then writes a link that opens the same way in silence.
+      const again = parseLink(
+        `?${buildScenarioQuery(parsed.spec, null, "", parsed.year, refData)}`,
+      );
+      assert.deepEqual(again.spec, parsed.spec, link);
+      assert.equal(again.notice, null, link);
+    }
+  }
+  // Either one alone needs no notice, and an unsupported year keeps its own.
+  assert.equal(parseLink(`?${both}`).notice, null);
+  assert.equal(parseLink("?anchor_year=2019").spec.anchor_year, 2019);
+  assert.match(parseLink(`?${both}&anchor_year=2026`).notice, ANCHOR_NOTICE);
+  assert.ok(!parseLink(`?${both}&anchor_year=2026`).notice.includes(notice));
+  // A variant's own base year goes with an unsupported one, in one notice.
+  const pooled = `variant=spm_anchored_2019_cpi_u&pool_household=true&${both}`;
+  for (const year of [2026, 1999, "soon"]) {
+    const parsed = parseLink(`?${pooled}&anchor_year=${year}`);
+    assert.deepEqual([parsed.spec.anchor_year, parsed.notice], [null, notice]);
+  }
+  // The same link by name ignores the health fields, so the year's own notice stays.
+  const named = parseLink(`?variant=spm_anchored_2019_cpi_u&${both}&anchor_year=2026`);
+  assert.equal(named.spec.anchor_year, 2019);
+  assert.match(named.notice, ANCHOR_NOTICE);
+  // CE choices make a named link custom, so its base year counts.
+  const ce = parseCe("?preset=hipm&anchor_year=2021&ce_years=3");
+  assert.deepEqual([ce.spec.anchor_year, ce.spec.ce_years, ce.notice], [null, 3, notice]);
+});
+
+test("the threshold step disables the base year for a health-inclusive measure", () => {
+  const step = (start) => {
+    const session = guidedSession();
+    for (const action of [start, "5. Threshold"]) session.act(action);
+    const tree = session.render();
+    const [chip] = find(tree, (n) =>
+      typeof n.type === "function" && text(n) === "Anchored to base year");
+    const rendered = chip.type(chip.props);
+    assert.equal(rendered.type, "button");
+    assert.equal(rendered.props.disabled, Boolean(chip.props.disabled));
+    return [rendered.props.disabled, text(tree).includes(HEALTH_BASE_YEAR_REASON)];
+  };
+  assert.deepEqual(step(HIPM), [true, true]);
+  assert.deepEqual(step(OPM), [false, false]);
+});
+
+// The summary's value beside ``label``.
+const summaryRow = (spec, label) => {
+  const tree = renderWith({ slots: [] }, () => WizardSummary({
+    spec, activePreset: null, variantPresets, refData, versions: VERSIONS, baseYear: 2025,
+  }));
+  const [row] = find(tree, (n) =>
+    n.props?.className === "wiz-summary-row" && text(find(n, (m) => m.type === "span")[0]) === label);
+  return text(find(row, (n) => n.type === "strong")[0]);
+};
+
+test("the summary calls a measure health-inclusive only with the need and the benefit", () => {
+  const spm = defaultSpecForPreset("spm", refData);
+  for (const [need, benefit, said, badge] of [
+    [true, true, "Health-inclusive (HIPM)", "On"],
+    [true, false, "Health insurance need only", "Half on"],
+    [false, true, "Health insurance benefit only", "Half on"],
+    [false, false, "None", "Off"],
+  ]) {
+    const spec = {
+      ...spm, include_health_insurance_need: need, include_health_insurance_benefit: benefit,
+    };
+    assert.equal(summaryRow(spec, "Non-cash flows"), said);
+    const session = guidedSession();
+    session.app.spec = spec;
+    session.app.step = 3;
+    const tree = session.render();
+    assert.equal(find(tree, (n) => n.props?.title === HEALTH)[0].props.badge, badge);
+    assert.equal(/Only the health insurance/.test(text(tree)), badge === "Half on");
+  }
+});
+
+test("the threshold step and the summary show the scale that sets the thresholds", () => {
+  const scale = (threshold_structure, equivalence_scale) => {
+    const spec = { ...defaultSpecForPreset("opm", refData), threshold_structure, equivalence_scale };
+    const session = guidedSession();
+    session.app.spec = spec;
+    session.app.step = 4;
+    const tree = session.render();
+    const [{ props }] = find(tree, (n) => n.props?.ariaLabel === "Equivalence scale");
+    const shown = props.options.find((o) => o.value === props.value).label;
+    assert.equal(summaryRow(spec, "Equivalence scale"), shown);
+    assert.equal(/can't change the scale/.test(text(tree)), props.disabled);
+    return [shown, props.disabled];
+  };
+  assert.deepEqual(scale("component_basket", "orshansky_48cell"), ["Betson 3-parameter", false]);
+  assert.deepEqual(scale("component_basket", "nas_two_parameter"), ["1995 NAS (A + 0.7K)^0.7", false]);
+  assert.deepEqual(scale("orshansky_food_multiplier", "nas_two_parameter"), ["48-cell family matrix", true]);
+  assert.deepEqual(scale("administrative_guideline", "three_parameter"), ["HHS guideline", true]);
+});
+
 test("the household card offers Retry when its bundle failed", () => {
   const unitStep = (extra) => {
     const tree = renderWith({ slots: [] }, () =>
@@ -1017,13 +1297,15 @@ test("the household card offers Retry when its bundle failed", () => {
   retries[0].props.onClick();
   assert.equal(retried, 1);
 
-  // Still loading, or loaded: nothing to retry.
-  for (const extra of [
-    { householdNote: "Household pooling requires the CPS ASEC bundle." },
-    { onRetryHousehold: () => {} },
-  ]) {
-    assert.equal(unitStep(extra).retries.length, 0);
-  }
+  // No failed download: the card is open, and there is nothing to retry.
+  const open = unitStep({ onRetryHousehold: () => {} });
+  assert.equal(open.card.props.disabledNote, undefined);
+  assert.equal(open.retries.length, 0);
+  // A bundle without households closes the card, and a retry can't help.
+  const without = "Household pooling is unavailable in this year's bundle.";
+  const closed = unitStep({ householdNote: without });
+  assert.equal(closed.card.props.disabledNote, without);
+  assert.equal(closed.retries.length, 0);
 });
 
 test("the base-year notice names the years the tables cover", () => {
@@ -1161,7 +1443,7 @@ test("a link value the page does not know is ignored, and the page says so", () 
   for (const field of [
     "dataset", "year", "variant", "preset", "threshold_structure",
     "geographic_adjustment", "equivalence_scale", "inflation_index",
-    "tax_model", "transfer_source", ...FLAGS, "decomp_age",
+    "tax_model", "transfer_source", "ce_reference_share", ...FLAGS, "decomp_age",
     "inflation_measure", "inflation_base", "inflation_series",
   ]) {
     for (const raw of ["junk", "2026", "1", "TRUE", "constructor", "__proto__"]) {
@@ -1174,8 +1456,16 @@ test("a link value the page does not know is ignored, and the page says so", () 
     }
   }
 
-  // The page wrote these on 12/06 and 12/07, then dropped them.
+  // Retired controls and shares outside the offered whole percents.
   for (const old of [
+    "ce_include_clothing=false",
+    "ce_include_telephone=false",
+    "ce_include_internet=false",
+    "ce_include_inkind=false",
+    "ce_reference_share=0.86",
+    "ce_reference_share=0.77",
+    "ce_reference_share=0.84",
+    "ce_reference_share=0.815",
     "preset=ppm",
     "variant=spm_usda_tfp_food",
     "variant=spm_hud_fmr_housing",
@@ -1359,4 +1649,97 @@ test("a link carries a tab's own controls only while that tab shows", () => {
   ]) {
     assert.equal(share({ ...state, tab }), query);
   }
+});
+
+// Queries and rates from main at 6da3c92, before one control replaced the CE
+// band share list and the harmonize switch. Its buildScenarioQuery wrote every
+// query, and its parser and engine gave each rate on this fixture.
+const OLD_CE_LINKS = [
+  ["?", 44.27584571779591],
+  ["?housing_tenure_split=false", 33.0021230507269],
+  ["?other_needs_multiplier=1", 33.0021230507269],
+  ["?other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
+  ["?other_needs_multiplier=1.15", 33.0021230507269],
+  ["?other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
+  ["?other_needs_multiplier=1.25", 44.27584571779591],
+  ["?other_needs_multiplier=1.25&housing_tenure_split=false", 55.08939444558201],
+  ["?harmonize_ce_methodology=true", 33.0021230507269],
+  ["?harmonize_ce_methodology=true&housing_tenure_split=false", 55.08939444558201],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1", 33.0021230507269],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1.15", 33.0021230507269],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1.25", 44.27584571779591],
+  ["?harmonize_ce_methodology=true&other_needs_multiplier=1.25&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83", 33.0021230507269],
+  ["?ce_reference_share=0.83&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1", 33.0021230507269],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1.15", 33.0021230507269],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1.25", 44.27584571779591],
+  ["?ce_reference_share=0.83&other_needs_multiplier=1.25&housing_tenure_split=false", 66.36311711265101],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true", 33.0021230507269],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1", 33.0021230507269],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.15", 33.0021230507269],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.25", 44.27584571779591],
+  ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.25&housing_tenure_split=false", 66.36311711265101],
+  ["?variant=spm_consistent_2026", 33.0021230507269],
+  ["?variant=spm_ce_no_internet", 33.0021230507269],
+  ["?variant=spm_ce_cash_only", 33.0021230507269],
+];
+
+test("links the old CE controls wrote keep their estimates", () => {
+  for (const [query, rate] of OLD_CE_LINKS) {
+    const parsed = parseLink(query);
+    assert.equal(parsed?.notice ?? null, null, query);
+    const spec = parsed?.spec ?? defaultSpecForPreset("spm", refData);
+    const result = evaluateBundle(fixture.bundle, refData, spec);
+    assert.equal(result.all_pct, rate, query);
+  }
+});
+
+// Main wrote these after an edit to the no-internet or cash-only preset. The
+// page no longer offers those switches, so it drops them and says so.
+const OLD_EDITED_PRESET_LINKS = [
+  "?include_snap=false&ce_include_internet=false",
+  "?ce_include_internet=false&ce_reference_share=0.83",
+  "?ce_include_internet=false&other_needs_multiplier=1",
+  "?include_snap=false&ce_include_inkind=false",
+  "?ce_include_inkind=false&ce_reference_share=0.83",
+  "?ce_include_inkind=false&other_needs_multiplier=1",
+];
+
+test("old links to edited basket presets say what they drop", () => {
+  for (const query of OLD_EDITED_PRESET_LINKS) {
+    const { spec, notice } = parseLink(query);
+    assert.match(notice, /does not offer.*ce_include_(internet|inkind)=false/, query);
+    assert.equal(spec.ce_include_internet, true, query);
+    assert.equal(spec.ce_include_inkind, true, query);
+  }
+});
+
+test("each share of median spending names its method", () => {
+  const base = defaultSpecForPreset("spm", refData);
+  for (let p = 78; p <= 83; p++) {
+    for (const flag of [true, false]) {
+      const { spec, notice } = parseLink(
+        `?ce_reference_share=${p / 100}&harmonize_ce_methodology=${flag}`,
+      );
+      assert.equal(notice, null);
+      assert.deepEqual(spec, {
+        ...base, ce_reference_share: p / 100, harmonize_ce_methodology: flag,
+      });
+      assert.equal(ceShareLabel(spec, refData, 2025),
+        flag || p !== 82 ? `${p}%, BLS corrected tables` : "As published by Census");
+    }
+  }
+  const custom = { ...base, other_needs_multiplier: 1 };
+  assert.equal(ceShareLabel(custom, refData, 2025), "82%, BLS corrected tables");
+  assert.equal(ceShareLabel(custom, refData, 2018), "82%, reconstructed components");
+  assert.deepEqual(withCeShare(custom, "census", refData), base);
+  assert.equal(withCeShare(base, "0.82", refData).harmonize_ce_methodology, true);
 });

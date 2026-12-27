@@ -33,7 +33,8 @@ export function InfoTip({ title, concept, method, label }) {
         align="start"
         side="top"
         sideOffset={6}
-        className="w-80 max-w-[calc(100vw-24px)] p-3 text-xs leading-relaxed bg-background text-foreground border border-border shadow-md z-50"
+        collisionPadding={{ top: 66, right: 8, bottom: 8, left: 8 }} // Clears the 58px site header.
+        className="w-80 max-w-[calc(100vw-24px)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-3 text-xs leading-relaxed bg-background text-foreground border border-border shadow-md z-50"
         onClick={stop}
       >
         {title && (
