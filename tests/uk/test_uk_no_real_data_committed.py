@@ -143,7 +143,9 @@ def _committed_records():
     return {"policyengine_uk_build.json": record, "receipt_uk.json": embedded}
 
 
-@pytest.mark.parametrize("name", ["policyengine_uk_build.json", "receipt_uk.json"])
+@pytest.mark.parametrize(
+    "name", ["policyengine_uk_build.json", "receipt_uk.json"]
+)
 def test_committed_build_record_has_no_data_derived_fields(name):
     record = _committed_records()[name]
     if record is None:

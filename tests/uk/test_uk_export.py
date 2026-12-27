@@ -526,7 +526,6 @@ def test_benchmark_comparison_flags_and_explains():
     assert out["synthetic"] is True
 
 
-
 # The review thresholds below are test values, not the packaged ones.
 THRESHOLDS = {
     "benchmark_review_overall_pp": {"value": 2.0, "source": "t"},
@@ -606,15 +605,40 @@ def test_breakdown_and_median_cells_use_their_own_thresholds():
             "published_median_week": {"bhc": {"2024": 700.0}},
         },
         "benchmarks": [
-            _rec("hbai_relative_bhc", "all", 26.5, breakdown="region",
-                 code="LONDON", category="London", three_year_average=True),
+            _rec(
+                "hbai_relative_bhc",
+                "all",
+                26.5,
+                breakdown="region",
+                code="LONDON",
+                category="London",
+                three_year_average=True,
+            ),
             # Nations appear in HBAI's regional table: found in by_country.
-            _rec("hbai_relative_bhc", "all", 13.5, breakdown="region",
-                 code="WALES", category="Wales"),
-            _rec("hbai_relative_bhc", "all", 25.0, breakdown="tenure",
-                 code="SOCIAL_RENTED", category="Social rented"),
-            _rec("hbai_relative_bhc", "all", 15.0, breakdown="tenure",
-                 code="RENT_PRIVATELY", category="Private rented"),
+            _rec(
+                "hbai_relative_bhc",
+                "all",
+                13.5,
+                breakdown="region",
+                code="WALES",
+                category="Wales",
+            ),
+            _rec(
+                "hbai_relative_bhc",
+                "all",
+                25.0,
+                breakdown="tenure",
+                code="SOCIAL_RENTED",
+                category="Social rented",
+            ),
+            _rec(
+                "hbai_relative_bhc",
+                "all",
+                15.0,
+                breakdown="tenure",
+                code="RENT_PRIVATELY",
+                category="Private rented",
+            ),
         ],
     }
     out = ex.build_uk_benchmark_comparison(s, ref=ref, presets={})
@@ -639,7 +663,9 @@ def test_breakdown_and_median_cells_use_their_own_thresholds():
     assert median["flagged"] is False  # within 5%
     s["presets"]["2024"]["hbai_relative_bhc"]["median_week"] = 736.0
     out = ex.build_uk_benchmark_comparison(s, ref=ref, presets={})
-    median = {c["id"]: c for c in out["cells"]}["hbai_relative_bhc|median|2024"]
+    median = {c["id"]: c for c in out["cells"]}[
+        "hbai_relative_bhc|median|2024"
+    ]
     assert median["flagged"] is True
     assert out["n_flagged"] == 1 and out["n_flagged_unexplained"] == 1
 

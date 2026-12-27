@@ -712,7 +712,9 @@ def summarise_compatibility_gate(gate: Optional[Mapping]) -> Optional[dict]:
             out["aggregates_within_tolerance"] = sum(
                 1 for v in entries if v.get("within_tolerance") is True
             )
-            out["aggregates_max_abs_relative_gap"] = max(gaps) if gaps else None
+            out["aggregates_max_abs_relative_gap"] = (
+                max(gaps) if gaps else None
+            )
         elif isinstance(value, list):
             if len(value) > GATE_LIST_LIMIT:
                 out[f"{key}_count"] = len(value)
@@ -1166,7 +1168,9 @@ def build_uk_benchmark_comparison(
                     continue
                 key = BENCHMARK_GROUPS.get(group)
                 model = leg_result.get(key) if key else None
-                gap = None if model is None else float(model) - float(published)
+                gap = (
+                    None if model is None else float(model) - float(published)
+                )
                 finish(
                     {
                         "id": f"{leg}|{group}|{year}|low_income_leg",

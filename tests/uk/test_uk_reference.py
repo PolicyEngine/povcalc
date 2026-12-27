@@ -104,7 +104,8 @@ def _check_rebuild(transcriber) -> list[str]:
 def _skip_reason(what: list[str]) -> str:
     return (
         "not committed (UK Data Service terms, or legislation XML that trips "
-        "secret scanning), so not checked here: " + ", ".join(what)
+        "secret scanning), so not checked here: "
+        + ", ".join(what)
         + "; see data/uk_benchmark_sources/README.md to download"
     )
 

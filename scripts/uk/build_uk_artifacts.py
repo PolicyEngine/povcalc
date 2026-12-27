@@ -312,9 +312,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     benchmarks = build_uk_benchmark_comparison(
         summary, ref=ref, explanations=load_explanations(args.explanations)
     )
-    build_record = load_build_record(
-        synthetic=synthetic, cache=args.cache_dir
-    )
+    build_record = load_build_record(synthetic=synthetic, cache=args.cache_dir)
     summary["compatibility_gate"] = gate_for_summary(build_record, synthetic)
     receipt = {
         **summary,
