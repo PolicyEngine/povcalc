@@ -153,7 +153,7 @@ lists from `policyengine-uk` rather than copying them.
 
 | Field | Values | Default | Meaning |
 |---|---|---|---|
-| `benefit_source` | `policyengine`, `reported` | `policyengine` | `reported` replaces the modelled amounts of the benefits the FRS records (`mod_ben`) with the reported amounts (`rep_ben`). Valid only in the bundle's base year. |
+| `benefit_source` | `policyengine`, `reported` | `policyengine` | `reported` replaces the modelled amounts of the benefits the FRS records (`mod_*`) with the reported amounts (`rep_*`), one benefit group at a time and only for groups the spec includes. Valid only in the bundle's base year. |
 
 ### Validation rules
 
@@ -186,7 +186,7 @@ For the chosen unit, in whole pounds per year:
 bhc_pre = Σ(included income and support columns)
           − tloss·[include_self_employment_income]
           − Σ(active deduction columns)
-          + resid_bhc·[every axis 2 flag at its HBAI value and benefit_source == "policyengine"]
+          + resid_bhc
 bhc     = max(0, bhc_pre) if reset_negative_bhc_to_zero else bhc_pre
 res     = bhc
           − (rent + water + mortint + strins + svc)·[housing_costs != "none"]
@@ -198,8 +198,9 @@ res     = bhc
 
 The sums include `oth_add` and `oth_sub`. `resid_bhc` is the integer
 residual that makes the rounded columns add up exactly to the model's
-rounded income before the zero reset; it enters only under the full HBAI
-income definition, where that total is defined. AHC income is derived from
+rounded income before the zero reset. It is a rounding term of a few
+pounds and always stays in, so that switching one component off changes
+income by that component alone. AHC income is derived from
 BHC income after the zero reset, so it can be negative, as in HBAI.
 
 ## Equivalisation, median and line
@@ -233,8 +234,9 @@ BHC income after the zero reset, so it can be negative, as in HBAI.
     `methods.json`, times `budget_share`, compared with unequivalised
     resources.
   - `expenditure_share`: a unit is poor when energy spending exceeds
-    `expenditure_share_limit` times its BHC income (and BHC income is
-    positive).
+    `expenditure_share_limit` times its income on the chosen housing basis.
+    A unit whose income is zero or negative counts as poor, as in DESNZ's
+    after-housing-costs energy burden measure.
 - **Poor** means equivalised resources strictly below the line, as in HBAI
   and `policyengine-uk`. Incomes reset to zero count as poor while the line
   is positive.
@@ -325,7 +327,7 @@ samples are small; the Scottish Government publishes most breakdowns as
 | `mis_below_75` | as above, `budget_share` from `mis_below_75_budget_share` | A | Households well below the MIS. |
 | `destitution_income` | `threshold_structure="budget_standard"`, `budget_standard="destitution"`, `housing_costs="hbai"`, `equivalence_scale="none"` | A | The income criterion of destitution only. |
 | `energy_burden_10pct` | `threshold_structure="expenditure_share"` | A | Households whose energy spending exceeds the expenditure-share limit in `methods.json`. |
-| `lilee_low_income_leg` | `housing_costs="hbai"`, `deduct_energy_costs=True` | A | The low-income leg of Low Income Low Energy Efficiency (LILEE): income after housing and energy costs below the line. |
+| `lilee_low_income_leg` | `housing_costs="hbai_plus_mortgage_capital"`, `include_disability_benefits=False`, `deduct_energy_costs=True` | A | The low-income leg of Low Income Low Energy Efficiency (LILEE): income after housing and energy costs below a line set before energy costs are taken off. |
 | `pre_tax_benefit` | every axis 2b flag off, every axis 2c deduction off; evaluated at the `hbai_relative_bhc` line | C | Market-income poverty at a fixed line; the start of the tax-benefit waterfall. |
 
 ## Where povcalc departs from the published measures
@@ -338,9 +340,10 @@ the app, and sits beside the published figure where one exists.
   disability benefit receipt. Liquid assets come from Microcosm UK's
   imputed savings, not survey-reported assets. The SMC threshold share,
   smoothing and equivalence scale come from `methods.json` and
-  `equivalence_scales.json`, each with its SMC source; until those records
-  carry a source, the values are pending verification. DWP's Below Average
-  Resources statistics are the official comparator.
+  `equivalence_scales.json`, each with its SMC source. The SMC's estimates
+  are its own, not official statistics. DWP's Below Average Resources
+  statistics are the nearest official series, and are official statistics
+  in development.
 - **Minimum Income Standard.** MIS budgets cover specific household
   compositions. povcalc assigns each household a `mis_type` from its
   composition and restricts the universe to the types the budgets cover;
@@ -350,11 +353,18 @@ the app, and sits beside the published figure where one exists.
   recorded with their source in `mis_budgets.json`.
 - **Destitution.** JRF's definition also counts going without essentials,
   measured in a survey of service users that no household survey
-  reproduces. povcalc computes only the income criterion.
+  reproduces. povcalc computes only the income criterion, for every
+  household, from JRF's published rule for the first adult, each later
+  adult and each child.
 - **Energy burden and LILEE.** Fuel poverty definitions based on an
   expenditure share use the energy a home requires, from a housing
   condition survey. povcalc uses imputed actual spending
-  (`domestic_energy_consumption`). LILEE also needs a home's energy
+  (`domestic_energy_consumption`). The LILEE low-income leg follows DESNZ's
+  income definition: mortgage capital is deducted as well as the HBAI
+  housing costs, and disability benefits are left out. DESNZ sets the line
+  at a share of median income after housing costs plus the home's own
+  equivalised fuel cost, so povcalc fixes the line before energy costs and
+  then compares income after energy costs with it. LILEE also needs a home's energy
   efficiency rating, which the data do not hold, so the full LILEE rate is
   reference-only.
 - **Combined low income and material deprivation.** The data hold no
@@ -363,8 +373,8 @@ the app, and sits beside the published figure where one exists.
   allocates household-level items under a documented rule and is labelled
   experimental.
 - **Modelled benefits.** PolicyEngine UK computes entitlement with take-up
-  assumptions; HBAI uses reported receipt, linked to administrative records
-  from FYE 2022. `benefit_source="reported"` substitutes FRS-reported
+  assumptions; HBAI takes most benefits from administrative records linked
+  to the survey, for FYE 2022 onwards. `benefit_source="reported"` substitutes FRS-reported
   amounts for the benefits the FRS records, in the base year only.
 
 ## Reference-only measures

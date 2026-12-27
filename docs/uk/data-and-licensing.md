@@ -56,14 +56,15 @@ poverty rates are estimates to compare with HBAI, not reproductions of it
 
 A cross-check runs policyengine.py's own poverty outputs through
 `policyengine.uk.ensure_datasets` and compares their headline rates with
-the bundle's.
+the bundle's. Bundles are written only if every year passes the tier-1
+audit and this check.
 
 The Hugging Face token is read from the `HUGGING_FACE_TOKEN` environment
 variable. Nothing prints, logs or writes it.
 
 ## Unit bundle schema
 
-Bundles follow the schema `povcalc-uk-units/1`: UTF-8 JSON, columnar, with
+Bundles follow the schema `povcalc-uk-units/2`: UTF-8 JSON, columnar, with
 money in whole pounds per year and weights as integers scaled by
 `weight_scale`. The same schema serves the real bundles, the synthetic
 bundles and the test fixture.
@@ -89,7 +90,7 @@ Unit table columns, identical in `household` and `benefit_unit`:
 | Deductions | `it`, `ni`, `ct`, `pencon`, `slr`, `maint`, `oth_sub` |
 | Housing | `rent`, `water`, `mortint`, `strins`, `svc`, `mortcap` |
 | Other costs and assets | `childcare`, `energy`, `liquid` |
-| Reported benefits (base year only) | `rep_ben`, `mod_ben` |
+| Reported benefits (base year only) | one `rep_*` and one `mod_*` column for each benefit group |
 | Integer residual | `resid_bhc` |
 
 The `pe` block holds, per household, `bhc_pre`, `bhc`, `ahc`, the

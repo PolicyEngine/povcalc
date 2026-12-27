@@ -112,7 +112,8 @@ from.
 Tier 2 compares model rates and medians with published HBAI statistics and
 the other published series, and reports the gaps. It is not a pass-or-fail
 check: Microcosm UK is not calibrated to poverty, and PolicyEngine models
-entitlement and take-up where HBAI uses reported receipt.
+entitlement and take-up where HBAI uses administrative records linked to
+the survey for most benefits.
 
 {{< include _generated/uk_benchmarks.md >}}
 
