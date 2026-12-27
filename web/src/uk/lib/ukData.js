@@ -621,24 +621,26 @@ export function housingBasisLabel(spec) {
 /** One-line description of a spec's threshold. */
 export function thresholdText(spec) {
   if (!spec) return "";
+  // The level the line sits at, so a multiplied line is not called 60%.
+  const times = spec.threshold_multiplier ?? 1;
   if (spec.threshold_structure === "budget_standard") {
     const name =
       spec.budget_standard === "destitution"
         ? "destitution income threshold"
         : "Minimum Income Standard";
     const share = isFiniteNumber(spec.budget_share)
-      ? `${Math.round(spec.budget_share * 100)}% of the `
+      ? `${Math.round(spec.budget_share * times * 100)}% of the `
       : "";
     return `Below ${share}${name}`;
   }
   if (spec.threshold_structure === "expenditure_share") {
     const share = isFiniteNumber(spec.expenditure_share_limit)
-      ? `${Math.round(spec.expenditure_share_limit * 100)}%`
+      ? `${Math.round(spec.expenditure_share_limit * times * 1000) / 10}%`
       : "a share";
     return `Energy spending above ${share} of income`;
   }
   const share = isFiniteNumber(spec.median_share)
-    ? `${Math.round(spec.median_share * 1000) / 10}%`
+    ? `${Math.round(spec.median_share * times * 1000) / 10}%`
     : "a share";
   const anchor = {
     contemporary: "of the contemporary median",

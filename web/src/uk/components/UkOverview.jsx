@@ -266,7 +266,7 @@ function TargetsSummary({ items, presets, fyLabel, moreNote = null }) {
                 <StatusChip status={repealed ? "repealed" : "inForce"} />
               </header>
               <ul className="uk-ov-target-list">
-                {actItems.map(({ r, v }) => {
+                {actItems.map(({ r, v, withheld }) => {
                   const gap = v.comparable && isFiniteNumber(v.gap) ? v.gap : null;
                   return (
                     <li key={`${r.act}-${r.measure}-${r.stage}`}>
@@ -293,6 +293,7 @@ function TargetsSummary({ items, presets, fyLabel, moreNote = null }) {
                             </StatusChip>
                             {r.year != null && <Chip icon="year">by {fiscalYearLabel(r.year)}</Chip>}
                             {!r.preset && <StatusChip status="notComputed" tip="Needs panel data" />}
+                            {withheld && <StatusChip status="withheld" />}
                             {r.preset && !v.comparable && (
                               <StatusChip status="legOnly" tip={v.gapText} />
                             )}
@@ -436,6 +437,7 @@ export function UkOverview({
   synthetic,
   dataModeLabel,
   resultForPreset,
+  withheldPreset,
   onOpenPreset,
   onOpenTab,
   geo = "country",
@@ -531,6 +533,7 @@ export function UkOverview({
     .map((r) => ({
       r,
       v: targetView(r, resultForPreset?.(r.preset), refData),
+      withheld: Boolean(withheldPreset?.(r.preset)),
     }));
   const hiddenTargets = allTargetRows.length - targetItems.length;
 

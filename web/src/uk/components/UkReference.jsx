@@ -71,7 +71,7 @@ export function RecordTable({ data, caption, empty, latest = false, exclude, off
     ({ record }) => !isPendingRecord(record) && recordValueText(record) !== "–",
   );
   const pendingLine = pendingRecords.length ? (
-    <p className="uk-ref-pending-line">
+    <div className="uk-ref-pending-line">
       {pendingRecords.map(({ path, record }, i) => (
         <span key={`${path.join(".")}-${i}`} className="uk-ref-chips">
           <StatusChip status="pending" tip={record.reason || undefined}>
@@ -80,7 +80,7 @@ export function RecordTable({ data, caption, empty, latest = false, exclude, off
           {recordSource(record) && <SourceChip record={record} label="Source page" />}
         </span>
       ))}
-    </p>
+    </div>
   ) : null;
   if (!records.length) {
     if (pendingLine) return <div className="uk-ref-records">{pendingLine}</div>;

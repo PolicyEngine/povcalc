@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { codeLabel, recordLabel, recordValueText } from "./ukData.js";
+import { codeLabel, recordLabel, recordValueText, thresholdText } from "./ukData.js";
 import { shortSource } from "../ui/story.js";
 
 test("material deprivation rows name their question suite", () => {
@@ -53,4 +53,21 @@ test("short source names never leave a bracket open", () => {
   );
   assert.equal(codeLabel("modified_oecd"), "Modified OECD");
   assert.equal(codeLabel("COUPLE_2"), "Couple, 2 children");
+});
+
+test("the threshold sentence gives the level a multiplied line sits at", () => {
+  const share = { threshold_structure: "median_share", anchor: "contemporary", median_share: 0.6 };
+  assert.equal(thresholdText(share), "Below 60% of the contemporary median");
+  assert.equal(
+    thresholdText({ ...share, threshold_multiplier: 1.2 }),
+    "Below 72% of the contemporary median",
+  );
+  assert.equal(
+    thresholdText({
+      threshold_structure: "expenditure_share",
+      expenditure_share_limit: 0.1,
+      threshold_multiplier: 1.5,
+    }),
+    "Energy spending above 15% of income",
+  );
 });

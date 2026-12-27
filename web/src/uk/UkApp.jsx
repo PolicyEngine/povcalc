@@ -816,6 +816,7 @@ export default function UkApp({
                 synthetic={mode === "synthetic"}
                 dataModeLabel={dataLabel}
                 resultForPreset={(p) => evaluatePreset(p, year)}
+                withheldPreset={(p) => isWithheld(summary, year, p)}
                 onOpenPreset={(k) => {
                   selectPreset(k);
                   setTab("explore");

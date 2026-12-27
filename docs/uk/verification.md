@@ -61,16 +61,18 @@ CI gate: Microcosm UK is not calibrated to poverty, and PolicyEngine models
 entitlement and take-up where HBAI uses administrative records linked to
 the survey for most benefits.
 
-- **Comparators.** The HBAI FYE 2025 data tables (pinned with a sha256 in
-  `data/uk_benchmark_sources/`): rates and counts of individuals for
+- **Comparators.** The comparison covers HBAI percentages and medians. They
+  come from the HBAI FYE 2025 data tables (pinned with a sha256 in
+  `data/uk_benchmark_sources/`): rates for
   children, working-age adults, pensioners and all people, relative BHC and
   AHC at each published share of the median, absolute BHC and AHC, and
   breakdowns by region and nation (3-year averages, shown as context only
   until the bundles hold the same three years), tenure and family
-  type. Also the Scottish Government's child poverty statistics, DWP's
-  Below Average Resources statistics, the Social Metrics Commission's
-  reports, CRSP's below-MIS series, JRF's destitution study and the
-  official fuel poverty statistics. Each entry records its value, unit,
+  type. Counts, persistent low income, the Scottish Government's child
+  poverty statistics and CRSP's below-MIS series are not compared.
+  Other published series, such as the Social Metrics Commission's rates and
+  the fuel poverty statistics, are shown for context on the Targets and
+  reference tab, with no gap. Each entry records its value, unit,
   period, source, table and retrieval date in
   `povcalc/uk/data/hbai_benchmarks.json` and its companions.
 - **What is reported.** For each headline cell, the model value, the
@@ -104,6 +106,10 @@ the survey for most benefits.
   (`povcalc.uk.spec.UK_PRESET_PUBLISHED_COMPARISON`).
 - **Projection years.** The 2025 and 2026 bundles have no published
   comparator and are labelled projections.
+
+The review thresholds do not use DWP's confidence intervals, which are not
+yet pinned. A cell that rests on few survey households carries a "thin
+support" label.
 
 The tier-2 table appears in the Verification tab and in the paper once
 real-data aggregates are approved for publication. Until then it is

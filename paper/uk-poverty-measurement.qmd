@@ -96,8 +96,11 @@ equivalised resources fall strictly below the line.
 
 Counterfactuals state whether the line is fixed at the baseline or
 recomputed. Marginal element effects and the tax-benefit waterfall hold
-the line fixed; definitional bridges recompute it, so that each ends
-exactly at its target measure.
+the line fixed. The bridge from before to after housing costs holds the
+line while housing costs and the equivalence scale change, and recomputes
+it in its last step; the comparison with the SMC-style measure recomputes
+it for every combination of elements. Each ends exactly at its target
+measure.
 
 # Verification
 
@@ -109,8 +112,8 @@ from.
 
 {{< include _generated/uk_audit.md >}}
 
-Tier 2 compares model rates and medians with published HBAI statistics and
-the other published series, and reports the gaps. It is not a pass-or-fail
+Tier 2 compares model rates and medians with published HBAI percentages
+and medians, and reports the gaps. It is not a pass-or-fail
 check: Microcosm UK is not calibrated to poverty, and PolicyEngine models
 entitlement and take-up where HBAI uses administrative records linked to
 the survey for most benefits.

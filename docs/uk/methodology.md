@@ -142,7 +142,7 @@ lists from `policyengine-uk` rather than copying them.
 | `median_source` | `model`, `published` | `model` | `model` recomputes the median on the bundle. `published` uses the HBAI median, and requires an HBAI-comparable income definition (see validation rules). |
 | `median_geography` | `uk`, `same_as_geography` | `uk` | Whether the median covers the UK or only the chosen geography. |
 | `median_smoothing_years` | 1, 3 | 1 | 3 averages the medians of the bundle years up to three years back that exist, each in the current year's prices. Applies only to a contemporary model median. |
-| `inflation_index` | `hbai_deflator`, `cpi`, `cpih`, `rpi`, `hci`, `awe` | `hbai_deflator` | Index that carries an anchored line across years. `hbai_deflator` takes HBAI's BHC or AHC deflator according to `housing_costs`. The others are CPI, CPIH, RPI, the Household Costs Index and average weekly earnings, as financial-year averages. Values after the last outturn year are flagged as projections. |
+| `inflation_index` | `hbai_deflator`, `cpi`, `cpih`, `rpi`, `hci`, `awe` | `hbai_deflator` | Index that carries an anchored line across years. `hbai_deflator` takes HBAI's BHC or AHC deflator according to `housing_costs`. The others are CPI, CPIH, RPI, the Household Costs Index and average weekly earnings, as financial-year averages. `hci` has no data yet: the app does not list it, and the engine refuses it. Values after the last outturn year are flagged as projections. |
 | `equivalence_scale` | `modified_oecd`, `modified_oecd_bhc`, `modified_oecd_ahc`, `oecd_original`, `square_root`, `per_capita`, `none`, `smc` | `modified_oecd` | `modified_oecd` takes the BHC or AHC companion scale according to `housing_costs`; the `_bhc` and `_ahc` variants force one. The modified OECD weights come from `policyengine-uk` parameters through the generated `pe_uk_parameters.json`; the others come from `equivalence_scales.json`. |
 | `budget_standard` | `mis`, `destitution` | `mis` | Budget table used when `threshold_structure` is `budget_standard`. |
 | `budget_share` | positive number | 1.0 | Share of the budget that sets the line (1.0 is the full budget). |
@@ -349,8 +349,9 @@ the app, and sits beside the published figure where one exists.
   composition and restricts the universe to the types the budgets cover;
   `covered_share` reports the coverage. The family-type labels follow the
   bundle's `codes.mis_type`; `mis_budgets.json` records any mapping from
-  the published types. CRSP's own conventions for its below-MIS series are
-  recorded with their source in `mis_budgets.json`.
+  the published types. CRSP's published below-MIS rates and its
+  conventions are not yet pinned (`pending` in `mis_budgets.json`), so the
+  app shows no published rate beside these measures.
 - **Destitution.** JRF's definition also counts going without essentials,
   measured in a survey of service users that no household survey
   reproduces. povcalc computes only the income criterion, for every
