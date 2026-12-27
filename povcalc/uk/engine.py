@@ -22,13 +22,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .bundle import REPORTED_GROUPS
 from .spec import (
     INCOME_FLAGS,
     MODIFIED_OECD_SCALES,
     NATIONS,
     PRESET_METHOD_KEYS,
     UK_PRESET_APPROXIMATIONS,
-    UK_PRESET_FIXED_LINE_FROM,
     UKPovertyMeasure,
     build_uk_presets,
     method_value,
@@ -231,19 +231,33 @@ def _resource_parts(
         if _flag_on(spec, entry.get("flag")):
             sign = int(_val(entry["sign"]))
             bhc_pre = bhc_pre + sign * _col(u, column)
-    if spec.benefit_source == "policyengine":
-        if spec.uses_hbai_income:
-            bhc_pre = bhc_pre + _col(u, "resid_bhc", optional=True)
-    else:
+    # The whole-pound rounding residual belongs to the household, not to any
+    # one component, so removing a component leaves it in place.
+    bhc_pre = bhc_pre + _col(u, "resid_bhc", optional=True)
+    if spec.benefit_source == "reported":
         year = bundle.get("year")
         base_year = bundle.get("base_year")
-        if year != base_year or "rep_ben" not in u or "mod_ben" not in u:
+        missing = [
+            f"{kind}_{group}"
+            for group in REPORTED_GROUPS
+            for kind in ("rep", "mod")
+            if f"{kind}_{group}" not in u
+        ]
+        if year != base_year or missing:
             raise ValueError(
                 "benefit_source='reported' needs the bundle's base year "
-                f"({base_year}) and its rep_ben and mod_ben columns; this "
-                f"bundle is for {year}."
+                f"({base_year}) and its rep_ and mod_ columns for each "
+                f"benefit group; this bundle is for {year}"
+                + (f" and lacks {', '.join(missing)}" if missing else "")
+                + "."
             )
-        bhc_pre = bhc_pre + _col(u, "rep_ben") - _col(u, "mod_ben")
+        groups = _component_groups(ref)
+        for group in REPORTED_GROUPS:
+            # A group the spec leaves out has nothing to replace.
+            if _flag_on(spec, groups[group].get("flag")):
+                bhc_pre = (
+                    bhc_pre + _col(u, f"rep_{group}") - _col(u, f"mod_{group}")
+                )
     if spec.reset_negative_bhc_to_zero:
         bhc = np.maximum(bhc_pre, 0.0)
     else:
@@ -260,7 +274,15 @@ def _resource_parts(
         res = res - _col(u, "energy")
     if spec.add_liquid_assets:
         res = res + _col(u, "liquid")
-    return {"bhc_pre": bhc_pre, "bhc": bhc, "res": res}
+    # Income on the spec's housing basis, before any other cost: what the
+    # energy burden divides by.
+    burden = bhc
+    if spec.housing_costs != "none":
+        for column in HOUSING_COLUMNS:
+            burden = burden - _col(u, column)
+    if spec.housing_costs == "hbai_plus_mortgage_capital":
+        burden = burden - _col(u, "mortcap")
+    return {"bhc_pre": bhc_pre, "bhc": bhc, "res": res, "burden": burden}
 
 
 def compute_uk_resources(
@@ -411,6 +433,10 @@ def _model_median(
     return weighted_median(eq[mask], w[mask], _median_convention(ref))
 
 
+def _finite(value: Optional[float]) -> Optional[float]:
+    return None if value is None or not np.isfinite(value) else float(value)
+
+
 def _equivalise(res: np.ndarray, factor: np.ndarray) -> np.ndarray:
     safe = np.where(factor > 0, factor, 1.0)
     return res / safe
@@ -492,15 +518,18 @@ def _median_line(
                     m = m * uk_index_ratio(
                         ref, spec.inflation_index, variant, year, y, notices
                     )
+                if not np.isfinite(m):
+                    # Nobody in the median geography that year.
+                    continue
                 entered.append(y)
                 deflated.append(m)
-            median = float(np.mean(deflated))
+            median = float(np.mean(deflated)) if deflated else float("nan")
             info["median_years"] = entered
             if len(entered) < span:
                 notices.append(
                     f"Median averaged over {len(entered)} of {span} years "
-                    f"({', '.join(map(str, entered))}): the other bundle "
-                    "years are not loaded or do not exist."
+                    f"({', '.join(map(str, entered))}): the other years are "
+                    "not loaded, do not exist or hold nobody in the area."
                 )
         info.update(median=median, line=share * median, line_source="model")
     elif spec.anchor in ("fye2025", "fye2011"):
@@ -553,6 +582,11 @@ def _median_line(
             line_source="bundle_year_model_median",
             anchor_year=anchor_year,
         )
+    if spec.anchor == "bundle_year" and not np.isfinite(info["line"]):
+        raise ValueError(
+            f"The {info['anchor_year']} bundle holds nobody in "
+            f"{spec.geography}, so it gives no median to anchor to."
+        )
     info["line"] = info["line"] * spec.threshold_multiplier
     return info
 
@@ -562,7 +596,12 @@ def _budget_lines(
     spec: UKPovertyMeasure,
     ref: Mapping,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Per-unit annual budget line and the covered mask."""
+    """Per-unit annual budget line and the covered mask.
+
+    A standard with a published rule per adult and child
+    (``ref["budget_formulas"]``, as JRF gives for destitution) covers every
+    household; one published only for named family types covers those.
+    """
     u = _unit_table(bundle, spec)
     year = int(bundle["year"])
     weeks = _weeks(ref)
@@ -588,24 +627,37 @@ def _budget_lines(
             if key in table:
                 weekly[codes == code] = float(_val(table[key]))
                 break
+    rules = (ref.get("budget_formulas") or {}).get(spec.budget_standard) or {}
+    rule = rules.get(str(year), rules.get(year))
+    if rule:
+        adults = _col(u, "n_adult")
+        children = _col(u, "n_ch_u14") + _col(u, "n_ch_14p")
+        by_rule = (
+            float(_val(rule["first_adult"]))
+            + float(_val(rule["additional_adult"]))
+            * np.maximum(adults - 1.0, 0.0)
+            + float(_val(rule["child"])) * children
+        )
+        weekly = np.where(np.isfinite(weekly), weekly, by_rule)
     covered = np.isfinite(weekly)
     line = np.where(covered, weekly, 0.0) * weeks
     line = line * spec.budget_share * spec.threshold_multiplier
     return line, covered
 
 
-def _fixed_line_for_preset(
+def _held_line(
     bundle: Mapping,
     spec: UKPovertyMeasure,
     ref: Mapping,
     bundles_by_year: Optional[Mapping],
-) -> Optional[float]:
-    presets = build_uk_presets(ref["methods"])
-    source = UK_PRESET_FIXED_LINE_FROM.get(spec.matching_preset(presets))
+    notices: List[str],
+) -> Optional[Dict[str, Any]]:
+    """The line and median of the spec a preset is held at, or None."""
+    source = spec.line_spec(build_uk_presets(ref["methods"]))
     if source is None:
         return None
-    base = presets[source]
-    return _median_line(bundle, base, ref, bundles_by_year, [])["line"]
+    info = _median_line(bundle, source, ref, bundles_by_year, notices)
+    return {**info, "line_from": source.name}
 
 
 def _measure_parts(
@@ -623,7 +675,6 @@ def _measure_parts(
     parts = _resource_parts(bundle, spec, ref)
     res = parts["res"]
     factor = equivalence_factors(bundle, spec, ref=ref)
-    eligible = np.ones(n, dtype=bool)
     covered = np.ones(n, dtype=bool)
     info: Dict[str, Any] = {
         "median": None,
@@ -634,11 +685,16 @@ def _measure_parts(
     line_mode = "floating"
     if spec.threshold_structure == "median_share":
         eq = _equivalise(res, factor)
-        if fixed_line is None:
-            fixed_line = _fixed_line_for_preset(
-                bundle, spec, ref, bundles_by_year
-            )
-        if fixed_line is not None:
+        held = (
+            _held_line(bundle, spec, ref, bundles_by_year, notices)
+            if fixed_line is None
+            else None
+        )
+        if held is not None:
+            line_mode = "fixed"
+            # The median shown is the one the line is a share of.
+            info.update(held, line_source="fixed")
+        elif fixed_line is not None:
             line_mode = "fixed"
             info["median"] = _model_median(bundle, spec, ref)
             info["line"] = float(fixed_line)
@@ -659,12 +715,15 @@ def _measure_parts(
         compare = res
         threshold = line_u
         info["line_source"] = spec.budget_standard
-    else:  # expenditure_share: poor if energy > limit * bhc and bhc > 0
-        bhc = parts["bhc"]
-        compare = _spec_limit(spec, ref) * spec.threshold_multiplier * bhc
+    else:
+        # Poor if energy > limit * income, on the spec's housing basis. A
+        # household with no income is above any limit (DESNZ handbook 2026,
+        # section 8.1).
+        income = parts["burden"]
+        limit = _spec_limit(spec, ref) * spec.threshold_multiplier
+        compare = np.where(income > 0, limit * income, -np.inf)
         line_u = _col(u, "energy")
         threshold = line_u
-        eligible = bhc > 0
         info["line_source"] = "expenditure_share"
     return {
         "res": res,
@@ -672,7 +731,6 @@ def _measure_parts(
         "compare": compare,
         "line_u": line_u,
         "threshold": threshold,
-        "eligible": eligible,
         "covered": covered,
         "info": info,
         "notices": notices,
@@ -694,7 +752,7 @@ def compute_uk_thresholds(
     classifies on equivalised income, ``res / factor < line``). For
     ``budget_standard`` it is the family-type budget (NaN-free; 0 where not
     covered). For ``expenditure_share`` it is the unit's energy spending,
-    compared with ``limit * bhc``.
+    compared with ``limit`` times income on the spec's housing basis.
     """
     ref = _ref(ref)
     parts = _measure_parts(bundle, spec, ref, bundles_by_year, None)
@@ -740,6 +798,10 @@ def _notices_for(
             "Synthetic demonstration data: figures do not describe the UK."
         )
     notices.extend(spec.approximation_notices)
+    if spec.add_liquid_assets and not bundle.get("synthetic"):
+        notices.append(
+            "Savings are imputed from the Wealth and Assets Survey."
+        )
     notices.extend(preset_notes)
     if spec.unit == "benefit_unit":
         notices.append(
@@ -788,7 +850,6 @@ def evaluate_uk_measure(
     parts = _measure_parts(bundle, spec, ref, bundles_by_year, fixed_line)
     compare = parts["compare"]
     line_u = parts["line_u"]
-    eligible = parts["eligible"]
     info = parts["info"]
     weeks = _weeks(ref)
     scale = float(bundle.get("weight_scale", 1))
@@ -797,10 +858,16 @@ def evaluate_uk_measure(
     in_geo = geography_mask(bundle, u, spec.geography)
     universe = in_geo & parts["covered"] & (w_all > 0)
 
-    poor = universe & eligible & (compare < line_u)
-    deep = universe & eligible & (2 * compare < line_u)
-    near = universe & eligible & (compare < 2 * line_u)
+    poor = universe & (compare < line_u)
+    deep = universe & (2 * compare < line_u)
+    near = universe & (compare < 2 * line_u)
+    # Shares of a line mean nothing at a line of zero or less, so the gap,
+    # deep and near measures are then not reported. An energy burden has no
+    # such line: a household with no energy spending is simply not burdened.
     positive = line_u > 0
+    ratios = spec.threshold_structure == "expenditure_share" or bool(
+        np.all(positive[universe])
+    )
     gap = np.where(
         poor & positive,
         np.clip(
@@ -834,19 +901,36 @@ def evaluate_uk_measure(
     breakdowns: Dict[str, Dict[str, Any]] = {}
     for key, kind, column in BREAKDOWNS:
         labels = list(bundle.get("codes", {}).get(kind, ()))
-        if column not in u or not labels:
+        # DWP classes people by the family type of their own benefit unit
+        # and poverty by the household's income, so a household measure
+        # takes the first from the benefit-unit table.
+        members, w_name = u, UNIVERSE_WEIGHTS[spec.universe]
+        owner = None
+        if (
+            key == "by_family_type"
+            and spec.unit == "household"
+            and bundle.get("benefit_unit")
+        ):
+            members = bundle["benefit_unit"]
+            owner = np.asarray(members["hh"], dtype=np.int64)
+        if column not in members or not labels:
             breakdowns[key] = {}
             continue
-        codes = np.asarray(u[column])
+        codes = np.asarray(members[column])
+        in_u = universe if owner is None else universe[owner]
+        poor_u = poor if owner is None else poor[owner]
+        w_u = np.where(in_u, _weights(members, w_name), 0)
         cells = {}
         for code, label in enumerate(labels):
-            member = codes == code
-            w_cell = np.where(member, w_head, 0)
+            member = (codes == code) & in_u
+            w_cell = np.where(member, w_u, 0)
             cells[label] = {
-                "pct": pct(w_cell),
-                "poor_thousands": thousands(w_cell, poor),
+                "pct": pct(w_cell, poor_u),
+                "poor_thousands": thousands(w_cell, poor_u),
                 "universe_thousands": thousands(w_cell),
-                "n_units": int(np.sum(member & universe)),
+                "n_units": int(np.sum(member))
+                if owner is None
+                else int(len(np.unique(owner[member]))),
             }
         breakdowns[key] = cells
 
@@ -861,8 +945,8 @@ def evaluate_uk_measure(
         )
 
     preset_notes = _preset_notices(spec, ref)
-    median = info.get("median")
-    line = info.get("line")
+    median = _finite(info.get("median"))
+    line = _finite(info.get("line"))
     result: Dict[str, Any] = {
         "measure": spec.name,
         "reference_year": int(bundle["year"]),
@@ -876,6 +960,7 @@ def evaluate_uk_measure(
         "universe": spec.universe,
         "line_mode": parts["line_mode"],
         "line_source": info.get("line_source"),
+        "line_from": info.get("line_from"),
         "median_years": info.get("median_years"),
         "median_annual": None if median is None else float(median),
         "line_annual": None if line is None else float(line),
@@ -889,10 +974,10 @@ def evaluate_uk_measure(
         "poor_thousands": thousands(w_head, poor),
         "child_poor_thousands": thousands(w_child, poor),
         "universe_thousands": thousands(w_head),
-        "deep_50_pct": pct(w_head, deep),
-        "near_200_pct": pct(w_head, near),
-        "fgt1_pct": pct(w_head, gap),
-        "fgt2_pct": pct(w_head, gap * gap),
+        "deep_50_pct": pct(w_head, deep) if ratios else None,
+        "near_200_pct": pct(w_head, near) if ratios else None,
+        "fgt1_pct": pct(w_head, gap) if ratios else None,
+        "fgt2_pct": pct(w_head, gap * gap) if ratios else None,
         **breakdowns,
         "disabled_household_pct": pct(weight("w_dis")),
         "in_work_pct": pct(weight("w_inwork")),

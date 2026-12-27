@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from povcalc.uk import engine as eng
+from povcalc.uk.bundle import REPORTED_GROUPS, SCHEMA
 from povcalc.uk.engine import (
     compute_uk_resources,
     compute_uk_thresholds,
@@ -25,7 +26,11 @@ from povcalc.uk.engine import (
     evaluate_uk_measure,
     weighted_median,
 )
-from povcalc.uk.spec import UKPovertyMeasure, build_uk_presets
+from povcalc.uk.spec import (
+    STATE_SUPPORT_FLAGS,
+    UKPovertyMeasure,
+    build_uk_presets,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/uk/units_uk_fixture.json"
@@ -62,7 +67,7 @@ GROUPS = {
     "oth_sub": (None, -1),
 }
 HOUSING = ("rent", "water", "mortint", "strins", "svc")
-OTHER = ("mortcap", "childcare", "energy", "liquid", "rep_ben", "mod_ben")
+OTHER = ("mortcap", "childcare", "energy", "liquid")
 
 CODES = {
     "region": [
@@ -485,15 +490,18 @@ def make_bundle(units=UNITS, *, year: int = 2024, base_year: int = 2024):
         for col in HOUSING + OTHER:
             put(col, unit.get(col, 0))
         put("resid_bhc", unit["target"] - total)
+    for group in REPORTED_GROUPS:
+        cols[f"mod_{group}"] = list(cols[group])
+        cols[f"rep_{group}"] = list(cols[group])
     # reported benefits on unit 2: reported UC lower than modelled
-    cols["mod_ben"][2] = 8000
-    cols["rep_ben"][2] = 7000
+    cols["rep_uc"][2] = 7000
+    cols["src"] = list(range(len(units)))
     bhc_pre = [u["target"] for u in units]
     bhc = [max(0, v) for v in bhc_pre]
     housing = [sum(cols[c][i] for c in HOUSING) for i in range(len(units))]
     ahc = [b - h for b, h in zip(bhc, housing)]
     return {
-        "schema": "povcalc-uk-units/1",
+        "schema": SCHEMA,
         "country": "uk",
         "year": year,
         "fiscal_year_label": f"FYE {year + 1}",
@@ -583,12 +591,12 @@ def test_each_flag_moves_resources_by_its_column(column, ref, presets):
     base = replace(base, reset_negative_bhc_to_zero=False)
     res0 = compute_uk_resources(b, base, ref=ref)
     res1 = compute_uk_resources(b, replace(base, **{flag: False}), ref=ref)
-    # Turning a flag off removes every column it governs, and resid_bhc,
-    # which applies only under the full HBAI definition.
+    # Turning a flag off removes the columns it governs and nothing else:
+    # the rounding residual stays.
     governed = [c for c, (f, _) in GROUPS.items() if f == flag]
     expected = sum(
         GROUPS[c][1] * np.asarray(u[c], dtype=float) for c in governed
-    ) + np.asarray(u["resid_bhc"], dtype=float)
+    )
     assert np.array_equal(res0 - res1, expected)
 
 
@@ -621,22 +629,37 @@ def test_cost_toggles_move_resources_by_their_columns(
 
 
 def test_reported_benefits_swap_modelled_for_reported(bundle, ref, presets):
-    spec = presets["hbai_relative_bhc"]
-    res0 = compute_uk_resources(bundle, spec, ref=ref)
-    rep = replace(spec, benefit_source="reported")
-    res1 = compute_uk_resources(bundle, rep, ref=ref)
-    # Reported receipt replaces the modelled subset; resid_bhc reconciles
-    # only the modelled total, so it drops out (design 4.1).
-    u = bundle["household"]
-    swap = np.array(u["rep_ben"], float) - np.array(u["mod_ben"], float)
-    resid = np.array(u["resid_bhc"], float)
-    raw = replace(spec, reset_negative_bhc_to_zero=False)
-    raw_rep = replace(rep, reset_negative_bhc_to_zero=False)
-    diff = compute_uk_resources(bundle, raw_rep, ref=ref) - (
+    raw = replace(
+        presets["hbai_relative_bhc"], reset_negative_bhc_to_zero=False
+    )
+    reported = replace(raw, benefit_source="reported")
+    diff = compute_uk_resources(bundle, reported, ref=ref) - (
         compute_uk_resources(bundle, raw, ref=ref)
     )
-    assert np.array_equal(diff, swap - resid)
-    assert res1[2] - res0[2] == -1000 - resid[2]
+    assert diff.tolist() == [0, 0, -1000] + [0] * (len(diff) - 3)
+
+
+def test_reported_benefits_replace_only_the_groups_the_spec_counts(
+    bundle, ref, presets
+):
+    # Universal Credit is the only group whose reported amount differs.
+    for changes in (
+        {"include_universal_credit": False},
+        {flag: False for flag in STATE_SUPPORT_FLAGS},
+    ):
+        modelled = replace(presets["hbai_relative_bhc"], **changes)
+        reported = replace(modelled, benefit_source="reported")
+        assert np.array_equal(
+            compute_uk_resources(bundle, reported, ref=ref),
+            compute_uk_resources(bundle, modelled, ref=ref),
+        )
+
+
+def test_reported_benefits_need_the_group_columns(bundle, ref, presets):
+    del bundle["household"]["rep_uc"]
+    spec = replace(presets["hbai_relative_bhc"], benefit_source="reported")
+    with pytest.raises(ValueError, match="rep_uc"):
+        compute_uk_resources(bundle, spec, ref=ref)
 
 
 def test_reported_benefits_refused_outside_base_year(ref, presets):
@@ -957,6 +980,128 @@ def test_pre_tax_benefit_line_floats_once_any_field_changes(
     assert evaluate_uk_measure(bundle, custom, ref=ref)["line_mode"] == "fixed"
 
 
+def test_held_line_ignores_who_is_reported_on(bundle, ref, presets):
+    pre = presets["pre_tax_benefit"]
+    line = evaluate_uk_measure(bundle, pre, ref=ref)["line_annual"]
+    for changes in (
+        {"universe": "children"},
+        {"geography": "scotland"},
+        {"universe": "pensioners", "geography": "LONDON"},
+    ):
+        res = evaluate_uk_measure(bundle, replace(pre, **changes), ref=ref)
+        assert res["line_mode"] == "fixed", changes
+        assert res["line_annual"] == line, changes
+    # A local median is part of the line, so it does float.
+    local = replace(
+        pre, geography="LONDON", median_geography="same_as_geography"
+    )
+    assert evaluate_uk_measure(bundle, local, ref=ref)["line_mode"] == (
+        "floating"
+    )
+
+
+def test_held_line_reports_the_median_it_comes_from(bundle, ref, presets):
+    base = evaluate_uk_measure(bundle, presets["hbai_relative_bhc"], ref=ref)
+    pre = evaluate_uk_measure(bundle, presets["pre_tax_benefit"], ref=ref)
+    assert pre["median_annual"] == base["median_annual"]
+    assert pre["line_from"] == "hbai_relative_bhc"
+    assert base["line_from"] is None
+
+
+def test_lilee_line_is_set_before_energy_costs(bundle, ref, presets):
+    """DESNZ handbook 2026, section 6.1: a household has a low income when
+    its equivalised income after housing costs is below 60% of the median
+    plus its own equivalised fuel cost."""
+    spec = presets["lilee_low_income_leg"]
+    res = evaluate_uk_measure(bundle, spec, ref=ref, return_units=True)
+    income = replace(spec, deduct_energy_costs=False)
+    eq = _eq(bundle, income, ref)
+    line = 0.6 * weighted_median(eq, _w(bundle))
+    fuel = np.array(bundle["household"]["energy"], dtype=float)
+    fuel = fuel / equivalence_factors(bundle, spec, ref=ref)
+    assert res["line_annual"] == pytest.approx(line, rel=1e-12)
+    low = (eq < line + fuel) & (_w(bundle) > 0)
+    assert np.array_equal(res["unit_results"]["poor"], low)
+    # The line does not fall when energy costs rise.
+    dearer = copy.deepcopy(bundle)
+    dearer["household"]["energy"] = [
+        2 * v for v in bundle["household"]["energy"]
+    ]
+    again = evaluate_uk_measure(dearer, spec, ref=ref)
+    assert again["line_annual"] == res["line_annual"]
+    assert again["all_pct"] >= res["all_pct"]
+
+
+def test_model_anchored_line_equals_the_relative_one_in_its_year(
+    bundle, ref, presets
+):
+    for key in ("hbai_relative_bhc", "hbai_relative_ahc"):
+        relative = evaluate_uk_measure(bundle, presets[key], ref=ref)
+        anchored = evaluate_uk_measure(
+            bundle,
+            replace(presets[key], anchor="bundle_year", anchor_year=2024),
+            ref=ref,
+        )
+        assert anchored["line_annual"] == relative["line_annual"]
+        assert anchored["all_pct"] == relative["all_pct"]
+
+
+def test_share_of_the_line_measures_need_a_positive_line(bundle, ref, presets):
+    ratios = ("deep_50_pct", "near_200_pct", "fgt1_pct", "fgt2_pct")
+    for line in (0.0, -500.0):
+        res = evaluate_uk_measure(
+            bundle, presets["hbai_relative_ahc"], ref=ref, fixed_line=line
+        )
+        assert [res[k] for k in ratios] == [None] * 4, line
+        assert res["all_pct"] is not None
+    res = evaluate_uk_measure(bundle, presets["hbai_relative_ahc"], ref=ref)
+    assert None not in [res[k] for k in ratios]
+
+
+def test_years_without_anyone_in_the_area_leave_the_average(ref, presets):
+    b24, b25 = make_bundle(year=2024), make_bundle(year=2025)
+    scotland = CODES["country"].index("SCOTLAND")
+    b24["household"]["country"] = [
+        0 if c == scotland else c for c in b24["household"]["country"]
+    ]
+    local = replace(
+        presets["hbai_relative_bhc"],
+        geography="scotland",
+        median_geography="same_as_geography",
+    )
+    res = evaluate_uk_measure(
+        b25,
+        replace(local, median_smoothing_years=3),
+        ref=ref,
+        bundles_by_year={2024: b24},
+    )
+    assert res["median_years"] == [2025]
+    assert (
+        res["median_annual"]
+        == (evaluate_uk_measure(b25, local, ref=ref)["median_annual"])
+    )
+    with pytest.raises(ValueError, match="nobody in"):
+        evaluate_uk_measure(
+            b25,
+            replace(local, anchor="bundle_year", anchor_year=2024),
+            ref=ref,
+            bundles_by_year={2024: b24},
+        )
+
+
+def test_liquid_asset_source_is_named_only_for_real_data(bundle, ref, presets):
+    def notes():
+        return " ".join(
+            evaluate_uk_measure(bundle, presets["smc_style"], ref=ref)[
+                "notices"
+            ]
+        )
+
+    assert "Wealth and Assets Survey" not in notes()
+    bundle["synthetic"] = False
+    assert "Wealth and Assets Survey" in notes()
+
+
 def test_preset_only_approximation_follows_fields(bundle, ref, presets):
     combined = presets["cpa2010_combined_low_income"]
     res = evaluate_uk_measure(bundle, combined, ref=ref)
@@ -1019,6 +1164,24 @@ def test_budget_standard_compares_unequivalised_resources(
     assert res["line_week"] is None
 
 
+def test_budget_rule_covers_every_household(bundle, ref, presets):
+    """JRF's amounts per adult and child apply to any household; a published
+    family type keeps its own figure."""
+    spec = presets["destitution_income"]
+    named = {CODES["mis_type"][0]: 105.0}
+    rule = {"first_adult": 105.0, "additional_adult": 55.0, "child": 35.0}
+    ref["budgets"]["destitution"] = {"2024": named}
+    partial = evaluate_uk_measure(bundle, spec, ref=ref)
+    assert partial["covered_share"] < 1
+    ref["budget_formulas"] = {"destitution": {"2024": rule}}
+    res = evaluate_uk_measure(bundle, spec, ref=ref, return_units=True)
+    assert res["covered_share"] == 1
+    # Units 4 (two adults, two children) and 7 (three adults).
+    lines = res["unit_results"]["threshold"]
+    assert lines[4] == pytest.approx((105 + 55 + 2 * 35) * WEEKS)
+    assert lines[7] == pytest.approx((105 + 2 * 55) * WEEKS)
+
+
 def test_budget_share_scales_budget(bundle, ref, presets):
     full = compute_uk_thresholds(bundle, presets["mis_below"], ref=ref)[0]
     part = compute_uk_thresholds(bundle, presets["mis_below_75"], ref=ref)[0]
@@ -1032,16 +1195,26 @@ def test_budget_year_missing_is_refused(ref, presets):
         )
 
 
-def test_expenditure_share(bundle, ref, presets):
-    spec = presets["energy_burden_10pct"]
+@pytest.mark.parametrize("housing_costs", ["none", "hbai"])
+def test_expenditure_share(bundle, ref, presets, housing_costs):
+    spec = replace(presets["energy_burden_10pct"], housing_costs=housing_costs)
     res = evaluate_uk_measure(bundle, spec, ref=ref, return_units=True)
-    u = bundle["household"]
-    bhc = np.array(bundle["pe"]["bhc"], dtype=float)
-    energy = np.array(u["energy"], dtype=float)
-    poor = (energy > 0.1 * bhc) & (bhc > 0) & (_w(bundle) > 0)
+    basis = "bhc" if housing_costs == "none" else "ahc"
+    income = np.array(bundle["pe"][basis], dtype=float)
+    energy = np.array(bundle["household"]["energy"], dtype=float)
+    # No income is above any limit (DESNZ handbook 2026, section 8.1).
+    poor = ((energy > 0.1 * income) | (income <= 0)) & (_w(bundle) > 0)
     assert np.array_equal(res["unit_results"]["poor"], poor)
-    # Unit 3 has zero income after the reset: not counted as burdened.
-    assert not res["unit_results"]["poor"][3]
+    assert res["unit_results"]["poor"][3]
+    json.dumps(res["fgt1_pct"], allow_nan=False)
+
+
+def test_energy_burden_after_housing_costs_is_higher(bundle, ref, presets):
+    bhc = presets["energy_burden_10pct"]
+    ahc = replace(bhc, housing_costs="hbai")
+    before = evaluate_uk_measure(bundle, bhc, ref=ref)["all_pct"]
+    after = evaluate_uk_measure(bundle, ahc, ref=ref)["all_pct"]
+    assert after > before
 
 
 def test_fixed_line_refused_outside_median_share(bundle, ref, presets):
@@ -1218,6 +1391,29 @@ def test_fixture_equivalisation_matches_pe_factors(variant):
     factor = equivalence_factors(bundle, spec, ref=ref)
     scaled = np.round(factor * 10_000).astype(np.int64)
     assert scaled.tolist() == list(bundle["pe"][key])
+
+
+def test_family_types_follow_the_benefit_unit():
+    """DWP: people take the family type of their own benefit unit and the
+    poverty status of their household."""
+    bundle, ref = _fixture()
+    spec = build_uk_presets(ref["methods"])["hbai_relative_ahc"]
+    res = evaluate_uk_measure(bundle, spec, ref=ref, return_units=True)
+    bu = bundle["benefit_unit"]
+    poor = res["unit_results"]["poor"][np.asarray(bu["hh"])]
+    w = np.asarray(bu["w_all"], dtype=float)
+    table = res["by_family_type"]
+    for code, label in enumerate(bundle["codes"]["famtype"]):
+        of_type = np.asarray(bu["famtype"]) == code
+        if label == "MULTI_UNIT":
+            assert table[label]["universe_thousands"] == 0
+            continue
+        assert table[label]["pct"] == pytest.approx(
+            100 * w[of_type & poor].sum() / w[of_type].sum()
+        )
+    assert sum(c["poor_thousands"] for c in table.values()) == pytest.approx(
+        res["poor_thousands"]
+    )
 
 
 def test_fixture_every_preset_evaluates_on_both_units():

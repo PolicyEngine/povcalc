@@ -151,6 +151,20 @@ PRESET_METHOD_KEYS = {
 #: Presets evaluated against another preset's line (Appendix A).
 UK_PRESET_FIXED_LINE_FROM = {"pre_tax_benefit": "hbai_relative_bhc"}
 
+#: Presets whose line comes from their own spec with some fields changed.
+#: LILEE sets its line on income after housing costs but before energy: the
+#: income threshold is a share of the median of that income plus the
+#: household's own required fuel cost (DESNZ, Fuel poverty methodology
+#: handbook 2026, section 6.1, steps 1 to 6). Taking energy off income and
+#: comparing with the pre-energy line is the same test.
+UK_PRESET_LINE_OVERRIDES = {
+    "lilee_low_income_leg": {"deduct_energy_costs": False},
+}
+
+#: Fields that choose who is reported on, not where the line sits.
+#: ``geography`` is one of them only while the median is UK-wide.
+REPORTING_FIELDS = ("universe", "geography")
+
 #: Presets whose result is an approximation for a reason the fields alone
 #: do not show, with the notice the result carries. The engine applies a
 #: notice only to a spec whose fields equal the preset's (see
@@ -167,6 +181,20 @@ UK_PRESET_APPROXIMATIONS = {
     "destitution_income": (
         "Income criterion of destitution only. JRF's definition also counts "
         "lacking essentials, which no household survey reproduces."
+    ),
+    "smc_style": (
+        "The Social Metrics Commission also counts people in overcrowded "
+        "homes and people sleeping rough differently, and treats unrelated "
+        "people in one household as separate sharing units. This version "
+        "does none of these: everyone in a household shares."
+    ),
+    "lilee_low_income_leg": (
+        "Low-income leg only: LILEE also requires an energy efficiency "
+        "rating of band D or below. LILEE covers England; this line uses a "
+        "UK median. LILEE deducts required fuel costs, equivalised with "
+        "their own factors, where this deducts imputed spending on the "
+        "income scale. LILEE's housing costs are rent and mortgage payments "
+        "only, where this also deducts water, insurance and service charges."
     ),
 }
 
@@ -484,13 +512,11 @@ class UKPovertyMeasure:
         if self.equivalence_scale == "smc":
             notes.append("SMC-style equivalence scale (approximation).")
         if self.add_liquid_assets:
-            notes.append(
-                "Liquid assets from WAS-imputed savings (approximation)."
-            )
+            notes.append("Liquid assets count as resources (approximation).")
         if self.housing_costs == "hbai_plus_mortgage_capital":
             notes.append(
                 "Housing costs include mortgage capital repayment "
-                "(SMC-style approximation)."
+                "(approximation)."
             )
         if self.threshold_structure == "budget_standard":
             notes.append(
@@ -533,6 +559,35 @@ class UKPovertyMeasure:
             return None
         same = replace(self, name=preset.name, label=preset.label) == preset
         return key if same else None
+
+    def line_spec(self, presets: Mapping) -> Optional["UKPovertyMeasure"]:
+        """The spec whose own line this spec is held at, or None.
+
+        A preset held at another line keeps it when only the reporting
+        group or, with a UK median, the reporting geography changes: those
+        choose who is counted, not where the line sits. Changing any other
+        field lets the line float.
+        """
+        key = self.base_preset
+        preset = presets.get(key)
+        source = UK_PRESET_FIXED_LINE_FROM.get(key)
+        overrides = UK_PRESET_LINE_OVERRIDES.get(key)
+        if preset is None or (source is None and overrides is None):
+            return None
+        reporting = {"universe": preset.universe}
+        if self.median_geography == "uk":
+            reporting["geography"] = preset.geography
+        same = replace(self, name=preset.name, label=preset.label, **reporting)
+        if same != preset:
+            return None
+        if source is not None:
+            return presets[source]
+        return replace(
+            preset,
+            name=f"{key}_line",
+            label=f"Line of {preset.label}",
+            **overrides,
+        )
 
     @classmethod
     def from_preset(
@@ -711,7 +766,11 @@ def _preset_overrides(methods: Mapping) -> Dict[str, tuple[str, dict]]:
             "lilee_low_income_leg": (
                 "LILEE low-income leg: income after housing and energy costs "
                 "below the line (approximation)",
-                {**_AHC, "deduct_energy_costs": True},
+                {
+                    "housing_costs": "hbai_plus_mortgage_capital",
+                    "include_disability_benefits": False,
+                    "deduct_energy_costs": True,
+                },
             ),
             "pre_tax_benefit": (
                 "Market-income poverty: no state support or direct taxes, "

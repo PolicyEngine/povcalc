@@ -40,6 +40,8 @@ from povcalc.uk.bundle import (  # noqa: E402
     EQUIVALISATION_SCALE,
     HOUSING_COLUMNS,
     MONEY_COLUMNS,
+    REPORTED_COLUMNS,
+    REPORTED_GROUPS,
     SCHEMA,
     SUBTRACT_COLUMNS,
     UK_BUNDLE_YEARS,
@@ -335,11 +337,8 @@ def _new_bu(draw: Draw, *, adults, pensioner, children, region) -> dict:
         v["maint"] += draw.money(MAINTENANCE_PAID)
     if children and any(in_work) and n_u14:
         v["childcare"] += draw.money(CHILDCARE)
-    modelled = v["uc"] + v["legacy"] + v["pc"] + v["cb"] + v["sp"] + v["cts"]
-    reported = (
-        0.0
-        if draw.chance(P_REPORTED_ZERO)
-        else modelled * draw.uniform(REPORTED_RATIO)
+    ratio = (
+        0.0 if draw.chance(P_REPORTED_ZERO) else draw.uniform(REPORTED_RATIO)
     )
     return {
         "n_adult": n_adult,
@@ -350,8 +349,7 @@ def _new_bu(draw: Draw, *, adults, pensioner, children, region) -> dict:
         "in_work": in_work,
         "any_dis": int(disabled),
         "money": v,
-        "mod_ben": round(modelled, 2),
-        "rep_ben": round(reported, 2),
+        "reported_ratio": ratio,
     }
 
 
@@ -536,7 +534,7 @@ def _unit_rows(households: list[dict]) -> tuple[dict, dict, dict, dict]:
     """Return integer-free unit attributes and float money, by table."""
     hh_attr = {k: [] for k in _ATTRIBUTES}
     bu_attr = {k: [] for k in _ATTRIBUTES + ("hh",)}
-    bu_money = {name: [] for name in MONEY_COLUMNS + ("rep_ben", "mod_ben")}
+    bu_money = {name: [] for name in MONEY_COLUMNS + REPORTED_COLUMNS}
     weights = []
     for h_index, h in enumerate(households):
         weight = int(round(h["weight"] * WEIGHT_SCALE))
@@ -563,8 +561,12 @@ def _unit_rows(households: list[dict]) -> tuple[dict, dict, dict, dict]:
             bu_attr["hh"].append(h_index)
             for name, value in bu["money"].items():
                 bu_money[name].append(value)
-            bu_money["rep_ben"].append(bu["rep_ben"])
-            bu_money["mod_ben"].append(bu["mod_ben"])
+            for group in REPORTED_GROUPS:
+                modelled = bu["money"][group]
+                bu_money[f"mod_{group}"].append(modelled)
+                bu_money[f"rep_{group}"].append(
+                    round(modelled * bu["reported_ratio"], 2)
+                )
             for key in totals:
                 totals[key] += bu[key]
         head = h["bus"][0]
@@ -657,7 +659,7 @@ def _integer_tables(households, *, growth, base_year: bool):
     n_hh = len(households)
     money_names = list(MONEY_COLUMNS)
     if base_year:
-        money_names += ["rep_ben", "mod_ben"]
+        money_names += REPORTED_COLUMNS
     floats = {
         name: np.asarray(bu_money[name], dtype=np.float64) * growth[name]
         for name in money_names
@@ -675,6 +677,9 @@ def _integer_tables(households, *, growth, base_year: bool):
         )
         table["resid_bhc"] = np.rint(pre).astype(np.int64) - integer_sum
     household = {k: [int(x) for x in v] for k, v in hh_attr.items()}
+    # Copies of one household share its number, as clones of a survey
+    # household do in the real bundles.
+    household["src"] = [h.get("src", i) for i, h in enumerate(households)]
     benefit_unit = {k: [int(x) for x in v] for k, v in bu_attr.items()}
     for name, values in hh_int.items():
         household[name] = [int(x) for x in values]
@@ -744,11 +749,12 @@ def _growth(indices: dict, year: int) -> dict:
     prices = _ratio(indices, "cpi", "bhc", year, BASE_YEAR)
     private = {"emp", "semp", "tloss", "inv", "ppen", "ptrans", "it", "ni"}
     private |= {"pencon", "slr", "maint", "liquid"}
-    names = MONEY_COLUMNS + ("rep_ben", "mod_ben")
+    names = MONEY_COLUMNS + REPORTED_COLUMNS
     return {n: earnings if n in private else prices for n in names}
 
 
-def _budgets(draw: Draw, indices: dict) -> dict:
+def _budgets(draw: Draw, indices: dict) -> tuple[dict, dict]:
+    """Budget tables by family type, and the rule per adult and child."""
     base = {}
     first = draw.uniform(MIS_FIRST_ADULT)
     other = draw.uniform(MIS_OTHER_ADULT)
@@ -762,6 +768,7 @@ def _budgets(draw: Draw, indices: dict) -> dict:
         base[label] = amount
     share = draw.uniform(DESTITUTION_SHARE)
     out = {"mis": {}, "destitution": {}}
+    rules = {}
     for year in UK_BUNDLE_YEARS:
         ratio = _ratio(indices, "cpi", "bhc", year, BASE_YEAR)
         out["mis"][str(year)] = {
@@ -770,8 +777,13 @@ def _budgets(draw: Draw, indices: dict) -> dict:
         out["destitution"][str(year)] = {
             k: round(v * ratio * share, 2) for k, v in base.items()
         }
+        rules[str(year)] = {
+            "first_adult": round(first * ratio * share, 2),
+            "additional_adult": round(other * ratio * share, 2),
+            "child": round(child * ratio * share, 2),
+        }
     out["source"] = SYNTHETIC_SOURCE
-    return out
+    return out, {"destitution": rules, "source": SYNTHETIC_SOURCE}
 
 
 def _component_groups() -> dict:
@@ -828,7 +840,7 @@ def _place_on_line(households: list[dict], weeks: float) -> int:
 
 
 def _unit_growth() -> dict:
-    return {n: 1.0 for n in MONEY_COLUMNS + ("rep_ben", "mod_ben")}
+    return {n: 1.0 for n in MONEY_COLUMNS + REPORTED_COLUMNS}
 
 
 def _add_median_ties(households: list[dict]) -> None:
@@ -841,6 +853,7 @@ def _add_median_ties(households: list[dict]) -> None:
     median = inverse_cdf_median(eq, household["w_all"])
     index = int(np.flatnonzero(eq == median)[0])
     source = households[index]
+    source["src"] = index
     for _ in range(MEDIAN_TIES):
         copy = json.loads(json.dumps(source))
         copy["edge"] = "median_tie"
@@ -883,6 +896,7 @@ def _fixture_ref(draw: Draw, households, line_week_bhc: int) -> dict:
             * _ratio(indices, "hbai_deflator", basis, y, FIRST_INDEX_YEAR)
             for y in UK_BUNDLE_YEARS
         }
+    budgets, budget_formulas = _budgets(draw, indices)
     return {
         "synthetic": True,
         "note": SYNTHETIC_SOURCE,
@@ -904,7 +918,8 @@ def _fixture_ref(draw: Draw, households, line_week_bhc: int) -> dict:
             "source": SYNTHETIC_SOURCE,
         },
         "inflation_indices": indices,
-        "budgets": _budgets(draw, indices),
+        "budgets": budgets,
+        "budget_formulas": budget_formulas,
         "component_groups": _component_groups(),
     }
 

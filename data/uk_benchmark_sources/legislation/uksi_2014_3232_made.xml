@@ -1,0 +1,125 @@
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" DocumentURI="http://www.legislation.gov.uk/uksi/2014/3232/made" IdURI="http://www.legislation.gov.uk/id/uksi/2014/3232" NumberOfProvisions="2" xsi:schemaLocation="http://www.legislation.gov.uk/namespaces/legislation http://www.legislation.gov.uk/schema/legislation.xsd" xml:lang="en" SchemaVersion="1.0"><ukm:Metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dct="http://purl.org/dc/terms/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">
+					<dc:identifier>http://www.legislation.gov.uk/uksi/2014/3232/made</dc:identifier><dc:title>The Child Poverty Act 2010 (Persistent Poverty Target) Regulations 2014</dc:title><dc:language>en</dc:language><dc:publisher>King's Printer of Acts of Parliament</dc:publisher><dc:modified>2015-07-07</dc:modified><dc:subject scheme="SIheading">CHILDREN AND YOUNG PERSONS</dc:subject>
+					<dc:description>Section 2 of the Child Poverty Act 2010 (“the Act”) places a duty on the Secretary of State to ensure that the targets in sections 3 to 6 of the Act are met by the target year which is defined as the financial year beginning on 1 April 2020.</dc:description>
+					<atom:link rel="self" href="http://www.legislation.gov.uk/uksi/2014/3232/made/data.xml" type="application/xml"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/resources" href="http://www.legislation.gov.uk/uksi/2014/3232/resources" title="More Resources"/>
+					
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/memorandum" href="http://www.legislation.gov.uk/uksi/2014/3232/memorandum" title="Explanatory Memorandum"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/memorandum/toc" href="http://www.legislation.gov.uk/uksi/2014/3232/memorandum/contents" title="Explanatory Memorandum Table of Contents"/>
+					
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/act" href="http://www.legislation.gov.uk/uksi/2014/3232/made" title="whole act"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/introduction" href="http://www.legislation.gov.uk/uksi/2014/3232/introduction/made" title="introduction"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/signature" href="http://www.legislation.gov.uk/uksi/2014/3232/signature/made" title="signature"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/note" href="http://www.legislation.gov.uk/uksi/2014/3232/note/made" title="note"/>
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/body" href="http://www.legislation.gov.uk/uksi/2014/3232/body/made" title="body"/>
+					
+					
+										
+					
+					
+					
+					<atom:link rel="alternate" type="application/rdf+xml" href="http://www.legislation.gov.uk/uksi/2014/3232/made/data.rdf" title="RDF/XML"/><atom:link rel="alternate" type="application/akn+xml" href="http://www.legislation.gov.uk/uksi/2014/3232/made/data.akn" title="AKN"/><atom:link rel="alternate" type="application/xhtml+xml" href="http://www.legislation.gov.uk/uksi/2014/3232/made/data.xht" title="HTML snippet"/><atom:link rel="alternate" type="text/html" href="http://www.legislation.gov.uk/uksi/2014/3232/made/data.htm" title="Website (XHTML) Default View"/><atom:link rel="alternate" type="text/csv" href="http://www.legislation.gov.uk/uksi/2014/3232/made/data.csv" title="CSV"/><atom:link rel="alternate" type="application/pdf" href="http://www.legislation.gov.uk/uksi/2014/3232/made/data.pdf" title="PDF"/>
+					<atom:link rel="alternate" type="application/akn+xhtml" href="http://www.legislation.gov.uk/uksi/2014/3232/made/data.html" title="HTML5 snippet"/>
+
+					<atom:link rel="alternate" href="http://www.legislation.gov.uk/uksi/2014/3232/pdfs/uksi_20143232_en.pdf" type="application/pdf" title="Original PDF"/>
+					<atom:link rel="http://purl.org/dc/terms/tableOfContents" hreflang="en" href="http://www.legislation.gov.uk/uksi/2014/3232/contents/made" title="Table of Contents"/>
+					
+					
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/supersedes" href="http://www.legislation.gov.uk/id/ukdsi/2014/9780111121870" title="The Child Poverty Act 2010 (Persistent Poverty Target) Regulations 2014"/>
+					
+					<ukm:SecondaryMetadata><ukm:DocumentClassification>
+<ukm:DocumentCategory Value="secondary"/>
+<ukm:DocumentMainType Value="UnitedKingdomStatutoryInstrument"/>
+<ukm:DocumentStatus Value="final"/>
+<ukm:DocumentMinorType Value="regulation"/>
+</ukm:DocumentClassification><ukm:Year Value="2014"/><ukm:Number Value="3232"/><ukm:Made Date="2014-12-05"/><ukm:ComingIntoForce>
+<ukm:DateTime Date="2014-12-31"/></ukm:ComingIntoForce><ukm:ISBN Value="9780111124871"/></ukm:SecondaryMetadata>
+					<ukm:Supersedes URI="http://www.legislation.gov.uk/id/ukdsi/2014/9780111121870"><dc:title>The Child Poverty Act 2010 (Persistent Poverty Target) Regulations 2014</dc:title><ukm:DocumentMainType Value="UnitedKingdomDraftStatutoryInstrument"/><ukm:Year Value="2014"/><ukm:ISBN Value="9780111121870"/></ukm:Supersedes>
+
+                    
+									<ukm:Notes><ukm:Note IdURI="http://www.legislation.gov.uk/id/uksi/2014/3232/notes"/><ukm:Alternatives><ukm:Alternative URI="http://www.legislation.gov.uk/uksi/2014/3232/pdfs/uksiem_20143232_en.pdf" Date="2014-12-11" Title="UK Explanatory Memorandum" Size="40805"/></ukm:Alternatives>       
+								</ukm:Notes> 
+					<ukm:Alternatives><ukm:Alternative URI="http://www.legislation.gov.uk/uksi/2014/3232/pdfs/uksi_20143232_en.pdf" Date="2014-12-11" Size="30143"/></ukm:Alternatives>
+					
+					<ukm:Statistics>
+									<ukm:TotalParagraphs Value="2"/>
+									<ukm:BodyParagraphs Value="2"/>
+									<ukm:ScheduleParagraphs Value="0"/>
+									<ukm:AttachmentParagraphs Value="0"/>
+									<ukm:TotalImages Value="0"/>
+								</ukm:Statistics>
+				</ukm:Metadata><Secondary>
+<SecondaryPrelims DocumentURI="http://www.legislation.gov.uk/uksi/2014/3232/introduction/made" IdURI="http://www.legislation.gov.uk/id/uksi/2014/3232/introduction">
+<Number>2014 No. 3232</Number>
+<SubjectInformation>
+<Subject>
+<Title>Children And Young Persons</Title>
+</Subject>
+</SubjectInformation>
+<Title>The Child Poverty Act 2010 (Persistent Poverty Target) Regulations 2014</Title>
+<MadeDate>
+<Text>Made</Text>
+<DateText>5th December 2014</DateText>
+</MadeDate>
+<ComingIntoForce>
+<Text>Coming into force</Text>
+<DateText>31st December 2014</DateText>
+</ComingIntoForce>
+<SecondaryPreamble>
+<IntroductoryText>
+<P>
+<Text>A draft of these Regulations was laid before Parliament under section 28(4)(a) of the Child Poverty Act 2010<FootnoteRef Ref="f00001"/> and approved by a resolution of each House of Parliament.</Text></P>
+</IntroductoryText>
+<EnactingText>
+<Para>
+<Text>The Secretary of State for Work and Pensions makes the following Regulations in exercise of the power conferred by section 6(3) of the Child Poverty Act 2010<FootnoteRef Ref="f00002"/>.</Text></Para>
+</EnactingText>
+</SecondaryPreamble>
+</SecondaryPrelims>
+<Body DocumentURI="http://www.legislation.gov.uk/uksi/2014/3232/body/made" IdURI="http://www.legislation.gov.uk/id/uksi/2014/3232/body" NumberOfProvisions="2">
+<P1group>
+<Title>Citation and commencement</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/uksi/2014/3232/regulation/1/made" IdURI="http://www.legislation.gov.uk/id/uksi/2014/3232/regulation/1" id="regulation-1">
+<Pnumber>1</Pnumber>
+<P1para>
+<Text>These Regulations may be cited as the Child Poverty Act 2010 (Persistent Poverty Target) Regulations 2014 and come into force on 31st December 2014.</Text>
+</P1para>
+</P1>
+</P1group>
+<P1group>
+<Title>Persistent poverty target percentage</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/uksi/2014/3232/regulation/2/made" IdURI="http://www.legislation.gov.uk/id/uksi/2014/3232/regulation/2" id="regulation-2">
+<Pnumber>2</Pnumber>
+<P1para>
+<Text>For the purposes of section 6(3) of the Child Poverty Act 2010 (which allows the target to be prescribed by regulations) the target percentage is 7%.</Text>
+</P1para>
+</P1>
+</P1group>
+<SignedSection DocumentURI="http://www.legislation.gov.uk/uksi/2014/3232/signature/made" IdURI="http://www.legislation.gov.uk/id/uksi/2014/3232/signature">
+<Signatory>
+<Para><Text>Signed by authority of the Secretary of State for Work and Pensions.</Text></Para>
+<Signee>
+<PersonName>Esther McVey</PersonName>
+<JobTitle>Minister of State,</JobTitle>
+<Department>Department for Work and Pensions</Department>
+<DateSigned Date="2014-12-05"><DateText>5th December 2014</DateText></DateSigned>
+</Signee>
+</Signatory>
+</SignedSection>
+</Body>
+<ExplanatoryNotes DocumentURI="http://www.legislation.gov.uk/uksi/2014/3232/note/made" IdURI="http://www.legislation.gov.uk/id/uksi/2014/3232/note">
+<Title>EXPLANATORY NOTE</Title>
+<Comment>
+<Para><Text>(This note is not part of the Regulations)</Text></Para>
+</Comment>
+<P><Text>Section 2 of the Child Poverty Act 2010 (“the Act”) places a duty on the Secretary of State to ensure that the targets in sections 3 to 6 of the Act are met by the target year which is defined as the financial year beginning on 1 April 2020.</Text></P>
+<P><Text>Section 6 of the Act relates to the persistent poverty target. This target is that less than a percentage target of children who have lived in qualifying households whose equivalised net income has been less than 60% of <Acronym Expansion="United Kingdom">UK</Acronym> median equivalised net household income in at least three out of four consecutive survey years. Equivalised is defined in section 7 as meaning adjusted to take account of variations in household size and composition.</Text></P>
+<P><Text>There is no definition of qualifying household in the Act. Section 7(1)(a) provides a power to set out in regulations the definition of a qualifying household for the purposes of the child poverty targets.</Text></P>
+<P><Text>Under section 6(3) any target percentage must be prescribed by regulations made before 2015.</Text></P>
+<P><Text>Regulation 2 of these Regulations sets the target percentage at 7%.</Text></P>
+<P><Text>A full regulatory impact assessment has not been produced for this instrument as no impact on the private or voluntary sectors is foreseen.</Text></P>
+</ExplanatoryNotes>
+</Secondary><Footnotes><Footnote id="f00001">
+<FootnoteText>
+<Para><Text><Citation URI="http://www.legislation.gov.uk/id/ukpga/2010/9" id="c00001" Class="UnitedKingdomPublicGeneralAct" Year="2010" Number="0009">2010 c. 9</Citation></Text></Para>
+</FootnoteText>
+</Footnote><Footnote id="f00002">
+<FootnoteText>
+<Para><Text>See section 27(1) of the Child Poverty Act <Citation URI="http://www.legislation.gov.uk/id/ukpga/2010/9" id="c00002" Class="UnitedKingdomPublicGeneralAct" Year="2010" Number="0009">2010 (c.9)</Citation> for the definitions of prescribed and regulations.</Text></Para>
+</FootnoteText>
+</Footnote></Footnotes></Legislation>

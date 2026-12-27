@@ -60,19 +60,23 @@ from povcalc.uk.bundle import (  # noqa: E402
     EQUIVALISATION_SCALE,
     HOUSING_COLUMNS,
     LOCAL_DEMO_DIR,
+    REPORTED_GROUPS,
     SCHEMA,
+    SOURCE_COLUMN,
     SUBTRACT_COLUMNS,
     UK_BUNDLE_YEARS,
+    WEB_DATA_DIR,
     allocate_rounded,
     bundle_filename,
     fiscal_year_label,
     inverse_cdf_median,
+    path_is_inside,
+    source_index,
     validate_uk_bundle,
     verify_uk_bundle_identities,
     write_bundle_file,
 )
 
-WEB_PUBLIC = REPO_ROOT / "web" / "public"
 COMPONENT_GROUPS = REPO_ROOT / "povcalc/uk/data/hbai_component_groups.json"
 BUILD_RECORD = REPO_ROOT / "povcalc/uk/data/policyengine_uk_build.json"
 LOCAL_RECORD_NAME = "policyengine_uk_build.local.json"
@@ -175,6 +179,8 @@ MODEL_OUTPUT_VARIABLES = (
     "household_benefits",
     "household_tax",
 )
+#: Dataset column naming the survey household a row was copied from.
+SOURCE_ID_VARIABLE = "source_household_id"
 EXTRA_VARIABLES = (
     "mortgage_capital_repayment",
     "childcare_expenses",
@@ -188,6 +194,12 @@ ENUMS = {
     "tenure_type": "tenure",
     "family_type": "famtype",
 }
+#: Largest relative gap between the engine's median, on integer weights, and
+#: the model's, on its own float weights.
+MEDIAN_RELATIVE_TOLERANCE = 0.001
+#: Largest gap between a bundle's rate and policyengine.py's own (a share:
+#: 0.0005 is 0.05 percentage points, half the last digit shown).
+CROSSCHECK_TOLERANCE = 0.0005
 # Enum members a positive-weight household must not carry (A2.8).
 EXCLUDED_MEMBERS = ("UNKNOWN",)
 POVERTY_FLAGS = {
@@ -211,29 +223,32 @@ LINES = {
 # ----------------------------------------------------------------------
 
 
-def _inside(path: Path, folder: Path) -> bool:
-    return path == folder or folder in path.parents
-
-
 def check_output_dir(
     path: Path, *, approval: bool = False, local_demo: bool = False
 ) -> Path:
-    """Resolve ``path`` and refuse ``web/public`` without approval (D6).
+    """Resolve ``path`` and refuse every folder of the repository (D6).
 
-    The local demo folder (gitignored) is allowed with ``local_demo``.
-    Paths are resolved first, so ``..`` or a link cannot slip past.
+    Real unit data may go outside the repository, or into the gitignored
+    ``web/public/data/uk/local/`` with ``local_demo``. ``approval`` (once
+    publication is cleared) opens ``web/public/data/uk`` and nothing else.
+    Folders are compared on disk, so ``..``, a link or another spelling of
+    the same folder cannot slip past.
     """
     resolved = Path(path).expanduser().resolve()
-    if _inside(resolved, WEB_PUBLIC.resolve()) and not approval:
-        if not (local_demo and _inside(resolved, LOCAL_DEMO_DIR.resolve())):
-            raise PermissionError(
-                f"Refusing to write real UK unit data under {WEB_PUBLIC}: "
-                "Microcosm UK is private FRS- and SPI-derived data (design "
-                "D6, R1). Use --local-demo for the gitignored "
-                "web/public/data/uk/local/ folder, or pass "
-                "--i-have-publication-approval once publication is cleared."
-            )
-    return resolved
+    if not path_is_inside(resolved, REPO_ROOT):
+        return resolved
+    if local_demo and path_is_inside(resolved, LOCAL_DEMO_DIR):
+        return resolved
+    if approval and path_is_inside(resolved, WEB_DATA_DIR):
+        return resolved
+    raise PermissionError(
+        f"Refusing to write real UK unit data to {resolved}, inside the "
+        "repository: Microcosm UK is private FRS- and SPI-derived data "
+        "(design D6, R1). Use --local-demo for the gitignored "
+        "web/public/data/uk/local/ folder, or pass "
+        "--i-have-publication-approval once publication in "
+        "web/public/data/uk is cleared."
+    )
 
 
 def load_component_groups() -> dict:
@@ -281,6 +296,25 @@ def route_components(
                 column = fallback
             routed[column].append(name)
     return routed, unknown
+
+
+def reported_by_group(groups: dict) -> dict[str, list[str]]:
+    """The reported variables of each component group that has any."""
+    out: dict[str, list[str]] = {}
+    for name in groups["reported_benefits"]["reported"]:
+        modelled = name.removesuffix("_reported")
+        column = next(
+            c
+            for c, entry in groups["groups"].items()
+            if modelled in entry["variables"]
+        )
+        out.setdefault(column, []).append(name)
+    if set(out) != set(REPORTED_GROUPS):
+        raise AssertionError(
+            f"reported benefits fall in {sorted(out)}, not "
+            f"{sorted(REPORTED_GROUPS)}"
+        )
+    return out
 
 
 def sha256_file(path: Path) -> str:
@@ -336,6 +370,36 @@ def hbai_lists(sim) -> tuple[list[str], list[str], list[str]]:
 def _values(sim, name: str, year: int) -> np.ndarray:
     result = sim.calculate(name, year)
     return np.asarray(getattr(result, "values", result))
+
+
+def source_household_ids(sim, year: int) -> np.ndarray:
+    """The survey household behind each household row of the dataset.
+
+    Microcosm UK holds several copies of some survey households; the
+    dataset's ``source_household_id`` says which. The column is not a model
+    variable, so it is read from the household table and put in the model's
+    household order. Refuses a dataset without it: disclosure control
+    cannot run on row counts.
+    """
+    dataset = getattr(sim, "dataset", None)
+    if dataset is not None and hasattr(dataset, "get_year"):
+        dataset = dataset.get_year(year)
+    elif isinstance(getattr(dataset, "datasets", None), dict):
+        dataset = dataset.datasets[year]
+    table = getattr(dataset, "household", None)
+    columns = getattr(table, "columns", ())
+    if SOURCE_ID_VARIABLE not in columns:
+        raise AssertionError(
+            f"the dataset's household table has no {SOURCE_ID_VARIABLE} "
+            "column, so copies of one survey household cannot be told apart"
+        )
+    order = _positions(
+        np.asarray(table["household_id"]), _values(sim, "household_id", year)
+    )
+    ids = np.asarray(table[SOURCE_ID_VARIABLE])[order]
+    if np.any(table[SOURCE_ID_VARIABLE].isna()):
+        raise AssertionError(f"{SOURCE_ID_VARIABLE} has missing values")
+    return ids
 
 
 def _entity(sim, name: str) -> str:
@@ -728,12 +792,15 @@ def extract_year(sim, year: int, *, sample: int | None = None) -> dict:
     for column, entry in groups["extras"].items():
         floats[column] = sum(to_bu(n) for n in entry["variables"])
     base_year = _dataset_year(sim)
-    reported_names = groups["reported_benefits"]["reported"]
     if year == base_year:
-        floats["rep_ben"] = sum(to_bu(n) for n in reported_names)
-        floats["mod_ben"] = sum(
-            to_bu(n.removesuffix("_reported")) for n in reported_names
-        )
+        for group, names_in in reported_by_group(groups).items():
+            floats[f"rep_{group}"] = sum(
+                (to_bu(n) for n in names_in), np.zeros(s.n_bu)
+            )
+            floats[f"mod_{group}"] = sum(
+                (to_bu(n.removesuffix("_reported")) for n in names_in),
+                np.zeros(s.n_bu),
+            )
 
     # Model outputs (household).
     hh = {
@@ -946,6 +1013,7 @@ def extract_year(sim, year: int, *, sample: int | None = None) -> dict:
 
     household = unit_table(hh_counts, hh_codes, w_int)
     household.update(hh_int)
+    household[SOURCE_COLUMN] = source_index(source_household_ids(sim, year))
     benefit_unit = unit_table(bu_counts, bu_codes, w_int[s.bu_hh], s.bu_hh)
     benefit_unit.update(bu_int)
     benefit_unit["hh"] = s.bu_hh
@@ -1129,6 +1197,41 @@ def tier1_problems(float_audit: dict) -> list[str]:
                 problems.append(f"{group} = {bad}")
     if abs(float_audit["person_weight_total_relative_gap"]) > 1e-6:
         problems.append("person weights not conserved")
+    for basis, gap in (
+        float_audit["median_engine_vs_model_relative_gap"] or {}
+    ).items():
+        if gap is None or not abs(gap) <= MEDIAN_RELATIVE_TOLERANCE:
+            problems.append(
+                f"the {basis} median differs from the model's by a share of "
+                f"{gap}"
+            )
+    return problems
+
+
+def crosscheck_problems(crosscheck: dict | None, years) -> list[str]:
+    """Why the policyengine.py cross-check does not pass (empty if it does).
+
+    A check that did not run, errored, or compared nothing is a problem.
+    """
+    if not crosscheck:
+        return ["the policyengine.py cross-check did not run"]
+    if "error" in crosscheck:
+        return [f"policyengine.py cross-check: {crosscheck['error']}"]
+    problems = []
+    for year in years:
+        entries = crosscheck.get(str(year))
+        if not entries:
+            problems.append(f"{year}: no policyengine.py rates")
+        elif "error" in entries:
+            problems.append(f"{year}: {entries['error']}")
+        else:
+            for name, entry in entries.items():
+                diff = entry.get("abs_diff")
+                if diff is None or not diff <= CROSSCHECK_TOLERANCE:
+                    problems.append(
+                        f"{year}: {name} differs from policyengine.py by "
+                        f"{diff}"
+                    )
     return problems
 
 
@@ -1278,10 +1381,13 @@ COMMITTED_DATASET_KEYS = (
 )
 
 
-def _tier1_passed(audits: dict) -> bool | None:
-    """True when every year's float and integer tier-1 audit passed."""
+def _tier1_passed(audits: dict, crosscheck: dict | None) -> bool | None:
+    """True when every year's float and integer tier-1 audit passed and the
+    bundles' rates match policyengine.py's."""
     if not audits:
         return None
+    if crosscheck_problems(crosscheck, audits):
+        return False
     try:
         return all(
             a["integer"].get("ok") is True and not tier1_problems(a["float"])
@@ -1331,7 +1437,7 @@ def committed_record(local: dict) -> dict:
             "passed": gate.get("passed") is True,
         },
     }
-    passed = _tier1_passed(audits)
+    passed = _tier1_passed(audits, local.get("policyengine_crosscheck"))
     if passed is not None:
         record["tier1_audit"] = {
             "years": sorted(int(y) for y in audits),
@@ -1415,7 +1521,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--local-demo", action="store_true")
     parser.add_argument("--i-have-publication-approval", action="store_true")
     parser.add_argument("--gate-only", action="store_true")
-    parser.add_argument("--skip-crosscheck", action="store_true")
+    parser.add_argument(
+        "--skip-crosscheck",
+        action="store_true",
+        help="For debugging: the bundles are recorded as not passing tier 1.",
+    )
     parser.add_argument(
         "--rewrite-committed-record",
         action="store_true",
@@ -1467,25 +1577,42 @@ def main(argv: list[str] | None = None) -> int:
         print("Gate passed.", flush=True)
         return 0
 
+    # Nothing is written until every year has passed every check.
     bundles, hashes, local_audits = {}, {}, {}
     for year in years:
         print(f"Building {year}", flush=True)
         result = extract_year(sim, year)
-        bundle = result["bundle"]
-        bundles[year] = bundle
+        bundles[year] = result["bundle"]
         local_audits[str(year)] = dict(result["audit"], pe=result["scalars"])
-        for folder in outputs:
-            path = write_bundle_file(bundle, folder / bundle_filename(year))
-            hashes[bundle_filename(year)] = sha256_file(path)
-            print(f"  wrote {path}", flush=True)
-    local.update(bundles=hashes, audits=local_audits)
-    write_records(local)
+    local["audits"] = local_audits
     if not args.skip_crosscheck:
         print("Cross-check with policyengine.py outputs", flush=True)
         local["policyengine_crosscheck"] = crosscheck_with_policyengine(
             years, bundles
         )
-        write_records(local)
+        problems = crosscheck_problems(local["policyengine_crosscheck"], years)
+        if problems:
+            local["bundles"] = {}
+            write_records(local)
+            print(
+                "Cross-check failed, no bundle written: "
+                + "; ".join(problems),
+                flush=True,
+            )
+            return 3
+    for year, bundle in bundles.items():
+        for folder in outputs:
+            path = write_bundle_file(bundle, folder / bundle_filename(year))
+            hashes[bundle_filename(year)] = sha256_file(path)
+            print(f"  wrote {path}", flush=True)
+    local["bundles"] = hashes
+    write_records(local)
+    if args.skip_crosscheck:
+        print(
+            "Cross-check skipped: the record says tier 1 did not pass, and "
+            "build_uk_artifacts.py will refuse these bundles.",
+            flush=True,
+        )
     print("Done.", flush=True)
     return 0
 

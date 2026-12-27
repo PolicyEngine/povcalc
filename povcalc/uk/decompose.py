@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import fields, replace
+from functools import wraps
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 DECOMP_GROUPS: Tuple[str, ...] = (
@@ -126,6 +127,14 @@ SMC_FACTORS: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
 Evaluate = Callable[..., dict]
 
 
+def _null_empty_groups(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        return _nulls(fn(*args, **kwargs))
+
+    return wrapper
+
+
 # ---------------------------------------------------------------- helpers
 
 
@@ -137,11 +146,16 @@ def _evaluator(evaluate: Optional[Evaluate]) -> Evaluate:
     return evaluate_uk_measure
 
 
-def _presets(presets: Optional[Mapping[str, object]]) -> Mapping:
+def _presets(
+    presets: Optional[Mapping[str, object]], ref: Optional[Mapping] = None
+) -> Mapping:
+    """The presets passed, else those of ``ref``'s own methods table."""
     if presets is not None:
         return presets
-    from .spec import UK_PRESETS
+    from .spec import UK_PRESETS, build_uk_presets
 
+    if ref is not None and "methods" in ref:
+        return build_uk_presets(ref["methods"])
     return UK_PRESETS
 
 
@@ -181,8 +195,24 @@ def line_annual(result: Mapping, ref: dict) -> float:
 
 
 def rates(result: Mapping) -> Dict[str, float]:
-    """Headline rates (percent) by decomposition group."""
-    return {g: float(result[f"{g}_pct"]) for g in DECOMP_GROUPS}
+    """Headline rates (percent) by decomposition group; NaN for a group
+    with nobody in it, which :func:`_nulls` turns into None on return."""
+    out = {}
+    for g in DECOMP_GROUPS:
+        value = result[f"{g}_pct"]
+        out[g] = float("nan") if value is None else float(value)
+    return out
+
+
+def _nulls(value):
+    """``value`` with every NaN as None, so an empty group has no figure."""
+    if isinstance(value, dict):
+        return {k: _nulls(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_nulls(v) for v in value]
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    return value
 
 
 def _counts(result: Mapping) -> Dict[str, float]:
@@ -239,6 +269,7 @@ def _end_diff(final: Mapping, target_result: Mapping) -> Dict[str, float]:
 # ------------------------------------------------------------ BHC -> AHC
 
 
+@_null_empty_groups
 def compute_bhc_to_ahc_bridge(
     bundle: dict,
     *,
@@ -261,7 +292,7 @@ def compute_bhc_to_ahc_bridge(
     """
     _check_line_mode(line_mode, LINE_MODES)
     ev = _evaluator(evaluate)
-    table = _presets(presets)
+    table = _presets(presets, ref)
     ref_l = _reference(ref)
     base, target = table[start], table[end]
     kw = {"ref": ref, "bundles_by_year": bundles_by_year}
@@ -383,6 +414,7 @@ def _scale(a, w):
     return a * w
 
 
+@_null_empty_groups
 def compute_shapley_hbai_to_smc(
     bundle: dict,
     *,
@@ -405,7 +437,7 @@ def compute_shapley_hbai_to_smc(
     """
     _check_line_mode(line_mode, ("floating",))
     ev = _evaluator(evaluate)
-    table = _presets(presets)
+    table = _presets(presets, ref)
     players = tuple(SMC_FACTORS if factors is None else factors)
     base, target = table[start], table[end]
     kw = {"ref": ref, "bundles_by_year": bundles_by_year}
@@ -469,6 +501,10 @@ def compute_shapley_hbai_to_smc(
         "total_gap_pp": gap,
         "efficiency_residual_pp": residual,
         "approximation": bool(results[full].get("approximation", False)),
+        # The years the end measure's median averages, and why its result is
+        # an approximation, so a short window shows beside the split.
+        "median_years": results[full].get("median_years"),
+        "notices": list(results[full].get("notices") or []),
         "components": components,
     }
 
@@ -482,6 +518,7 @@ def _ordered_diff(start_spec, end_spec) -> List[str]:
     return listed + [f for f in diff if f not in WATERFALL_ORDER]
 
 
+@_null_empty_groups
 def compute_tax_benefit_waterfall(
     bundle: dict,
     *,
@@ -505,7 +542,7 @@ def compute_tax_benefit_waterfall(
     """
     _check_line_mode(line_mode, LINE_MODES)
     ev = _evaluator(evaluate)
-    table = _presets(presets)
+    table = _presets(presets, ref)
     ref_l = _reference(ref)
     start_spec, end_spec = table[start], table[end]
     kw = {"ref": ref, "bundles_by_year": bundles_by_year}
@@ -592,6 +629,7 @@ def _component_flags(ref: dict, spec) -> List[Tuple[str, List[str], int]]:
     return [(f, cols[f], max(signs[f], key=abs)) for f in order]
 
 
+@_null_empty_groups
 def compute_uk_marginal_element_effects(
     bundle: dict,
     *,
@@ -613,7 +651,7 @@ def compute_uk_marginal_element_effects(
     _check_line_mode(line_mode, (*LINE_MODES, "both"))
     modes = LINE_MODES if line_mode == "both" else (line_mode,)
     ev = _evaluator(evaluate)
-    table = _presets(presets)
+    table = _presets(presets, ref)
     ref_l = _reference(ref)
     base_spec = table[base]
     kw = {"ref": ref, "bundles_by_year": bundles_by_year}
@@ -680,6 +718,7 @@ def _two_factor(r00, r10, r01, r11) -> Tuple[Dict, Dict]:
     return income, line
 
 
+@_null_empty_groups
 def compute_uk_trend_divergence(
     bundle: dict,
     *,
@@ -704,7 +743,7 @@ def compute_uk_trend_divergence(
     if not bundles_by_year:
         raise ValueError("Trend divergence needs bundles_by_year.")
     ev = _evaluator(evaluate)
-    table = _presets(presets)
+    table = _presets(presets, ref)
     ref_l = _reference(ref)
     to_year = int(bundle["year"])
     years = sorted(int(y) for y in bundles_by_year)

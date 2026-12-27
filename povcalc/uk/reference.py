@@ -200,6 +200,30 @@ def _budget_tables(
     return out
 
 
+def _budget_rules(
+    published: Dict[str, dict], derived_index: str, indices: dict
+) -> dict:
+    """A budget's published amounts per adult and child, for every bundle
+    year: moved by the index where nothing is published, and flagged."""
+    keys = ("first_adult", "additional_adult", "child")
+    out = {
+        year: {k: rule[k] for k in keys} for year, rule in published.items()
+    }
+    series = indices[derived_index]["bhc"]
+    for year in _bundle_years():
+        key = str(year)
+        candidates = [y for y in published if y in series]
+        if key in out or key not in series or not candidates:
+            continue
+        base = min(candidates, key=lambda y: abs(int(y) - year))
+        out[key] = _move_table(
+            out[base],
+            float(series[key]) / float(series[base]),
+            f"{derived_index}_moved_from_{base}",
+        )
+    return out
+
+
 def _label_composition(label: str):
     """Adults and children for an A2.5 ``mis_type`` label."""
     if label.startswith("SINGLE"):
@@ -257,6 +281,13 @@ def _reference() -> dict:
         "component_groups": _raw("component_groups"),
     }
     ref["budgets"] = _budgets(ref["mis"], ref["destitution"], indices)
+    ref["budget_formulas"] = {
+        "destitution": _budget_rules(
+            ref["destitution"].get("formula") or {},
+            ref["destitution"]["derived_years"]["index"],
+            indices,
+        )
+    }
     return ref
 
 

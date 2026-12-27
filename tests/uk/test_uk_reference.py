@@ -346,6 +346,10 @@ def test_statutory_shares_agree_with_methods():
         assert targets[act]["relative"]["line_median_share"] == share
         combined = targets[act]["combined_low_income_and_material_deprivation"]
         assert combined["line_median_share"] == broad
+    # Regulations set the persistent-poverty target the Act left open.
+    persistent = targets["cpa2010"]["persistent"]
+    assert persistent["target_share"] == 0.07
+    assert "2014/3232" in persistent["target_source"]["source_title"]
     assert targets["cpa2010"]["housing_costs"]["value"] == "bhc"
     assert targets["scotland2017"]["housing_costs"]["value"] == "ahc"
     assert targets["scotland2017"]["housing_costs"]["median_geography"] == "uk"

@@ -314,7 +314,7 @@
       "carers_allowance_reported",
       "council_tax_benefit_reported"
     ],
-    "note": "rep_ben sums the reported columns; mod_ben sums the modelled variable named by dropping the _reported suffix."
+    "note": "rep_<group> sums the reported columns of a component group; mod_<group> sums the modelled variables named by dropping the _reported suffix. Each variable belongs to the group in `groups` that holds its modelled name."
   },
   "catch_all": {
     "add": "oth_add",

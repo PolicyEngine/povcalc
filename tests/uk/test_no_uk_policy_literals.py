@@ -71,6 +71,7 @@ SYNTHETIC = (
 )
 UI_STEP = "Number-field step and minimum in the controls, not a policy value."
 ALLOWLIST: list[tuple[str, float, str]] = [
+    (FIXTURE, 0.07, SYNTHETIC),
     ("povcalc/uk/spec.py", 40, "Character limit when quoting a bad value."),
     (FIXTURE, 0.05, SYNTHETIC),
     (FIXTURE, 0.08, SYNTHETIC),

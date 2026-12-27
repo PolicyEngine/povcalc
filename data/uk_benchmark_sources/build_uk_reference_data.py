@@ -190,6 +190,18 @@ SOURCES = {
         "title": "Child Poverty Act 2010 (c. 9), as enacted",
         "url": LEG + "ukpga/2010/9/enacted",
     },
+    "cpa2010_persistent_regs": {
+        "file": "legislation/uksi_2014_3232_made.xml",
+        "sha256": (
+            "dc7d089ae26561f5cf06f8430a5562ef1adc7a2a9879f7be1f0790549902f80b"
+        ),
+        "title": (
+            "Child Poverty Act 2010 (Persistent Poverty Target) Regulations "
+            "2014 (SI 2014/3232), as made"
+        ),
+        "url": LEG + "uksi/2014/3232/made",
+        "retrieved_on": "2026-12-27",
+    },
     "cpa2010_current": {
         "file": "legislation/ukpga_2010_9_current.xml",
         "sha256": (
@@ -442,7 +454,7 @@ def provenance(key: str, **where) -> dict:
         "source_url": entry["url"],
         "pinned_file": "data/uk_benchmark_sources/" + entry["file"],
         "sha256": entry["sha256"],
-        "retrieved_on": RETRIEVED_ON,
+        "retrieved_on": entry.get("retrieved_on", RETRIEVED_ON),
         **where,
     }
 
@@ -1117,6 +1129,7 @@ def build_statutory_targets() -> dict:
     cpa = act_sections(source_path("cpa2010_enacted"))
     scot = act_sections(source_path("cpsa2017"))
     wrwa = act_sections(source_path("wrwa2016_s7"))
+    persistent_regs = act_sections(source_path("cpa2010_persistent_regs"))
 
     def leg(key, section, **extra):
         return provenance(key, section=section, **extra)
@@ -1178,8 +1191,16 @@ def build_statutory_targets() -> dict:
             },
             "persistent": {
                 "line_median_share": line_share(cpa["6"]),
-                "target_share": None,
-                "note": "Target percentage left to regulations (s6(3)).",
+                "target_share": _percent(
+                    persistent_regs["2"], r"target percentage is (\d+)%"
+                )[0],
+                "target_source": provenance(
+                    "cpa2010_persistent_regs", section="regulation 2"
+                ),
+                "note": (
+                    "Section 6(3) left the percentage to regulations; "
+                    "SI 2014/3232 set it from 31 December 2014."
+                ),
                 **leg("cpa2010_enacted", "6"),
             },
             "target_year": {

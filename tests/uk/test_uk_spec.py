@@ -151,7 +151,11 @@ def test_preset_overrides_follow_appendix_a(presets):
     energy = presets["energy_burden_10pct"]
     assert energy.threshold_structure == "expenditure_share"
     assert energy.expenditure_share_limit == 0.1
-    assert presets["lilee_low_income_leg"].deduct_energy_costs
+    # DESNZ takes mortgage payments and disability benefits off income.
+    lilee = presets["lilee_low_income_leg"]
+    assert lilee.deduct_energy_costs
+    assert not lilee.include_disability_benefits
+    assert lilee.housing_costs == "hbai_plus_mortgage_capital"
     pre = presets["pre_tax_benefit"]
     assert not any(getattr(pre, f) for f in STATE_SUPPORT_FLAGS)
     assert not any(getattr(pre, f) for f in DEDUCTION_FLAGS)
@@ -204,6 +208,26 @@ def test_matching_preset_follows_fields_not_names(presets):
     assert replace(pre, name="other").matching_preset(presets) is None
     for key in PRESET_ONLY_APPROXIMATIONS:
         assert presets[key].matching_preset(presets) == key
+
+
+def test_line_spec_names_the_line_a_preset_is_held_at(presets):
+    pre = presets["pre_tax_benefit"]
+    assert pre.line_spec(presets) == presets["hbai_relative_bhc"]
+    lilee = presets["lilee_low_income_leg"]
+    line = lilee.line_spec(presets)
+    assert not line.deduct_energy_costs
+    assert (
+        replace(
+            line, name=lilee.name, label=lilee.label, deduct_energy_costs=True
+        )
+        == lilee
+    )
+    for key, spec in presets.items():
+        held = key in ("pre_tax_benefit", "lilee_low_income_leg")
+        assert (spec.line_spec(presets) is not None) == held, key
+    children = replace(pre, universe="children")
+    assert children.line_spec(presets) == presets["hbai_relative_bhc"]
+    assert replace(pre, threshold_multiplier=2).line_spec(presets) is None
 
 
 def test_smoothing_years_stored_as_int():

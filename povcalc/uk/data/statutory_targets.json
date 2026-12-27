@@ -35,8 +35,16 @@
   },
   "persistent": {
    "line_median_share": 0.6,
-   "target_share": null,
-   "note": "Target percentage left to regulations (s6(3)).",
+   "target_share": 0.07,
+   "target_source": {
+    "source_title": "Child Poverty Act 2010 (Persistent Poverty Target) Regulations 2014 (SI 2014/3232), as made",
+    "source_url": "https://www.legislation.gov.uk/uksi/2014/3232/made",
+    "pinned_file": "data/uk_benchmark_sources/legislation/uksi_2014_3232_made.xml",
+    "sha256": "dc7d089ae26561f5cf06f8430a5562ef1adc7a2a9879f7be1f0790549902f80b",
+    "retrieved_on": "2026-12-27",
+    "section": "regulation 2"
+   },
+   "note": "Section 6(3) left the percentage to regulations; SI 2014/3232 set it from 31 December 2014.",
    "source_title": "Child Poverty Act 2010 (c. 9), as enacted",
    "source_url": "https://www.legislation.gov.uk/ukpga/2010/9/enacted",
    "pinned_file": "data/uk_benchmark_sources/legislation/ukpga_2010_9_enacted.xml",

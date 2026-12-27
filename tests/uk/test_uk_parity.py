@@ -29,6 +29,6 @@ def test_expected_results_match_the_python_engine():
         "python scripts/uk/make_uk_expected_results.py"
     )
     presets = [c for c in data["cases"] if "preset" in c]
-    randoms = [c for c in data["cases"] if "spec" in c]
+    randoms = [c for c in data["cases"] if "spec" in c and "year" not in c]
     assert len(randoms) == module.RANDOM_SPECS
     assert presets and all(c["result"] for c in data["cases"])

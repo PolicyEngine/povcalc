@@ -46,6 +46,7 @@ METHODS = {
 
 def grammar_ref() -> dict:
     return {
+        "synthetic": True,
         "methods": METHODS,
         "medians_and_lines": {
             "published_median_week": {
@@ -83,7 +84,7 @@ def test_every_preset_snippet_compiles_without_policy_literals(grammar):
         )
         compile(text, f"<{key}>", "exec")
         assert _numbers(text) == ["2024"], (key, _numbers(text))
-        assert f"from_preset({key!r})" in text
+        assert f"from_preset({key!r}, ref=ref)" in text
         for name in ex.non_default_fields(spec):
             assert name in text, (key, name)
 
@@ -104,7 +105,10 @@ def test_custom_snippet_names_overrides_and_reads_method_values(grammar):
     assert 'median_share=methods["deep_median_share_50"]["value"]' in text
     assert "deduct_childcare=True" in text
     assert "threshold_multiplier=1.25" in text
-    assert "load_uk_reference" in text
+    # A table other than the packaged one is evaluated against too.
+    assert 'ref = bundle["fixture_ref"]' in text
+    assert "evaluate_uk_measure(bundle, spec, ref=ref)" in text
+    assert "load_uk_reference" not in text
     comment = next(line for line in text.splitlines() if "differ" in line)
     for name in ("housing_costs", "median_share", "deduct_childcare"):
         assert name in comment
@@ -128,12 +132,59 @@ def test_snippet_for_unlisted_spec_and_fixed_line(grammar):
     pre = ex.generate_uk_python_snippet(
         presets["pre_tax_benefit"], 2024, ref=grammar_ref(), presets=presets
     )
-    assert "fixed_line=line" in pre
-    assert "from_preset('hbai_relative_bhc')" in pre
+    assert "at the line of hbai_relative_bhc" in pre
+    floats = ex.generate_uk_python_snippet(
+        replace(presets["pre_tax_benefit"], include_child_benefit=True),
+        2024,
+        ref=grammar_ref(),
+        presets=presets,
+    )
+    assert "at the line of" not in floats
     smc = ex.generate_uk_python_snippet(
         presets["smc_style"], 2026, ref=grammar_ref(), presets=presets
     )
     assert "bundles_by_year=bundles" in smc
+
+
+def test_snippet_needs_to_know_where_an_unknown_reference_is(grammar):
+    _, presets = grammar
+    ref = {**grammar_ref(), "synthetic": False}
+    spec = presets["hbai_relative_bhc"]
+    with pytest.raises(ValueError, match="ref_source"):
+        ex.generate_uk_python_snippet(spec, 2024, ref=ref, presets=presets)
+    text = ex.generate_uk_python_snippet(
+        spec, 2024, ref=ref, presets=presets, ref_source="my_tables()"
+    )
+    assert "ref = my_tables()" in text
+
+
+def test_snippets_run_and_agree_with_the_engine(monkeypatch, capsys):
+    """Each snippet prints what the engine gives for the same spec."""
+    from povcalc import uk
+    from povcalc.uk import bundle as ukb
+    from povcalc.uk.engine import evaluate_uk_measure
+
+    monkeypatch.setattr(ukb, "CACHE_DIR", ROOT / "no-such-folder")
+    monkeypatch.setattr(uk, "verify_uk_bundle_identities", lambda b: "ok")
+    bundle = ukb.load_uk_bundle(2024)
+    fixture_ref = bundle["fixture_ref"]
+    for ref in (None, fixture_ref):
+        presets = ex._presets(None, ref)
+        for spec in (
+            presets["lilee_low_income_leg"],
+            replace(
+                presets["pre_tax_benefit"],
+                name="pre_tax_benefit_custom",
+                include_child_benefit=True,
+            ),
+            replace(presets["pre_tax_benefit"], universe="children"),
+        ):
+            capsys.readouterr()
+            exec(ex.generate_uk_python_snippet(spec, 2024, ref=ref), {})
+            printed = capsys.readouterr().out
+            want = evaluate_uk_measure(bundle, spec, ref=ref)
+            assert f"'line_annual': {want['line_annual']!r}" in printed
+            assert f"'all_pct': {want['all_pct']!r}" in printed
 
 
 def test_snippet_refuses_years_without_a_bundle(grammar):
@@ -437,13 +488,33 @@ def test_summary_holds_no_unit_rows(summary):
     )
 
 
-def test_summary_uses_fixed_line_for_pre_tax_benefit(summary):
-    s, _ = summary
-    p = s["presets"]["2024"]
-    assert (
-        p["pre_tax_benefit"]["line_week"]
-        == p["hbai_relative_bhc"]["line_week"]
+def test_summary_refuses_real_bundles_without_source_households():
+    bundle = {**region_bundle(year=2024), "synthetic": False}
+    bundle["household"] = {
+        k: v for k, v in bundle["household"].items() if k != "src"
+    }
+    with pytest.raises(ValueError, match="survey household"):
+        ex.build_uk_summary(
+            {2024: bundle},
+            ref=stub_ref(),
+            presets=summary_presets(),
+            evaluate=region_evaluate,
+            disclosure=count_rule(1),
+        )
+
+
+def test_copies_of_one_household_count_once():
+    from povcalc.uk import bundle as ukb
+
+    bundle = json.loads(
+        (ROOT / "tests/fixtures/uk/units_uk_fixture.json").read_text("utf-8")
     )
+    ids, basis = ex._source_ids(bundle)
+    ties = bundle["edge_cases"]["median_tie"]
+    assert basis == "src"
+    assert len(set(ids[ties])) == 1
+    assert len(set(ids)) == len(ids) - len(ties)
+    assert ukb.source_index([70, 12, 70, 31]).tolist() == [2, 0, 2, 1]
 
 
 def test_summary_refuses_mixed_or_mislabelled_data():
@@ -643,11 +714,11 @@ def test_breakdown_and_median_cells_use_their_own_thresholds():
     }
     out = ex.build_uk_benchmark_comparison(s, ref=ref, presets={})
     cells = {c["id"]: c for c in out["cells"]}
+    # One model year against a three-year average: context, never a gap.
     london = cells["hbai_relative_bhc|all|2024|region:LONDON"]
-    assert london["gap_pp"] == pytest.approx(3.5)
-    assert london["review_threshold"] == 4.0
-    assert london["flagged"] is False  # 3.5 pp is within the breakdown limit
-    assert london["three_year_average"] is True
+    assert london["comparable"] is False and london["model"] is None
+    assert london["gap_pp"] is None and london["flagged"] is None
+    assert "three-year average" in london["context_label"]
     wales = cells["hbai_relative_bhc|all|2024|region:WALES"]
     assert wales["model"] == pytest.approx(10.0)
     assert wales["flagged"] is False
@@ -668,6 +739,89 @@ def test_breakdown_and_median_cells_use_their_own_thresholds():
     ]
     assert median["flagged"] is True
     assert out["n_flagged"] == 1 and out["n_flagged_unexplained"] == 1
+
+
+def test_regions_compare_the_average_of_three_yearly_rates():
+    """HBAI Stat-Xplore guide, section 15.4: average the three rates."""
+    s = {
+        "presets": {
+            str(y): {"hbai_relative_bhc": {"by_region": {"LONDON": cell}}}
+            for y, cell in (
+                (2022, {"pct": 30.0}),
+                (2023, {"pct": 24.0}),
+                (2024, {"pct": 27.0}),
+            )
+        }
+    }
+    record = _rec(
+        "hbai_relative_bhc",
+        "all",
+        26.5,
+        breakdown="region",
+        code="LONDON",
+        category="London",
+        three_year_average=True,
+    )
+    ref = {"methods": THRESHOLDS, "benchmarks": [record]}
+    out = ex.build_uk_benchmark_comparison(s, ref=ref, presets={})
+    (cell,) = out["cells"]
+    assert cell["model"] == pytest.approx(27.0)
+    assert cell["gap_pp"] == pytest.approx(0.5)
+    assert cell["flagged"] is False
+    # A withheld year leaves no average.
+    s["presets"]["2023"]["hbai_relative_bhc"]["by_region"]["LONDON"] = {
+        "pct": None
+    }
+    out = ex.build_uk_benchmark_comparison(s, ref=ref, presets={})
+    assert out["cells"][0]["comparable"] is False
+
+
+def test_absolute_gap_splits_into_relative_gap_and_median_level():
+    s = {
+        "presets": {
+            "2024": {
+                "hbai_relative_bhc": {"all_pct": 18.0},
+                "hbai_absolute_bhc": {"all_pct": 15.0},
+            }
+        }
+    }
+    ref = {
+        "methods": THRESHOLDS,
+        "medians_and_lines": {"anchor_year": {"fye2025": 2024}},
+        "benchmarks": [
+            _rec("hbai_relative_bhc", "all", 17.0),
+            _rec("hbai_absolute_bhc", "all", 17.0),
+        ],
+    }
+    out = ex.build_uk_benchmark_comparison(s, ref=ref, presets={})
+    cells = {c["measure"]: c for c in out["cells"]}
+    absolute = cells["hbai_absolute_bhc"]
+    assert absolute["gap_pp"] == pytest.approx(-2.0)
+    assert absolute["relative_gap_pp"] == pytest.approx(1.0)
+    assert absolute["median_level_effect_pp"] == pytest.approx(-3.0)
+    assert "relative_gap_pp" not in cells["hbai_relative_bhc"]
+
+
+def test_thin_support_is_carried_to_the_comparison():
+    cell = {"pct": 40.0, "tier": "approximate"}
+    s = {
+        "presets": {
+            "2024": {
+                "hbai_relative_bhc": {"by_family_type": {"LONE_PARENT": cell}}
+            }
+        }
+    }
+    record = _rec(
+        "hbai_relative_bhc",
+        "all",
+        30.0,
+        breakdown="family_type",
+        code="LONE_PARENT",
+        category="Lone parent",
+    )
+    ref = {"methods": THRESHOLDS, "benchmarks": [record]}
+    out = ex.build_uk_benchmark_comparison(s, ref=ref, presets={})
+    assert out["cells"][0]["model_support"] == "approximate"
 
 
 def test_combined_measure_is_context_only_and_its_leg_is_compared():
@@ -735,7 +889,10 @@ def test_packaged_comparison_never_gaps_the_combined_measures():
         "scotland2017_combined_low_income",
     }
     context = [c for c in out["cells"] if not c["comparable"]]
-    assert context and all(c["measure"] in combined for c in context)
+    assert context and all(
+        c["measure"] in combined or c.get("three_year_average")
+        for c in context
+    )
     assert all(c["gap_pp"] is None and c["model"] is None for c in context)
     legs = [c for c in out["cells"] if c["id"].endswith("|low_income_leg")]
     assert [c["comparator_preset"] for c in legs] == ["hbai_relative_bhc_70"]
@@ -827,13 +984,35 @@ def test_guard_refuses_real_payload_on_committed_path(build, tmp_path):
     build.check_publication({"synthetic": True}, build.WEB_UK / "summary.json")
 
 
+def test_guard_covers_the_repository_however_it_is_spelled(build, tmp_path):
+    real = {"synthetic": False}
+    for path in (
+        build.REPO / "summary.json",
+        build.REPO / "paper" / "s.json",
+        build.WEB_UK / "local" / ".." / "s.json",
+    ):
+        with pytest.raises(build.PublicationGuardError):
+            build.check_publication(real, path)
+    shouted = Path(str(build.REPO).upper()) / "web" / "s.json"
+    if shouted.parent.exists():  # a case-insensitive disk
+        with pytest.raises(build.PublicationGuardError):
+            build.check_publication(real, shouted)
+    link = tmp_path / "link"
+    link.symlink_to(build.WEB_UK, target_is_directory=True)
+    with pytest.raises(build.PublicationGuardError):
+        build.check_publication(real, link / "s.json")
+
+
 def test_committed_files_check(build, tmp_path):
     (tmp_path / "ok.json").write_text('{"synthetic": true}')
     (tmp_path / "none.json").write_text('{"a": 1}')
     assert build.committed_files_problems(tmp_path) == []
     (tmp_path / "bad.json").write_text('{"synthetic": false}')
+    # A unit bundle with no flag at all is not known to be synthetic.
+    (tmp_path / "units.json").write_text('{"household": {}}')
     problems = build.committed_files_problems(tmp_path)
-    assert len(problems) == 1 and "bad.json" in problems[0]
+    assert len(problems) == 2
+    assert "bad.json" in problems[0] and "units.json" in problems[1]
 
 
 def test_committed_uk_outputs_are_synthetic(build):
@@ -846,6 +1025,45 @@ def test_committed_uk_outputs_are_synthetic(build):
 def test_missing_real_bundles_fail_clearly(build, tmp_path):
     with pytest.raises(SystemExit, match="Missing UK bundles"):
         build.load_bundles([2024], synthetic=False, cache=tmp_path)
+
+
+def test_real_bundles_must_match_a_passing_build_record(build, tmp_path):
+    import hashlib
+
+    name = "units_uk_2024.json.gz"
+    (tmp_path / name).write_bytes(b"bundle")
+    digest = hashlib.sha256(b"bundle").hexdigest()
+
+    def refuses(match):
+        with pytest.raises(SystemExit, match=match):
+            build.check_build_record([2024], tmp_path)
+
+    refuses("No build record")
+    audit = {
+        "float": {
+            "identity_bhc_mismatches": 0,
+            "reset_mismatches": 0,
+            "ahc_mismatches": 0,
+            "child_count_mismatches": 0,
+            "adult_type_mismatches": 0,
+            "adult_child_type_sum_mismatches": 0,
+            "equivalisation_mismatches": {},
+            "absolute_flag_mismatches_float": {},
+            "relative_flag_mismatches_float": {},
+            "person_weight_total_relative_gap": 0.0,
+            "median_engine_vs_model_relative_gap": {"bhc": 0.0, "ahc": 0.0},
+        },
+        "integer": {"ok": True},
+    }
+    record = {"audits": {"2024": audit}, "bundles": {name: digest}}
+    path = tmp_path / build.LOCAL_BUILD_RECORD_NAME
+    path.write_text(json.dumps(record))
+    refuses("tier 1 did not pass")
+    record["policyengine_crosscheck"] = {"2024": {"x": {"abs_diff": 0.0}}}
+    path.write_text(json.dumps(record))
+    build.check_build_record([2024], tmp_path)
+    (tmp_path / name).write_bytes(b"another build")
+    refuses("not the file")
 
 
 # ------------------------------------------- real engine end to end
@@ -869,6 +1087,13 @@ def test_real_engine_summary_on_inline_bundles():
     )
     p = s["presets"]["2024"]
     assert p["hbai_relative_bhc"]["all_pct"] is not None
+    assert (
+        p["pre_tax_benefit"]["line_week"]
+        == p["hbai_relative_bhc"]["line_week"]
+    )
+    shapley = s["shapley_hbai_to_smc"]["2024"]
+    assert shapley["median_years"] == [2024]
+    assert any("1 of 3 years" in n for n in shapley["notices"])
     assert all(
         v == 0 for v in s["bhc_to_ahc_bridges"]["2024"]["end_diff_pp"].values()
     )

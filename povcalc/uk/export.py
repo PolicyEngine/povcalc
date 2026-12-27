@@ -159,6 +159,7 @@ def generate_uk_python_snippet(
     *,
     ref: Optional[dict] = None,
     presets: Optional[Mapping] = None,
+    ref_source: Optional[str] = None,
 ) -> str:
     """Return a runnable Python snippet that evaluates ``spec`` in ``year``.
 
@@ -167,7 +168,19 @@ def generate_uk_python_snippet(
     a ``methods.json`` value is read from there, so the snippet carries no
     policy value. A comment names every field that differs from the
     grammar's defaults. Raises ``ValueError`` for a year without a bundle.
+
+    With a ``ref`` other than the packaged tables, the snippet evaluates
+    against that ``ref`` too. ``ref_source`` is the Python expression that
+    loads it; the synthetic fixture's own tables need none, since they
+    travel in the synthetic bundle.
     """
+    if ref is not None and ref_source is None and ref != _reference(None):
+        if ref.get("synthetic") is not True:
+            raise ValueError(
+                "The snippet must load the reference tables you passed: "
+                "give ref_source, the Python expression that does."
+            )
+        ref_source = 'bundle["fixture_ref"]'
     years = _bundle_years()
     if year not in years:
         raise ValueError(f"No UK bundle for {year}; choose from {list(years)}")
@@ -182,7 +195,7 @@ def generate_uk_python_snippet(
     else:
         overrides = _defining_diff(spec, table[base])
         head = f"UKPovertyMeasure.from_preset({base!r}"
-        args = []
+        args = [] if ref_source is None else ["ref=ref"]
     args += [
         f"{name}={_value_expr(getattr(spec, name), methods)}"
         for name in overrides
@@ -195,7 +208,7 @@ def generate_uk_python_snippet(
     needs_years = getattr(spec, "anchor", None) == "bundle_year" or (
         getattr(spec, "median_smoothing_years", 1) != 1
     )
-    fixed_from = _fixed_line_source(base)
+    held_at = spec.line_spec(table)
     changed = non_default_fields(spec)
 
     lines = [
@@ -207,7 +220,7 @@ def generate_uk_python_snippet(
         "    verify_uk_bundle_identities,",
         ")",
     ]
-    if uses_methods:
+    if uses_methods and ref_source is None:
         lines.append("from povcalc.uk.reference import load_uk_reference")
     lines += [
         "",
@@ -220,23 +233,26 @@ def generate_uk_python_snippet(
             "bundles = {y: load_uk_bundle(y) for y in UK_BUNDLE_YEARS}"
         )
         kwargs.append("bundles_by_year=bundles")
+    if ref_source is not None:
+        lines.append(f"ref = {ref_source}")
+        kwargs.append("ref=ref")
     if uses_methods:
-        lines.append('methods = load_uk_reference()["methods"]')
+        lines.append(
+            'methods = load_uk_reference()["methods"]'
+            if ref_source is None
+            else 'methods = ref["methods"]'
+        )
     lines += [
         "",
         "# Fields that differ from the UKPovertyMeasure defaults: "
         + (", ".join(changed) if changed else "none"),
         f"spec = {call}",
     ]
-    if fixed_from is not None:
-        lines += [
-            f"# {base} is measured against the {fixed_from} line.",
-            "line = evaluate_uk_measure(",
-            f"    bundle, UKPovertyMeasure.from_preset({fixed_from!r})"
-            + (", " + ", ".join(kwargs) if kwargs else ""),
-            ')["line_annual"]',
-        ]
-        kwargs.append("fixed_line=line")
+    if held_at is not None:
+        lines.append(
+            "# evaluate_uk_measure holds this measure at the line of "
+            f"{held_at.name}."
+        )
     lines += [
         "result = evaluate_uk_measure("
         + ", ".join(["bundle", "spec", *kwargs])
@@ -245,14 +261,6 @@ def generate_uk_python_snippet(
         "",
     ]
     return "\n".join(lines)
-
-
-def _fixed_line_source(base: Optional[str]) -> Optional[str]:
-    if base is None:
-        return None
-    from .spec import UK_PRESET_FIXED_LINE_FROM
-
-    return UK_PRESET_FIXED_LINE_FROM.get(base)
 
 
 # ---------------------------------------------------------------- Stata
@@ -420,7 +428,12 @@ def build_uk_web_reference(
     """
     ref_l = _reference(ref)
     table = _presets(presets, ref)
-    from .spec import UK_PRESET_FIXED_LINE_FROM, UK_PRESET_PUBLISHED_COMPARISON
+    from .spec import (
+        UK_PRESET_APPROXIMATIONS,
+        UK_PRESET_FIXED_LINE_FROM,
+        UK_PRESET_LINE_OVERRIDES,
+        UK_PRESET_PUBLISHED_COMPARISON,
+    )
 
     out = dict(_jsonable(ref_l))
     out.update(
@@ -434,6 +447,8 @@ def build_uk_web_reference(
                 key: _jsonable(asdict(spec)) for key, spec in table.items()
             },
             "preset_fixed_line_from": dict(UK_PRESET_FIXED_LINE_FROM),
+            "preset_line_overrides": _jsonable(UK_PRESET_LINE_OVERRIDES),
+            "preset_approximations": dict(UK_PRESET_APPROXIMATIONS),
             "preset_published_comparison": _jsonable(
                 {k: dict(v) for k, v in UK_PRESET_PUBLISHED_COMPARISON.items()}
             ),
@@ -453,8 +468,10 @@ def policyengine_disclosure_rule() -> DisclosureRule:
 
     A share cell has two sides (poor and not poor); each non-empty side must
     rest on enough distinct source households and must not be dominated by
-    one, with the default (floor) ``DisclosureSettings``. Each household
-    sits in one cell of a breakdown, so the n_eff rule does not apply.
+    one, with the default (floor) ``DisclosureSettings``. A household sits
+    in one cell of most breakdowns, so the n_eff rule does not apply; it
+    does (``shared=True``) to family types, where a household's benefit
+    units can fall in different cells.
     Returns ``rule(weights, poor, sources) -> (tier, private_reason, band)``.
     Raises ``ImportError`` without ``policyengine``.
     """
@@ -469,7 +486,7 @@ def policyengine_disclosure_rule() -> DisclosureRule:
 
     settings = DisclosureSettings()
 
-    def rule(weights, poor, sources):
+    def rule(weights, poor, sources, shared=False):
         sides = family_supports(
             np.asarray(weights, dtype=np.float64),
             np.asarray(poor, dtype=np.float64),
@@ -477,10 +494,14 @@ def policyengine_disclosure_rule() -> DisclosureRule:
             FAMILY_GAINING,
         )
         tier, reason = cell_tier(
-            sides, settings, one_area_per_record=True, noise=False
+            sides, settings, one_area_per_record=not shared, noise=False
         )
-        band = support_band(binding_support(sides), one_area_per_record=True)
+        band = support_band(
+            binding_support(sides), one_area_per_record=not shared
+        )
         return tier, reason, band
+
+    rule.takes_shared = True  # type: ignore[attr-defined]
 
     rule.description = (  # type: ignore[attr-defined]
         "policyengine.disclosure cell rules (DisclosureSettings defaults: "
@@ -569,6 +590,32 @@ def suppress_breakdowns(
     def check(mask):
         return rule(weights[mask], poor[mask].astype(float), sources[mask])
 
+    # The engine classes people by the family type of their own benefit
+    # unit in a household measure, so its cells are checked unit by unit.
+    bu = bundle.get("benefit_unit")
+    by_unit = None
+    if weights is not None and unit == "household" and bu:
+        owner = np.asarray(bu["hh"], dtype=np.int64)
+        by_unit = {
+            "table": bu,
+            "universe": universe[owner],
+            "weights": np.where(
+                universe[owner], np.asarray(bu[w_col], float), 0.0
+            ),
+            "poor": poor[owner],
+            "sources": sources[owner],
+        }
+
+    def check_units(mask):
+        args = (
+            by_unit["weights"][mask],
+            by_unit["poor"][mask].astype(float),
+            by_unit["sources"][mask],
+        )
+        if getattr(rule, "takes_shared", False):
+            return rule(*args, shared=True)
+        return rule(*args)
+
     if getattr(spec, "geography", "uk") != "uk":
         if weights is None:
             tier, reason, band = WITHHELD, "unchecked", None
@@ -591,8 +638,16 @@ def suppress_breakdowns(
                 cells[key] = {"tier": WITHHELD, "reason": "unchecked"}
                 sizes[key] = 0
                 continue
-            member = (np.asarray(u[column]) == labels.index(key)) & universe
-            tier, reason, band = check(member)
+            if table_key == "by_family_type" and by_unit is not None:
+                member = (
+                    np.asarray(bu[column]) == labels.index(key)
+                ) & by_unit["universe"]
+                tier, reason, band = check_units(member)
+            else:
+                member = (
+                    np.asarray(u[column]) == labels.index(key)
+                ) & universe
+                tier, reason, band = check(member)
             cells[key] = {"tier": tier, "reason": reason, "band": band}
             sizes[key] = int(member.sum())
         withheld = [k for k, c in cells.items() if c["tier"] == WITHHELD]
@@ -770,6 +825,17 @@ def build_uk_summary(
     data_synthetic = flags.pop()
     if synthetic is None:
         synthetic = data_synthetic
+    if not data_synthetic:
+        without = [
+            y for y, b in by_year.items() if _source_ids(b)[1] == "bundle_row"
+        ]
+        if without:
+            raise ValueError(
+                f"The real bundles for {sorted(without)} do not say which "
+                "survey household each row was copied from, so disclosure "
+                "control would count every copy as its own household. "
+                "Rebuild them with scripts/uk/build_uk_bundles.py."
+            )
     if synthetic != data_synthetic:
         raise ValueError(
             f"synthetic={synthetic} but the bundles have "
@@ -797,9 +863,6 @@ def build_uk_summary(
                 "Not checked: policyengine is not installed (synthetic data)."
             )
     table = _presets(presets, ref)
-    from .spec import UK_PRESET_FIXED_LINE_FROM
-
-    ref_l = _reference(ref)
     kw = {"ref": ref, "bundles_by_year": by_year}
     years = sorted(by_year)
     out_presets: Dict[str, dict] = {}
@@ -809,13 +872,8 @@ def build_uk_summary(
         res_year: Dict[str, dict] = {}
         for key in table:
             spec = table[key]
-            extra = {}
-            src = UK_PRESET_FIXED_LINE_FROM.get(key)
-            if src is not None:
-                src_res = ev(bundle, table[src], **kw)
-                extra["fixed_line"] = _dec.line_annual(src_res, ref_l)
             try:
-                res = ev(bundle, spec, return_units=True, **extra, **kw)
+                res = ev(bundle, spec, return_units=True, **kw)
             except (KeyError, ValueError, NotImplementedError) as exc:
                 res_year[key] = {"error": f"{type(exc).__name__}: {exc}"}
                 continue
@@ -978,6 +1036,31 @@ def _breakdown_model(result: Mapping, breakdown: str, code) -> Optional[float]:
             return None
         return float(sum(poor)) / float(sum(universe)) * 100
     return None
+
+
+def _breakdown_tier(result: Mapping, breakdown: str, code) -> Optional[str]:
+    """``"approximate"`` when a compared category rests on thin support."""
+    codes = COMBINED_CODES.get(str(code), (str(code),))
+    for table_key in BREAKDOWN_TABLES.get(str(breakdown), ()):
+        table = result.get(table_key) or {}
+        tiers = [(table.get(c) or {}).get("tier") for c in codes]
+        if any(tiers):
+            return APPROXIMATE if APPROXIMATE in tiers else REPORTED
+    return None
+
+
+#: Years in DWP's regional averages (HBAI Stat-Xplore user guide, 15.4).
+REGIONAL_AVERAGE_YEARS = 3
+REGIONAL_CONTEXT_LABEL = (
+    "Not compared: DWP publishes a three-year average for regions and "
+    "nations, and the model does not hold all three years"
+)
+#: Published year in which the absolute line is the relative line, so the two
+#: published rates are equal by construction.
+ABSOLUTE_TO_RELATIVE = {
+    "hbai_absolute_bhc": "hbai_relative_bhc",
+    "hbai_absolute_ahc": "hbai_relative_ahc",
+}
 
 
 def _record_year(record: Mapping) -> Optional[int]:
@@ -1210,7 +1293,40 @@ def build_uk_benchmark_comparison(
             cell.update(model=model, gap_share=gap)
             limit = limits.get("median_share")
         elif breakdown:
-            model = _breakdown_model(result, breakdown, record.get("code"))
+            code = record.get("code")
+            if record.get("three_year_average"):
+                window = [
+                    (presets_by_year.get(str(y)) or {}).get(measure)
+                    for y in range(year - REGIONAL_AVERAGE_YEARS + 1, year + 1)
+                ]
+                rates_ = [
+                    _breakdown_model(r, breakdown, code)
+                    if isinstance(r, Mapping)
+                    else None
+                    for r in window
+                ]
+                if None in rates_:
+                    cells.append(
+                        {
+                            **cell,
+                            "comparable": False,
+                            "context_label": REGIONAL_CONTEXT_LABEL,
+                            "breakdown": breakdown,
+                            "category": record.get("category"),
+                            "code": code,
+                            "three_year_average": True,
+                            "model": None,
+                            "gap_pp": None,
+                            "review_threshold": None,
+                            "flagged": None,
+                            "explanation": None,
+                        }
+                    )
+                    continue
+                # The average of the yearly rates, as DWP computes it.
+                model = sum(rates_) / len(rates_)
+            else:
+                model = _breakdown_model(result, breakdown, code)
             if model is None:
                 continue
             gap = model - float(published)
@@ -1220,6 +1336,7 @@ def build_uk_benchmark_comparison(
                 code=record.get("code"),
                 three_year_average=record.get("three_year_average"),
                 model=model,
+                model_support=_breakdown_tier(result, breakdown, code),
                 gap_pp=gap,
             )
             limit = limits.get("breakdown_pp", limits.get("group_pp"))
@@ -1230,6 +1347,26 @@ def build_uk_benchmark_comparison(
             model = result.get(key)
             gap = None if model is None else float(model) - float(published)
             cell.update(model=model, gap_pp=gap)
+            twin = model_year.get(ABSOLUTE_TO_RELATIVE.get(measure, ""))
+            anchor = (
+                (ref_l.get("medians_and_lines") or {}).get("anchor_year") or {}
+            ).get("fye2025")
+            if isinstance(anchor, Mapping):
+                anchor = anchor.get("value")
+            if (
+                gap is not None
+                and year == anchor
+                and isinstance(twin, Mapping)
+                and twin.get(key) is not None
+            ):
+                # In the reference year the published absolute and relative
+                # lines are one line, so this gap is the relative gap plus
+                # the effect of the model median differing from DWP's.
+                relative_gap = float(twin[key]) - float(published)
+                cell.update(
+                    relative_gap_pp=relative_gap,
+                    median_level_effect_pp=gap - relative_gap,
+                )
             limit = limits.get(
                 "overall_pp" if key == "all_pct" else "group_pp"
             )

@@ -140,6 +140,12 @@ python -I data/uk_benchmark_sources/build_uk_reference_data.py --check
 - Source: <https://www.legislation.gov.uk/ukpga/2010/9/enacted>
 - SHA-256: `e9bad35d8250b0da557cafdd0429229b824f4a51bca6275d3bf428d2f8b0c1f2`
 
+### `legislation/uksi_2014_3232_made.xml`
+
+- Title: Child Poverty Act 2010 (Persistent Poverty Target) Regulations 2014 (SI 2014/3232), as made
+- Source: <https://www.legislation.gov.uk/uksi/2014/3232/made>
+- SHA-256: `dc7d089ae26561f5cf06f8430a5562ef1adc7a2a9879f7be1f0790549902f80b`
+
 ### `legislation/ukpga_2010_9_current.xml`
 
 - Title: Life Chances Act 2010 (c. 9), latest available text

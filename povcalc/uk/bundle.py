@@ -16,13 +16,16 @@ from __future__ import annotations
 import gzip
 import json
 import math
+import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-SCHEMA = "povcalc-uk-units/1"
+#: Version 2 holds reported and modelled benefits by component group and the
+#: source household of each row; version 1 bundles must be rebuilt.
+SCHEMA = "povcalc-uk-units/2"
 COUNTRY = "uk"
 UK_BUNDLE_YEARS = (2024, 2025, 2026)
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -143,7 +146,15 @@ SUBTRACT_COLUMNS = (
 HOUSING_COLUMNS = ("rent", "water", "mortint", "strins", "svc")
 OTHER_HOUSING_COLUMNS = ("mortcap",)
 COST_COLUMNS = ("childcare", "energy", "liquid")
-REPORTED_COLUMNS = ("rep_ben", "mod_ben")
+#: Component groups the FRS also records as reported receipt (the
+#: ``reported_benefits`` entry of hbai_component_groups.json).
+REPORTED_GROUPS = ("sp", "uc", "legacy", "pc", "cb", "carer", "cts")
+REPORTED_COLUMNS = tuple(
+    f"{kind}_{group}" for group in REPORTED_GROUPS for kind in ("rep", "mod")
+)
+#: Which survey household a row was copied from, as a running number, so
+#: disclosure control counts copies of one household once.
+SOURCE_COLUMN = "src"
 RESIDUAL_COLUMN = "resid_bhc"
 MONEY_COLUMNS = (
     ADD_COLUMNS
@@ -210,11 +221,56 @@ TOP_LEVEL_KEYS = (
 # bundle's only for households this close to the line (annual pounds of
 # equivalised income), because the bundle rounds each column.
 ROUNDING_BAND = 1.0
+# The residual is the rounded total less the sum of the rounded columns.
+# Each household column is within half a pound of its float and each
+# benefit-unit column within one, and the total within half.
+_N_INCOME_COLUMNS = len(ADD_COLUMNS) + len(SUBTRACT_COLUMNS)
+MAX_RESIDUAL_HOUSEHOLD = (_N_INCOME_COLUMNS + 1) // 2
+MAX_RESIDUAL_BENEFIT_UNIT = _N_INCOME_COLUMNS
+
+
+def path_is_inside(path: Path, folder: Path) -> bool:
+    """Whether ``path`` is ``folder`` or lies under it, on the disk's terms.
+
+    Compares files, not spellings: on a case-insensitive disk ``WEB`` and
+    ``web`` are one folder. ``path`` need not exist yet; its nearest
+    existing parents are checked.
+    """
+    path = Path(path).expanduser().resolve()
+    folder = Path(folder).resolve()
+    if path == folder or folder in path.parents:
+        return True
+    if not folder.exists():
+        # Compare the part that exists, then the rest without case.
+        return path_is_inside(path, folder.parent) and _tail(
+            path, folder.parent
+        )[:1] == [folder.name.casefold()]
+    return any(
+        os.path.samefile(p, folder)
+        for p in (path, *path.parents)
+        if p.exists()
+    )
+
+
+def _tail(path: Path, folder: Path) -> list[str]:
+    """Case-folded parts of ``path`` below ``folder``."""
+    return [p.casefold() for p in path.parts[len(folder.parts) :]]
 
 
 def fiscal_year_label(year: int) -> str:
     """Return the HBAI label for a policyengine-uk period ("FYE 2025")."""
     return f"FYE {year + 1}"
+
+
+def source_index(source_ids) -> np.ndarray:
+    """Running number (0, 1, 2...) of each row's source household.
+
+    The number keeps which rows share a household and drops the survey's
+    own id.
+    """
+    return np.unique(np.asarray(source_ids), return_inverse=True)[1].astype(
+        np.int64
+    )
 
 
 def bundle_filename(year: int, *, synthetic: bool = False) -> str:
@@ -313,6 +369,8 @@ def _table_problems(
     columns = list(UNIT_COLUMNS)
     if name == "benefit_unit":
         columns.append(BENEFIT_UNIT_LINK)
+    else:
+        columns.append(SOURCE_COLUMN)
     if expect_reported:
         columns.extend(REPORTED_COLUMNS)
     missing = [c for c in columns if c not in table]
@@ -372,7 +430,11 @@ def uk_bundle_problems(bundle: Any) -> list[str]:
     if problems:
         return problems
     if bundle["schema"] != SCHEMA:
-        problems.append(f"schema is {bundle['schema']!r}, not {SCHEMA!r}")
+        # The columns differ between versions, so nothing below would help.
+        return [
+            f"schema is {bundle['schema']!r}, not {SCHEMA!r}; rebuild the "
+            "bundle"
+        ]
     if bundle["country"] != COUNTRY:
         problems.append(f"country is {bundle['country']!r}")
     if bundle["dataset"] not in DATASETS:
@@ -595,6 +657,11 @@ def verify_uk_bundle_identities(
     bhc_pre_mismatches = int(np.sum(bhc_pre != pe_bhc_pre))
     resid = np.abs(column(hh, RESIDUAL_COLUMN))
     max_resid_hh = int(resid.max(initial=0))
+    if max_resid_hh > MAX_RESIDUAL_HOUSEHOLD:
+        problems.append(
+            f"a household residual of {max_resid_hh} pounds is more than "
+            f"rounding can leave ({MAX_RESIDUAL_HOUSEHOLD})"
+        )
     pe_bhc = column(pe, "bhc")
     reset_mismatches = int(np.sum(np.maximum(pe_bhc_pre, 0) != pe_bhc))
     pe_ahc = column(pe, "ahc")
@@ -629,6 +696,11 @@ def verify_uk_bundle_identities(
     if bu is not None:
         n_bu = len(bu["w_all"])
         max_resid_bu = int(np.abs(column(bu, RESIDUAL_COLUMN)).max(initial=0))
+        if max_resid_bu > MAX_RESIDUAL_BENEFIT_UNIT:
+            problems.append(
+                f"a benefit-unit residual of {max_resid_bu} pounds is more "
+                f"than rounding can leave ({MAX_RESIDUAL_BENEFIT_UNIT})"
+            )
         link = column(bu, BENEFIT_UNIT_LINK)
         n_hh = len(hh["w_all"])
         bu_sum_mismatches = {}

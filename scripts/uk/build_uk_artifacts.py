@@ -42,8 +42,6 @@ RECEIPT_COMMITTED = REPO / "povcalc" / "uk" / "data" / "receipt_uk.json"
 BUILD_RECORD = REPO / "povcalc" / "uk" / "data" / "policyengine_uk_build.json"
 CACHE = Path.home() / ".cache" / "povcalc" / "uk"
 LOCAL_BUILD_RECORD_NAME = "policyengine_uk_build.local.json"
-#: Files under these folders are committed; only synthetic outputs go there.
-COMMITTED_DIRS = (WEB_UK, RECEIPT_COMMITTED.parent)
 
 
 class PublicationGuardError(RuntimeError):
@@ -74,10 +72,11 @@ def output_paths(
 
 
 def _is_committed(path: Path) -> bool:
-    path = Path(path).resolve()
-    if LOCAL_DEMO.resolve() in path.parents:
-        return False
-    return any(d.resolve() in path.parents for d in COMMITTED_DIRS)
+    """Whether ``path`` could be committed: anywhere in the repository but
+    the gitignored demo folder, however the path is spelled."""
+    from povcalc.uk.bundle import path_is_inside
+
+    return path_is_inside(path, REPO) and not path_is_inside(path, LOCAL_DEMO)
 
 
 def check_publication(payload: dict, path: Path) -> None:
@@ -111,9 +110,13 @@ def committed_files_problems(root: Path = WEB_UK) -> list[str]:
         except ValueError:
             problems.append(f"{path}: not JSON")
             continue
-        if isinstance(data, dict) and "synthetic" in data:
-            if data["synthetic"] is not True:
-                problems.append(f"{path}: synthetic is not true")
+        if isinstance(data, dict):
+            # A unit bundle must say it is synthetic; so must any file that
+            # carries the flag.
+            unit_table = "household" in data or "benefit_unit" in data
+            if unit_table or "synthetic" in data:
+                if data.get("synthetic") is not True:
+                    problems.append(f"{path}: synthetic is not true")
     return problems
 
 
@@ -164,6 +167,8 @@ def load_bundles(
             + "\n  ".join(str(p) for p in missing)
             + f"\n{hint}"
         )
+    if not synthetic:
+        check_build_record(years, cache)
     bundles = {}
     for y in years:
         path = bundle_path(y, synthetic=synthetic, cache=cache)
@@ -175,6 +180,31 @@ def load_bundles(
             )
         bundles[y] = b
     return bundles
+
+
+def check_build_record(years: Iterable[int], cache: Path) -> None:
+    """Refuse real bundles their own build record does not vouch for.
+
+    The record must say every tier-1 check passed, and hold the sha256 of
+    each file, so a bundle from an earlier or failed build is not used.
+    """
+    from scripts.uk.build_uk_bundles import committed_record
+
+    path = cache / LOCAL_BUILD_RECORD_NAME
+    rebuild = "Rebuild with scripts/uk/build_uk_bundles.py."
+    if not path.is_file():
+        raise SystemExit(f"No build record at {path}. {rebuild}")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    tier1 = committed_record(record).get("tier1_audit") or {}
+    if tier1.get("passed") is not True:
+        raise SystemExit(f"{path}: tier 1 did not pass. {rebuild}")
+    hashes = record.get("bundles") or {}
+    for y in years:
+        file = bundle_path(y, synthetic=False, cache=cache)
+        if hashes.get(file.name) != _sha256(file):
+            raise SystemExit(
+                f"{file} is not the file its build record describes. {rebuild}"
+            )
 
 
 def resolve_reference(bundles: dict) -> tuple[dict, str]:

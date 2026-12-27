@@ -6,6 +6,7 @@ Runs with no policyengine-uk and no network.
 from __future__ import annotations
 
 import copy
+import gzip
 import importlib.util
 import json
 from pathlib import Path
@@ -513,12 +514,29 @@ def test_builder_refuses_web_public_without_approval(builder):
         ROOT / "web/public",
         ROOT / "web/public/data/uk/local/../",
         ukb.LOCAL_DEMO_DIR / ".." / "x",
+        ROOT,
+        ROOT / "paper",
+        ROOT / "tests/fixtures/uk/new",
     ):
         with pytest.raises(PermissionError):
             builder.check_output_dir(path)
         with pytest.raises(PermissionError):
             builder.check_output_dir(path, local_demo=True)
     assert builder.check_output_dir(public, approval=True) == public.resolve()
+    with pytest.raises(PermissionError):
+        builder.check_output_dir(ROOT / "paper", approval=True)
+
+
+def test_builder_guard_ignores_how_the_path_is_spelled(builder, tmp_path):
+    link = tmp_path / "link"
+    link.symlink_to(ROOT / "web", target_is_directory=True)
+    with pytest.raises(PermissionError):
+        builder.check_output_dir(link / "public")
+    shouted = Path(str(ROOT).upper())
+    if not shouted.exists():
+        pytest.skip("this disk tells upper from lower case")
+    with pytest.raises(PermissionError):
+        builder.check_output_dir(shouted / "web" / "public")
 
 
 def test_builder_allows_local_demo_and_cache(builder, tmp_path):
@@ -632,6 +650,7 @@ def test_committed_record_is_derived_from_the_local_one(builder):
                     "absolute_flag_mismatches_float": {},
                     "relative_flag_mismatches_float": {},
                     "person_weight_total_relative_gap": 1e-9,
+                    "median_engine_vs_model_relative_gap": {"bhc": 1e-7},
                 },
                 "integer": {"ok": True, "n_households": 12345},
             }
@@ -650,11 +669,118 @@ def test_committed_record_is_derived_from_the_local_one(builder):
     }
     assert record["tier1_audit"] == {"years": [2024], "passed": True}
     assert record["dataset"] == {"release": "r", "sha256": "abc"}
+    # The cross-check and the median check count towards the pass.
+    checks = local["policyengine_crosscheck"]
+    gaps = local["audits"]["2024"]["float"]
+
+    def passed():
+        return builder.committed_record(local)["tier1_audit"]["passed"]
+
+    for bad in (None, {"error": "x"}, {}, {"2024": {"x": {"abs_diff": 0.01}}}):
+        local["policyengine_crosscheck"] = bad
+        assert passed() is False, bad
+    local["policyengine_crosscheck"] = checks
+    for bad in ({"bhc": 0.02}, {"bhc": None}, {"bhc": float("nan")}):
+        gaps["median_engine_vs_model_relative_gap"] = bad
+        assert passed() is False, bad
+
+
+def test_no_bundle_is_written_until_every_check_passes(
+    builder, monkeypatch, tmp_path, fixture
+):
+    class Sim:
+        policyengine_bundle: dict = {}
+
+    result = {"bundle": fixture, "audit": {"float": {}}, "scalars": {}}
+    checks: dict = {}
+    monkeypatch.setattr(builder, "managed_simulation", Sim)
+    monkeypatch.setattr(builder, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(builder, "BUILD_RECORD", tmp_path / "record.json")
+    monkeypatch.setattr(builder, "run_gate", lambda *a, **k: {"passed": True})
+    monkeypatch.setattr(builder, "extract_year", lambda *a, **k: result)
+    monkeypatch.setattr(
+        builder, "crosscheck_with_policyengine", lambda *a: checks
+    )
+    monkeypatch.setenv("HUGGING_FACE_TOKEN", "unused")
+    out = tmp_path / "out"
+    args = ["--years", "2024", "--out", str(out)]
+    assert builder.main(args) == 3
+    assert not list(tmp_path.rglob("*.json.gz"))
+    checks["2024"] = {"in_poverty_bhc": {"abs_diff": 0.0}}
+    assert builder.main(args) == 0
+    assert (out / "units_uk_2024.json.gz").is_file()
+
+
+def test_source_households_come_from_the_dataset(builder):
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    table = pd.DataFrame(
+        {"household_id": [3, 1, 2], "source_household_id": [30, 10, 10]}
+    )
+    sim = SimpleNamespace(
+        dataset=SimpleNamespace(
+            get_year=lambda year: SimpleNamespace(household=table)
+        ),
+        calculate=lambda name, year: np.array([1, 2, 3]),
+    )
+    # In the model's household order, not the table's.
+    assert builder.source_household_ids(sim, 2024).tolist() == [10, 10, 30]
+    del table["source_household_id"]
+    with pytest.raises(AssertionError, match="source_household_id"):
+        builder.source_household_ids(sim, 2024)
+
+
+def test_reported_variables_fall_in_the_schema_groups(builder):
+    groups = builder.reported_by_group(builder.load_component_groups())
+    assert set(groups) == set(ukb.REPORTED_GROUPS)
+    assert groups["uc"] == ["universal_credit_reported"]
+    assert groups["carer"] == ["carers_allowance_reported"]
+
+
+def test_a_residual_beyond_rounding_fails_the_audit(fixture):
+    bundle = json.loads(json.dumps(fixture))
+    ref = bundle["fixture_ref"]
+    assert ukb.verify_uk_bundle_identities(bundle, ref=ref).ok
+    # Move a component's amount into the residual: the sum still holds.
+    bundle["household"]["resid_bhc"][0] += 500
+    bundle["household"]["oth_sub"][0] += 500
+    audit = ukb.verify_uk_bundle_identities(bundle, ref=ref)
+    assert any("rounding" in p for p in audit.problems)
+
+
+def test_old_bundles_are_refused_with_the_reason(fixture):
+    old = {**fixture, "schema": "povcalc-uk-units/1"}
+    with pytest.raises(ValueError, match="rebuild the bundle"):
+        ukb.validate_uk_bundle(old)
 
 
 def test_no_real_unit_bundle_in_the_tree():
-    for path in (ROOT / "web/public/data/uk").glob("*.json.gz"):
-        bundle = ukb.read_bundle_file(path)
-        assert bundle.get("synthetic") is True, path
-    for path in (ROOT / "tests/fixtures/uk").glob("units_*.json"):
-        assert json.loads(path.read_text()).get("synthetic") is True
+    """Every bundle-like file git tracks says it is synthetic, whatever its
+    name or folder."""
+    import subprocess
+
+    done = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True
+    )
+    if done.returncode:
+        pytest.skip("not a git checkout")
+    found = 0
+    for name in filter(None, done.stdout.split("\0")):
+        path = ROOT / name
+        if not name.endswith((".json", ".json.gz", ".gz")):
+            continue
+        if not path.is_file():
+            continue
+        raw = path.read_bytes()
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        if b"povcalc-uk-units" not in raw and b'"benefit_unit"' not in raw:
+            continue
+        data = json.loads(raw)
+        if not isinstance(data, dict) or "household" not in data:
+            continue
+        found += 1
+        assert data.get("synthetic") is True, name
+    assert found >= 4
