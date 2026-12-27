@@ -67,7 +67,7 @@ function Line({ text, kind = "pe", publisher }) {
 }
 
 /** Legend: which marks are PolicyEngine and which are official. */
-function SourceLegend({ pe = "Bars", official, publisher = HBAI_PUBLISHER, peKind = "pe" }) {
+function SourceLegend({ pe = "Bars", official, published, publisher = HBAI_PUBLISHER, peKind = "pe" }) {
   return (
     <ul className="uk-ov-legend">
       <li>
@@ -78,6 +78,12 @@ function SourceLegend({ pe = "Bars", official, publisher = HBAI_PUBLISHER, peKin
         <li>
           <SourceTag kind="official" publisher={publisher} />
           <span>{official}</span>
+        </li>
+      )}
+      {published && (
+        <li>
+          <Chip icon="published">Published</Chip>
+          <span>{published}</span>
         </li>
       )}
     </ul>
@@ -237,7 +243,7 @@ function extremes(rows) {
   return hi === lo ? null : { hi, lo };
 }
 
-function TargetsSummary({ items, presets, fyLabel, moreNote = null }) {
+function TargetsSummary({ items, presets, fyLabel, synthetic = false, moreNote = null }) {
   const compared = items.filter(({ v }) => v.comparable && isFiniteNumber(v.gap));
   const above = compared.filter(({ v }) => v.gap > 0).length;
   const takeaway = compared.length
@@ -254,6 +260,9 @@ function TargetsSummary({ items, presets, fyLabel, moreNote = null }) {
         official="Marker: target level set in each Act"
         publisher={acts.map((act) => ACT_LABELS[act] || codeLabel(act)).join("; ")}
       />
+      {synthetic && (
+        <IconBullets items={[{ key: "same", icon: "dataSynthetic", text: "Synthetic data reuse the same households each year, so relative and absolute rates can be equal" }]} />
+      )}
       <div className="uk-ov-acts">
         {acts.map((act) => {
           const actItems = items.filter(({ r }) => r.act === act);
@@ -407,7 +416,7 @@ function AlternativesTable({ alts, presets }) {
                     <SourceChip source={a.published.source} />
                   </>
                 ) : (
-                  <StatusChip status="pending">No official figure pinned</StatusChip>
+                  <StatusChip status="pending">No published figure pinned</StatusChip>
                 )}
               </td>
               <td>
@@ -849,6 +858,7 @@ export function UkOverview({
             items={targetItems}
             presets={presets}
             fyLabel={fyLabel}
+            synthetic={synthetic}
             moreNote={
               hiddenTargets > 0
                 ? `${hiddenTargets} more (Scottish interim targets, persistent low income): All targets`
@@ -883,8 +893,7 @@ export function UkOverview({
           <SourceLegend
             peKind="pe-approx"
             pe="Tile values"
-            official="Published figures: publisher, year and who they cover"
-            publisher={null}
+            published="Publisher, year and who the figure covers. SMC rates are the Commission's own estimates, not official statistics"
           />
           <div className="uk-ov-alt-grid">
             {alts.map((a) => {
@@ -907,7 +916,7 @@ export function UkOverview({
                             {publishedName(a.published)} {fmtPct(a.published.value)}
                           </InfoChip>
                         ) : (
-                          <StatusChip status="pending">No official figure pinned</StatusChip>
+                          <StatusChip status="pending">No published figure pinned</StatusChip>
                         )}
                         {isFiniteNumber(a.coveredShare) && (
                           <InfoChip

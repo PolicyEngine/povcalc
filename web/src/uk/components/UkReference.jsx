@@ -662,7 +662,6 @@ export function UkReference({
               { key: "scot", icon: "scotland", text: "Scottish targets: in force" },
               { key: "leg", icon: "legOnly", text: "Combined low income and material deprivation: PolicyEngine computes the low-income leg only" },
               { key: "items", icon: "withheld", text: "No material deprivation items in the data" },
-              synthetic && { key: "same", icon: "dataSynthetic", text: "Synthetic data reuse the same households each year, so relative and absolute rates can be equal" },
               { key: "ctx", icon: "contextOnly", text: "Official combined rate: context only, no gap to target" },
             ]}
           />
@@ -706,6 +705,9 @@ export function UkReference({
             fyLabel={fyLabel}
             projection={projection}
           />
+          {synthetic && (
+            <IconBullets items={[{ key: "same", icon: "dataSynthetic", text: "Synthetic data reuse the same households each year, so relative and absolute rates can be equal" }]} />
+          )}
         </ChartCard>
       </StoryStep>
 
