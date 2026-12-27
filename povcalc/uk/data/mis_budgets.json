@@ -1,0 +1,75 @@
+{
+ "description": "Minimum Income Standard weekly budgets (pounds) on the after-housing-costs basis excluding childcare and council tax, keyed by policyengine-uk period and the bundle's mis_type labels (Amendment A2.5). April 2025 budgets are period 2025 (FYE 2026). Labels the published table does not cover are absent, so those households count as not covered.",
+ "basis": "ahc_excluding_childcare_and_council_tax",
+ "budgets": {
+  "2025": {
+   "SINGLE_WORKING_AGE": {
+    "value": 304.93,
+    "published_household_type": "Single adult, working-age",
+    "source_title": "JRF / CRSP (Loughborough University), A Minimum Income Standard for the United Kingdom in 2025, table of weekly MIS budgets, April 2025 (report pages 8 to 10), row 'Total excluding rent, childcare, council tax and water (comparable to After Housing Cost income measure)'",
+    "source_url": "https://www.jrf.org.uk/sites/default/files/pdfs/a-minimum-income-standard-for-the-united-kingdom-in-2025-291bb2358c87345923b9bb56d12124a9.pdf",
+    "source_sha256": "1097b57784364a1710109cb620c43b8cde025e296295c87c6093bd0c22a6613d",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "by hand from the text extracted from the PDF"
+   },
+   "COUPLE_PENSIONER": {
+    "value": 387.36,
+    "published_household_type": "Couple pensioner",
+    "source_title": "JRF / CRSP (Loughborough University), A Minimum Income Standard for the United Kingdom in 2025, table of weekly MIS budgets, April 2025 (report pages 8 to 10), row 'Total excluding rent, childcare, council tax and water (comparable to After Housing Cost income measure)'",
+    "source_url": "https://www.jrf.org.uk/sites/default/files/pdfs/a-minimum-income-standard-for-the-united-kingdom-in-2025-291bb2358c87345923b9bb56d12124a9.pdf",
+    "source_sha256": "1097b57784364a1710109cb620c43b8cde025e296295c87c6093bd0c22a6613d",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "by hand from the text extracted from the PDF"
+   },
+   "LONE_PARENT_2": {
+    "value": 624.24,
+    "published_household_type": "Lone parent, 2 children aged 2-4 and primary",
+    "source_title": "JRF / CRSP (Loughborough University), A Minimum Income Standard for the United Kingdom in 2025, table of weekly MIS budgets, April 2025 (report pages 8 to 10), row 'Total excluding rent, childcare, council tax and water (comparable to After Housing Cost income measure)'",
+    "source_url": "https://www.jrf.org.uk/sites/default/files/pdfs/a-minimum-income-standard-for-the-united-kingdom-in-2025-291bb2358c87345923b9bb56d12124a9.pdf",
+    "source_sha256": "1097b57784364a1710109cb620c43b8cde025e296295c87c6093bd0c22a6613d",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "by hand from the text extracted from the PDF"
+   },
+   "COUPLE_2": {
+    "value": 790.2,
+    "published_household_type": "Couple, 2 children aged 2-4 and primary",
+    "source_title": "JRF / CRSP (Loughborough University), A Minimum Income Standard for the United Kingdom in 2025, table of weekly MIS budgets, April 2025 (report pages 8 to 10), row 'Total excluding rent, childcare, council tax and water (comparable to After Housing Cost income measure)'",
+    "source_url": "https://www.jrf.org.uk/sites/default/files/pdfs/a-minimum-income-standard-for-the-united-kingdom-in-2025-291bb2358c87345923b9bb56d12124a9.pdf",
+    "source_sha256": "1097b57784364a1710109cb620c43b8cde025e296295c87c6093bd0c22a6613d",
+    "retrieved_on": "2026-12-13",
+    "pinned_file": null,
+    "transcribed": "by hand from the text extracted from the PDF"
+   }
+  }
+ },
+ "label_mapping_notes": {
+  "LONE_PARENT_2": "Published for two children aged 2-4 and primary school age; applied to every lone parent with two children whatever the children's ages (approximation).",
+  "COUPLE_2": "Published for two children aged 2-4 and primary school age; applied to every couple with two children (approximation).",
+  "COUPLE_PENSIONER": "Published for a pensioner couple."
+ },
+ "derived_years": {
+  "method": "Budgets for bundle years without a published table are the nearest published year's budgets moved by the cpi index in inflation_indices.json, flagged derived (povcalc.uk.reference). This is povcalc's approximation, not a published MIS figure.",
+  "index": "cpi",
+  "status": "povcalc_choice"
+ },
+ "pending": {
+  "other_household_types": {
+   "status": "pending",
+   "reason": "The 2025 report's headline table covers four household types; CRSP's full budget tables for other compositions are not yet pinned.",
+   "source_url": "https://www.lboro.ac.uk/research/crsp/minimum-income-standard/household-budgets/"
+  },
+  "mis_2024_and_2026": {
+   "status": "pending",
+   "reason": "April 2024 and April 2026 editions not yet pinned.",
+   "source_url": "https://www.jrf.org.uk/income-savings-and-debt/a-minimum-income-standard-for-the-united-kingdom-in-2026"
+  },
+  "households_below_mis": {
+   "status": "pending",
+   "reason": "CRSP 'Households below a Minimum Income Standard' series (published below-MIS rates and the 75% convention) not yet pinned.",
+   "source_url": "https://www.lboro.ac.uk/research/crsp/minimum-income-standard/"
+  }
+ }
+}

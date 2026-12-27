@@ -1,0 +1,89 @@
+{
+ "description": "Equivalence scale definitions in the engine contract shape (Amendment A2.3). Weights are as published; the engines normalise every scale except modified_oecd to a couple with no children (methods.reference_household). modified_oecd and smc read their weights from pe_uk_parameters.json at load time (povcalc.uk.reference), so no weight is copied here.",
+ "weight_keys": [
+  "first_adult",
+  "other_adult",
+  "child_14_plus",
+  "child_under_14"
+ ],
+ "scales": {
+  "modified_oecd": {
+   "form": "additive",
+   "from_pe_parameters": {
+    "bhc": {
+     "first_adult": "household.demographic.equiv.bhc.first_adult",
+     "other_adult": "household.demographic.equiv.bhc.second_adult",
+     "child_14_plus": "household.demographic.equiv.bhc.child_over_14",
+     "child_under_14": "household.demographic.equiv.bhc.child_under_14"
+    },
+    "ahc": {
+     "first_adult": "household.demographic.equiv.ahc.first_adult",
+     "other_adult": "household.demographic.equiv.ahc.second_adult",
+     "child_14_plus": "household.demographic.equiv.ahc.child_over_14",
+     "child_under_14": "household.demographic.equiv.ahc.child_under_14"
+    }
+   },
+   "child_age_threshold_parameter": "household.demographic.equiv.child_age_threshold",
+   "source": "HBAI modified OECD scale (BHC and AHC companions) as encoded in policyengine-uk 3.0.1 household.demographic.equiv; cross-checked against the Scottish Government's Poverty in Scotland methodology table",
+   "source_title": "policyengine-uk 3.0.1 parameters household.demographic.equiv.{bhc,ahc}.*",
+   "source_url": "https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2025/households-below-average-income-background-information-and-methodology-report-fye-2025#equivalisation-1"
+  },
+  "oecd_original": {
+   "form": "additive",
+   "any": {
+    "first_adult": 1.0,
+    "other_adult": 0.7,
+    "child_14_plus": 0.7,
+    "child_under_14": 0.5
+   },
+   "note": "People aged 14 and over count as adults on this scale, so child_14_plus takes the additional-adult weight.",
+   "source": "Martin, H. (2017), 'Calculating the standard of living of households from the income tax data and the equivalence scale', Economie et Statistique / Economics and Statistics 491-492, INSEE, page 93: the 'Oxford scale' (the OECD's 1982 scale) weights the first adult 1, each additional adult 0.7 and each child under 14 0.5; the OECD's later reference scale is the square root of household size",
+   "source_title": "Martin, H. (2017), 'Calculating the standard of living of households from the income tax data and the equivalence scale', Economie et Statistique / Economics and Statistics 491-492, INSEE, page 93: the 'Oxford scale' (the OECD's 1982 scale) weights the first adult 1, each additional adult 0.7 and each child under 14 0.5; the OECD's later reference scale is the square root of household size",
+   "source_url": "https://www.insee.fr/en/statistiques/fichier/2647434/491-492_Martin_EN.pdf",
+   "source_sha256": "8d9a1455ad4726a57cf853093a9c2f2daf898d94c8f1dc0894a8f134abc12fc8",
+   "retrieved_on": "2026-12-13",
+   "pending": "The OECD's own note (oecd.org/els/soc/OECD-Note-EquivalenceScales.pdf) returned HTTP 403 on 2026-12-13; cite it once retrieved."
+  },
+  "square_root": {
+   "form": "power",
+   "exponent": 0.5,
+   "any": {
+    "first_adult": 1.0,
+    "other_adult": 1.0,
+    "child_14_plus": 1.0,
+    "child_under_14": 1.0
+   },
+   "source": "Martin, H. (2017), 'Calculating the standard of living of households from the income tax data and the equivalence scale', Economie et Statistique / Economics and Statistics 491-492, INSEE, page 93: the 'Oxford scale' (the OECD's 1982 scale) weights the first adult 1, each additional adult 0.7 and each child under 14 0.5; the OECD's later reference scale is the square root of household size",
+   "source_title": "Martin, H. (2017), 'Calculating the standard of living of households from the income tax data and the equivalence scale', Economie et Statistique / Economics and Statistics 491-492, INSEE, page 93: the 'Oxford scale' (the OECD's 1982 scale) weights the first adult 1, each additional adult 0.7 and each child under 14 0.5; the OECD's later reference scale is the square root of household size",
+   "source_url": "https://www.insee.fr/en/statistiques/fichier/2647434/491-492_Martin_EN.pdf",
+   "source_sha256": "8d9a1455ad4726a57cf853093a9c2f2daf898d94c8f1dc0894a8f134abc12fc8",
+   "retrieved_on": "2026-12-13"
+  },
+  "per_capita": {
+   "form": "additive",
+   "any": {
+    "first_adult": 1.0,
+    "other_adult": 1.0,
+    "child_14_plus": 1.0,
+    "child_under_14": 1.0
+   },
+   "source": "Definition: income divided by the number of people (every person weight 1); no published parameter",
+   "source_title": "Per capita scale (definitional)",
+   "source_url": "https://www.insee.fr/en/statistiques/fichier/2647434/491-492_Martin_EN.pdf",
+   "status": "definitional"
+  },
+  "smc": {
+   "form": "additive",
+   "same_as": "modified_oecd",
+   "variant": "ahc",
+   "source": "Social Metrics Commission, Measuring Poverty 2024, page 16: needs are equivalised 'using the After Housing Costs (AHC) version of the OECD adjusted equivalence scales'; figure 4 (page 19): 'Equivalisation (using OECD/DWP AHC scale)'",
+   "source_title": "Social Metrics Commission, Measuring Poverty 2024",
+   "source_url": "https://socialmetricscommission.org.uk/wp-content/uploads/2024/11/SMC-2024-Report-Web-Hi-Res.pdf",
+   "source_sha256": "8bedff64b6df7d1cb9d623a83334e76ebcb21b7b56ad85d5e52fe985a9248965",
+   "retrieved_on": "2026-12-13"
+  }
+ },
+ "not_listed": {
+  "none": "equivalence_scale='none' uses factor 1 for every unit; the engines handle it without a table entry."
+ }
+}

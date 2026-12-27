@@ -1,0 +1,1331 @@
+{
+ "_comment": "Hand-built UK engine cases (piece 5). Synthetic: the ref block is not real policy data. Python tests may read the same cases.",
+ "ref": {
+  "synthetic": true,
+  "note": "Synthetic reference values for engine tests; not real UK policy values.",
+  "methods": {
+   "headline_median_share": {
+    "value": 0.5,
+    "source": "synthetic"
+   },
+   "deep_median_share_40": {
+    "value": 0.375,
+    "source": "synthetic"
+   },
+   "deep_median_share_50": {
+    "value": 0.4375,
+    "source": "synthetic"
+   },
+   "broad_median_share_70": {
+    "value": 0.625,
+    "source": "synthetic"
+   },
+   "weeks_per_year": {
+    "value": 50,
+    "source": "synthetic"
+   },
+   "median_convention": {
+    "value": "inverse_cdf",
+    "source": "synthetic"
+   },
+   "energy_burden_share": {
+    "value": 0.125,
+    "source": "synthetic"
+   },
+   "smc_median_share": {
+    "value": 0.5625,
+    "source": "synthetic"
+   },
+   "smc_smoothing_years": {
+    "value": 3,
+    "source": "synthetic"
+   },
+   "mis_below_75_budget_share": {
+    "value": 0.75,
+    "source": "synthetic"
+   },
+   "weight_scale": {
+    "value": 100,
+    "source": "synthetic"
+   }
+  },
+  "equivalence_scales": {
+   "modified_oecd": {
+    "bhc": {
+     "first_adult": 0.5,
+     "other_adult": 0.5,
+     "child_14_plus": 0.25,
+     "child_under_14": 0.25
+    },
+    "ahc": {
+     "first_adult": 0.625,
+     "other_adult": 0.375,
+     "child_14_plus": 0.5,
+     "child_under_14": 0.25
+    },
+    "form": "additive",
+    "source": "synthetic"
+   },
+   "square_root": {
+    "any": {
+     "first_adult": 1,
+     "other_adult": 1,
+     "child_14_plus": 1,
+     "child_under_14": 1
+    },
+    "form": "power",
+    "exponent": 0.5,
+    "source": "synthetic"
+   },
+   "per_capita": {
+    "any": {
+     "first_adult": 1,
+     "other_adult": 1,
+     "child_14_plus": 1,
+     "child_under_14": 1
+    },
+    "form": "additive",
+    "source": "synthetic"
+   },
+   "oecd_original": {
+    "any": {
+     "first_adult": 1,
+     "other_adult": 0.75,
+     "child_14_plus": 0.75,
+     "child_under_14": 0.5
+    },
+    "form": "additive",
+    "source": "synthetic"
+   },
+   "smc": {
+    "any": {
+     "first_adult": 0.75,
+     "other_adult": 0.25,
+     "child_14_plus": 0.25,
+     "child_under_14": 0.125
+    },
+    "form": "additive",
+    "source": "synthetic"
+   }
+  },
+  "medians_and_lines": {
+   "published_median_week": {
+    "bhc": {
+     "2010": 200,
+     "2024": 300
+    },
+    "ahc": {
+     "2010": 150,
+     "2024": 250
+    }
+   },
+   "absolute_line_week": {
+    "fye2025": {
+     "bhc": {
+      "2024": 260,
+      "2025": 270
+     },
+     "ahc": {
+      "2024": 200,
+      "2025": 210
+     }
+    },
+    "fye2011": {
+     "bhc": {
+      "2024": 180
+     },
+     "ahc": {
+      "2024": 140
+     }
+    }
+   },
+   "anchor_year": {
+    "fye2025": 2024,
+    "fye2011": 2010
+   }
+  },
+  "inflation_indices": {
+   "hbai_deflator": {
+    "bhc": {
+     "2010": 80,
+     "2024": 100,
+     "2025": 104,
+     "2026": 108
+    },
+    "ahc": {
+     "2010": 75,
+     "2024": 100,
+     "2025": 105,
+     "2026": 110
+    },
+    "projection_from": 2025,
+    "source": "synthetic"
+   },
+   "cpi": {
+    "bhc": {
+     "2010": 64,
+     "2024": 100,
+     "2025": 102,
+     "2026": 104
+    },
+    "ahc": {
+     "2010": 64,
+     "2024": 100,
+     "2025": 102,
+     "2026": 104
+    },
+    "projection_from": 2025,
+    "source": "synthetic"
+   }
+  },
+  "budgets": {
+   "mis": {
+    "2024": {
+     "SINGLE_WORKING_AGE": 300,
+     "COUPLE_WORKING_AGE": 500,
+     "SINGLE_PENSIONER": 250
+    }
+   },
+   "destitution": {
+    "2024": {
+     "SINGLE_WORKING_AGE": 100,
+     "COUPLE_WORKING_AGE": 150,
+     "SINGLE_PENSIONER": 90
+    }
+   }
+  },
+  "component_groups": {
+   "emp": {
+    "flag": "include_employment_income",
+    "sign": 1,
+    "variables": []
+   },
+   "semp": {
+    "flag": "include_self_employment_income",
+    "sign": 1,
+    "variables": []
+   },
+   "tloss": {
+    "flag": "include_self_employment_income",
+    "sign": -1,
+    "variables": []
+   },
+   "inv": {
+    "flag": "include_investment_income",
+    "sign": 1,
+    "variables": []
+   },
+   "ppen": {
+    "flag": "include_private_pension_income",
+    "sign": 1,
+    "variables": []
+   },
+   "ptrans": {
+    "flag": "include_private_transfers",
+    "sign": 1,
+    "variables": []
+   },
+   "sp": {
+    "flag": "include_state_pension",
+    "sign": 1,
+    "variables": []
+   },
+   "uc": {
+    "flag": "include_universal_credit",
+    "sign": 1,
+    "variables": []
+   },
+   "legacy": {
+    "flag": "include_legacy_means_tested",
+    "sign": 1,
+    "variables": []
+   },
+   "pc": {
+    "flag": "include_pension_credit",
+    "sign": 1,
+    "variables": []
+   },
+   "cb": {
+    "flag": "include_child_benefit",
+    "sign": 1,
+    "variables": []
+   },
+   "scp": {
+    "flag": "include_scottish_child_payment",
+    "sign": 1,
+    "variables": []
+   },
+   "disab": {
+    "flag": "include_disability_benefits",
+    "sign": 1,
+    "variables": []
+   },
+   "carer": {
+    "flag": "include_carer_benefits",
+    "sign": 1,
+    "variables": []
+   },
+   "contrib": {
+    "flag": "include_contributory_benefits",
+    "sign": 1,
+    "variables": []
+   },
+   "othben": {
+    "flag": "include_other_benefits",
+    "sign": 1,
+    "variables": []
+   },
+   "cts": {
+    "flag": "include_council_tax_support",
+    "sign": 1,
+    "variables": []
+   },
+   "inkind": {
+    "flag": "include_inkind_benefits",
+    "sign": 1,
+    "variables": []
+   },
+   "oth_add": {
+    "flag": null,
+    "sign": 1,
+    "variables": []
+   },
+   "it": {
+    "flag": "deduct_income_tax",
+    "sign": -1,
+    "variables": []
+   },
+   "ni": {
+    "flag": "deduct_national_insurance",
+    "sign": -1,
+    "variables": []
+   },
+   "ct": {
+    "flag": "deduct_council_tax",
+    "sign": -1,
+    "variables": []
+   },
+   "pencon": {
+    "flag": "deduct_pension_contributions",
+    "sign": -1,
+    "variables": []
+   },
+   "slr": {
+    "flag": "deduct_student_loan_repayments",
+    "sign": -1,
+    "variables": []
+   },
+   "maint": {
+    "flag": "deduct_maintenance_paid",
+    "sign": -1,
+    "variables": []
+   },
+   "oth_sub": {
+    "flag": null,
+    "sign": -1,
+    "variables": []
+   }
+  }
+ },
+ "bundle": {
+  "schema": "povcalc-uk-units/1",
+  "country": "uk",
+  "year": 2024,
+  "fiscal_year_label": "FYE 2025",
+  "dataset": "engine_cases",
+  "synthetic": true,
+  "calculated_only": true,
+  "weight_scale": 100,
+  "base_year": 2024,
+  "codes": {
+   "region": [
+    "NORTH_EAST",
+    "NORTH_WEST",
+    "YORKSHIRE",
+    "EAST_MIDLANDS",
+    "WEST_MIDLANDS",
+    "EAST_OF_ENGLAND",
+    "LONDON",
+    "SOUTH_EAST",
+    "SOUTH_WEST",
+    "WALES",
+    "SCOTLAND",
+    "NORTHERN_IRELAND"
+   ],
+   "country": [
+    "ENGLAND",
+    "WALES",
+    "SCOTLAND",
+    "NORTHERN_IRELAND"
+   ],
+   "tenure": [
+    "RENT_FROM_COUNCIL",
+    "RENT_FROM_HA",
+    "RENT_PRIVATELY",
+    "OWNED_OUTRIGHT",
+    "OWNED_WITH_MORTGAGE"
+   ],
+   "famtype": [
+    "SINGLE",
+    "COUPLE_NO_CHILDREN",
+    "LONE_PARENT",
+    "COUPLE_WITH_CHILDREN",
+    "MULTI_UNIT"
+   ],
+   "work": [
+    "ALL_ADULTS_WORKING",
+    "SOME_WORKING",
+    "WORKLESS",
+    "PENSIONER_HOUSEHOLD"
+   ],
+   "mis_type": [
+    "SINGLE_WORKING_AGE",
+    "COUPLE_WORKING_AGE",
+    "SINGLE_PENSIONER"
+   ]
+  },
+  "household": {
+   "emp": [
+    10000,
+    30000,
+    20000,
+    0,
+    2000,
+    0
+   ],
+   "tloss": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    3000
+   ],
+   "inv": [
+    0,
+    1000,
+    0,
+    0,
+    0,
+    0
+   ],
+   "ppen": [
+    0,
+    0,
+    0,
+    2000,
+    0,
+    0
+   ],
+   "ptrans": [
+    0,
+    0,
+    0,
+    0,
+    500,
+    0
+   ],
+   "sp": [
+    0,
+    0,
+    0,
+    9000,
+    0,
+    0
+   ],
+   "uc": [
+    0,
+    0,
+    3000,
+    0,
+    6000,
+    0
+   ],
+   "cb": [
+    0,
+    0,
+    2000,
+    0,
+    1000,
+    0
+   ],
+   "scp": [
+    0,
+    0,
+    500,
+    0,
+    0,
+    0
+   ],
+   "disab": [
+    0,
+    0,
+    0,
+    1500,
+    0,
+    0
+   ],
+   "it": [
+    1000,
+    4000,
+    1500,
+    0,
+    0,
+    0
+   ],
+   "ni": [
+    500,
+    2000,
+    800,
+    0,
+    0,
+    0
+   ],
+   "ct": [
+    500,
+    1000,
+    700,
+    1000,
+    0,
+    600
+   ],
+   "pencon": [
+    0,
+    1000,
+    0,
+    0,
+    0,
+    0
+   ],
+   "resid_bhc": [
+    0,
+    0,
+    0,
+    0,
+    1,
+    0
+   ],
+   "rent": [
+    2000,
+    0,
+    6000,
+    0,
+    5000,
+    1000
+   ],
+   "water": [
+    0,
+    0,
+    0,
+    500,
+    0,
+    0
+   ],
+   "mortint": [
+    0,
+    1000,
+    0,
+    0,
+    0,
+    0
+   ],
+   "mortcap": [
+    0,
+    3000,
+    0,
+    0,
+    0,
+    0
+   ],
+   "childcare": [
+    0,
+    0,
+    1200,
+    0,
+    0,
+    0
+   ],
+   "energy": [
+    1100,
+    1500,
+    1800,
+    1500,
+    1200,
+    300
+   ],
+   "liquid": [
+    0,
+    4000,
+    0,
+    2000,
+    0,
+    0
+   ],
+   "n_adult": [
+    1,
+    2,
+    2,
+    1,
+    1,
+    1
+   ],
+   "n_ch_u14": [
+    0,
+    0,
+    1,
+    0,
+    1,
+    0
+   ],
+   "n_ch_14p": [
+    0,
+    0,
+    1,
+    0,
+    0,
+    0
+   ],
+   "nper": [
+    1,
+    2,
+    4,
+    1,
+    2,
+    1
+   ],
+   "n_pen": [
+    0,
+    0,
+    0,
+    1,
+    0,
+    0
+   ],
+   "hage": [
+    40,
+    45,
+    38,
+    75,
+    30,
+    50
+   ],
+   "w_all": [
+    100,
+    200,
+    400,
+    100,
+    200,
+    100
+   ],
+   "w_child": [
+    0,
+    0,
+    200,
+    0,
+    100,
+    0
+   ],
+   "w_wa": [
+    100,
+    200,
+    200,
+    0,
+    100,
+    100
+   ],
+   "w_pen": [
+    0,
+    0,
+    0,
+    100,
+    0,
+    0
+   ],
+   "w_dis": [
+    0,
+    0,
+    400,
+    100,
+    0,
+    0
+   ],
+   "w_inwork": [
+    100,
+    200,
+    400,
+    0,
+    200,
+    0
+   ],
+   "region": [
+    6,
+    7,
+    10,
+    9,
+    10,
+    0
+   ],
+   "country": [
+    0,
+    0,
+    2,
+    1,
+    2,
+    0
+   ],
+   "tenure": [
+    2,
+    4,
+    0,
+    3,
+    1,
+    2
+   ],
+   "famtype": [
+    0,
+    1,
+    3,
+    0,
+    2,
+    0
+   ],
+   "work": [
+    0,
+    0,
+    1,
+    3,
+    1,
+    2
+   ],
+   "mis_type": [
+    0,
+    1,
+    -1,
+    2,
+    -1,
+    0
+   ],
+   "any_dis": [
+    0,
+    0,
+    1,
+    1,
+    0,
+    0
+   ]
+  }
+ },
+ "zero_columns": [
+  "emp",
+  "semp",
+  "tloss",
+  "inv",
+  "ppen",
+  "ptrans",
+  "sp",
+  "uc",
+  "legacy",
+  "pc",
+  "cb",
+  "scp",
+  "disab",
+  "carer",
+  "contrib",
+  "othben",
+  "cts",
+  "inkind",
+  "oth_add",
+  "it",
+  "ni",
+  "ct",
+  "pencon",
+  "slr",
+  "maint",
+  "oth_sub",
+  "resid_bhc",
+  "rent",
+  "water",
+  "mortint",
+  "strins",
+  "svc",
+  "mortcap",
+  "childcare",
+  "energy",
+  "liquid"
+ ],
+ "median_cases": [
+  {
+   "values": [
+    1,
+    2,
+    3
+   ],
+   "weights": [
+    1,
+    1,
+    1
+   ],
+   "expected": 2
+  },
+  {
+   "values": [
+    4,
+    1,
+    3,
+    2
+   ],
+   "weights": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "expected": 2
+  },
+  {
+   "values": [
+    5
+   ],
+   "weights": [
+    3
+   ],
+   "expected": 5
+  },
+  {
+   "values": [
+    2,
+    2,
+    1,
+    3
+   ],
+   "weights": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "expected": 2
+  },
+  {
+   "values": [
+    10,
+    1,
+    2
+   ],
+   "weights": [
+    0,
+    1,
+    1
+   ],
+   "expected": 1
+  },
+  {
+   "values": [
+    3,
+    1,
+    2
+   ],
+   "weights": [
+    5,
+    1,
+    1
+   ],
+   "expected": 3
+  },
+  {
+   "values": [
+    -5,
+    0,
+    7,
+    7,
+    7
+   ],
+   "weights": [
+    2,
+    2,
+    1,
+    1,
+    1
+   ],
+   "expected": 0
+  },
+  {
+   "values": [
+    1,
+    2
+   ],
+   "weights": [
+    0,
+    0
+   ],
+   "expected": null
+  }
+ ],
+ "factor_cases": [
+  {
+   "n_adult": 1,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "modified_oecd",
+   "housing_costs": "none",
+   "expected": 0.5
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "modified_oecd",
+   "housing_costs": "hbai",
+   "expected": 0.625
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "modified_oecd_bhc",
+   "housing_costs": "hbai",
+   "expected": 0.5
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "square_root",
+   "housing_costs": "none",
+   "expected": 0.7071067811865475
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "per_capita",
+   "housing_costs": "none",
+   "expected": 0.5
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "oecd_original",
+   "housing_costs": "none",
+   "expected": 0.5714285714285714
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "smc",
+   "housing_costs": "hbai",
+   "expected": 0.75
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "none",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "modified_oecd",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "modified_oecd",
+   "housing_costs": "hbai",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "modified_oecd_bhc",
+   "housing_costs": "hbai",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "square_root",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "per_capita",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "oecd_original",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "smc",
+   "housing_costs": "hbai",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 0,
+   "n_ch_14p": 0,
+   "scale": "none",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "modified_oecd",
+   "housing_costs": "none",
+   "expected": 1.5
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "modified_oecd",
+   "housing_costs": "hbai",
+   "expected": 1.75
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "modified_oecd_bhc",
+   "housing_costs": "hbai",
+   "expected": 1.5
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "square_root",
+   "housing_costs": "none",
+   "expected": 1.414213562373095
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "per_capita",
+   "housing_costs": "none",
+   "expected": 2.0
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "oecd_original",
+   "housing_costs": "none",
+   "expected": 1.7142857142857142
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "smc",
+   "housing_costs": "hbai",
+   "expected": 1.375
+  },
+  {
+   "n_adult": 2,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "none",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 2,
+   "n_ch_14p": 0,
+   "scale": "modified_oecd",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 2,
+   "n_ch_14p": 0,
+   "scale": "modified_oecd",
+   "housing_costs": "hbai",
+   "expected": 1.125
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 2,
+   "n_ch_14p": 0,
+   "scale": "modified_oecd_bhc",
+   "housing_costs": "hbai",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 2,
+   "n_ch_14p": 0,
+   "scale": "square_root",
+   "housing_costs": "none",
+   "expected": 1.224744871391589
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 2,
+   "n_ch_14p": 0,
+   "scale": "per_capita",
+   "housing_costs": "none",
+   "expected": 1.5
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 2,
+   "n_ch_14p": 0,
+   "scale": "oecd_original",
+   "housing_costs": "none",
+   "expected": 1.1428571428571428
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 2,
+   "n_ch_14p": 0,
+   "scale": "smc",
+   "housing_costs": "hbai",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 1,
+   "n_ch_u14": 2,
+   "n_ch_14p": 0,
+   "scale": "none",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 3,
+   "n_ch_u14": 0,
+   "n_ch_14p": 2,
+   "scale": "modified_oecd",
+   "housing_costs": "none",
+   "expected": 2.0
+  },
+  {
+   "n_adult": 3,
+   "n_ch_u14": 0,
+   "n_ch_14p": 2,
+   "scale": "modified_oecd",
+   "housing_costs": "hbai",
+   "expected": 2.375
+  },
+  {
+   "n_adult": 3,
+   "n_ch_u14": 0,
+   "n_ch_14p": 2,
+   "scale": "modified_oecd_bhc",
+   "housing_costs": "hbai",
+   "expected": 2.0
+  },
+  {
+   "n_adult": 3,
+   "n_ch_u14": 0,
+   "n_ch_14p": 2,
+   "scale": "square_root",
+   "housing_costs": "none",
+   "expected": 1.5811388300841895
+  },
+  {
+   "n_adult": 3,
+   "n_ch_u14": 0,
+   "n_ch_14p": 2,
+   "scale": "per_capita",
+   "housing_costs": "none",
+   "expected": 2.5
+  },
+  {
+   "n_adult": 3,
+   "n_ch_u14": 0,
+   "n_ch_14p": 2,
+   "scale": "oecd_original",
+   "housing_costs": "none",
+   "expected": 2.2857142857142856
+  },
+  {
+   "n_adult": 3,
+   "n_ch_u14": 0,
+   "n_ch_14p": 2,
+   "scale": "smc",
+   "housing_costs": "hbai",
+   "expected": 1.75
+  },
+  {
+   "n_adult": 3,
+   "n_ch_u14": 0,
+   "n_ch_14p": 2,
+   "scale": "none",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 0,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "modified_oecd",
+   "housing_costs": "none",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 0,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "modified_oecd",
+   "housing_costs": "hbai",
+   "expected": 1.375
+  },
+  {
+   "n_adult": 0,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "modified_oecd_bhc",
+   "housing_costs": "hbai",
+   "expected": 1.0
+  },
+  {
+   "n_adult": 0,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "square_root",
+   "housing_costs": "none",
+   "expected": 1.224744871391589
+  },
+  {
+   "n_adult": 0,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "per_capita",
+   "housing_costs": "none",
+   "expected": 1.5
+  },
+  {
+   "n_adult": 0,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "oecd_original",
+   "housing_costs": "none",
+   "expected": 1.2857142857142858
+  },
+  {
+   "n_adult": 0,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "smc",
+   "housing_costs": "hbai",
+   "expected": 1.125
+  },
+  {
+   "n_adult": 0,
+   "n_ch_u14": 1,
+   "n_ch_14p": 1,
+   "scale": "none",
+   "housing_costs": "none",
+   "expected": 1.0
+  }
+ ],
+ "expected": {
+  "bhc_pre": [
+   8000,
+   23000,
+   22500,
+   11500,
+   9501,
+   -3600
+  ],
+  "bhc": [
+   8000,
+   23000,
+   22500,
+   11500,
+   9501,
+   0
+  ],
+  "ahc": [
+   6000,
+   22000,
+   16500,
+   11000,
+   4501,
+   -1000
+  ],
+  "presets": {
+   "hbai_relative_bhc": {
+    "median_week": 300.0,
+    "line_week": 150.0,
+    "all_pct": 9.090909090909092,
+    "child_pct": 0.0,
+    "working_age_pct": 14.285714285714285,
+    "pensioner_pct": 0.0
+   },
+   "hbai_relative_ahc": {
+    "median_week": 188.57142857142858,
+    "line_week": 94.28571428571429,
+    "all_pct": 9.090909090909092,
+    "child_pct": 0.0,
+    "working_age_pct": 14.285714285714285,
+    "pensioner_pct": 0.0
+   },
+   "hbai_relative_bhc_70": {
+    "median_week": 300.0,
+    "line_week": 187.5,
+    "all_pct": 9.090909090909092,
+    "child_pct": 0.0,
+    "working_age_pct": 14.285714285714285,
+    "pensioner_pct": 0.0
+   },
+   "hbai_absolute_bhc": {
+    "line_week": 260.0,
+    "all_pct": 27.27272727272727,
+    "child_pct": 33.33333333333333,
+    "working_age_pct": 28.57142857142857,
+    "pensioner_pct": 0.0
+   },
+   "hbai_absolute_ahc": {
+    "line_week": 200.0,
+    "all_pct": 72.72727272727273,
+    "child_pct": 100.0,
+    "working_age_pct": 71.42857142857143,
+    "pensioner_pct": 0.0
+   },
+   "hbai_absolute_fye2011_bhc": {
+    "line_week": 180.0,
+    "all_pct": 9.090909090909092,
+    "child_pct": 0.0,
+    "working_age_pct": 14.285714285714285,
+    "pensioner_pct": 0.0
+   }
+  },
+  "scotland_relative_bhc_uk_median": {
+   "median_week": 300.0,
+   "line_week": 150.0,
+   "all_pct": 0.0,
+   "child_pct": 0.0,
+   "working_age_pct": 0.0,
+   "pensioner_pct": 0.0
+  }
+ }
+}

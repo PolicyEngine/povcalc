@@ -1,0 +1,110 @@
+/* Inflation and anchors tab (agent C). Only .uk-inf- selectors, scoped to .uk-app. */
+
+.uk-app .uk-inf-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5);
+}
+
+.uk-app .uk-inf-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-app .uk-inf-kicker-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: var(--uk-space-2);
+  font-size: var(--uk-fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-inf-title {
+  margin: 0;
+}
+
+.uk-app .uk-inf-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--uk-space-5) var(--uk-space-6);
+}
+
+.uk-app .uk-inf-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-2);
+  min-width: 0;
+}
+
+.uk-app .uk-inf-control-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--uk-fs-caption);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.uk-app .uk-inf-tiles {
+  margin: 0;
+}
+
+.uk-app .uk-inf-detail-source {
+  margin-top: var(--uk-space-4);
+}
+
+.uk-app .uk-inf-row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+.uk-app .uk-inf-row-name .uk-icon {
+  flex: none;
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-inf-row-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-1);
+  margin-left: var(--uk-space-2);
+  vertical-align: middle;
+}
+
+.uk-app .uk-inf-origin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2);
+}
+
+.uk-app .uk-inf-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-gap-row);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uk-app .uk-inf-source-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--uk-space-2) var(--uk-space-4);
+  min-height: 44px;
+}
+
+.uk-app .uk-inf-source-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2);
+}

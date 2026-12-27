@@ -1,0 +1,423 @@
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7" NumberOfProvisions="56" xsi:schemaLocation="http://www.legislation.gov.uk/namespaces/legislation http://www.legislation.gov.uk/schema/legislation.xsd" SchemaVersion="1.0"><ukm:Metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dct="http://purl.org/dc/terms/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">
+					<dc:identifier>http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted</dc:identifier><dc:title>Welfare Reform and Work Act 2016</dc:title><dc:language>en</dc:language><dc:publisher>King's Printer of Acts of Parliament</dc:publisher><dc:modified>2018-02-23</dc:modified>
+					
+					<atom:link rel="self" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted/data.xml" type="application/xml"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/resources" href="http://www.legislation.gov.uk/ukpga/2016/7/resources" title="More Resources"/>
+					
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/notes" href="http://www.legislation.gov.uk/ukpga/2016/7/notes" title="Explanatory Notes"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/notes/toc" href="http://www.legislation.gov.uk/ukpga/2016/7/notes/contents" title="Explanatory Notes Table of Contents"/>
+					
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/act" href="http://www.legislation.gov.uk/ukpga/2016/7/enacted" title="whole act"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/introduction" href="http://www.legislation.gov.uk/ukpga/2016/7/introduction/enacted" title="introduction"/>
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/body" href="http://www.legislation.gov.uk/ukpga/2016/7/body/enacted" title="body"/>
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/schedules" href="http://www.legislation.gov.uk/ukpga/2016/7/schedules/enacted" title="schedules"/>
+					
+										
+					
+					
+					
+					<atom:link rel="alternate" type="application/rdf+xml" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted/data.rdf" title="RDF/XML"/><atom:link rel="alternate" type="application/akn+xml" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted/data.akn" title="AKN"/><atom:link rel="alternate" type="application/xhtml+xml" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted/data.xht" title="HTML snippet"/><atom:link rel="alternate" type="text/html" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted/data.htm" title="Website (XHTML) Default View"/><atom:link rel="alternate" type="text/csv" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted/data.csv" title="CSV"/><atom:link rel="alternate" type="application/pdf" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted/data.pdf" title="PDF"/>
+					<atom:link rel="alternate" type="application/akn+xhtml" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted/data.html" title="HTML5 snippet"/>
+
+					
+					<atom:link rel="http://purl.org/dc/terms/tableOfContents" hreflang="en" href="http://www.legislation.gov.uk/ukpga/2016/7/contents/enacted" title="Table of Contents"/>
+					
+					<atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7/2016-05-16" title="2016-05-16"/><atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2016/7/section/7" title="current"/>
+					
+					<atom:link rel="up" href="http://www.legislation.gov.uk/ukpga/2016/7/enacted" title="Entire legislation"/><atom:link rel="prev" href="http://www.legislation.gov.uk/ukpga/2016/7/section/6/enacted" title="Provision; Section 6"/><atom:link rel="prevInForce" href="http://www.legislation.gov.uk/ukpga/2016/7/section/6/enacted" title="Provision; Section 6"/><atom:link rel="next" href="http://www.legislation.gov.uk/ukpga/2016/7/section/8/enacted" title="Provision; Section 8"/><atom:link rel="nextInForce" href="http://www.legislation.gov.uk/ukpga/2016/7/section/8/enacted" title="Provision; Section 8"/>
+					<ukm:PrimaryMetadata><ukm:DocumentClassification>
+<ukm:DocumentCategory Value="primary"/>
+<ukm:DocumentMainType Value="UnitedKingdomPublicGeneralAct"/>
+<ukm:DocumentStatus Value="final"/>
+</ukm:DocumentClassification><ukm:Year Value="2016"/><ukm:Number Value="7"/><ukm:EnactmentDate Date="2016-03-16"/></ukm:PrimaryMetadata>
+					
+
+                    
+									<ukm:Notes><ukm:Note IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/notes"/><ukm:Alternatives><ukm:Alternative URI="http://www.legislation.gov.uk/ukpga/2016/7/pdfs/ukpgaen_20160007_en.pdf" Date="2016-03-22" Title="Explanatory Note" Size="444261"/></ukm:Alternatives>       
+								</ukm:Notes> 
+					<ukm:Alternatives><ukm:Alternative URI="http://www.legislation.gov.uk/ukpga/2016/7/pdfs/ukpga_20160007_en.pdf" Date="2016-03-21" Size="688487"/></ukm:Alternatives>
+					
+					<ukm:Statistics>
+									<ukm:TotalParagraphs Value="56"/>
+									<ukm:BodyParagraphs Value="45"/>
+									<ukm:ScheduleParagraphs Value="11"/>
+									<ukm:AttachmentParagraphs Value="0"/>
+									<ukm:TotalImages Value="0"/>
+								</ukm:Statistics>
+				</ukm:Metadata><Primary><Body DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/body/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/body" NumberOfProvisions="45" NumberFormat="default"><Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/crossheading/life-chances/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/crossheading/life-chances" NumberOfProvisions="7" id="crossheading-life-chances"><Title>Life chances</Title><P1group><Title>Other amendments to Child Poverty Act 2010</Title><P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7" id="section-7">
+<Pnumber>7</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/1" id="section-7-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>Sections 1 to 11, 15, 17 and 19 to 25 of, and Schedule 2 to, the Child Poverty Act 2010 are repealed.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/2" id="section-7-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>In the italic heading before section 11, omit “Scottish Ministers and”.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3" id="section-7-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>In section 12 (Northern Ireland strategies)—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/a" id="section-7-3-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>in subsection (2), omit paragraph (a) (and the “and” immediately after it);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/b" id="section-7-3-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in subsection (3), for “after the beginning of the target year” substitute “after 31 March 2020”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/c" id="section-7-3-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>in subsection (4)(a), for “before the end of the target year” substitute “before 1 April 2021”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/d" id="section-7-3-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>in subsection (4)(a), omit sub-paragraph (i);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/e" id="section-7-3-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>in subsection (4)(a)(ii), omit “other”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/f/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/f" id="section-7-3-f">
+<Pnumber>f</Pnumber>
+<P3para>
+<Text>in subsection (4)(b), for “by the end of the target year” substitute “by 31 March 2021”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/g/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/g" id="section-7-3-g">
+<Pnumber>g</Pnumber>
+<P3para>
+<Text>in subsection (4)(b), omit “otherwise than by contributing to the meeting of the targets”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/h/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/h" id="section-7-3-h">
+<Pnumber>h</Pnumber>
+<P3para>
+<Text>in subsection (5), omit paragraph (b) (and the “and” immediately after it);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/i/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/i" id="section-7-3-i">
+<Pnumber>i</Pnumber>
+<P3para>
+<Text>in subsection (5)(c), for “other” substitute “the”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/j/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/j" id="section-7-3-j">
+<Pnumber>j</Pnumber>
+<P3para>
+<Text>in subsection (7), omit paragraph (b) (and the “and” immediately after it);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/k/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/k" id="section-7-3-k">
+<Pnumber>k</Pnumber>
+<P3para>
+<Text>in subsection (7)(c), for “other” substitute “the”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/l/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/l" id="section-7-3-l">
+<Pnumber>l</Pnumber>
+<P3para>
+<Text>in subsection (8)(b), for “after the end of the target year” substitute “after 31 March 2021”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/m/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/m" id="section-7-3-m">
+<Pnumber>m</Pnumber>
+<P3para>
+<Text>in subsection (9)(a), for “before the beginning of the target year” substitute “before 1 April 2020”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/3/n/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/3/n" id="section-7-3-n">
+<Pnumber>n</Pnumber>
+<P3para>
+<Text>in subsection (9)(b), for “ending with the target year” substitute “ending with 31 March 2021”.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/4" id="section-7-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>In section 13 (consultation: Scotland and Northern Ireland)—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/4/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/4/a" id="section-7-4-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>in subsection (3), omit “a Scottish strategy or”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/4/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/4/b" id="section-7-4-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in subsection (3), for “devolved administration”, wherever occurring, substitute “relevant Northern Ireland department”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/4/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/4/c" id="section-7-4-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>omit subsection (3)(a);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/4/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/4/d" id="section-7-4-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>omit subsection (4);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/4/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/4/e" id="section-7-4-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>in the section heading, omit “Scotland and”.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/5" id="section-7-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>In section 16 (economic and fiscal circumstances)—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/5/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/5/a" id="section-7-5-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>omit subsections (1) and (2);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/5/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/5/b" id="section-7-5-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>for subsection (3) substitute—</Text>
+<BlockAmendment TargetClass="primary" Context="main" TargetSubClass="unknown" Format="double">
+<P2>
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>In preparing a Northern Ireland strategy, the relevant Northern Ireland department must have regard to—</Text>
+<P3>
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the resources that are or may be available to the Northern Ireland departments, and</Text>
+</P3para>
+</P3>
+<P3>
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the effect of the implementation of the strategy on those resources.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</BlockAmendment>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/6" id="section-7-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>In section 18 (interpretation of Part 1)—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/6/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/6/a" id="section-7-6-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>for subsection (1) substitute—</Text>
+<BlockAmendment TargetClass="primary" Context="main" TargetSubClass="unknown" Format="double">
+<P2>
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>In this Part—</Text>
+<UnorderedList Decoration="none" Class="Definition">
+<ListItem>
+<Para>
+<Text>“child” means—</Text>
+<OrderedList Decoration="parens" Type="alpha">
+<ListItem>
+<Para>
+<Text>a person under the age of 16, or</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>a person who is a qualifying young person for the purposes of Part 9 of the Social Security Contributions and Benefits (Northern Ireland) Act 1992 (child benefit);</Text>
+</Para>
+</ListItem>
+</OrderedList>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“parent” means—</Text>
+<OrderedList Decoration="parens" Type="alpha">
+<ListItem>
+<Para>
+<Text>any individual who has parental responsibility for a child, or</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>any other individual with whom a child resides and who has care of the child.</Text>
+</Para>
+</ListItem>
+</OrderedList>
+</Para>
+</ListItem>
+</UnorderedList>
+</P2para>
+</P2>
+</BlockAmendment>
+<AppendText>;</AppendText>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/6/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/6/b" id="section-7-6-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>after subsection (1) insert—</Text>
+<BlockAmendment TargetClass="primary" Context="main" TargetSubClass="unknown" Format="double">
+<P2>
+<Pnumber>1A</Pnumber>
+<P2para>
+<Text>In paragraph (a) of the definition of “parent” in subsection (1), the reference to “parental responsibility” is to be read in accordance with the Children (Northern Ireland) Order 1995.</Text>
+</P2para>
+</P2>
+</BlockAmendment>
+<AppendText>;</AppendText>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/6/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/6/c" id="section-7-6-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>omit subsections (2) and (3).</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/7" id="section-7-7">
+<Pnumber>7</Pnumber>
+<P2para>
+<Text>For the heading to Part 1 substitute “Strategies: Northern Ireland”.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/8/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/8" id="section-7-8">
+<Pnumber>8</Pnumber>
+<P2para>
+<Text>For section 27 (general interpretation) substitute—</Text>
+<BlockAmendment TargetClass="primary" Context="main" TargetSubClass="unknown" Format="double">
+<P1group>
+<Title>General interpretation</Title>
+<P1>
+<Pnumber>27</Pnumber>
+<P1para>
+<P2>
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>In this Act—</Text>
+<UnorderedList Decoration="none" Class="Definition">
+<ListItem>
+<Para>
+<Text>“<Abbreviation Expansion="the Social Mobility Commission">the Commission</Abbreviation>” means the Social Mobility Commission;</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“financial year” means the 12 months ending with 31 March;</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“Minister of the Crown” has the same meaning as in the Ministers of the Crown Act 1975;</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“Northern Ireland strategy” has the meaning given by section 12(2);</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“the relevant Northern Ireland department” means the Office of the First Minister and deputy First Minister.</Text>
+</Para>
+</ListItem>
+</UnorderedList>
+</P2para>
+</P2>
+<P2>
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>In this Act “appointed day for Northern Ireland” means such day as a Minister of the Crown may by order with the consent of the Northern Ireland Assembly appoint (and different days may be appointed for the purposes of different provisions of this Act).</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</BlockAmendment>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/9/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/9" id="section-7-9">
+<Pnumber>9</Pnumber>
+<P2para>
+<Text>In section 28 (regulations and orders)—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/9/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/9/a" id="section-7-9-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>in subsections (1), (2) and (3), omit “regulations or”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/9/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/9/b" id="section-7-9-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>omit subsections (4) and (5);</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/c" id="section-7-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>in the section heading, omit “Regulations and”.</Text>
+</P3para>
+</P3>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/10/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/10" id="section-7-10">
+<Pnumber>10</Pnumber>
+<P2para>
+<Text>In section 30 (extent)—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/10/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/10/a" id="section-7-10-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>omit subsection (2);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/10/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/10/b" id="section-7-10-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in subsection (3), for “Section 12” substitute “Part 1”;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/10/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/10/c" id="section-7-10-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>in subsection (4), for “Part 2 and section 26 extend” substitute “Section 26 extends”.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/11/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/11" id="section-7-11">
+<Pnumber>11</Pnumber>
+<P2para>
+<Text>In Schedule 1 (Social Mobility and Child Poverty Commission), in paragraph 1(1) (membership), omit paragraphs (b) and (c).</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2016/7/section/7/12/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2016/7/section/7/12" id="section-7-12">
+<Pnumber>12</Pnumber>
+<P2para>
+<Text>The Child Poverty Act 2010 may be cited as the Life Chances Act 2010, and accordingly, in section 32 of that Act (short title) for “Child Poverty” substitute “Life Chances”.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1></P1group></Pblock></Body></Primary></Legislation>

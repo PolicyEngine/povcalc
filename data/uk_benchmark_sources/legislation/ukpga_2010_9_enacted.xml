@@ -1,0 +1,2992 @@
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9" NumberOfProvisions="62" xsi:schemaLocation="http://www.legislation.gov.uk/namespaces/legislation http://www.legislation.gov.uk/schema/legislation.xsd" SchemaVersion="1.0"><ukm:Metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dct="http://purl.org/dc/terms/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">
+					<dc:identifier>http://www.legislation.gov.uk/ukpga/2010/9/enacted</dc:identifier><dc:title>Child Poverty Act 2010</dc:title><dc:subject>Income support</dc:subject><dc:subject>Poverty</dc:subject><dc:subject>Education benefits</dc:subject><dc:subject>School meals and milk</dc:subject><dc:subject>Children in need</dc:subject><dc:language>en</dc:language><dc:publisher>King's Printer of Acts of Parliament</dc:publisher><dc:modified>2011-07-04</dc:modified>
+					
+					<atom:link rel="self" href="http://www.legislation.gov.uk/ukpga/2010/9/enacted/data.xml" type="application/xml"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/resources" href="http://www.legislation.gov.uk/ukpga/2010/9/resources" title="More Resources"/>
+					
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/notes" href="http://www.legislation.gov.uk/id/ukpga/2010/9/notes" title="Explanatory Notes"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/notes/toc" href="http://www.legislation.gov.uk/ukpga/2010/9/notes/contents" title="Explanatory Notes Table of Contents"/>
+					
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/act" href="http://www.legislation.gov.uk/ukpga/2010/9/enacted" title="whole act"/><atom:link rel="http://www.legislation.gov.uk/def/navigation/introduction" href="http://www.legislation.gov.uk/ukpga/2010/9/introduction/enacted" title="introduction"/>
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/body" href="http://www.legislation.gov.uk/ukpga/2010/9/body/enacted" title="body"/>
+					<atom:link rel="http://www.legislation.gov.uk/def/navigation/schedules" href="http://www.legislation.gov.uk/ukpga/2010/9/schedules/enacted" title="schedules"/>
+					
+										
+					
+					
+					
+					<atom:link rel="alternate" type="application/rdf+xml" href="http://www.legislation.gov.uk/ukpga/2010/9/enacted/data.rdf" title="RDF/XML"/><atom:link rel="alternate" type="application/akn+xml" href="http://www.legislation.gov.uk/ukpga/2010/9/enacted/data.akn" title="AKN"/><atom:link rel="alternate" type="application/xhtml+xml" href="http://www.legislation.gov.uk/ukpga/2010/9/enacted/data.xht" title="HTML snippet"/><atom:link rel="alternate" type="text/html" href="http://www.legislation.gov.uk/ukpga/2010/9/enacted/data.htm" title="Website (XHTML) Default View"/><atom:link rel="alternate" type="text/csv" href="http://www.legislation.gov.uk/ukpga/2010/9/enacted/data.csv" title="CSV"/><atom:link rel="alternate" type="application/pdf" href="http://www.legislation.gov.uk/ukpga/2010/9/enacted/data.pdf" title="PDF"/>
+					<atom:link rel="alternate" type="application/akn+xhtml" href="http://www.legislation.gov.uk/ukpga/2010/9/enacted/data.html" title="HTML5 snippet"/>
+
+					<atom:link rel="alternate" href="http://www.legislation.gov.uk/ukpga/2010/9/pdfs/ukpga_20100009_en.pdf" type="application/pdf" title="Print Version"/>
+					<atom:link rel="http://purl.org/dc/terms/tableOfContents" hreflang="en" href="http://www.legislation.gov.uk/ukpga/2010/9/contents/enacted" title="Table of Contents"/>
+					
+					<atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2010/9/2010-03-25" title="2010-03-25"/><atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2010/9/2010-05-25" title="2010-05-25"/><atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2010/9/2012-01-16" title="2012-01-16"/><atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2010/9/2012-05-08" title="2012-05-08"/><atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2010/9/2013-04-01" title="2013-04-01"/><atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2010/9/2015-05-26" title="2015-05-26"/><atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2010/9/2016-05-08" title="2016-05-08"/><atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2010/9/2016-05-16" title="2016-05-16"/><atom:link rel="http://purl.org/dc/terms/hasVersion" href="http://www.legislation.gov.uk/ukpga/2010/9" title="current"/>
+					
+					
+					<ukm:PrimaryMetadata><ukm:DocumentClassification>
+<ukm:DocumentCategory Value="primary"/>
+<ukm:DocumentMainType Value="UnitedKingdomPublicGeneralAct"/>
+<ukm:DocumentStatus Value="final"/>
+</ukm:DocumentClassification><ukm:Year Value="2010"/><ukm:Number Value="9"/><ukm:EnactmentDate Date="2010-03-25"/></ukm:PrimaryMetadata>
+					
+
+                    
+									<ukm:Notes><ukm:Note IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/notes" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/notes"/><ukm:Alternatives><ukm:Alternative Date="2010-03-31" URI="http://www.legislation.gov.uk/ukpga/2010/9/pdfs/ukpgaen_20100009_en.pdf" Title="Explanatory Note"/></ukm:Alternatives>       
+								</ukm:Notes> 
+					<ukm:Alternatives>
+      <ukm:Alternative Date="2010-03-26" URI="http://www.legislation.gov.uk/ukpga/2010/9/pdfs/ukpga_20100009_en.pdf" Title="Print Version"/>
+   </ukm:Alternatives>
+					
+					<ukm:Statistics>
+									<ukm:TotalParagraphs Value="66"/>
+									<ukm:BodyParagraphs Value="32"/>
+									<ukm:ScheduleParagraphs Value="34"/>
+									<ukm:AttachmentParagraphs Value="0"/>
+									<ukm:TotalImages Value="0"/>
+								</ukm:Statistics>
+				</ukm:Metadata><Primary>
+<PrimaryPrelims DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/introduction/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/introduction">
+<Title>Child Poverty Act 2010</Title>
+<Number>2010 Chapter 9</Number>
+<LongTitle>An Act to set targets relating to the eradication of child poverty, and to make other provision about child poverty.</LongTitle>
+<DateOfEnactment><DateText>[25th March 2010]</DateText></DateOfEnactment>
+<PrimaryPreamble>
+<EnactingText>
+<Para>
+<Text>B<SmallCaps>e it enacted</SmallCaps> by the Queen’s most Excellent Majesty, by and with the advice and consent of the Lords Spiritual and Temporal, and Commons, in this present Parliament assembled, and by the authority of the same, as follows:—</Text>
+</Para>
+</EnactingText>
+</PrimaryPreamble>
+</PrimaryPrelims>
+<Body DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/body/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/body" NumberOfProvisions="32" NumberFormat="default">
+<Part DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/1" NumberOfProvisions="18" id="part-1">
+<Number>Part 1</Number>
+<Title>National targets, strategies and reports</Title>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/1/crossheading/targets-relating-to-child-poverty/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/1/crossheading/targets-relating-to-child-poverty" NumberOfProvisions="7" id="part-1-crossheading-targets-relating-to-child-poverty">
+<Title>Targets relating to child poverty</Title>
+<P1group id="p00035">
+<Title>The 2010 target</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/1" id="section-1">
+<Pnumber>1</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/1/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/1/1" id="section-1-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The Secretary of State must, as soon as reasonably practicable after the end of the 2010 target year and in any event not later than 30 June 2012, lay before Parliament a report on whether the 2010 target has been met.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/1/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/1/2" id="section-1-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The 2010 target is that in the financial year beginning with 1 April 2010, 1.7 million children or fewer live in qualifying households in the United Kingdom that fell within the relevant income group for the purposes of section 3 (the relative low income target).</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/1/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/1/3" id="section-1-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>The report must be based on statistics that the Statistics Board has designated under section 12 of the Statistics and Registration Service Act 2007 (assessment) as National Statistics.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/1/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/1/4" id="section-1-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>Whether the target has been met in relation to the 2010 target year is to be determined by reference to the statistics.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/1/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/1/5" id="section-1-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>If the target has not been met, the report must explain why it has not been met.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/1/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/1/6" id="section-1-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>The 2010 target year is the financial year beginning with 1 April 2010.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00036">
+<Title>Duty of Secretary of State to ensure that targets in sections 3 to 6 are met</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/2" id="section-2">
+<Pnumber>2</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/2/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/2/1" id="section-2-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>It is the duty of the Secretary of State to ensure that the following targets are met in relation to the United Kingdom in relation to the target year—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/2/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/2/1/a" id="section-2-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the relative low income target in section 3,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/2/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/2/1/b" id="section-2-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the combined low income and material deprivation target in section 4,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/2/1/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/2/1/c" id="section-2-1-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>the absolute low income target in section 5, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/2/1/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/2/1/d" id="section-2-1-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>the persistent poverty target in section 6.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/2/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/2/2" id="section-2-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The target year is the financial year beginning with 1 April 2020.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00038">
+<Title>The relative low income target</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/3" id="section-3">
+<Pnumber>3</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/3/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/3/1" id="section-3-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The relative low income target is that less than 10% of children who live in qualifying households live in households that fall within the relevant income group.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/3/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/3/2" id="section-3-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>For the purposes of this section, a household falls within the relevant income group, in relation to a financial year, if its equivalised net income for the financial year is less than 60% of median equivalised net household income for the financial year.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00039">
+<Title>The combined low income and material deprivation target</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/4" id="section-4">
+<Pnumber>4</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/4/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/4/1" id="section-4-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The combined low income and material deprivation target is that less than 5% of children who live in qualifying households—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/4/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/4/1/a" id="section-4-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>live in households that fall within the relevant income group, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/4/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/4/1/b" id="section-4-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>experience material deprivation.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/4/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/4/2" id="section-4-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>For the purposes of subsection <InternalLink id="i00001" Ref="section-4-1-a" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/4/1/a" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/4/1/a/enacted">(1)(a)</InternalLink>, a household falls within the relevant income group, in relation to a financial year, if its equivalised net income for the financial year is less than 70% of median equivalised net household income for the financial year.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/4/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/4/3" id="section-4-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Regulations must specify the circumstances in which a child is to be regarded for the purposes of subsection <InternalLink id="i00002" Ref="section-4-1-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/4/1/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/4/1/b/enacted">(1)(b)</InternalLink> as experiencing material deprivation in a financial year.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00042">
+<Title>The absolute low income target</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/5" id="section-5">
+<Pnumber>5</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/5/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/5/1" id="section-5-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The absolute low income target is that less than 5% of children who live in qualifying households live in households falling within the relevant income group.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/5/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/5/2" id="section-5-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>For the purposes of this section, a household falls within the relevant income group, in relation to a financial year, if its equivalised net income for the financial year is less than 60% of the adjusted base amount.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/5/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/5/3" id="section-5-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>“The adjusted base amount”, in relation to a financial year, is the base amount adjusted in a prescribed manner to take account of changes in the value of money since the base year.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/5/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/5/4" id="section-5-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>In this section—</Text>
+<UnorderedList Decoration="none" Class="Definition">
+<ListItem>
+<Para>
+<Text>“the base amount” means the amount of median equivalised net household income for the base year;</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“the base year” means the financial year beginning with 1 April 2010.</Text>
+</Para>
+</ListItem>
+</UnorderedList>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00046">
+<Title>The persistent poverty target</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6" id="section-6">
+<Pnumber>6</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/1" id="section-6-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>In relation to a financial year (“the relevant financial year”), the persistent poverty target is that less than the target percentage of children who have lived in qualifying households during each of the survey years have lived in households that have been within the relevant income group in at least 3 of the survey years.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/2" id="section-6-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The survey years are—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/2/a" id="section-6-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the calendar year that ends in the relevant financial year, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/2/b" id="section-6-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the 3 previous calendar years.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/3" id="section-6-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>For the purposes of this section, the target percentage is a percentage to be prescribed by regulations made before 2015.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/4" id="section-6-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>For the purposes of this section, a household falls within the relevant income group, in relation to a calendar year, if its equivalised net income for the year is less than 60% of median equivalised net household income for the year.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/5" id="section-6-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>Instead of exercising the power conferred by subsection <InternalLink id="i00003" Ref="section-6-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/3/enacted">(3)</InternalLink>, the Secretary of State may by regulations amend this section so as to substitute a different persistent poverty target for that set out in subsections <InternalLink id="i00004" Ref="section-6-1" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/1" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/1/enacted">(1)</InternalLink> to <InternalLink id="i00005" Ref="section-6-4" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/4" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/4/enacted">(4)</InternalLink>.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/6" id="section-6-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>Regulations under subsection <InternalLink id="i00006" Ref="section-6-5" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/5" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/5/enacted">(5)</InternalLink> may only be made—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/6/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/6/a" id="section-6-6-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>before 2015, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/6/6/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/6/6/b" id="section-6-6-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>with the consent of the Commission.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00051">
+<Title>Interpretation of terms used in relation to targets</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7" id="section-7">
+<Pnumber>7</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/1" id="section-7-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>Regulations may for the purposes of this Part make provision about the following—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/1/a" id="section-7-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>what is a qualifying household;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/1/b" id="section-7-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the circumstances in which a child is or is not to be regarded as living in a qualifying household;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/1/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/1/c" id="section-7-1-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>what is to be regarded as the income of a household for a financial year;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/1/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/1/d" id="section-7-1-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>what deductions are to be made in calculating the net income of a household;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/1/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/1/e" id="section-7-1-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>how net household income is to be equivalised.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/2" id="section-7-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The deductions prescribed under subsection <InternalLink id="i00007" Ref="section-7-1-d" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/1/d" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/1/d/enacted">(1)(d)</InternalLink> are not to include housing costs, but regulations under that provision may provide that specified expenses are not to be treated as housing costs.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/3" id="section-7-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>In this Part “equivalised”, in relation to household income, means adjusted to take account of variations in household size and composition.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/4" id="section-7-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>In making regulations under subsection <InternalLink id="i00008" Ref="section-7-1-a" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/7/1/a" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/7/1/a/enacted">(1)(a)</InternalLink>, the Secretary of State must have regard to the desirability of ensuring that the targets in sections 3 to 6 have as wide an application as is reasonably practicable, having regard to the statistical surveys that are being or can reasonably be expected to be undertaken.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/1/crossheading/the-child-poverty-commission/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/1/crossheading/the-child-poverty-commission" NumberOfProvisions="1" id="part-1-crossheading-the-child-poverty-commission">
+<Title>The Child Poverty Commission</Title>
+<P1group id="p00057">
+<Title>The Child Poverty Commission</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8" id="section-8">
+<Pnumber>8</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/1" id="section-8-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>There is to be a body called the Child Poverty Commission (in this Act referred to as “the Commission”).</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/2" id="section-8-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The Commission’s functions are those conferred on it by or under this Act.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/3" id="section-8-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Schedule 1 contains further provisions about the Commission.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/4" id="section-8-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>The Secretary of State may by order provide for the Commission to cease to exist on a day—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/4/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/4/a" id="section-8-4-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>specified in or determined in accordance with the order, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/4/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/4/b" id="section-8-4-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>falling after the target year.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/5" id="section-8-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>An order under subsection <InternalLink id="i00009" Ref="section-8-4" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/4" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/4/enacted">(4)</InternalLink> may contain such transitional or consequential provision as the Secretary of State considers necessary or expedient in connection with the abolition of the Commission.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/6" id="section-8-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>That provision may include provision amending, repealing or revoking—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/6/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/6/a" id="section-8-6-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the provisions of this Act so far as relating to the Commission;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/6/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/6/b" id="section-8-6-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>any provision of any other Act (whenever passed);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/8/6/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/8/6/c" id="section-8-6-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>any provision of any instrument made under an Act (whenever made).</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/1/crossheading/strategies-duties-of-secretary-of-state/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/1/crossheading/strategies-duties-of-secretary-of-state" NumberOfProvisions="2" id="part-1-crossheading-strategies-duties-of-secretary-of-state">
+<Title>Strategies: duties of Secretary of State</Title>
+<P1group id="p00060">
+<Title><Acronym Expansion="United Kingdom">UK</Acronym> strategies</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9" id="section-9">
+<Pnumber>9</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/1" id="section-9-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The Secretary of State must, before the end of the period of 12 months beginning with the day on which this Act is passed, publish and lay before Parliament the first UK strategy.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/2" id="section-9-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>A “UK strategy” is a strategy under this section setting out the measures that the Secretary of State proposes to take—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/2/a" id="section-9-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>for the purpose of complying with section 2 (duty to ensure that targets are met), and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/2/b" id="section-9-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>for the purpose of ensuring as far as possible that children in the United Kingdom do not experience socio-economic disadvantage.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/3" id="section-9-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>A UK strategy may also refer to proposals of the Scottish Ministers, the Welsh Ministers or the relevant Northern Ireland department.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/4" id="section-9-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>Before the end of the period to which a UK strategy relates, the Secretary of State must review the strategy and publish and lay before Parliament a revised UK strategy, but this subsection does not apply after the beginning of the target year.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/5" id="section-9-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>In preparing a UK strategy, the Secretary of State must consider what (if any) measures ought to be taken in each of the following areas—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/5/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/5/a" id="section-9-5-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the promotion and facilitation of the employment of parents or of the development of the skills of parents,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/5/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/5/b" id="section-9-5-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the provision of financial support for children and parents,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/5/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/5/c" id="section-9-5-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>the provision of information, advice and assistance to parents and the promotion of parenting skills,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/5/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/5/d" id="section-9-5-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>physical and mental health, education, childcare and social services, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/5/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/5/e" id="section-9-5-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>housing, the built or natural environment and the promotion of social inclusion.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/6" id="section-9-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>When considering for the purpose of a UK strategy what measures ought to be taken in relation to each of those areas, the Secretary of State—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/6/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/6/a" id="section-9-6-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>must consider which groups of children in the United Kingdom appear to be disproportionately affected by socio-economic disadvantage, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/6/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/6/b" id="section-9-6-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>must consider the likely impact of each measure on children within each of those groups.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/7" id="section-9-7">
+<Pnumber>7</Pnumber>
+<P2para>
+<Text>A UK strategy must—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/7/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/7/a" id="section-9-7-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>where it relates to a period ending before the end of the target year—</Text>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/7/a/i/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/7/a/i" id="section-9-7-a-i">
+<Pnumber>i</Pnumber>
+<P4para>
+<Text>describe the progress that the Secretary of State considers needs to be made by the end of the period to which the strategy relates if the targets in sections 3 to 6 are to be met in relation to the United Kingdom in relation to the target year, and</Text>
+</P4para>
+</P4>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/7/a/ii/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/7/a/ii" id="section-9-7-a-ii">
+<Pnumber>ii</Pnumber>
+<P4para>
+<Text>describe the other progress that the Secretary of State intends to make by the end of the period to which the strategy relates in achieving the purpose mentioned in subsection <InternalLink id="i00010" Ref="section-9-2-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/2/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/2/b/enacted">(2)(b)</InternalLink>, and</Text>
+</P4para>
+</P4>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/7/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/7/b" id="section-9-7-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>describe the progress that the Secretary of State intends to make by the end of the target year in achieving the purpose mentioned in subsection <InternalLink id="i00011" Ref="section-9-2-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/2/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/2/b/enacted">(2)(b)</InternalLink>, otherwise than by ensuring that the targets are met.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/8/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/8" id="section-9-8">
+<Pnumber>8</Pnumber>
+<P2para>
+<Text>A UK strategy other than the first must also—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/8/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/8/a" id="section-9-8-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>describe the measures taken in accordance with the previous UK strategy and the measures taken in accordance with a Scottish strategy, a Welsh strategy or a Northern Ireland strategy,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/8/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/8/b" id="section-9-8-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>describe the effect of those measures on progress towards meeting the targets in sections 3 to 6, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/8/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/8/c" id="section-9-8-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>describe other effects of those measures that contribute to the achievement of the purpose mentioned in subsection <InternalLink id="i00012" Ref="section-9-2-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/2/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/2/b/enacted">(2)(b)</InternalLink>.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/9/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/9" id="section-9-9">
+<Pnumber>9</Pnumber>
+<P2para>
+<Text>References in this section to the period to which a UK strategy relates are references to the period beginning with the date on which the UK strategy is laid before Parliament and—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/9/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/9/a" id="section-9-9-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>except in the case of a UK strategy laid before Parliament less than 3 years before the beginning of the target year, ending 3 years later, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/9/9/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/9/9/b" id="section-9-9-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in that excepted case, ending with the target year.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00067">
+<Title>Provision of advice by Commission and consultation with others</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10" id="section-10">
+<Pnumber>10</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/1" id="section-10-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>In preparing a UK strategy, the Secretary of State must request the advice of the Commission, and specify in the request the date by which the advice is to be given.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/2" id="section-10-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The Secretary of State may at any time request the Commission to give advice, by a specified date, on any matter connected with—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/2/a" id="section-10-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>a UK strategy, or</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/2/b" id="section-10-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the targets in sections 3 to 6.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/3" id="section-10-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>The Secretary of State must have regard to any advice given by the Commission under this section.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/4" id="section-10-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>In preparing a UK strategy, the Secretary of State—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/4/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/4/a" id="section-10-4-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>must consult such local authorities and associations of local authorities in England as the Secretary of State thinks fit,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/4/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/4/b" id="section-10-4-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>must consult the Scottish Ministers, the Welsh Ministers and the relevant Northern Ireland department,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/4/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/4/c" id="section-10-4-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>must consult such children, and organisations working with or representing children, as the Secretary of State thinks fit,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/4/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/4/d" id="section-10-4-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>must consult such parents, and organisations working with or representing parents, as the Secretary of State thinks fit, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/4/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/4/e" id="section-10-4-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>may consult such other persons as the Secretary of State thinks fit.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/10/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/10/5" id="section-10-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>In preparing a UK strategy, the Secretary of State must have regard to any Scottish strategy, Welsh strategy or Northern Ireland strategy.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/1/crossheading/strategies-duties-of-scottish-ministers-and-relevant-northern-ireland-department/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/1/crossheading/strategies-duties-of-scottish-ministers-and-relevant-northern-ireland-department" NumberOfProvisions="3" id="part-1-crossheading-strategies-duties-of-scottish-ministers-and-relevant-northern-ireland-department">
+<Title>Strategies: duties of Scottish Ministers and relevant Northern Ireland department</Title>
+<P1group id="p00069">
+<Title>Scottish strategies</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11" id="section-11">
+<Pnumber>11</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/1" id="section-11-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The Scottish Ministers must, before the end of the period of 12 months beginning with the day on which this Act is passed, publish and lay before the Scottish Parliament the first Scottish strategy.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/2" id="section-11-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>A “Scottish strategy” is a strategy under this section setting out the measures that the Scottish Ministers propose to take—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/2/a" id="section-11-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>for the purpose of contributing to the compliance by the Secretary of State with section 2 (duty to ensure that targets are met), and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/2/b" id="section-11-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>for the purpose of ensuring as far as possible that children in Scotland do not experience socio-economic disadvantage.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/3" id="section-11-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Before the end of the period to which a Scottish strategy relates, the Scottish Ministers must review the strategy and publish and lay before the Scottish Parliament a revised Scottish strategy, but this subsection does not apply after the beginning of the target year.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/4" id="section-11-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>A Scottish strategy must—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/4/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/4/a" id="section-11-4-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>where it relates to a period ending before the end of the target year—</Text>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/4/a/i/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/4/a/i" id="section-11-4-a-i">
+<Pnumber>i</Pnumber>
+<P4para>
+<Text>describe the progress that the Scottish Ministers intend to make in Scotland by the end of the period to which the strategy relates in contributing to the meeting of the targets in sections 3 to 6 in relation to the target year,</Text>
+</P4para>
+</P4>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/4/a/ii/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/4/a/ii" id="section-11-4-a-ii">
+<Pnumber>ii</Pnumber>
+<P4para>
+<Text>describe the other progress that the Scottish Ministers intend to make by the end of the period to which the strategy relates in achieving the purpose mentioned in subsection <InternalLink id="i00013" Ref="section-11-2-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/2/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/2/b/enacted">(2)(b)</InternalLink>, and</Text>
+</P4para>
+</P4>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/4/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/4/b" id="section-11-4-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>describe the progress that the Scottish Ministers intend to make by the end of the target year in achieving the purpose mentioned in subsection <InternalLink id="i00014" Ref="section-11-2-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/2/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/2/b/enacted">(2)(b)</InternalLink>, otherwise than by contributing to the meeting of the targets.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/5" id="section-11-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>A Scottish strategy other than the first must also—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/5/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/5/a" id="section-11-5-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>describe the measures taken by the Scottish Ministers in accordance with the previous Scottish strategy,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/5/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/5/b" id="section-11-5-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>describe the effect of those measures in contributing to the meeting of the targets in sections 3 to 6, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/5/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/5/c" id="section-11-5-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>describe other effects of those measures that contribute to the achievement of the purpose mentioned in subsection <InternalLink id="i00015" Ref="section-11-2-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/2/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/2/b/enacted">(2)(b)</InternalLink>.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/6" id="section-11-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>A Scottish strategy may not include proposals that relate to reserved matters, within the meaning of the Scotland Act 1998.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/7" id="section-11-7">
+<Pnumber>7</Pnumber>
+<P2para>
+<Text>The Scottish Ministers must, on or before each report date relating to a Scottish strategy, lay before the Scottish Parliament a report which—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/7/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/7/a" id="section-11-7-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>describes the measures taken by the Scottish Ministers in accordance with the Scottish strategy,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/7/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/7/b" id="section-11-7-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>describes the effect of those measures in contributing to the meeting of the targets in sections 3 to 6, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/7/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/7/c" id="section-11-7-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>describes other effects of those measures that contribute to the achievement of the purpose mentioned in subsection (2)(b).</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/8/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/8" id="section-11-8">
+<Pnumber>8</Pnumber>
+<P2para>
+<Text>The report dates relating to a Scottish strategy are each anniversary of the day on which it was laid before the Scottish Parliament, other than an anniversary which falls—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/8/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/8/a" id="section-11-8-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>on or after the date on which a subsequent Scottish strategy is so laid, or</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/8/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/8/b" id="section-11-8-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>after the end of the target year.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/9/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/9" id="section-11-9">
+<Pnumber>9</Pnumber>
+<P2para>
+<Text>References in this section to the period to which a Scottish strategy relates are references to the period beginning with the date on which the Scottish strategy is laid before the Scottish Parliament and—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/9/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/9/a" id="section-11-9-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>except in the case of a Scottish strategy laid before that Parliament less than 3 years before the beginning of the target year, ending 3 years later, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/11/9/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/11/9/b" id="section-11-9-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in that excepted case, ending with the target year.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00073">
+<Title>Northern Ireland strategies</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12" id="section-12">
+<Pnumber>12</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/1" id="section-12-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The relevant Northern Ireland department must, before the end of the period of 12 months beginning with the day on which this Act is passed, publish and lay before the Northern Ireland Assembly the first Northern Ireland strategy.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/2" id="section-12-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>A “Northern Ireland strategy” is a strategy under this section setting out the measures that the Northern Ireland departments propose to take—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/2/a" id="section-12-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>for the purpose of contributing to the compliance by the Secretary of State with section 2 (duty to ensure that targets are met), and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/2/b" id="section-12-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>for the purpose of ensuring as far as possible that children in Northern Ireland do not experience socio-economic disadvantage.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/3" id="section-12-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Before the end of the period to which a Northern Ireland strategy relates, the relevant Northern Ireland department must review the strategy and publish and lay before the Northern Ireland Assembly a revised Northern Ireland strategy, but this subsection does not apply after the beginning of the target year.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/4" id="section-12-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>A Northern Ireland strategy must—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/4/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/4/a" id="section-12-4-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>where it relates to a period ending before the end of the target year—</Text>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/4/a/i/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/4/a/i" id="section-12-4-a-i">
+<Pnumber>i</Pnumber>
+<P4para>
+<Text>describe the progress that the Northern Ireland departments intend to make in Northern Ireland by the end of the period to which the strategy relates in contributing to the meeting of the targets in sections 3 to 6 in relation to the target year,</Text>
+</P4para>
+</P4>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/4/a/ii/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/4/a/ii" id="section-12-4-a-ii">
+<Pnumber>ii</Pnumber>
+<P4para>
+<Text>describe the other progress that the Northern Ireland departments intend to make by the end of the period to which the strategy relates in achieving the purpose mentioned in subsection <InternalLink id="i00016" Ref="section-12-2-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/2/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/2/b/enacted">(2)(b)</InternalLink>, and</Text>
+</P4para>
+</P4>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/4/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/4/b" id="section-12-4-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>describe the progress that the Northern Ireland departments intend to make by the end of the target year in achieving the purpose mentioned in subsection <InternalLink id="i00017" Ref="section-12-2-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/2/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/2/b/enacted">(2)(b)</InternalLink>, otherwise than by contributing to the meeting of the targets.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/5" id="section-12-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>A Northern Ireland strategy other than the first must also—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/5/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/5/a" id="section-12-5-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>describe the measures taken by the Northern Ireland departments in accordance with the previous Northern Ireland strategy,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/5/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/5/b" id="section-12-5-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>describe the effect of those measures in contributing to the meeting of the targets in sections 3 to 6, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/5/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/5/c" id="section-12-5-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>describe other effects of those measures that contribute to the achievement of the purpose mentioned in subsection <InternalLink id="i00018" Ref="section-12-2-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/2/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/2/b/enacted">(2)(b)</InternalLink>.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/6" id="section-12-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>A Northern Ireland strategy may not include proposals that relate to excepted or reserved matters, within the meaning of the Northern Ireland Act 1998.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/7" id="section-12-7">
+<Pnumber>7</Pnumber>
+<P2para>
+<Text>The relevant Northern Ireland department must, on or before each report date relating to a Northern Ireland strategy, lay before the Northern Ireland Assembly a report which—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/7/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/7/a" id="section-12-7-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>describes the measures taken by the Northern Ireland departments in accordance with the Northern Ireland strategy,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/7/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/7/b" id="section-12-7-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>describes the effect of those measures in contributing to the meeting of the targets in sections 3 to 6, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/7/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/7/c" id="section-12-7-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>describes other effects of those measures that contribute to the achievement of the purpose mentioned in subsection (2)(b).</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/8/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/8" id="section-12-8">
+<Pnumber>8</Pnumber>
+<P2para>
+<Text>The report dates relating to a Northern Ireland strategy are each anniversary of the day on which it was laid before the Northern Ireland Assembly, other than an anniversary which falls—</Text>
+</P2para>
+</P2>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/a" id="section-12-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>on or after the date on which a subsequent Northern Ireland strategy is so laid, or</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/b" id="section-12-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>after the end of the target year.</Text>
+</P3para>
+</P3>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/9/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/9" id="section-12-9">
+<Pnumber>9</Pnumber>
+<P2para>
+<Text>References in this section to the period to which a Northern Ireland strategy relates are references to the period beginning with the date on which the Northern Ireland strategy is laid before the Northern Ireland Assembly and—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/9/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/9/a" id="section-12-9-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>except in the case of a Northern Ireland strategy laid before the Assembly less than 3 years before the beginning of the target year, ending 3 years later, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/12/9/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/12/9/b" id="section-12-9-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in that excepted case, ending with the target year.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00077">
+<Title>Advice and consultation: Scotland and Northern Ireland</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13" id="section-13">
+<Pnumber>13</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/1" id="section-13-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>In preparing a Scottish strategy or a Northern Ireland strategy, the devolved administration must request the advice of the Commission, and specify in the request the date by which the advice is to be given.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/2" id="section-13-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The devolved administration must have regard to any advice given by the Commission under this section.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/3" id="section-13-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>In preparing a Scottish strategy or a Northern Ireland strategy, the devolved administration—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/3/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/3/a" id="section-13-3-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>in the case of a Scottish strategy, must consult such local authorities or associations of local authorities in Scotland as the devolved administration thinks fit,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/3/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/3/b" id="section-13-3-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>must consult the Secretary of State,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/3/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/3/c" id="section-13-3-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>must consult such children, and organisations working with or representing children, as the devolved administration thinks fit,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/3/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/3/d" id="section-13-3-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>must consult such parents, and organisations working with or representing parents, as the devolved administration thinks fit, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/3/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/3/e" id="section-13-3-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>may consult such other persons as the devolved administration thinks fit.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/4" id="section-13-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>In this section “the devolved administration” means—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/4/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/4/a" id="section-13-4-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>in relation to a Scottish strategy, the Scottish Ministers, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/13/4/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/13/4/b" id="section-13-4-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in relation to a Northern Ireland strategy, the relevant Northern Ireland department.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/1/crossheading/reports-by-secretary-of-state/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/1/crossheading/reports-by-secretary-of-state" NumberOfProvisions="2" id="part-1-crossheading-reports-by-secretary-of-state">
+<Title>Reports by Secretary of State</Title>
+<P1group id="p00079">
+<Title>Reports by Secretary of State</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14" id="section-14">
+<Pnumber>14</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/1" id="section-14-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The Secretary of State must, on or before each report date relating to a UK strategy, lay before Parliament a report on the progress made—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/1/a" id="section-14-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>towards meeting the targets in sections 3 to 6, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/1/b" id="section-14-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in implementing the UK strategy.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/2" id="section-14-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The report dates relating to a UK strategy are each anniversary of the day on which it was laid before Parliament, other than an anniversary which falls—</Text>
+</P2para>
+</P2>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/a" id="section-14-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>on or after the date on which a subsequent UK strategy is so laid, or</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/b" id="section-14-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>after the end of the target year.</Text>
+</P3para>
+</P3>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/3" id="section-14-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>The Secretary of State must, as soon as reasonably practicable after the end of the target year, lay before Parliament a report on the progress made in implementing the most recent UK strategy.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/4" id="section-14-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>A report under subsection <InternalLink id="i00019" Ref="section-14-1" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/1" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/1/enacted">(1)</InternalLink> or <InternalLink id="i00020" Ref="section-14-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/3/enacted">(3)</InternalLink> must in particular—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/4/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/4/a" id="section-14-4-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>describe the measures taken by the Secretary of State in accordance with the UK strategy,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/4/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/4/b" id="section-14-4-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>describe the measures taken by the Scottish Ministers, the Welsh Ministers and the Northern Ireland departments in accordance with a Scottish strategy, a Welsh strategy or a Northern Ireland strategy,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/4/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/4/c" id="section-14-4-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>in the case of a report under subsection <InternalLink id="i00021" Ref="section-14-1" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/1" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/1/enacted">(1)</InternalLink>, describe the effect of all those measures on progress towards the targets and on progress in achieving the purpose mentioned in section 9(2)(b).</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/5" id="section-14-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>If the UK strategy has not been implemented in full, the report must describe the respects in which it has not been implemented and the reasons for this.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/6" id="section-14-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>Before preparing a report under subsection <InternalLink id="i00022" Ref="section-14-1" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/1" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/1/enacted">(1)</InternalLink> or <InternalLink id="i00023" Ref="section-14-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/14/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/14/3/enacted">(3)</InternalLink>, the Secretary of State must consult the Scottish Ministers, the Welsh Ministers and the relevant Northern Ireland department.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00083">
+<Title>Statement required in relation to target year</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/15/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/15" id="section-15">
+<Pnumber>15</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/15/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/15/1" id="section-15-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The report under section 14(3) must include a statement of—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/15/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/15/1/a" id="section-15-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the percentage of children living in qualifying households in the United Kingdom in the target year who were living in households that fell within the relevant income group for the purposes of section 3 (the relative low income target);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/15/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/15/1/b" id="section-15-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the percentage of children living in qualifying households in the United Kingdom in the target year who were for the purposes of section 4 (the combined low income and material deprivation target) living in households that fell within the relevant income group and experiencing material deprivation;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/15/1/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/15/1/c" id="section-15-1-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>the percentage of children living in qualifying households in the United Kingdom in the target year who were living in households that fell within the relevant income group for the purposes of section 5 (the absolute low income target);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/15/1/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/15/1/d" id="section-15-1-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>the percentage of children who have lived in qualifying households during the survey years (as defined by section 6(2)) which relate to the target year who have lived in households that fell within the relevant income group for the purposes of section 6 (the persistent poverty target) in at least 3 of the survey years.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/15/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/15/2" id="section-15-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The statement must be based on statistics that the Statistics Board has designated under section 12 of the Statistics and Registration Service Act 2007 (assessment) as National Statistics.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/15/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/15/3" id="section-15-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Whether the targets in sections 3 to 6 have been met in relation to the target year is to be determined by reference to the percentages given in the statement.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/15/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/15/4" id="section-15-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>If any of the targets in sections 3 to 6 has not been met, the report under section 14(3) must explain why it has not been met.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/1/crossheading/economic-and-fiscal-circumstances/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/1/crossheading/economic-and-fiscal-circumstances" NumberOfProvisions="1" id="part-1-crossheading-economic-and-fiscal-circumstances">
+<Title>Economic and fiscal circumstances</Title>
+<P1group id="p00086">
+<Title>Economic and fiscal circumstances</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16" id="section-16">
+<Pnumber>16</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/1" id="section-16-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The matters mentioned in subsection <InternalLink id="i00024" Ref="section-16-2" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/2" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/2/enacted">(2)</InternalLink> must be taken into account—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/1/a" id="section-16-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>by the Secretary of State in preparing a UK strategy;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/1/b" id="section-16-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>by the Commission in considering any advice to be given to the Secretary of State, the Scottish Ministers or the relevant Northern Ireland department.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/2" id="section-16-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>Those matters are—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/2/a" id="section-16-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>economic circumstances and in particular the likely impact of any measure on the economy;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/2/b" id="section-16-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>fiscal circumstances and in particular the likely impact of any measure on taxation, public spending and public borrowing.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/3" id="section-16-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>In preparing a Scottish strategy or a Northern Ireland strategy, the Scottish Ministers or the relevant Northern Ireland department must have regard to—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/3/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/3/a" id="section-16-3-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the resources that are or may be available to the Scottish Ministers or, as the case may be, to the Northern Ireland departments, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/16/3/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/16/3/b" id="section-16-3-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the effect of the implementation of the strategy on those resources.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/1/crossheading/continuing-effect-of-targets-after-target-year/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/1/crossheading/continuing-effect-of-targets-after-target-year" NumberOfProvisions="1" id="part-1-crossheading-continuing-effect-of-targets-after-target-year">
+<Title>Continuing effect of targets after target year</Title>
+<P1group id="p00088">
+<Title>Continuing effect of targets after target year</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/17/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/17" id="section-17">
+<Pnumber>17</Pnumber>
+<P1para>
+<Text>Schedule 2 contains provision about the effect of the targets in sections 3 to 6 in relation to financial years after the target year.</Text>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/1/crossheading/supplementary/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/1/crossheading/supplementary" NumberOfProvisions="1" id="part-1-crossheading-supplementary">
+<Title>Supplementary</Title>
+<P1group id="p00089">
+<Title>Interpretation of Part 1</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/18/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/18" id="section-18">
+<Pnumber>18</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/18/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/18/1" id="section-18-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>In this Part—</Text>
+<UnorderedList Decoration="none" Class="Definition">
+<ListItem>
+<Para>
+<Text>“the Commission” means the Child Poverty Commission;</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“financial year” means the 12 months ending with 31 March;</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“Northern Ireland strategy” has the meaning given by section 12(2);</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“the relevant Northern Ireland department” means the Office of the First Minister and deputy First Minister;</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“Scottish strategy” has the meaning given by section 11(2);</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“target year” (except in the expression “renewed target year”) has the meaning given by section 2(2);</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“UK strategy” has the meaning given by section 9(2);</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“Welsh strategy” means a strategy prepared by the Welsh Ministers under Part 1 of the Children and Families (Wales) Measure 2010.</Text>
+</Para>
+</ListItem>
+</UnorderedList>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/18/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/18/2" id="section-18-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>In this Part “qualifying household” and other terms relating to households are to be read in accordance with section 7.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+</Part>
+<Part DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/2" NumberOfProvisions="7" id="part-2">
+<Number>Part 2</Number>
+<Title>Duties of local authorities and other bodies in England</Title>
+<P1group id="p00091">
+<Title>Responsible local authorities</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/19/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/19" id="section-19">
+<Pnumber>19</Pnumber>
+<P1para>
+<Text>For the purposes of this Part, each of the following is a responsible local authority—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/19/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/19/a" id="section-19-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>a county council in England;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/19/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/19/b" id="section-19-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>a district council in England, other than a council for a district in a county for which there is a county council;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/19/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/19/c" id="section-19-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>a London borough council;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/19/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/19/d" id="section-19-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>the Council of the Isles of Scilly;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/19/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/19/e" id="section-19-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>the Common Council of the City of London in its capacity as a local authority.</Text>
+</P3para>
+</P3>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00092">
+<Title>Partner authorities</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20" id="section-20">
+<Pnumber>20</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/1" id="section-20-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>For the purposes of this Part, each of the following is a partner authority in relation to a responsible local authority—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/1/a" id="section-20-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>any person mentioned in subsection <InternalLink id="i00025" Ref="section-20-2" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/enacted">(2)</InternalLink> who acts or is established for an area which, or any part of which, coincides with or falls within the responsible local authority’s area;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/1/b" id="section-20-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the person mentioned in subsection <InternalLink id="i00026" Ref="section-20-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/3/enacted">(3)</InternalLink>.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2" id="section-20-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The persons referred to in subsection <InternalLink id="i00027" Ref="section-20-1-a" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/1/a" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/1/a/enacted">(1)(a)</InternalLink> are—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2/a" id="section-20-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>any district council which is not a responsible local authority;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2/b" id="section-20-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>a police authority;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2/c" id="section-20-2-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>a chief officer of police;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2/d" id="section-20-2-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>an Integrated Transport Authority for an integrated transport area in England;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2/e" id="section-20-2-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>Transport for London;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/f/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2/f" id="section-20-2-f">
+<Pnumber>f</Pnumber>
+<P3para>
+<Text>a Strategic Health Authority;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/g/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2/g" id="section-20-2-g">
+<Pnumber>g</Pnumber>
+<P3para>
+<Text>a Primary Care Trust;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/h/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2/h" id="section-20-2-h">
+<Pnumber>h</Pnumber>
+<P3para>
+<Text>a youth offending team established under section 39 of the Crime and Disorder Act 1998.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/3" id="section-20-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>The person referred to in subsection <InternalLink id="i00028" Ref="section-20-1-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/1/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/1/b/enacted">(1)(b)</InternalLink> is the Secretary of State, but only in relation to—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/3/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/3/a" id="section-20-3-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the Secretary of State’s functions under section 2 of the Employment and Training Act 1973 (arrangements with respect to obtaining <Abbreviation Expansion="et cetera" xml:lang="la">etc.</Abbreviation> employment or employees);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/3/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/3/b" id="section-20-3-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the Secretary of State’s functions under sections 2 and 3 of the Offender Management Act 2007 (responsibility for ensuring provision of probation services throughout England and Wales).</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/4" id="section-20-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>The Secretary of State’s functions under this Part as a partner authority of a local authority in relation to the functions referred to in subsection <InternalLink id="i00029" Ref="section-20-3-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/3/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/3/b/enacted">(3)(b)</InternalLink> are functions to which section 2(1)(c) of the Offender Management Act 2007 (functions to be performed through arrangements under section 3 of that Act) applies.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/5" id="section-20-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>In subsection <InternalLink id="i00030" Ref="section-20-1-a" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/1/a" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/1/a/enacted">(1)(a)</InternalLink>, references to the area for which a person acts or is established are references—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/5/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/5/a" id="section-20-5-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>in the case of the Commissioner of Police of the Metropolis, to the metropolitan police district (within the meaning of the Police Act 1996);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/5/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/5/b" id="section-20-5-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in the case of the Commissioner of the City of London Police, to the City of London police area (within the meaning of that Act);</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/5/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/5/c" id="section-20-5-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>in the case of any other chief officer of police, to the police area listed in Schedule 1 to that Act for which the chief officer’s police force is maintained;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/5/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/5/d" id="section-20-5-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>in the case of Transport for London, to Greater London.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/6" id="section-20-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>The Secretary of State may by order—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/6/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/6/a" id="section-20-6-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>amend subsection <InternalLink id="i00031" Ref="section-20-2" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/2" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/2/enacted">(2)</InternalLink> or <InternalLink id="i00032" Ref="section-20-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/3/enacted">(3)</InternalLink> by—</Text>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/6/a/i/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/6/a/i" id="section-20-6-a-i">
+<Pnumber>i</Pnumber>
+<P4para>
+<Text>adding to it any person who has functions of a public nature;</Text>
+</P4para>
+</P4>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/6/a/ii/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/6/a/ii" id="section-20-6-a-ii">
+<Pnumber>ii</Pnumber>
+<P4para>
+<Text>removing from it any person for the time being mentioned in it; or</Text>
+</P4para>
+</P4>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/6/a/iii/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/6/a/iii" id="section-20-6-a-iii">
+<Pnumber>iii</Pnumber>
+<P4para>
+<Text>adding to subsection <InternalLink id="i00033" Ref="section-20-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/3/enacted">(3)</InternalLink> any function of the Secretary of State or removing from it any function for the time being mentioned in it; and</Text>
+</P4para>
+</P4>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/6/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/6/b" id="section-20-6-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>make such other amendments of this section as appear to the Secretary of State to be necessary or expedient in consequence of provision made under paragraph <InternalLink id="i00034" Ref="section-20-6-a" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/6/a" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/6/a/enacted">(a)</InternalLink>.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/7" id="section-20-7">
+<Pnumber>7</Pnumber>
+<P2para>
+<Text>Before making an order under subsection <InternalLink id="i00035" Ref="section-20-6" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/20/6" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/20/6/enacted">(6)</InternalLink> the Secretary of State must consult such representatives of local government and such other persons (if any) as the Secretary of State thinks fit.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00102">
+<Title>Co-operation to reduce child poverty in local area</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21" id="section-21">
+<Pnumber>21</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/1" id="section-21-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>Each responsible local authority must make arrangements to promote co-operation between—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/1/a" id="section-21-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the authority;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/1/b" id="section-21-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>each of its partner authorities; and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/1/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/1/c" id="section-21-1-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>such other persons or bodies as the authority thinks fit.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/2" id="section-21-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The arrangements are to be made with a view to reducing, and mitigating the effects of, child poverty in the responsible local authority’s area.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/3" id="section-21-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Each partner authority must co-operate with the responsible local authority in the making of arrangements under this section.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/4" id="section-21-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>The responsible local authority and each partner authority must, in exercising their functions under this section, have regard to any guidance given to them for the purpose by the Secretary of State.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/5" id="section-21-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>A responsible local authority and any partner authority may for the purposes of arrangements under this section—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/5/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/5/a" id="section-21-5-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>provide staff, goods, services, accommodation or other resources;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/5/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/5/b" id="section-21-5-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>establish and maintain a pooled fund.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/6" id="section-21-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>A pooled fund is a fund—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/6/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/6/a" id="section-21-6-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>which is made up of contributions by the responsible local authority and the partner authority or authorities concerned, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/21/6/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/21/6/b" id="section-21-6-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>out of which payments may be made towards expenditure incurred in the discharge of functions of the responsible local authority and functions of the partner authority or authorities.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00103">
+<Title>Local child poverty needs assessment</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22" id="section-22">
+<Pnumber>22</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/1" id="section-22-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The arrangements made by a responsible local authority under section 21 must include arrangements to prepare and publish an assessment of the needs of children living in poverty in its area (“a local child poverty needs assessment”).</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/2" id="section-22-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The Secretary of State may by regulations make provision about local child poverty needs assessments.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/3" id="section-22-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Those regulations may in particular include provision as to—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/3/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/3/a" id="section-22-3-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>matters that must be considered in a local child poverty needs assessment;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/3/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/3/b" id="section-22-3-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>when and how an assessment must be published;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/3/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/3/c" id="section-22-3-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>keeping an assessment under review;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/3/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/3/d" id="section-22-3-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>when and how an assessment must be revised;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/3/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/3/e" id="section-22-3-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>consultation to be carried out during the preparation or revision of an assessment;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/3/f/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/3/f" id="section-22-3-f">
+<Pnumber>f</Pnumber>
+<P3para>
+<Text>other steps required or permitted to be taken in connection with the preparation or revision of an assessment.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/22/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/22/4" id="section-22-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>The responsible local authority and each partner authority must, in exercising their functions under this section, have regard to any guidance given to them for the purpose by the Secretary of State.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00104">
+<Title>Joint child poverty strategy for local area</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23" id="section-23">
+<Pnumber>23</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/1" id="section-23-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The arrangements made by a responsible local authority under section 21 must include arrangements to prepare a joint child poverty strategy in relation to its area and to modify it in accordance with this section.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/2" id="section-23-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The joint child poverty strategy must set out the measures that the responsible local authority and each partner authority propose to take for the purpose of reducing, and mitigating the effects of, child poverty in the responsible local authority’s area.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/3" id="section-23-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Those measures—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/3/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/3/a" id="section-23-3-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>must include measures relating to matters identified in a local child poverty needs assessment;</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/3/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/3/b" id="section-23-3-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>may include measures relating to other matters identified by the responsible local authority or a partner authority in connection with child poverty in the responsible local authority’s area.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/4" id="section-23-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>The responsible local authority may at any time modify the joint child poverty strategy.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/5" id="section-23-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>When a responsible local authority revises a local child poverty needs assessment it must consider whether any modification of the joint child poverty strategy is required.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/6" id="section-23-6">
+<Pnumber>6</Pnumber>
+<P2para>
+<Text>In preparing or modifying the joint child poverty strategy, the responsible local authority—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/6/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/6/a" id="section-23-6-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>must consult such children, and organisations working with or representing children, as the authority thinks fit,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/6/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/6/b" id="section-23-6-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>must consult such parents, and organisations working with or representing parents, as the authority thinks fit, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/6/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/6/c" id="section-23-6-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>may consult such other persons or bodies as the authority thinks fit.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/7" id="section-23-7">
+<Pnumber>7</Pnumber>
+<P2para>
+<Text>The responsible local authority and each partner authority must, in exercising their functions under this section, have regard to any guidance given to them for the purpose by the Secretary of State.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/8/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/8" id="section-23-8">
+<Pnumber>8</Pnumber>
+<P2para>
+<Text>The responsible local authority and each partner authority must have regard to the joint child poverty strategy in exercising their functions.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/23/9/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/23/9" id="section-23-9">
+<Pnumber>9</Pnumber>
+<P2para>
+<Text>References in this section to a local child poverty needs assessment are to a local child poverty needs assessment prepared by the responsible local authority under section 22.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00106">
+<Title>Sustainable community strategy</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/24/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/24" id="section-24">
+<Pnumber>24</Pnumber>
+<P1para>
+<Text>In section 4 of the Local Government Act 2000 (strategies for promoting well-being), in subsection (3)—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/24/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/24/a" id="section-24-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>omit the word “and” immediately after sub-paragraph (ii) of paragraph (a), and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/24/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/24/b" id="section-24-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>after paragraph (a) insert—</Text>
+<BlockAmendment TargetClass="primary" Context="main" TargetSubClass="unknown" Format="double">
+<P3 id="p00453">
+<Pnumber>aa</Pnumber>
+<P3para>
+<Text>must, if it is a local authority in England, have regard to the following, so far as they relate to the authority’s area—</Text>
+<P4 id="p00454">
+<Pnumber>i</Pnumber>
+<P4para>
+<Text>any arrangements made under section 21 of the Child Poverty Act 2010 (co-operation to reduce child poverty in local area);</Text>
+</P4para>
+</P4>
+<P4 id="p00455">
+<Pnumber>ii</Pnumber>
+<P4para>
+<Text>any local child poverty needs assessment prepared under section 22 of that Act (local child poverty needs assessment);</Text>
+</P4para>
+</P4>
+<P4 id="p00456">
+<Pnumber>iii</Pnumber>
+<P4para>
+<Text>any joint child poverty strategy prepared under section 23 of that Act (joint child poverty strategy for local area), and</Text>
+</P4para>
+</P4>
+</P3para>
+</P3>
+</BlockAmendment>
+<AppendText>.</AppendText>
+</P3para>
+</P3>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00107">
+<Title>Meaning of “child poverty” in Part 2</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/25/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/25" id="section-25">
+<Pnumber>25</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/25/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/25/1" id="section-25-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>This section has effect for the interpretation of this Part.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/25/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/25/2" id="section-25-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>A child is to be taken to be living in poverty if the child experiences socio-economic disadvantage, and references to “child poverty” have a corresponding meaning.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/25/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/25/3" id="section-25-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Without limiting subsection <InternalLink id="i00036" Ref="section-25-2" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/25/2" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/25/2/enacted">(2)</InternalLink>, a child is to be taken to experience socio-economic disadvantage during any period in which—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/25/3/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/25/3/a" id="section-25-3-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the child lives in a household that falls within the relevant income group for the purposes of section 3 (the relative low income target) or section 5 (the absolute low income target), or</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/25/3/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/25/3/b" id="section-25-3-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the child lives in a household that falls within the relevant income group for the purposes of subsection (1)(a) of section 4 (combined low income and material deprivation target) and is regarded for the purposes of subsection (1)(b) of that section as experiencing material deprivation.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/25/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/25/4" id="section-25-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>Expressions used in subsection <InternalLink id="i00037" Ref="section-25-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/25/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/25/3/enacted">(3)</InternalLink> and in Part 1 of this Act have the same meaning in that subsection as in that Part.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</Part>
+<Part DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/3" NumberOfProvisions="7" id="part-3">
+<Number>Part 3</Number>
+<Title>Miscellaneous and General</Title>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/3/crossheading/free-school-lunches-and-milk/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/3/crossheading/free-school-lunches-and-milk" NumberOfProvisions="1" id="part-3-crossheading-free-school-lunches-and-milk">
+<Title>Free school lunches and milk</Title>
+<P1group id="p00110">
+<Title>Free school lunches and milk</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26" id="section-26">
+<Pnumber>26</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1" id="section-26-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>In section 512ZB of the Education Act 1996 (provision of free school lunches and milk), in subsection (4)—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/a" id="section-26-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>after “A person” insert “(“C”)”,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/b" id="section-26-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in paragraph (a)—</Text>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/b/i/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/b/i" id="section-26-1-b-i">
+<Pnumber>i</Pnumber>
+<P4para>
+<Text>for “his parent” substitute “C’s parent”,</Text>
+</P4para>
+</P4>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/b/ii/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/b/ii" id="section-26-1-b-ii">
+<Pnumber>ii</Pnumber>
+<P4para>
+<Text>at the end of sub-paragraph (iia), insert “or”, and</Text>
+</P4para>
+</P4>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/b/iii/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/b/iii" id="section-26-1-b-iii">
+<Pnumber>iii</Pnumber>
+<P4para>
+<Text>omit sub-paragraph (iv) (including the “or” immediately following it),</Text>
+</P4para>
+</P4>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/c" id="section-26-1-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>after paragraph (a) insert—</Text>
+<BlockAmendment TargetClass="primary" Context="main" TargetSubClass="unknown" Format="double">
+<P3 id="p00476">
+<Pnumber>aa</Pnumber>
+<P3para>
+<Text>C meets any conditions prescribed for the purposes of this paragraph and C’s parent is, in such circumstances as may be so prescribed—</Text>
+<P4 id="p00477">
+<Pnumber>i</Pnumber>
+<P4para>
+<Text>in receipt of any benefit or allowance not falling within paragraph (a) that is so prescribed, or</Text>
+</P4para>
+</P4>
+<P4 id="p00478">
+<Pnumber>ii</Pnumber>
+<P4para>
+<Text>entitled to any tax credit under the Tax Credits Act 2002 or element of such a tax credit, that is so prescribed, or</Text>
+</P4para>
+</P4>
+</P3para>
+</P3>
+</BlockAmendment>
+<AppendText>,</AppendText>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/d" id="section-26-1-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>in paragraph (b)—</Text>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/d/i/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/d/i" id="section-26-1-d-i">
+<Pnumber>i</Pnumber>
+<P4para>
+<Text>for “he, himself, is—” substitute “C is—”,</Text>
+</P4para>
+</P4>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/d/ii/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/d/ii" id="section-26-1-d-ii">
+<Pnumber>ii</Pnumber>
+<P4para>
+<Text>at the end of sub-paragraph (ii), insert “or”, and</Text>
+</P4para>
+</P4>
+<P4 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/1/d/iii/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/1/d/iii" id="section-26-1-d-iii">
+<Pnumber>iii</Pnumber>
+<P4para>
+<Text>omit sub-paragraph (iii), and</Text>
+</P4para>
+</P4>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/e" id="section-26-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>at the end insert—</Text>
+<BlockAmendment TargetClass="primary" Context="main" TargetSubClass="unknown" Format="double">
+<P3 id="p00484">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>C meets any conditions prescribed for the purposes of this paragraph and is—</Text>
+<P4 id="p00485">
+<Pnumber>i</Pnumber>
+<P4para>
+<Text>in receipt of any benefit or allowance not falling within paragraph (b) that is so prescribed, or</Text>
+</P4para>
+</P4>
+<P4 id="p00486">
+<Pnumber>ii</Pnumber>
+<P4para>
+<Text>entitled to any tax credit under the Tax Credits Act 2002 or element of such a tax credit, that is so prescribed.</Text>
+</P4para>
+</P4>
+</P3para>
+</P3>
+</BlockAmendment>
+</P3para>
+</P3>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/2" id="section-26-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>Any regulations made under paragraph (a)(iv) of subsection (4) of section 512ZB of the Education Act 1996 and in force immediately before the coming into force of this section are to have effect as if made under paragraph (aa) of that subsection.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/26/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/26/3" id="section-26-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Any regulations made under paragraph (b)(iii) of subsection (4) of section 512ZB of the Education Act 1996 and in force immediately before the coming into force of this section are to have effect as if made under paragraph (c) of that subsection.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+<Pblock DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/part/3/crossheading/general/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/part/3/crossheading/general" NumberOfProvisions="6" id="part-3-crossheading-general">
+<Title>General</Title>
+<P1group id="p00111">
+<Title>General interpretation</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/27/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/27" id="section-27">
+<Pnumber>27</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/27/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/27/1" id="section-27-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>In this Act—</Text>
+<UnorderedList Decoration="none" Class="Definition">
+<ListItem>
+<Para>
+<Text>“child” means—</Text>
+<OrderedList Decoration="parens" Type="alpha">
+<ListItem>
+<Para>
+<Text>a person under the age of 16, or</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>a person who is a qualifying young person for the purposes of Part 9 of the Social Security Contributions and Benefits Act 1992 or Part 9 of the Social Security Contributions and Benefits (Northern Ireland) Act 1992 (child benefit);</Text>
+</Para>
+</ListItem>
+</OrderedList>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“parent” means—</Text>
+<OrderedList Decoration="parens" Type="alpha">
+<ListItem>
+<Para>
+<Text>any individual who has parental responsibility for a child, or</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>any other individual with whom a child resides and who has care of the child;</Text>
+</Para>
+</ListItem>
+</OrderedList>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“prescribed” means prescribed by regulations;</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“regulations” means regulations made by the Secretary of State under this Act.</Text>
+</Para>
+</ListItem>
+</UnorderedList>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/27/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/27/2" id="section-27-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>In paragraph (a) of the definition of “parent” in subsection (1), the reference to “parental responsibility”—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/27/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/27/2/a" id="section-27-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>in relation to England and Wales, is to be read in accordance with the Children Act 1989,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/27/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/27/2/b" id="section-27-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>in relation to Northern Ireland, is to be read in accordance with the Children (Northern Ireland) Order 1995, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/27/2/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/27/2/c" id="section-27-2-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>in relation to Scotland, is to be read as a reference to parental responsibilities within the meaning of the Children (Scotland) Act 1995.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00113">
+<Title>Regulations and orders</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28" id="section-28">
+<Pnumber>28</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/1" id="section-28-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>Any power to make regulations or an order under this Act is exercisable by statutory instrument.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/2" id="section-28-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>Any regulations or order under this Act may—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/2/a" id="section-28-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>make different provision for different cases,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/2/b" id="section-28-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>include supplementary, incidental and consequential provision, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/2/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/2/c" id="section-28-2-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>make transitional provisions and savings.</Text>
+</P3para>
+</P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/3" id="section-28-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>A power conferred by any provision of this Act to make regulations or an order includes power to provide for a person to exercise a discretion in dealing with any matter.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/4" id="section-28-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>A statutory instrument containing—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/4/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/4/a" id="section-28-4-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>regulations under any provision of this Act, other than regulations made only under section 5(3) or 22(2), or</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/4/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/4/b" id="section-28-4-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>an order under section 8(4),</Text>
+</P3para>
+</P3>
+<Text>may not be made unless a draft of the instrument has been laid before, and approved by a resolution of, each House of Parliament.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/5" id="section-28-5">
+<Pnumber>5</Pnumber>
+<P2para>
+<Text>A statutory instrument containing—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/5/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/5/a" id="section-28-5-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>regulations made only under section 5(3) or 22(2), or</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/28/5/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/28/5/b" id="section-28-5-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>an order under section 20(6),</Text>
+</P3para>
+</P3>
+<Text>is subject to annulment in pursuance of a resolution of either House of Parliament.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00115">
+<Title>Financial provisions</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/29/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/29" id="section-29">
+<Pnumber>29</Pnumber>
+<P1para>
+<Text>There is to be paid out of money provided by Parliament—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/29/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/29/a" id="section-29-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>any expenditure incurred under or by virtue of this Act by a Minister of the Crown, and</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/29/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/29/b" id="section-29-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>any increase attributable to this Act in the sums payable under any other Act out of money so provided.</Text>
+</P3para>
+</P3>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00116">
+<Title>Extent</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/30/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/30" id="section-30">
+<Pnumber>30</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/30/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/30/1" id="section-30-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>Except as provided by subsections <InternalLink id="i00038" Ref="section-30-2" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/30/2" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/30/2/enacted">(2)</InternalLink> to <InternalLink id="i00039" Ref="section-30-4" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/30/4" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/30/4/enacted">(4)</InternalLink>, the provisions of this Act extend to England and Wales, Scotland and Northern Ireland.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/30/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/30/2" id="section-30-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>Section 11 extends to Scotland only.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/30/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/30/3" id="section-30-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Section 12 extends to Northern Ireland only.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/30/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/30/4" id="section-30-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>Part 2 and section 26 extend to England and Wales only.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00119">
+<Title>Commencement</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/31/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/31" id="section-31">
+<Pnumber>31</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/31/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/31/1" id="section-31-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>This Act, except Part 2 and section 26, comes into force on the day on which this Act is passed.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/31/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/31/2" id="section-31-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>Part 2 and section 26 come into force at the end of the period of 2 months beginning with the day on which this Act is passed.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00121">
+<Title>Short title</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/section/32/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/section/32" id="section-32">
+<Pnumber>32</Pnumber>
+<P1para>
+<Text>This Act may be cited as the Child Poverty Act 2010.</Text>
+</P1para>
+</P1>
+</P1group>
+</Pblock>
+</Part>
+</Body>
+<Schedules>
+<Title>SCHEDULES</Title>
+<Schedule DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1" NumberOfProvisions="21" id="schedule-1" NumberFormat="default">
+<Number>SCHEDULE 1</Number>
+<TitleBlock>
+<Title>The Child Poverty Commission</Title>
+</TitleBlock>
+<Reference>Section 8</Reference>
+<ScheduleBody>
+<P1group id="p00528">
+<Title>Membership, chair and deputy chair</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1" id="schedule-1-paragraph-1">
+<Pnumber>1</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/1" id="schedule-1-paragraph-1-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The members of the Commission are to be—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/1/a" id="schedule-1-paragraph-1-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>a chair appointed by the Secretary of State,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/1/b" id="schedule-1-paragraph-1-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>a member appointed by the Scottish Ministers,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/1/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/1/c" id="schedule-1-paragraph-1-1-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>a member appointed by the Welsh Ministers,</Text>
+</P3para>
+</P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/1/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/1/d" id="schedule-1-paragraph-1-1-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>a member appointed by the relevant Northern Ireland department, and</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/1/e/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/1/e" id="schedule-1-paragraph-1-1-e">
+<Pnumber>e</Pnumber>
+<P3para>
+<Text>such number of other members appointed by the Secretary of State as the Secretary of State may determine.</Text>
+</P3para></P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/2" id="schedule-1-paragraph-1-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>Before appointing a member under sub-paragraph <InternalLink id="i00040" Ref="schedule-1-paragraph-1-1-e" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/1/e" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/1/e/enacted">(1)(e)</InternalLink>, the Secretary of State must consult—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/2/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/2/a" id="schedule-1-paragraph-1-2-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the chair, and</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/2/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/2/b" id="schedule-1-paragraph-1-2-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the Scottish Ministers, the Welsh Ministers and the relevant Northern Ireland department.</Text>
+</P3para></P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/3" id="schedule-1-paragraph-1-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>The Commission may appoint one of the members as the deputy chair.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/4" id="schedule-1-paragraph-1-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>The Secretary of State must have regard to the desirability of securing that the Commission (taken as a whole) has experience in or knowledge of—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/4/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/4/a" id="schedule-1-paragraph-1-4-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the formulation, implementation and evaluation of policy relating to child poverty;</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/4/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/4/b" id="schedule-1-paragraph-1-4-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>research in connection with child poverty;</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/4/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/4/c" id="schedule-1-paragraph-1-4-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>work with children and families experiencing poverty.</Text>
+</P3para></P3>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00544">
+<Title>Term of office</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/2" id="schedule-1-paragraph-2">
+<Pnumber>2</Pnumber>
+<P1para>
+<Text>Members are to hold and vacate office in accordance with the terms of their appointment, subject to the following provisions.</Text>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/3" id="schedule-1-paragraph-3">
+<Pnumber>3</Pnumber>
+<P1para>
+<Text>Members must be appointed for a term of not more than 5 years.</Text>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/4" id="schedule-1-paragraph-4">
+<Pnumber>4</Pnumber>
+<P1para>
+<Text>The consent of the Secretary of State is required for the terms of an appointment made under paragraph <InternalLink id="i00041" Ref="schedule-1-paragraph-1-1-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/1/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/1/b/enacted">1(1)(b)</InternalLink> to <InternalLink id="i00042" Ref="schedule-1-paragraph-1-1-d" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/1/1/d" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/1/1/d/enacted">(d)</InternalLink>.</Text>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/5" id="schedule-1-paragraph-5">
+<Pnumber>5</Pnumber>
+<P1para>
+<Text>A member may resign by giving notice in writing to the Secretary of State.</Text>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/6" id="schedule-1-paragraph-6">
+<Pnumber>6</Pnumber>
+<P1para>
+<Text>The Secretary of State may remove a member if—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/6/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/6/a" id="schedule-1-paragraph-6-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the person has been absent from 3 or more consecutive meetings of the Commission, without its permission,</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/6/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/6/b" id="schedule-1-paragraph-6-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the person has become bankrupt or has made an arrangement with creditors,</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/6/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/6/c" id="schedule-1-paragraph-6-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>the person’s estate has been sequestrated in Scotland or the person, under Scots law, has made a composition or arrangement with, or granted a trust deed for, creditors, or</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/6/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/6/d" id="schedule-1-paragraph-6-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>the Secretary of State is satisfied that the person is otherwise unable or unfit to perform the duties of the office.</Text>
+</P3para></P3>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/7" id="schedule-1-paragraph-7">
+<Pnumber>7</Pnumber>
+<P1para>
+<Text>A person ceases to be the chair or the deputy chair if the person—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/7/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/7/a" id="schedule-1-paragraph-7-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>resigns that office by giving notice in writing to the Secretary of State, or</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/7/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/7/b" id="schedule-1-paragraph-7-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>ceases to be a member.</Text>
+</P3para></P3>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/8/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/8" id="schedule-1-paragraph-8">
+<Pnumber>8</Pnumber>
+<P1para>
+<Text>A person who holds or has held office as the chair, or as the deputy chair or other member, may be reappointed, whether or not to the same office.</Text>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00558">
+<Title>Staff and facilities</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/9/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/9" id="schedule-1-paragraph-9">
+<Pnumber>9</Pnumber>
+<P1para>
+<Text>The Secretary of State may provide the Commission with—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/9/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/9/a" id="schedule-1-paragraph-9-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>such staff,</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/9/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/9/b" id="schedule-1-paragraph-9-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>such accommodation, equipment and other facilities, and</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/9/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/9/c" id="schedule-1-paragraph-9-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>such sums,</Text>
+</P3para></P3>
+<Text>as the Secretary of State may determine are required by the Commission in the exercise of its functions.</Text>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00563">
+<Title>Research</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/10/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/10" id="schedule-1-paragraph-10">
+<Pnumber>10</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/10/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/10/1" id="schedule-1-paragraph-10-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The Commission may at any time request the Secretary of State to carry out, or commission others to carry out, such research on behalf of the Commission for the purpose of the carrying out of the Commission’s functions as the Commission may specify in the request.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/10/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/10/2" id="schedule-1-paragraph-10-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>If the Secretary of State decides not to comply with the request, the Secretary of State must notify the Commission of the reasons for the decision.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00567">
+<Title>Payments to members</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/11/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/11" id="schedule-1-paragraph-11">
+<Pnumber>11</Pnumber>
+<P1para>
+<Text>The Secretary of State may pay to or in respect of the members of the Commission such remuneration, allowances and expenses as the Secretary of State may determine.</Text>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00569">
+<Title>Status</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/12/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/12" id="schedule-1-paragraph-12">
+<Pnumber>12</Pnumber>
+<P1para>
+<Text>The Commission is not to be regarded—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/12/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/12/a" id="schedule-1-paragraph-12-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>as the servant or agent of the Crown, or</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/12/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/12/b" id="schedule-1-paragraph-12-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>as enjoying any status, privilege or immunity of the Crown.</Text>
+</P3para></P3>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00573">
+<Title>Sub-committees</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/13/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/13" id="schedule-1-paragraph-13">
+<Pnumber>13</Pnumber>
+<P1para>
+<Text>The Commission may establish sub-committees.</Text>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00575">
+<Title>Validity of proceedings</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/14/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/14" id="schedule-1-paragraph-14">
+<Pnumber>14</Pnumber>
+<P1para>
+<Text>The Commission may regulate—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/14/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/14/a" id="schedule-1-paragraph-14-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>its own procedure (including quorum), and</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/14/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/14/b" id="schedule-1-paragraph-14-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the procedure of any sub-committee (including quorum).</Text>
+</P3para></P3>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/15/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/15" id="schedule-1-paragraph-15">
+<Pnumber>15</Pnumber>
+<P1para>
+<Text>The validity of anything done by the Commission or any sub-committee is not affected by—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/15/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/15/a" id="schedule-1-paragraph-15-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>any vacancy in the membership of the Commission or sub-committee, or</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/15/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/15/b" id="schedule-1-paragraph-15-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>any defect in the appointment of any member of the Commission or sub-committee.</Text>
+</P3para></P3>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00582">
+<Title>Discharge of functions</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/16/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/16" id="schedule-1-paragraph-16">
+<Pnumber>16</Pnumber>
+<P1para>
+<Text>The Commission may authorise a sub-committee or member to exercise any of the Commission’s functions.</Text>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00584">
+<Title>Provision of advice by Commission</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/17/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/17" id="schedule-1-paragraph-17">
+<Pnumber>17</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/17/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/17/1" id="schedule-1-paragraph-17-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The Commission must comply with any request made by the Secretary of State under section 10 or by the Scottish Ministers or the relevant Northern Ireland department under section 13.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/17/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/17/2" id="schedule-1-paragraph-17-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>Advice given by the Commission under either of those sections must contain the reasons for the advice.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/17/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/17/3" id="schedule-1-paragraph-17-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>As soon as reasonably practicable after giving advice under either of those sections, the Commission must publish the advice in such manner as it thinks fit.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00589">
+<Title>Public records</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/18/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/18" id="schedule-1-paragraph-18">
+<Pnumber>18</Pnumber>
+<P1para>
+<Text>In Schedule 1 to the Public Records Act 1958 (definition of public records) in Part 2 of the Table at the end of paragraph 3 at the appropriate place insert—</Text>
+<BlockAmendment TargetClass="primary" Context="schedule" TargetSubClass="unknown" Format="double">
+<Tabular Orientation="portrait">
+<table xmlns="http://www.w3.org/1999/xhtml" cols="1">
+<col span="1" width="100%"/>
+<tbody><tr><td colspan="1" rowspan="1">The Child Poverty Commission.</td></tr></tbody>
+</table></Tabular>
+</BlockAmendment>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00591">
+<Title>Parliamentary Commissioner</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/19/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/19" id="schedule-1-paragraph-19">
+<Pnumber>19</Pnumber>
+<P1para>
+<Text>In Schedule 2 to the Parliamentary Commissioner Act 1967 (departments <Abbreviation Expansion="Et cetera" xml:lang="la">etc</Abbreviation> subject to investigation) at the appropriate place insert—</Text>
+<BlockAmendment TargetClass="primary" Context="schedule" TargetSubClass="unknown" Format="double">
+<P>
+<Text>The Child Poverty Commission.</Text>
+</P>
+</BlockAmendment>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00593">
+<Title>Disqualification</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/20/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/20" id="schedule-1-paragraph-20">
+<Pnumber>20</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/20/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/20/1" id="schedule-1-paragraph-20-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>In Part 2 of Schedule 1 to the House of Commons Disqualification Act 1975 (bodies of which all members are disqualified) at the appropriate place insert—</Text>
+<BlockAmendment TargetClass="primary" Context="schedule" TargetSubClass="unknown" Format="double">
+<P>
+<Text>The Child Poverty Commission.</Text>
+</P>
+</BlockAmendment>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/20/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/20/2" id="schedule-1-paragraph-20-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>In Part 2 of Schedule 1 to the Northern Ireland Assembly Disqualification Act 1975 (bodies of which all members are disqualified) at the appropriate place insert—</Text>
+<BlockAmendment TargetClass="primary" Context="schedule" TargetSubClass="unknown" Format="double">
+<P>
+<Text>The Child Poverty Commission.</Text>
+</P>
+</BlockAmendment>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00597">
+<Title>Freedom of information</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/1/paragraph/21/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/1/paragraph/21" id="schedule-1-paragraph-21">
+<Pnumber>21</Pnumber>
+<P1para>
+<Text>In Part 6 of Schedule 1 to the Freedom of Information Act 2000 (other public bodies and offices: general) at the appropriate place insert—</Text>
+<BlockAmendment TargetClass="primary" Context="schedule" TargetSubClass="unknown" Format="double">
+<P>
+<Text>The Child Poverty Commission.</Text>
+</P>
+</BlockAmendment>
+</P1para>
+</P1>
+</P1group>
+</ScheduleBody>
+</Schedule>
+<Schedule DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2" NumberOfProvisions="9" id="schedule-2" NumberFormat="default">
+<Number>SCHEDULE 2</Number>
+<TitleBlock>
+<Title>Continuing effect of targets after target year</Title>
+</TitleBlock>
+<Reference>Section 17</Reference>
+<ScheduleBody>
+<P1group id="p00600">
+<Title>Interpretation of Schedule</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/1" id="schedule-2-paragraph-1">
+<Pnumber>1</Pnumber>
+<P1para>
+<Text>In this Schedule—</Text>
+<UnorderedList Decoration="none" Class="Definition">
+<ListItem>
+<Para>
+<Text>“renewed target year” means—</Text>
+<OrderedList Decoration="parens" Type="alpha">
+<ListItem>
+<Para>
+<Text>a financial year in relation to which the Secretary of State is required by paragraph <InternalLink id="i00043" Ref="schedule-2-paragraph-2" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/2" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/2/enacted">2</InternalLink> to ensure that the targets are met, or</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>a financial year specified under paragraph <InternalLink id="i00044" Ref="schedule-2-paragraph-3-a" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3/a" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/a/enacted">3(a)</InternalLink>;</Text>
+</Para>
+</ListItem>
+</OrderedList>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“the targets” means the targets in sections 3, 4 and 6 and, subject to paragraph <InternalLink id="i00045" Ref="schedule-2-paragraph-9" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/9" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/9/enacted">9</InternalLink>, the target in section 5;</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>“target statement”—</Text>
+<OrderedList Decoration="parens" Type="alpha">
+<ListItem>
+<Para>
+<Text>in relation to the target year, means the report required by section 14(3), and</Text>
+</Para>
+</ListItem>
+<ListItem>
+<Para>
+<Text>in relation to a renewed target year, means the statement required by paragraph <InternalLink id="i00046" Ref="schedule-2-paragraph-8" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/enacted">8</InternalLink>.</Text>
+</Para>
+</ListItem>
+</OrderedList>
+</Para>
+</ListItem>
+</UnorderedList>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00602">
+<Title>Duty to maintain targets</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/2" id="schedule-2-paragraph-2">
+<Pnumber>2</Pnumber>
+<P1para>
+<Text>If the target statement relating to the target year or a renewed target year indicates that the targets have been met in relation to that financial year, the Secretary of State must ensure that they are also met in relation to the financial year following that in which that target statement is laid before Parliament.</Text>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00604">
+<Title>Duty to make regulations requiring targets to be met in specified financial year</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3" id="schedule-2-paragraph-3">
+<Pnumber>3</Pnumber>
+<P1para>
+<Text>If the target statement relating to the target year or a renewed target year indicates that any of the targets has not been met in relation to that financial year, the Secretary of State must make regulations under this paragraph—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3/a" id="schedule-2-paragraph-3-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>requiring the Secretary of State to ensure that the targets are met in relation to a later financial year specified in the regulations,</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3/b" id="schedule-2-paragraph-3-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>requiring the Secretary of State, the Scottish Ministers and the relevant Northern Ireland department to publish strategies,</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3/c" id="schedule-2-paragraph-3-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>requiring consultation by the Secretary of State, in relation to any strategy prepared by the Secretary of State, with the persons mentioned in section 10(4)(a) to (d) and consultation by the Scottish Ministers and the relevant Northern Ireland department, in relation to strategies prepared by them, with the persons whom they are required to consult under section 13(3)(a) to (d), and</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3/d" id="schedule-2-paragraph-3-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>requiring the Secretary of State to publish annual reports on the implementation of any strategy prepared by the Secretary of State.</Text>
+</P3para></P3>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/4" id="schedule-2-paragraph-4">
+<Pnumber>4</Pnumber>
+<P1para>
+<Text>Regulations under paragraph <InternalLink id="i00047" Ref="schedule-2-paragraph-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/enacted">3</InternalLink> must be made as soon as reasonably practicable after the time when the target statement referred to in that paragraph is laid before Parliament.</Text>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/5/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/5" id="schedule-2-paragraph-5">
+<Pnumber>5</Pnumber>
+<P1para>
+<Text>Regulations under paragraph <InternalLink id="i00048" Ref="schedule-2-paragraph-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/enacted">3</InternalLink> may confer or impose functions on the Commission.</Text>
+</P1para>
+</P1>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/6/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/6" id="schedule-2-paragraph-6">
+<Pnumber>6</Pnumber>
+<P1para>
+<Text>The provision that may be made by regulations under paragraph <InternalLink id="i00049" Ref="schedule-2-paragraph-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/enacted">3</InternalLink> includes provision corresponding to that made (in relation to financial years not later than the target year) by any of the following—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/6/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/6/a" id="schedule-2-paragraph-6-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>sections 9 and 10 (UK strategies);</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/6/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/6/b" id="schedule-2-paragraph-6-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>sections 11, 12 and 13 (Scottish and Northern Ireland strategies);</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/6/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/6/c" id="schedule-2-paragraph-6-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>section 14 (reports);</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/6/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/6/d" id="schedule-2-paragraph-6-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>paragraph 17 of Schedule 1 (provision of advice by Commission).</Text>
+</P3para></P3>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00617">
+<Title>Economic and fiscal circumstances</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/7/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/7" id="schedule-2-paragraph-7">
+<Pnumber>7</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/7/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/7/1" id="schedule-2-paragraph-7-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The matters mentioned in section 16(2) must be taken into account—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/7/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/7/1/a" id="schedule-2-paragraph-7-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>by the Secretary of State in preparing a strategy under regulations under paragraph <InternalLink id="i00050" Ref="schedule-2-paragraph-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/enacted">3</InternalLink>;</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/7/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/7/1/b" id="schedule-2-paragraph-7-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>by the Commission in considering any advice to be given under any such regulations.</Text>
+</P3para></P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/7/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/7/2" id="schedule-2-paragraph-7-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>In preparing a strategy under regulations under paragraph <InternalLink id="i00051" Ref="schedule-2-paragraph-3" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/3" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/3/enacted">3</InternalLink>, the Scottish Ministers or the relevant Northern Ireland department must have regard to the matters mentioned in section 16(3)(a) and (b).</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00623">
+<Title>Statement as to whether targets are met in relation to renewed target year</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8" id="schedule-2-paragraph-8">
+<Pnumber>8</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8/1" id="schedule-2-paragraph-8-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>The Secretary of State must, as soon as reasonably practicable after the end of each renewed target year, lay before Parliament a statement of—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8/1/a" id="schedule-2-paragraph-8-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>the percentage of children living in qualifying households in the United Kingdom in the renewed target year who were living in households that fell within the relevant income group for the purposes of section 3 (the relative low income target);</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8/1/b" id="schedule-2-paragraph-8-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>the percentage of children living in qualifying households in the United Kingdom in the renewed target year who were for the purposes of section 4 (the combined low income and material deprivation target) living in households that fell within the relevant income group and experiencing material deprivation;</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/1/c/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8/1/c" id="schedule-2-paragraph-8-1-c">
+<Pnumber>c</Pnumber>
+<P3para>
+<Text>if the absolute low income target in section 5 applies in relation to the renewed target year, the percentage of children living in qualifying households in the United Kingdom in the renewed target year who were living in households that fell within the relevant income group for the purposes of that section;</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/1/d/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8/1/d" id="schedule-2-paragraph-8-1-d">
+<Pnumber>d</Pnumber>
+<P3para>
+<Text>the percentage of children who have lived in qualifying households during the survey years (as defined by section 6(2)) which relate to the renewed target year who have lived in households that fell within the relevant income group for the purposes of section 6 (the persistent poverty target) in at least 3 of the survey years.</Text>
+</P3para></P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8/2" id="schedule-2-paragraph-8-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>The statement must be based on statistics that the Statistics Board has designated under section 12 of the Statistics and Registration Service Act 2007 (assessment) as National Statistics.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/3/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8/3" id="schedule-2-paragraph-8-3">
+<Pnumber>3</Pnumber>
+<P2para>
+<Text>Whether the targets have been met in relation to a renewed target year is to be determined by reference to the percentages given in the statement.</Text>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/8/4/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/8/4" id="schedule-2-paragraph-8-4">
+<Pnumber>4</Pnumber>
+<P2para>
+<Text>If any of the targets has not been met, the statement must explain why it has not been met.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+<P1group id="p00633">
+<Title>Power to exclude or modify absolute low income target</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/9/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/9" id="schedule-2-paragraph-9">
+<Pnumber>9</Pnumber>
+<P1para>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/9/1/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/9/1" id="schedule-2-paragraph-9-1">
+<Pnumber>1</Pnumber>
+<P2para>
+<Text>Regulations may—</Text>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/9/1/a/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/9/1/a" id="schedule-2-paragraph-9-1-a">
+<Pnumber>a</Pnumber>
+<P3para>
+<Text>amend the percentage specified in subsection (1) of section 5 (the absolute low income target) or the base year specified in subsection (4) of that section in their application in relation to any financial year later than the target year, or</Text>
+</P3para></P3>
+<P3 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/9/1/b/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/9/1/b" id="schedule-2-paragraph-9-1-b">
+<Pnumber>b</Pnumber>
+<P3para>
+<Text>repeal section 5, and the reference to that section in section 25(3)(a).</Text>
+</P3para></P3>
+</P2para>
+</P2>
+<P2 DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/9/2/enacted" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/9/2" id="schedule-2-paragraph-9-2">
+<Pnumber>2</Pnumber>
+<P2para>
+<Text>Regulations made by virtue of sub-paragraph <InternalLink id="i00052" Ref="schedule-2-paragraph-9-1-b" IdURI="http://www.legislation.gov.uk/id/ukpga/2010/9/schedule/2/paragraph/9/1/b" DocumentURI="http://www.legislation.gov.uk/ukpga/2010/9/schedule/2/paragraph/9/1/b/enacted">(1)(b)</InternalLink> do not affect the application of section 5 in relation to the target year or any other financial year before the regulations are made.</Text>
+</P2para>
+</P2>
+</P1para>
+</P1>
+</P1group>
+</ScheduleBody>
+</Schedule>
+</Schedules>
+</Primary></Legislation>

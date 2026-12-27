@@ -1,0 +1,184 @@
+/* Verification tab (UkVerification.jsx). Tokens only. */
+
+.uk-ver-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5, 24px);
+}
+
+.uk-ver-intro-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2, 8px);
+}
+
+.uk-ver-about {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--uk-fs-small, 0.875rem);
+  line-height: 1.6;
+  color: var(--color-gray-700);
+}
+
+/* Status strip: each tile is a link to its section. */
+.uk-ver-tile-link {
+  display: flex;
+  border-radius: var(--uk-radius-lg, 12px);
+  color: inherit;
+  text-decoration: none;
+}
+
+.uk-ver-tile-link > .uk-stat-tile {
+  flex: 1 1 auto;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.uk-ver-tile-link:hover > .uk-stat-tile {
+  border-color: var(--uk-accent);
+  box-shadow: var(--uk-shadow-soft);
+}
+
+.uk-ver-tile-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.uk-ver-status .uk-stat-value {
+  font-size: var(--uk-fs-lead, 1.0625rem);
+}
+
+.uk-ver-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5, 24px);
+}
+
+.uk-ver-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--uk-space-3, 12px);
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--uk-fs-body, 0.9375rem);
+  line-height: 1.55;
+  color: var(--color-gray-800);
+}
+
+.uk-ver-ok {
+  flex: none;
+  margin-top: 2px;
+  color: var(--uk-accent-text);
+}
+
+.uk-ver-disclosures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3, 12px);
+}
+
+.uk-ver-recorded {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-2, 8px);
+}
+
+.uk-ver-recorded + .uk-ver-recorded {
+  margin-top: var(--uk-space-5, 24px);
+}
+
+.uk-ver-recorded-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--uk-fs-small, 0.875rem);
+  font-weight: 600;
+  color: var(--color-gray-800);
+}
+
+/* Check tables */
+.uk-app .uk-ver-checks .uk-kv th,
+.uk-app .uk-ver-checks .uk-kv td {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  vertical-align: top;
+}
+
+.uk-app .uk-ver-checks .uk-kv th {
+  font-weight: 500;
+  color: var(--color-gray-700);
+}
+
+.uk-ver-icon {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.uk-ver-icon.is-ok .uk-icon {
+  color: var(--uk-accent-text);
+}
+
+.uk-ver-icon.is-bad .uk-icon {
+  color: var(--text-error, var(--destructive));
+}
+
+.uk-app .uk-ver-checks .uk-ver-value.uk-num {
+  text-align: left;
+}
+
+.uk-ver-value .uk-hint {
+  display: block;
+}
+
+.uk-ver-differs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* Release and build ids wrap in full rather than being cut. */
+.uk-app .uk-verification .uk-fact-mono {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.uk-ver-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5, 24px);
+}
+
+.uk-ver-facts-gate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3, 12px);
+}
+
+.uk-ver-facts-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+/* In-page links land below the sticky header and tab bar. */
+.uk-verification .uk-chart-card,
+.uk-verification [id] {
+  scroll-margin-top: calc(var(--spacing-header, 58px) + var(--uk-tabbar-h, 48px) + 16px);
+}
+
+.uk-app .uk-ver-checks .uk-kv td.uk-ver-value,
+.uk-app .uk-ver-checks .uk-kv th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.uk-app .uk-ver-checks .uk-kv th {
+  width: 36%;
+}

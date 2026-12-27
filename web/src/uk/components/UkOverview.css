@@ -1,0 +1,249 @@
+/* Overview tab. Layout only: colours, type and spacing come from the UK
+   tokens in uk.css. */
+
+.uk-ov-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5, 24px);
+}
+
+.uk-ov-intro-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2, 8px) var(--uk-space-3, 12px);
+}
+
+.uk-ov-intro-head .uk-h2 {
+  margin: 0;
+}
+
+.uk-ov-intro-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.uk-ov-about {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--uk-space-3, 12px);
+}
+
+.uk-ov-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uk-space-2, 8px) var(--uk-space-5, 24px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  color: var(--muted-foreground);
+}
+
+.uk-ov-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
+}
+
+/* One-line takeaways: icon, text, source tag */
+.uk-ov-tk {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--uk-space-2, 8px);
+}
+
+.uk-ov-tk > .uk-icon {
+  flex: none;
+  color: var(--uk-accent-text, var(--primary));
+}
+
+/* Compact bullets inside table cells */
+.uk-ov-mini {
+  margin-top: 6px;
+  gap: 4px;
+}
+
+.uk-ov-mini .uk-bullet {
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.uk-table th .uk-source-tag + .uk-hint {
+  display: block;
+  margin-top: 2px;
+}
+
+/* Step 1: the four headline cards */
+.uk-ov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: var(--uk-gap-card, 24px);
+}
+
+.uk-ov-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-3, 12px);
+  min-width: 0;
+  padding: var(--uk-space-5, 24px);
+  border: 1px solid var(--uk-card-border, var(--border));
+  border-radius: var(--uk-radius-lg, 12px);
+  background: var(--uk-surface, var(--card));
+  box-shadow: var(--uk-shadow-faint, none);
+}
+
+.uk-ov-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
+}
+
+.uk-ov-kind {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-gray-900, var(--foreground));
+}
+
+.uk-ov-number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-gray-900, var(--foreground));
+}
+
+.uk-ov-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  color: var(--muted-foreground);
+}
+
+.uk-ov-pub,
+.uk-ov-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.uk-ov-pub .uk-chip,
+.uk-ov-line .uk-chip {
+  max-width: 100%;
+  height: auto;
+}
+
+.uk-ov-pub .uk-chip-text {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+.uk-ov-card-foot {
+  margin-top: auto;
+  padding-top: var(--uk-space-2, 8px);
+}
+
+/* Step 4: targets summary */
+.uk-ov-targets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5, 24px);
+}
+
+.uk-ov-acts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--uk-space-6, 32px) var(--uk-space-8, 56px);
+}
+
+.uk-ov-act {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5, 24px);
+  min-width: 0;
+}
+
+.uk-ov-act-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uk-space-2, 8px);
+  color: var(--uk-accent-text, var(--primary));
+}
+
+.uk-ov-act-title {
+  margin: 0;
+  font-size: var(--uk-fs-body, 0.9375rem);
+  font-weight: 600;
+  color: var(--color-gray-900, var(--foreground));
+}
+
+.uk-ov-target-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-space-5, 24px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.uk-ov-target-list .uk-progress-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.uk-ov-more {
+  text-decoration: none;
+}
+
+/* Step 5: alternative measures */
+
+.uk-ov-alt-grid {
+  display: grid;
+  /* At most three columns, so six cards sit as two even rows. */
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(max(230px, calc((100% - 2 * var(--uk-gap-card, 24px)) / 3)), 1fr)
+  );
+  gap: var(--uk-gap-card, 24px);
+}
+
+.uk-ov-alt-grid .uk-stat-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--uk-space-3, 12px);
+}
+
+.uk-ov-alt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Step 6: links into the other tabs */
+.uk-ov-links {
+  display: grid;
+  /* At most three columns, so six cards sit as two even rows. */
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(max(230px, calc((100% - 2 * var(--uk-gap-card, 24px)) / 3)), 1fr)
+  );
+  gap: var(--uk-gap-card, 24px);
+}

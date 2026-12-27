@@ -8,3 +8,12 @@ web/node_modules/
 web/dist/
 .DS_Store
 paper/.quarto/
+
+# UK: real Microcosm UK unit bundles and aggregates stay local (private, FRS/SPI-derived data)
+web/public/data/uk/local/
+
+# UK Data Service SN 5828 workbooks: UKDS terms need permission to redistribute, so keep them local
+data/uk_benchmark_sources/ukds_sn5828/*.xlsx
+# Legislation XMLs whose commentary IDs trip GitHub secret scanning (false positives); Open Government Licence, fetch from legislation.gov.uk
+data/uk_benchmark_sources/legislation/ukpga_2010_9_current.xml
+data/uk_benchmark_sources/legislation/asp_2017_6_current.xml

@@ -29,7 +29,7 @@ const COMPACT_WIDTH = 560;
  * as the column, down to the least width its labels need, so its text keeps
  * its size beside the controls instead of shrinking with the column.
  */
-export function trendFrame(shown, yearCount) {
+export function trendFrame(shown, yearCount, tickEvery = 1) {
   const compact = shown < COMPACT_WIDTH;
   const long = yearCount > LONG_SPAN;
   const width = Math.min(FULL_WIDTH, Math.max(shown, long ? 360 : 440));
@@ -38,7 +38,7 @@ export function trendFrame(shown, yearCount) {
   const plotW = width - left - right;
   const yearGap = yearCount > 1 ? plotW / (yearCount - 1) : plotW;
   // Two rows of year labels when one row would run them together.
-  const staggered = yearGap < 4 * CHAR_WIDTH * fontSizeYear + 4;
+  const staggered = yearGap * tickEvery < 4 * CHAR_WIDTH * fontSizeYear + 4;
   const bottom = staggered ? 44 : compact ? 30 : 34;
   const height = compact ? (long ? 276 : 270) : staggered ? 305 : 295;
   return {
@@ -131,10 +131,15 @@ export function TrendDrawing({
   selectedYear = null,
   selectableYears = years,
   onSelectYear = null,
+  // Optional (UK view): the defaults leave the US chart as it is.
+  formatYear = (yr) => yr,
+  tickEvery = 1,
+  pointLabels = true,
+  showLegend = true,
 }) {
   const {
     compact, long, width, height, pad, plotW, yearGap, staggered, fontSizeYear,
-  } = trendFrame(shown, years.length);
+  } = trendFrame(shown, years.length, tickEvery);
   const fontSizeAxis = compact ? "12" : "11";
   const fontSizeLabel = compact ? "12" : "11";
   const plotH = height - pad.top - pad.bottom;
@@ -194,6 +199,7 @@ export function TrendDrawing({
 
   return (
     <div>
+      {showLegend && (
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 6, fontSize: "0.8rem" }}>
         {series.map((s) => (
           <span key={s.name} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -211,6 +217,7 @@ export function TrendDrawing({
           </span>
         ))}
       </div>
+      )}
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
         {breakMarks.map((b) => {
           const from = xOf(years.indexOf(b.from));
@@ -260,6 +267,11 @@ export function TrendDrawing({
         ))}
         {years.map((yr, i) => {
           const isSel = selectedYear === yr;
+          // A caller that thins the labels gets twice the step on a phone;
+          // the default labels every year at every width.
+          const step = tickEvery > 1 && compact ? tickEvery * 2 : tickEvery;
+          const showTick =
+            step <= 1 || isSel || i === years.length - 1 || (i % step === 0 && years.length - 1 - i >= step / 2);
           return (
             <g key={yr} {...pickProps(yr)}>
               {/* The whole column answers a tap, not only the small dot. */}
@@ -284,6 +296,7 @@ export function TrendDrawing({
                   strokeDasharray="3 3"
                 />
               )}
+              {showTick && (
               <text
                 x={xOf(i)}
                 y={height - (staggered && i % 2 === 0 ? 22 : 8)}
@@ -292,8 +305,9 @@ export function TrendDrawing({
                 fontWeight={isSel ? "700" : "400"}
                 fill={isSel ? "#0f766e" : "#475569"}
               >
-                {yr}
+                {formatYear(yr)}
               </text>
+              )}
             </g>
           );
         })}
@@ -352,9 +366,9 @@ export function TrendDrawing({
                       stroke={isSel && !s.dashed ? "#ffffff" : undefined}
                       strokeWidth={isSel && !s.dashed ? 1.8 : undefined}
                     >
-                      <title>{`${s.name} (${p.year}): ${p.value.toFixed(2)}%`}</title>
+                      <title>{`${s.name} (${formatYear(p.year)}): ${p.value.toFixed(2)}%`}</title>
                     </circle>
-                    {labelled.has(p.year) && (
+                    {pointLabels && labelled.has(p.year) && (
                       <text
                         x={i === 0 ? p.x + 2 : p.x}
                         y={p.y + labelled.get(p.year)}

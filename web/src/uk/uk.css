@@ -1,0 +1,1202 @@
+/* UK poverty calculator: tokens, tones, the page shell (title band, tab
+   strip, content column) and restyles of the shared US classes. Every
+   selector starts with .uk- or sits under .uk-app, so the US page is
+   untouched. Primitive styles are in ui/ui.css; each tab's own styles are
+   in components/<Tab>.css. */
+
+/* ---------- Tokens ---------- */
+.uk-app {
+  /* surfaces */
+  --uk-page-bg: var(--background-tertiary);
+  --uk-surface: var(--card);
+  --uk-card-border: var(--border);
+  /* accent */
+  --uk-accent: var(--color-teal-500);
+  --uk-accent-strong: var(--primary);
+  --uk-accent-text: var(--color-teal-700);
+  --uk-tint: var(--color-teal-50);
+  --uk-tint-border: var(--color-teal-100);
+  /* title band */
+  --uk-band-gradient: linear-gradient(to right, var(--color-teal-800), var(--color-teal-600));
+  --uk-band-rule: 1px solid var(--color-teal-700);
+  --uk-band-ink: var(--primary-foreground);
+  --uk-band-control-fill: color-mix(in srgb, var(--color-teal-900) 35%, transparent);
+  --uk-band-control-fill-active: color-mix(in srgb, var(--color-teal-900) 55%, transparent);
+  --uk-band-control-border: color-mix(in srgb, var(--uk-band-ink) 60%, transparent);
+  /* radii */
+  --uk-radius-sm: var(--radius-element);
+  --uk-radius-md: var(--radius-container);
+  --uk-radius-lg: var(--radius-feature);
+  --uk-radius-pill: 999px;
+  /* shadows */
+  --uk-shadow-faint: 0 1px 2px color-mix(in srgb, var(--color-gray-900) 5%, transparent);
+  --uk-shadow-soft: 0 2px 8px color-mix(in srgb, var(--color-gray-900) 8%, transparent);
+  --uk-shadow-strong: 0 12px 28px color-mix(in srgb, var(--color-gray-900) 12%, transparent);
+  /* spacing scale */
+  --uk-space-1: 4px;
+  --uk-space-2: 8px;
+  --uk-space-3: 12px;
+  --uk-space-4: 16px;
+  --uk-space-5: 24px;
+  --uk-space-6: 32px;
+  --uk-space-7: 48px;
+  /* type scale */
+  --uk-fs-micro: 0.75rem;
+  --uk-fs-caption: 0.8125rem;
+  --uk-fs-small: 0.875rem;
+  --uk-fs-body: 0.9375rem;
+  --uk-fs-lead: 1.0625rem;
+  --uk-fs-card-title: 1.125rem;
+  --uk-fs-section: 1.25rem;
+  --uk-fs-xl: 1.5rem;
+  --uk-fs-stat: 1.75rem;
+  --uk-fs-hero: 3rem;
+  /* The shared charts' own series colours (Charts.jsx is read-only and has
+     no token for these two); used only by Legend swatches so a key matches
+     its chart. */
+  --uk-chart-decrease: #0f766e; /* DivergingBarChart decreases, HorizontalBarChart highlight */
+  --uk-chart-secondary: #2563eb; /* HorizontalBarChart "aggregate" category */
+  /* spacing rhythm: more white space between story steps and cards */
+  --uk-space-8: 56px;
+  --uk-space-9: 72px;
+  --uk-gap-story: var(--uk-space-8);
+  --uk-gap-card: var(--uk-space-5);
+  --uk-gap-row: var(--uk-space-3);
+  --uk-pad-card: 28px 32px;
+  /* direction (not good or bad): above / raises vs below / lowers */
+  --uk-dir-up: var(--text-warning);
+  --uk-dir-up-bg: color-mix(in srgb, var(--text-warning) 10%, var(--background));
+  --uk-dir-down: var(--color-teal-700);
+  --uk-dir-down-bg: var(--color-teal-50);
+  --uk-dir-flat: var(--color-gray-600);
+  --uk-dir-flat-bg: var(--muted);
+  /* bars */
+  --uk-bar: var(--color-teal-500);
+  --uk-bar-soft: var(--color-teal-100);
+  --uk-bar-track: var(--muted);
+  --uk-bar-marker: var(--color-gray-900);
+  /* footer */
+  --uk-footer-gradient: linear-gradient(to right, var(--color-teal-900), var(--color-teal-700));
+  /* layout */
+  --uk-tabbar-h: 48px;
+  --uk-motion: 160ms;
+
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--spacing-header, 58px));
+  background: var(--uk-page-bg);
+  color: var(--color-gray-900);
+  font-feature-settings: "tnum" 1;
+}
+
+/* ---------- Tones: one class sets three variables ---------- */
+.uk-tone-neutral {
+  --tone-bg: var(--muted);
+  --tone-border: var(--border);
+  --tone-ink: var(--color-gray-700);
+}
+
+.uk-tone-accent {
+  --tone-bg: var(--color-teal-50);
+  --tone-border: var(--color-teal-200);
+  --tone-ink: var(--color-teal-700);
+}
+
+.uk-tone-info {
+  --tone-bg: var(--color-blue-50);
+  --tone-border: var(--color-blue-200);
+  --tone-ink: var(--color-blue-800);
+}
+
+/* No yellow fill anywhere: warning is a text-colour tone, used only for
+   "flagged, explained". */
+.uk-tone-warning {
+  --tone-bg: var(--uk-dir-up-bg);
+  --tone-border: color-mix(in srgb, var(--text-warning) 35%, var(--background));
+  --tone-ink: var(--text-warning);
+}
+
+/* The data safeguard banner: calm white card, slate rule, never yellow */
+.uk-tone-safeguard {
+  --tone-bg: var(--uk-surface);
+  --tone-border: var(--border-medium);
+  --tone-ink: var(--color-gray-800);
+}
+
+.uk-tone-danger {
+  --tone-bg: color-mix(in srgb, var(--destructive) 7%, var(--background));
+  --tone-border: color-mix(in srgb, var(--destructive) 35%, var(--background));
+  --tone-ink: var(--text-error);
+}
+
+.uk-tone-success {
+  --tone-bg: color-mix(in srgb, var(--color-success) 12%, var(--background));
+  --tone-border: color-mix(in srgb, var(--color-success) 45%, var(--background));
+  --tone-ink: var(--text-success);
+}
+
+/* ---------- Title band (.pov-tool-bar keeps its exact className) ---------- */
+.uk-app .pov-tool-bar {
+  background: var(--uk-band-gradient);
+  border-bottom: var(--uk-band-rule);
+  color: var(--uk-band-ink);
+}
+
+.uk-app .uk-band-inner {
+  min-height: 58px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  flex-wrap: nowrap;
+}
+
+.uk-band-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The PolicyEngine mark, left of the title: the bare white mark, no box,
+   border, tile or shadow. Its link gets a soft white tint on hover and a
+   white ring on keyboard focus (as the Autumn Budget TitleMark). */
+.uk-app .uk-band-home {
+  display: flex;
+  flex: none;
+  padding: 4px;
+  margin: -4px;
+  border-radius: 8px;
+  color: var(--uk-band-ink);
+  transition: background-color var(--uk-motion) ease;
+}
+
+.uk-app .uk-band-home:hover {
+  background: color-mix(in srgb, var(--uk-band-ink) 12%, transparent);
+}
+
+.uk-app .uk-band-home:focus-visible {
+  outline: 2px solid var(--uk-band-ink);
+  outline-offset: 2px;
+}
+
+.uk-band-logo {
+  display: block;
+  width: 28px;
+  height: 28px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.uk-pe-mark-faint {
+  opacity: 0.3;
+}
+
+.uk-app .uk-band-h1 {
+  margin: 0;
+  font-size: var(--uk-fs-xl);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--uk-band-ink);
+  white-space: nowrap;
+}
+
+.uk-band-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.uk-band-country {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--uk-band-ink);
+}
+
+/* The shared CountrySwitch, restyled for the band */
+.uk-app .pov-tool-bar .pov-country-switch {
+  background: var(--uk-band-control-fill);
+  border: 1px solid var(--uk-band-control-border);
+  border-radius: var(--uk-radius-md);
+  padding: 2px;
+}
+
+.uk-app .pov-tool-bar .pov-country-switch button {
+  color: var(--uk-band-ink);
+  font-weight: 500;
+}
+
+.uk-app .pov-tool-bar .pov-country-switch button:hover {
+  background: var(--uk-band-control-fill-active);
+}
+
+.uk-app .pov-tool-bar .pov-country-switch button.active {
+  background: var(--uk-band-ink);
+  color: var(--color-teal-800);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+.uk-app .pov-tool-bar .pov-country-switch button:focus-visible,
+.uk-app .pov-tool-bar a:focus-visible,
+.uk-app .pov-tool-bar button:focus-visible {
+  outline: 2px solid var(--uk-band-ink);
+  outline-offset: 2px;
+}
+
+/* ---------- Tab strip (sticky under the site header) ---------- */
+.uk-tabstrip {
+  position: sticky;
+  top: var(--spacing-header, 58px);
+  z-index: 30;
+  height: var(--uk-tabbar-h);
+  background: var(--uk-surface);
+  border-bottom: 1px solid var(--uk-card-border);
+  box-shadow: var(--uk-shadow-faint);
+}
+
+.uk-tabstrip-inner {
+  display: flex;
+  align-items: stretch;
+  max-width: 1200px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.uk-tabstrip-inner > .uk-tabbar {
+  flex: 1 1 auto;
+}
+
+.uk-app .uk-code-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  margin-left: auto;
+  padding: 5px 12px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--uk-radius-pill);
+  background: var(--uk-surface);
+  font-size: var(--uk-fs-caption);
+  font-weight: 600;
+  color: var(--color-gray-700);
+  text-decoration: none;
+  transition:
+    border-color var(--uk-motion) ease,
+    color var(--uk-motion) ease;
+}
+
+.uk-app .uk-code-link:hover {
+  border-color: var(--uk-accent);
+  color: var(--uk-accent-text);
+}
+
+.uk-app .uk-code-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* ---------- Content column ---------- */
+.uk-app .uk-shell {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: var(--uk-space-5);
+  width: 100%;
+  padding-top: var(--uk-space-6);
+  padding-bottom: var(--uk-space-9);
+}
+
+/* A tab root is a story: a column with generous gaps between steps.
+   Tab roots keep their class (uk-overview, ...); .uk-story is the
+   generic hook. */
+.uk-app .uk-story,
+.uk-app .uk-shell > .uk-overview,
+.uk-app .uk-shell > .uk-decompose,
+.uk-app .uk-shell > .uk-inflation,
+.uk-app .uk-shell > .uk-verification,
+.uk-app .uk-shell > .uk-reference,
+.uk-app .uk-shell > .uk-methods {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-gap-story);
+}
+
+.uk-app .uk-shell > * {
+  min-width: 0;
+}
+
+/* The tab roots: a column of cards, more room before each section */
+.uk-app .uk-shell > section,
+.uk-app .uk-shell > div[class^="uk-"] {
+  min-width: 0;
+}
+
+.uk-app .uk-shell .uk-section-header:not(:first-child) {
+  margin-top: var(--uk-space-4);
+}
+
+/* Error and loading screens */
+.uk-app .uk-state-screen {
+  padding-top: var(--uk-space-7);
+}
+
+.uk-app .uk-state-screen .uk-empty {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+/* ---------- Explore ---------- */
+.uk-app .explorer-layout {
+  gap: var(--uk-space-5);
+}
+
+.uk-app .rail {
+  padding: 16px 18px;
+  background: var(--uk-surface);
+  border: 1px solid var(--uk-card-border);
+  border-radius: var(--uk-radius-lg);
+  box-shadow: var(--uk-shadow-faint);
+}
+
+.uk-app .results-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uk-gap-card);
+  top: calc(var(--spacing-header, 58px) + var(--uk-tabbar-h) + 16px);
+}
+
+.uk-app .results-canvas > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.uk-measure-head {
+  display: flex;
+  align-items: center;
+  gap: var(--uk-space-3);
+  min-width: 0;
+}
+
+.uk-measure-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.uk-app .uk-measure-head .uk-h2 {
+  margin: 0;
+}
+
+.uk-measure-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* The headline wrapper keeps its exact className .hero-row */
+.uk-app .hero-row {
+  margin: 0;
+  padding: 20px 24px;
+  border: 1px solid var(--uk-tint-border);
+  border-left: 4px solid var(--uk-accent);
+  border-radius: var(--uk-radius-lg);
+  background: linear-gradient(100deg, var(--color-teal-50), var(--uk-surface) 70%);
+  box-shadow: var(--uk-shadow-faint);
+}
+
+.uk-app .hero-row > .uk-empty {
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  padding: 12px 0;
+}
+
+.uk-app .hero-number {
+  font-size: var(--uk-fs-hero);
+  font-weight: 700;
+  color: var(--color-gray-900);
+}
+
+/* ---------- Shared US classes, restyled under .uk-app ---------- */
+.uk-app .chart-block {
+  margin: 0;
+  padding: 20px 24px;
+  background: var(--uk-surface);
+  border: 1px solid var(--uk-card-border);
+  border-radius: var(--uk-radius-lg);
+  box-shadow: var(--uk-shadow-faint);
+}
+
+.uk-app .chart-block h2,
+.uk-app .chart-block h3 {
+  font-size: var(--uk-fs-card-title);
+  font-weight: 600;
+  color: var(--color-gray-900);
+}
+
+.uk-app .chart-sub {
+  font-size: var(--uk-fs-small);
+  color: var(--muted-foreground);
+}
+
+.uk-app .table-scroll {
+  border: 1px solid var(--uk-card-border);
+  border-radius: var(--uk-radius-md);
+  background: var(--uk-surface);
+  overflow-x: auto;
+}
+
+.uk-app .clean-table {
+  font-size: var(--uk-fs-small);
+}
+
+.uk-app .clean-table th,
+.uk-app .clean-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.uk-app .clean-table thead th {
+  background: var(--muted);
+  font-size: var(--uk-fs-micro);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted-foreground);
+}
+
+.uk-app .clean-table tbody th[scope="row"] {
+  font-size: var(--uk-fs-small);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--color-gray-900);
+}
+
+.uk-app .clean-table tbody tr:hover > th,
+.uk-app .clean-table tbody tr:hover > td {
+  background: color-mix(in srgb, var(--uk-tint) 50%, transparent);
+}
+
+.uk-app .clean-table .uk-num,
+.uk-app .clean-table td.num,
+.uk-app .clean-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.uk-app .clean-table caption {
+  caption-side: top;
+  padding: 0 0 8px;
+  text-align: left;
+  font-size: var(--uk-fs-caption);
+  font-weight: 600;
+  color: var(--color-gray-700);
+}
+
+/* Table row states */
+.uk-app .uk-flagged > th,
+.uk-app .uk-flagged > td,
+.uk-flagged th,
+.uk-flagged td {
+  background: color-mix(in srgb, var(--destructive) 7%, var(--background));
+}
+
+.uk-app .uk-flagged > :first-child {
+  box-shadow: inset 3px 0 0 var(--destructive);
+}
+
+.uk-pending td,
+.uk-pending th {
+  color: var(--muted-foreground);
+  font-style: italic;
+}
+
+.uk-context-row td,
+.uk-context-row th {
+  background: var(--muted);
+}
+
+.uk-row-ref th,
+.uk-row-ref td {
+  border-top: 2px solid var(--border-medium);
+}
+
+.uk-app .uk-row-selected > th,
+.uk-app .uk-row-selected > td {
+  background: var(--color-teal-50);
+}
+
+.uk-app .uk-row-selected > :first-child {
+  box-shadow: inset 3px 0 0 var(--uk-accent);
+}
+
+/* Segmented controls (the shared .segment class) */
+.uk-app .segment {
+  padding: 2px;
+  gap: 2px;
+  background: var(--muted);
+  border: 0;
+  border-radius: var(--uk-radius-md);
+}
+
+.uk-app .segment button {
+  min-height: 30px;
+  border-radius: 6px;
+  color: var(--color-gray-600);
+  font-size: var(--uk-fs-caption);
+}
+
+.uk-app .segment button.active {
+  background: var(--uk-surface);
+  color: var(--uk-accent-text);
+  box-shadow: var(--uk-shadow-faint);
+}
+
+.uk-app .segment button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* Buttons from the shared classes */
+.uk-app .btn-outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--uk-radius-md);
+  background: var(--uk-surface);
+  font-size: var(--uk-fs-small);
+  font-weight: 600;
+  color: var(--color-gray-700);
+}
+
+.uk-app .btn-outline:hover {
+  border-color: var(--uk-accent);
+  color: var(--uk-accent-text);
+}
+
+.uk-app .text-btn {
+  border-radius: var(--uk-radius-sm);
+  color: var(--uk-accent-text);
+  font-weight: 600;
+}
+
+.uk-app .text-btn:hover {
+  background: var(--muted);
+}
+
+.uk-app .btn-outline:focus-visible,
+.uk-app .text-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.uk-app .action-bar {
+  margin-bottom: 0;
+}
+
+/* Notes and banners */
+.uk-app .pov-pumf-note {
+  margin: 0;
+  font-size: var(--uk-fs-caption);
+  color: var(--muted-foreground);
+}
+
+.uk-app .pov-progress-banner {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--color-blue-200);
+  border-left: 3px solid var(--color-blue-800);
+  border-radius: var(--uk-radius-md);
+  background: var(--color-blue-50);
+  font-size: var(--uk-fs-small);
+  color: var(--color-gray-900);
+}
+
+.uk-app .uk-callout.pov-progress-banner {
+  border-color: var(--tone-border);
+  border-left-color: var(--tone-ink);
+  background: var(--tone-bg);
+}
+
+/* Accordion (All controls rail) */
+.uk-app .accordion-trigger {
+  border-radius: var(--uk-radius-sm);
+  font-size: var(--uk-fs-small);
+}
+
+.uk-app .accordion-trigger:hover {
+  color: var(--uk-accent-text);
+}
+
+.uk-app .accordion-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Code drawer */
+.uk-app .drawer {
+  padding: 16px 20px;
+  border: 1px solid var(--uk-card-border);
+  border-radius: var(--uk-radius-lg);
+  background: var(--uk-surface);
+  box-shadow: var(--uk-shadow-faint);
+}
+
+.uk-app .code-box {
+  border: 1px solid var(--border);
+  border-radius: var(--uk-radius-md);
+  background: var(--muted);
+  color: var(--color-gray-900);
+  font-family: var(--font-mono);
+}
+
+/* Wizard: radius, focus and selected states. The UK wizard marks choices
+   with .active and finished steps with .done (styles.css styles only
+   .selected and .visited). */
+.uk-app .wiz-option-card {
+  border-radius: var(--uk-radius-md);
+  background: var(--uk-surface);
+}
+
+.uk-app .wiz-option-card:not([aria-disabled="true"]):hover {
+  border-color: var(--color-teal-200);
+  background: color-mix(in srgb, var(--uk-tint) 50%, var(--uk-surface));
+}
+
+.uk-app .wiz-option-card.active,
+.uk-app .wiz-option-card.selected {
+  border-color: var(--uk-accent-strong);
+  box-shadow: 0 0 0 1px var(--uk-accent-strong);
+  background: var(--uk-tint);
+}
+
+.uk-app .wiz-chip {
+  background: var(--uk-surface);
+}
+
+.uk-app .wiz-chip.active,
+.uk-app .wiz-chip.selected {
+  border-color: var(--uk-accent-strong);
+  background: var(--uk-accent-strong);
+  color: var(--primary-foreground);
+}
+
+.uk-app .wiz-step-pill {
+  background: var(--uk-surface);
+}
+
+.uk-app .wiz-step-pill.done {
+  border-color: var(--color-teal-200);
+  background: var(--color-teal-50);
+  color: var(--uk-accent-text);
+}
+
+.uk-app .wiz-step-pill.active {
+  border-color: var(--uk-accent-strong);
+  background: var(--color-teal-50);
+  color: var(--uk-accent-strong);
+}
+
+.uk-app .wiz-option-card:focus-visible,
+.uk-app .wiz-chip:focus-visible,
+.uk-app .wiz-step-pill:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.uk-app .wiz-option-badge {
+  background: var(--uk-tint);
+  color: var(--uk-accent-text);
+}
+
+/* ---------- UK utility classes ---------- */
+.uk-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.uk-h2 {
+  margin: 0 0 6px;
+  font-size: var(--uk-fs-section, 1.25rem);
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--color-gray-900);
+}
+
+.uk-h3 {
+  margin: 0 0 6px;
+  font-size: var(--uk-fs-card-title, 1.125rem);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-gray-900);
+}
+
+.uk-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.uk-muted,
+.uk-hint {
+  color: var(--muted-foreground);
+}
+
+.uk-hint {
+  font-size: var(--uk-fs-micro, 0.75rem);
+  font-weight: 400;
+  margin-top: 2px;
+}
+
+.uk-hint-inline {
+  color: var(--muted-foreground);
+  font-size: var(--uk-fs-micro, 0.75rem);
+}
+
+.uk-mono {
+  font-family: var(--font-mono);
+  font-size: var(--uk-fs-micro, 0.75rem);
+  word-break: break-all;
+}
+
+.uk-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Legacy badge aliases: un-migrated markup gets the same tones. The badge
+   shape itself is in ui/ui.css (.uk-badge). */
+/* Approximation is neutral grey (no yellow) */
+.uk-badge-approx {
+  --tone-bg: var(--muted);
+  --tone-border: var(--border);
+  --tone-ink: var(--color-gray-700);
+}
+
+.uk-badge-proj {
+  --tone-bg: var(--color-blue-50);
+  --tone-border: var(--color-blue-200);
+  --tone-ink: var(--color-blue-800);
+}
+
+.uk-badge-flag {
+  --tone-bg: color-mix(in srgb, var(--destructive) 7%, var(--background));
+  --tone-border: color-mix(in srgb, var(--destructive) 35%, var(--background));
+  --tone-ink: var(--text-error);
+}
+
+.uk-badge-local {
+  --tone-bg: var(--color-teal-50);
+  --tone-border: var(--color-teal-200);
+  --tone-ink: var(--color-teal-700);
+}
+
+/* Data banner (synthetic, aggregates or local data), in its markup
+   before the banner moves to Callout tone="safeguard": the same calm look,
+   white card, slate left rule, no yellow. Always visible. */
+.uk-banner:not(.uk-callout),
+.uk-data-badge:not(.uk-callout) {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border-medium);
+  border-left: 4px solid var(--color-gray-700);
+  border-radius: var(--uk-radius-md, 8px);
+  background: var(--uk-surface);
+  color: var(--color-gray-800);
+  font-size: var(--uk-fs-small, 0.875rem);
+  line-height: 1.5;
+}
+
+.uk-synthetic-note:not(.uk-callout) {
+  padding: 8px 12px;
+  border: 1px solid var(--border-medium);
+  border-left: 4px solid var(--color-gray-700);
+  border-radius: var(--uk-radius-md, 6px);
+  background: var(--uk-surface);
+  color: var(--color-gray-800);
+  font-size: var(--uk-fs-caption, 0.8125rem);
+}
+
+.uk-alert {
+  color: var(--text-error);
+  font-weight: 600;
+}
+
+.uk-notice ul,
+.uk-result-notices {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.uk-result-notices {
+  margin-top: 6px;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  color: var(--muted-foreground);
+}
+
+.uk-source a,
+.uk-doc-list a {
+  color: var(--uk-accent-text, var(--primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.uk-source-list,
+.uk-doc-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: var(--uk-fs-small, 0.875rem);
+  line-height: 1.6;
+}
+
+.uk-steps {
+  margin: 0;
+  padding-left: 20px;
+  font-size: var(--uk-fs-small, 0.875rem);
+  line-height: 1.55;
+}
+
+.uk-steps li + li {
+  margin-top: 6px;
+}
+
+.uk-line-mode {
+  margin: 4px 0 10px;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  color: var(--muted-foreground);
+}
+
+.uk-kv th {
+  width: 45%;
+  font-weight: 500;
+}
+
+.uk-caption {
+  caption-side: top;
+  padding: 4px 0;
+  text-align: left;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  font-weight: 600;
+}
+
+.uk-number {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--uk-radius-sm, 6px);
+  background: var(--background);
+  font-size: var(--uk-fs-small, 0.875rem);
+}
+
+.uk-number:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.uk-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+  font-size: var(--uk-fs-small, 0.875rem);
+}
+
+.uk-threshold-note strong {
+  font-weight: 600;
+}
+
+.uk-code-drawer {
+  margin: 0;
+}
+
+/* ---------- Tab markup not yet migrated (owned by the tab files) ----------
+   Kept so each tab looks right until its own stylesheet restyles it. */
+
+/* Twin BHC / AHC cards */
+.uk-twin {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.uk-twin-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--uk-card-border, var(--border));
+  border-radius: 10px;
+  background: var(--uk-surface, var(--background));
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--uk-motion, 160ms) ease,
+    box-shadow var(--uk-motion, 160ms) ease;
+}
+
+.uk-twin-card:hover {
+  border-color: var(--border-medium);
+}
+
+.uk-twin-card:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.uk-twin-card.active {
+  border-color: var(--uk-accent, var(--primary));
+  border-left-width: 3px;
+  background: var(--color-teal-50);
+}
+
+.uk-twin-label {
+  font-size: var(--uk-fs-micro, 0.75rem);
+  font-weight: 700;
+  color: var(--uk-accent-text, var(--primary));
+}
+
+.uk-twin-long {
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.uk-twin-value {
+  font-size: var(--uk-fs-xl, 1.5rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--color-gray-900);
+}
+
+.uk-twin-sub {
+  font-size: var(--uk-fs-micro, 0.75rem);
+  color: var(--muted-foreground);
+}
+
+/* Headline */
+.uk-headline {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 24px;
+  width: 100%;
+}
+
+.uk-headline-main {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.uk-headline-kicker {
+  margin-bottom: 2px;
+  font-size: var(--uk-fs-caption, 0.8125rem);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.uk-headline-lines,
+.uk-comparator,
+.uk-origin {
+  margin-top: 4px;
+}
+
+.uk-origin {
+  font-size: var(--uk-fs-micro, 0.75rem);
+}
+
+/* ---------- Footer: one row on desktop (UK view only) ---------- */
+.uk-footer {
+  width: 100%;
+  margin-top: auto;
+  background: var(--uk-footer-gradient);
+  color: var(--uk-band-ink);
+}
+
+.uk-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px 32px;
+}
+
+.uk-app .uk-footer-logo {
+  display: flex;
+  flex: none;
+  border-radius: 4px;
+}
+
+.uk-footer-logo-img {
+  display: block;
+  width: 106px;
+  height: 22px;
+  background: url("./assets/policyengine-white.svg") left center / contain no-repeat;
+}
+
+.uk-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+}
+
+.uk-app .uk-footer-links a {
+  color: var(--uk-band-ink);
+  font-size: var(--uk-fs-small);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.uk-app .uk-footer-links a:hover {
+  opacity: 0.8;
+}
+
+.uk-app .uk-footer a:focus-visible {
+  outline: 2px solid var(--uk-band-ink);
+  outline-offset: 2px;
+}
+
+.uk-footer-copy {
+  margin: 0 0 0 auto;
+  font-size: var(--uk-fs-caption);
+  color: color-mix(in srgb, var(--uk-band-ink) 75%, transparent);
+}
+
+@media (max-width: 768px) {
+  .uk-footer-inner {
+    gap: 4px 12px;
+    padding: 12px 16px;
+  }
+
+  .uk-footer-copy {
+    order: 2;
+  }
+
+  .uk-footer-links {
+    order: 3;
+    flex-basis: 100%;
+    gap: 0 14px;
+  }
+
+  .uk-app .uk-footer-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    font-size: var(--uk-fs-caption);
+  }
+
+  .uk-band-logo {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+  .uk-app .uk-band-inner {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 640px) {
+  .uk-app .uk-band-inner {
+    gap: 10px;
+  }
+
+  .uk-band-title {
+    flex-wrap: wrap;
+  }
+
+  .uk-app .uk-band-h1 {
+    font-size: var(--uk-fs-section);
+  }
+
+  .uk-band-controls {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .uk-app .pov-tool-bar .pov-country-switch button {
+    padding: 4px 8px;
+  }
+
+  .uk-tabstrip-inner {
+    padding: 0 8px;
+  }
+
+  .uk-app .uk-shell {
+    padding-top: var(--uk-space-4);
+  }
+
+  .uk-app .hero-row {
+    padding: 16px;
+  }
+
+  .uk-app .rail {
+    padding: 14px;
+  }
+
+  .uk-twin {
+    grid-template-columns: 1fr;
+  }
+
+  .uk-twin-value {
+    font-size: 1.35rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uk-app *,
+  .uk-app *::before,
+  .uk-app *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+
+  .uk-app .pov-spinner {
+    animation-duration: 1.4s !important;
+  }
+}
+
+/* Loading screen line: icon and text on one line */
+.uk-app .uk-loading-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uk-space-2);
+}
+
+/* Explore on narrow screens: the guided step card comes before the results,
+   so the first thing a reader sees is the choice they are making. (The US
+   view keeps its own order.) */
+@media (max-width: 860px) {
+  .uk-shell .explorer-layout.guided > .rail {
+    order: 0;
+    border-top: none;
+    border-bottom: 1px solid var(--border);
+    padding-top: 0;
+    padding-bottom: 22px;
+  }
+}
