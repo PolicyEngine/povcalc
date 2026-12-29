@@ -2368,3 +2368,17 @@ test("accessibility: phone rows wrap and keep labels beside verification figures
   assert.match(css, /\.clean-table tr > :first-child\s*\{[^}]*white-space: normal/);
   page.unmount();
 });
+
+test("accessibility: phone trend rows pair each figure and break with its heading", async () => {
+  const { page, until } = open("");
+  click(/^View data table/)(await until(trendIn, "the chart"));
+  const tree = await until((t) => buttons(t, /^Hide data table/).length, "table");
+  const [table] = find(tree, (n) => n.type === "table");
+  assert.match(table.props.className, /wide-table/);
+  const headers = find(table, (n) => n.type === "th").map(text);
+  for (const row of find(table, (n) => n.type === "tr").slice(1)) {
+    const cells = find(row, (n) => n.type === "td");
+    assert.deepEqual(cells.slice(1).map((n) => String(n.props["data-label"])), headers.slice(1));
+  }
+  page.unmount();
+});

@@ -2171,7 +2171,7 @@ export default function App() {
                 </div>
                 {showDataTable && (
                   <div className="table-scroll" style={{ marginTop: 8 }}>
-                    <table className="clean-table">
+                    <table className="clean-table wide-table">
                       <thead>
                         <tr>
                           <th>Series</th>
@@ -2196,18 +2196,18 @@ export default function App() {
                       <tbody>
                         {trend.series.map((s) => (
                           <tr key={s.name}>
-                            <td><strong>{s.name}</strong></td>
+                            <td role="rowheader"><strong>{s.name}</strong></td>
                             {trend.years.map((yr, i) => {
                               const gap = gaps.find((g) => g.to === yr);
                               const v = s.values[i];
                               return (
                                 <React.Fragment key={yr}>
                                   {gap && (
-                                    <td className="trend-gap">
+                                    <td className="trend-gap" data-label={gap.letter}>
                                       {gap.lines.includes(s.name) ? "break" : ""}
                                     </td>
                                   )}
-                                  <td className="num">
+                                  <td className="num" data-label={yr}>
                                     {v == null ? "—" : `${v.toFixed(2)}%`}
                                   </td>
                                 </React.Fragment>
