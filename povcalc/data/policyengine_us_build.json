@@ -1,501 +1,513 @@
 {
- "version": "2.239.12",
- "policyengine_core": "3.49.32",
- "python": "3.13.15",
- "povcalc_commit": "e661a97a2f0762b44c30b617bd75e8ac2aec4b4b",
- "chunks": 16,
- "generated_by": "scripts/build_policyengine_overlays.py",
- "take_up": "reported",
- "known_limits": [
-  "Without rent data, SNAP's shelter deduction covers at most utilities.",
-  "Without asset data, everyone passes asset tests.",
-  "The model starts from the benefits families report and checks who is eligible. Many who report a benefit get $0, because the model finds them ineligible or calculates no payment. SSI that includes payments for a child and cash assistance reported without TANF stay as reported.",
-  "For some conditions CPS can't show, such as an SSI disability finding or a SNAP work exemption, the model takes the report as proof. Reported SNAP or TANF also meets the income tests for free school lunch and WIC, even when the model calculates no SNAP or TANF. Reported Medicaid meets WIC's for the person covered and sometimes for the whole unit.",
-  "In a unit with a Census WIC value above $0, the model counts every eligible child under 5 as taking part. CPS counts the children in a household who got free or reduced-price school lunches but doesn't say which ones. In a unit with a Census lunch value above $0, the model's amount for eligible children aged 5 to 17 is multiplied by that count over the household's children aged 5 to 17, up to 1. If nobody got one, the unit gets no lunch amount.",
-  "The transfer option keeps the Summer EBT in Census's lunch value, except in 2025 if a child in the household usually ate school lunches. Census's documentation for 2025 doesn't give the amount per child or the states covered.",
-  "The model assumes people take part all year, subject to each program's rules. School lunch covers the school year.",
-  "The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students. Census counts the full reimbursement.",
-  "Social Security received for a child counts as the payee's own income for SSI, which can lower SSI for the payee or the payee's spouse.",
-  "TANF reported with other assistance counts as TANF.",
-  "Roth 401(k) withdrawals count as taxable income: CPS has no code for them.",
-  "Retirement contributions do not reduce taxable income.",
-  "Interest, dividend and capital gain shares follow IRS totals through 2023; later years use 2023's.",
-  "Both TAXSIM and PolicyEngine leave other income under OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed at the federal level.",
-  "In the tax pass, PolicyEngine counts OI_OFF 5 and 6 as interest_income. This can change state tax in AL, AR, GA, MI, MS, NH, NM, OH and OK. CPS shows no weighted dollars in AL, AR or MS in 2018\u20132025 and about $0.17 million in NH in 2022.",
-  "In 2024\u20132025, taxes and transfers run in separate PolicyEngine passes because tax and benefit rules count some CPS income differently. The two passes can give one person different SSI or TANF. The transfer option uses the benefit pass's amounts.",
-  "The investment income limits for the EITC and some state credits count all of a filer's or spouse's estate and trust income. TAXSIM also counts it for the EITC. The law may count less, and CPS doesn't record how much.",
-  "Some state credits with their own income tests, such as Michigan's and New Mexico's, leave out most untaxed other income. They count the part CPS files as private pensions, interest or dividends.",
-  "Ohio SNAP counts savings interest that the state excludes (policyengine-us#12523).",
-  "WIC, SSI and federal-framework TANF let negative rental income offset other unearned income (policyengine-us#10063).",
-  "SNAP and school meals do not net rent under OI_OFF 7 against losses in RNT_VAL because the code also covers royalties.",
-  "WIC omits military survivor annuities from countable income (policyengine-us#10890).",
-  "The model assumes everyone eligible claims the EITC. The credit can still come to $0.",
-  "Dependent relatives other than parents and grandparents may count as EITC qualifying children even when the relationship does not qualify.",
-  "The model has no variable for dependents' own state income tax.",
-  "Homes without a county code use the state's first county.",
-  "The model excludes Minnesota's SSI supplement.",
-  "Payroll tax includes state contributions, such as California's disability insurance. Census counts federal payroll tax only."
- ],
- "inputs": {
-  "asecpub22csv.zip": "7338011adefca16dae30a4469ddaf0c01cef579b607b26b4bceec749376e4ac9",
-  "asecpub23csv.zip": "d2e000250782adfbdd7f29c82b66d866591a30f0d330496698ec19f9c784ce11",
-  "asecpub24csv.zip": "cdb39cdac34bef99dd0940ab28e306f692404c2eea44d85dfd634214872a0a09",
-  "asecpub25csv.zip": "318845a2b5e0034eb2973898de1738f4df0025727de38499e7669cb9c0deef0b",
-  "asecpub26csv.zip": "fe819d0d2fc4470c282e76c247b8aa8b6054811619730307e9f2fe6186707d93"
- },
- "overlays": {
-  "policyengine_tax_2021.csv.gz": "b36659c698242b0e4b6aae5affa1570f40f2d654aa01adef3c8c1be7428d21a9",
-  "policyengine_tax_2022.csv.gz": "909c9da26ab3f85fc16f80b30b565b39492099e361fe682b00ee3d326f3b379a",
-  "policyengine_tax_2023.csv.gz": "ddd2db24819138e9c0c814e23282b7bc99b243f3d329c6fb5dcad6c2f679a50d",
-  "policyengine_tax_2024.csv.gz": "592c5d6476787e6ccb62da1aab420b2e3f7ac6fed899ca487e0b3e9d289a2b72",
-  "policyengine_transfer_2024.csv.gz": "bf80543af36047e498d7ca8a55abe69dd4f2baec1e710983e0c1efd464f2074a",
-  "policyengine_tax_2025.csv.gz": "4c52b4e16714929a05b8b78d2672a31735ffed5c8c244a23168da36bcff6ec44",
-  "policyengine_transfer_2025.csv.gz": "489d5c7ae1c59e8e6b3716b9b6d0c18ee89ddbe73249759b3cbfd7675fb15bb0"
- },
- "failed_checks": [],
- "checks": {
-  "2021": {
-   "county_fips": {
-    "coded": 24861,
-    "missing": 0,
-    "codes": []
-   },
-   "tax_units_across_spm_units": 1,
-   "joint": {
-    "filing": 77287,
-    "mismatches": 0
-   },
-   "state_payroll_tax_billions": 14.956550601120176
+  "version": "2.239.12",
+  "policyengine_core": "3.49.32",
+  "python": "3.13.15",
+  "povcalc_commit": "5255ab3084f84f47a49c219fef6ce11da90493dd",
+  "published_to_pypi_on": "2026-12-20",
+  "parameter_pin": {
+    "version": "2.184.2",
+    "commit": null
   },
-  "2022": {
-   "county_fips": {
-    "coded": 23910,
-    "missing": 0,
-    "codes": []
-   },
-   "tax_units_across_spm_units": 0,
-   "joint": {
-    "filing": 62678,
-    "mismatches": 0
-   },
-   "state_payroll_tax_billions": 15.504540066064902
+  "chunks": 16,
+  "generated_by": "scripts/build_policyengine_overlays.py",
+  "take_up": "reported",
+  "known_limits": [
+    "One-time state rebates count in the year paid. For 2022 the amounts are Census's. For other years we use TAXSIM with the payment year's income, since CPS lacks the earlier return that set eligibility.",
+    "The PolicyEngine option counts New York's extra child credit payment of 2024 and the TAXSIM option doesn't. Oregon's kicker counts on the return year.",
+    "For 2023, Census's tax notes count rebates in three states and its poverty report says four. TAXSIM counts payments in seven states besides Oregon.",
+    "Without rent data, SNAP's shelter deduction covers at most utilities.",
+    "Without asset data, everyone passes asset tests.",
+    "The model starts from the benefits families report and checks who is eligible. Many who report a benefit get $0, because the model finds them ineligible or calculates no payment. SSI that includes payments for a child and cash assistance reported without TANF stay as reported.",
+    "For some conditions CPS can't show, such as an SSI disability finding or a SNAP work exemption, the model takes the report as proof. Reported SNAP or TANF also meets the income tests for free school lunch and WIC, even when the model calculates no SNAP or TANF. Reported Medicaid meets WIC's for the person covered and sometimes for the whole unit.",
+    "In a unit with a Census WIC value above $0, the model counts every eligible child under 5 as taking part. CPS counts the children in a household who got free or reduced-price school lunches but doesn't say which ones. In a unit with a Census lunch value above $0, the model's amount for eligible children aged 5 to 17 is multiplied by that count over the household's children aged 5 to 17, up to 1. If nobody got one, the unit gets no lunch amount.",
+    "The transfer option keeps the Summer EBT in Census's lunch value, except in 2025 if a child in the household usually ate school lunches. Census's documentation for 2025 doesn't give the amount per child or the states covered.",
+    "The model calculates no school lunch amount for anyone outside ages 5 to 17, including high school students aged 18.",
+    "The model assumes people take part all year, subject to each program's rules. School lunch covers the school year.",
+    "The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students. Census counts the full reimbursement.",
+    "Social Security received for a child counts as the payee's own income for SSI, which can lower SSI for the payee or the payee's spouse.",
+    "TANF reported with other assistance counts as TANF.",
+    "Roth 401(k) withdrawals count as taxable income: CPS has no code for them.",
+    "Retirement contributions do not reduce taxable income.",
+    "Interest, dividend and capital gain shares follow IRS totals through 2023; later years use 2023's.",
+    "Both TAXSIM and PolicyEngine leave other income under OI_OFF codes 1, 2, 5, 6, 11 and 13 untaxed at the federal level.",
+    "In the tax pass, PolicyEngine counts OI_OFF 5 and 6 as interest_income. This can change state tax in AL, AR, GA, MI, MS, NH, NM, OH and OK. CPS shows no weighted dollars in AL, AR or MS in 2018\u20132025 and about $0.17 million in NH in 2022.",
+    "In 2024\u20132025, taxes and transfers run in separate PolicyEngine passes because tax and benefit rules count some CPS income differently. The two passes can give one person different SSI or TANF. The transfer option uses the benefit pass's amounts.",
+    "The investment income limits for the EITC and some state credits count all of a filer's or spouse's estate and trust income. TAXSIM also counts it for the EITC. The law may count less, and CPS doesn't record how much.",
+    "Some state credits with their own income tests, such as Michigan's and New Mexico's, leave out most untaxed other income. They count the part CPS files as private pensions, interest or dividends.",
+    "Ohio SNAP counts savings interest that the state excludes (policyengine-us#12523).",
+    "WIC, SSI and federal-framework TANF let negative rental income offset other unearned income (policyengine-us#10063).",
+    "SNAP and school meals do not net rent under OI_OFF 7 against losses in RNT_VAL because the code also covers royalties.",
+    "WIC omits military survivor annuities from countable income (policyengine-us#10890).",
+    "The model assumes everyone eligible claims the EITC. The credit can still come to $0.",
+    "An adult dependent who doesn't study counts as permanently and totally disabled if they get SSI or Social Security for a disability, or didn't work in the year because of illness or disability.",
+    "Dependent relatives other than parents and grandparents may count as EITC qualifying children even when the relationship does not qualify.",
+    "The model has no variable for dependents' own state income tax.",
+    "Homes without a county code use the state's first county.",
+    "The model excludes Minnesota's SSI supplement.",
+    "Payroll tax includes state contributions, such as California's disability insurance. Census counts federal payroll tax only."
+  ],
+  "inputs": {
+    "taxsim_2021.csv.gz": "4bbb08fb8856adcdb3ba75a3ea04b11ca59214b7b2b5fd0f3f1fc468be0bca44",
+    "asecpub22csv.zip": "7338011adefca16dae30a4469ddaf0c01cef579b607b26b4bceec749376e4ac9",
+    "taxsim_2022.csv.gz": "68f786c3c241fce83bbb0968d727570b7b88bb6be96b1eb56a7f9af9d8959cea",
+    "asecpub23csv.zip": "d2e000250782adfbdd7f29c82b66d866591a30f0d330496698ec19f9c784ce11",
+    "taxsim_2023.csv.gz": "66029b601c62c1a23e8cd22d3974f475ac719d61ce57be62757c00b124da26b0",
+    "asecpub24csv.zip": "cdb39cdac34bef99dd0940ab28e306f692404c2eea44d85dfd634214872a0a09",
+    "taxsim_2024.csv.gz": "4a8cd920beeaea5cfd1e98f112fdbe35e07a33707a8f13ee0e0e86aef47278cb",
+    "asecpub25csv.zip": "318845a2b5e0034eb2973898de1738f4df0025727de38499e7669cb9c0deef0b",
+    "taxsim_2025.csv.gz": "90d6a8cdb80d01df9e3d3246efd8f5b9ea2ac1b58ae241c7a2c237ad161c5ae6",
+    "asecpub26csv.zip": "fe819d0d2fc4470c282e76c247b8aa8b6054811619730307e9f2fe6186707d93"
   },
-  "2023": {
-   "county_fips": {
-    "coded": 23340,
-    "missing": 0,
-    "codes": []
-   },
-   "tax_units_across_spm_units": 0,
-   "joint": {
-    "filing": 62372,
-    "mismatches": 0
-   },
-   "state_payroll_tax_billions": 16.935551516647294
+  "overlays": {
+    "policyengine_tax_2021.csv.gz": "3b3dc265b3ae3696de588d3a4705ed80eccb701123b870b186371cc93930301b",
+    "policyengine_tax_2022.csv.gz": "61c00cf0f08f9e54503f378fdffcd61e603823d4e067c9d5e8b51f697d43426f",
+    "policyengine_tax_2023.csv.gz": "b08f9afe8fbf78d96916d572beda13cd620379f27abf9b3e467d09b758456ef4",
+    "policyengine_tax_2024.csv.gz": "f6c3b0e89d72b9d893dae42b834a4a5da0c89e74774bc044a4cce980ff7e412a",
+    "policyengine_transfer_2024.csv.gz": "bf80543af36047e498d7ca8a55abe69dd4f2baec1e710983e0c1efd464f2074a",
+    "policyengine_tax_2025.csv.gz": "dedcd9edf534ba86f340c782acc5c4c04ea9cf4eb4562fd42e02d4ab9552768c",
+    "policyengine_transfer_2025.csv.gz": "489d5c7ae1c59e8e6b3716b9b6d0c18ee89ddbe73249759b3cbfd7675fb15bb0"
   },
-  "2024": {
-   "county_fips": {
-    "coded": 23021,
-    "missing": 0,
-    "codes": []
-   },
-   "programs": {
-    "snap": {
-     "reporting_units": 5938,
-     "paid_units": 4217,
-     "cps_billions": 44.425049595699996,
-     "model_billions": 33.893939484871325,
-     "groups": {
-      "with_children": {
-       "reporters": 2505,
-       "paid": 1681,
-       "share": 0.6710578842315369
+  "failed_checks": [],
+  "checks": {
+    "2021": {
+      "county_fips": {
+        "coded": 24861,
+        "missing": 0,
+        "codes": []
       },
-      "without_children": {
-       "reporters": 3433,
-       "paid": 2536,
-       "share": 0.7387124963588698
-      }
-     }
+      "tax_units_across_spm_units": 1,
+      "joint": {
+        "filing": 77287,
+        "mismatches": 0
+      },
+      "state_payroll_tax_billions": 14.956550601120176
     },
-    "tanf": {
-     "reporting_units": 391,
-     "paid_units": 134,
-     "cps_billions": 4.64842738999,
-     "model_billions": 2.301303314716917,
-     "groups": {
-      "with_children": {
-       "reporters": 288,
-       "paid": 132,
-       "share": 0.4583333333333333
+    "2022": {
+      "county_fips": {
+        "coded": 23910,
+        "missing": 0,
+        "codes": []
       },
-      "without_children": {
-       "reporters": 103,
-       "paid": 2,
-       "share": 0.019417475728155338
-      }
-     }
+      "tax_units_across_spm_units": 0,
+      "joint": {
+        "filing": 62678,
+        "mismatches": 0
+      },
+      "state_payroll_tax_billions": 15.504540066064902
     },
-    "school_lunch": {
-     "reporting_units": 7586,
-     "paid_units": 4665,
-     "cps_billions": 21.45103080858,
-     "model_billions": 11.535757405220252,
-     "groups": {
-      "with_children": {
-       "reporters": 7272,
-       "paid": 4624,
-       "share": 0.6358635863586358
+    "2023": {
+      "county_fips": {
+        "coded": 23340,
+        "missing": 0,
+        "codes": []
       },
-      "without_children": {
-       "reporters": 314,
-       "paid": 41,
-       "share": 0.1305732484076433
-      }
-     }
+      "tax_units_across_spm_units": 0,
+      "joint": {
+        "filing": 62372,
+        "mismatches": 0
+      },
+      "state_payroll_tax_billions": 16.935551516647294
     },
-    "wic": {
-     "reporting_units": 2898,
-     "paid_units": 1658,
-     "cps_billions": 3.23719180979,
-     "model_billions": 4.334068545426294,
-     "groups": {
-      "child": {
-       "reporters": 1554,
-       "paid": 1300,
-       "share": 0.8365508365508365
+    "2024": {
+      "county_fips": {
+        "coded": 23021,
+        "missing": 0,
+        "codes": []
       },
-      "older": {
-       "reporters": 1344,
-       "paid": 358,
-       "share": 0.2663690476190476
-      }
-     }
+      "programs": {
+        "snap": {
+          "reporting_units": 5938,
+          "paid_units": 4217,
+          "cps_billions": 44.425049595699996,
+          "model_billions": 33.893939484871325,
+          "groups": {
+            "with_children": {
+              "reporters": 2505,
+              "paid": 1681,
+              "share": 0.6710578842315369
+            },
+            "without_children": {
+              "reporters": 3433,
+              "paid": 2536,
+              "share": 0.7387124963588698
+            }
+          }
+        },
+        "tanf": {
+          "reporting_units": 391,
+          "paid_units": 134,
+          "cps_billions": 4.64842738999,
+          "model_billions": 2.301303314716917,
+          "groups": {
+            "with_children": {
+              "reporters": 288,
+              "paid": 132,
+              "share": 0.4583333333333333
+            },
+            "without_children": {
+              "reporters": 103,
+              "paid": 2,
+              "share": 0.019417475728155338
+            }
+          }
+        },
+        "school_lunch": {
+          "reporting_units": 7586,
+          "paid_units": 4665,
+          "cps_billions": 21.45103080858,
+          "model_billions": 11.535757405220252,
+          "groups": {
+            "with_children": {
+              "reporters": 7272,
+              "paid": 4624,
+              "share": 0.6358635863586358
+            },
+            "without_children": {
+              "reporters": 314,
+              "paid": 41,
+              "share": 0.1305732484076433
+            }
+          }
+        },
+        "wic": {
+          "reporting_units": 2898,
+          "paid_units": 1658,
+          "cps_billions": 3.23719180979,
+          "model_billions": 4.334068545426294,
+          "groups": {
+            "child": {
+              "reporters": 1554,
+              "paid": 1300,
+              "share": 0.8365508365508365
+            },
+            "older": {
+              "reporters": 1344,
+              "paid": 358,
+              "share": 0.2663690476190476
+            }
+          }
+        },
+        "ssi": {
+          "reporting_units": 2157,
+          "paid_units": 1558,
+          "cps_billions": 55.912965998779995,
+          "model_billions": 37.11870794701106,
+          "groups": {
+            "below_aged": {
+              "reporters": 1518,
+              "paid": 1123,
+              "share": 0.7397891963109354
+            },
+            "aged": {
+              "reporters": 639,
+              "paid": 435,
+              "share": 0.6807511737089202
+            }
+          }
+        }
+      },
+      "census_school_lunch": {
+        "free_or_reduced": {
+          "units": 7586,
+          "cps_billions": 21.86915935098
+        },
+        "full_price": {
+          "units": 3490,
+          "cps_billions": 1.33134537234
+        },
+        "summer_ebt_only": {
+          "units": 188,
+          "cps_billions": 0.0727103856
+        },
+        "lunches_and_summer_ebt": {
+          "units": 1002,
+          "cps_billions": 3.1210712608
+        },
+        "kept": {
+          "units": 1190,
+          "cps_billions": 0.5180808636
+        }
+      },
+      "tax_units_across_spm_units": 0,
+      "joint": {
+        "filing": 61129,
+        "mismatches": 0
+      },
+      "state_payroll_tax_billions": 28.85027231173284
     },
-    "ssi": {
-     "reporting_units": 2157,
-     "paid_units": 1558,
-     "cps_billions": 55.912965998779995,
-     "model_billions": 37.11870794701106,
-     "groups": {
-      "below_aged": {
-       "reporters": 1518,
-       "paid": 1123,
-       "share": 0.7397891963109354
+    "2025": {
+      "county_fips": {
+        "coded": 22267,
+        "missing": 0,
+        "codes": []
       },
-      "aged": {
-       "reporters": 639,
-       "paid": 435,
-       "share": 0.6807511737089202
-      }
-     }
+      "programs": {
+        "snap": {
+          "reporting_units": 5287,
+          "paid_units": 3755,
+          "cps_billions": 42.05612055076,
+          "model_billions": 31.3450614625,
+          "groups": {
+            "with_children": {
+              "reporters": 2150,
+              "paid": 1404,
+              "share": 0.6530232558139535
+            },
+            "without_children": {
+              "reporters": 3137,
+              "paid": 2351,
+              "share": 0.7494421421740517
+            }
+          }
+        },
+        "tanf": {
+          "reporting_units": 318,
+          "paid_units": 115,
+          "cps_billions": 3.8046808940699997,
+          "model_billions": 2.1110731252965986,
+          "groups": {
+            "with_children": {
+              "reporters": 227,
+              "paid": 114,
+              "share": 0.5022026431718062
+            },
+            "without_children": {
+              "reporters": 91,
+              "paid": 1,
+              "share": 0.01098901098901099
+            }
+          }
+        },
+        "school_lunch": {
+          "reporting_units": 6641,
+          "paid_units": 3950,
+          "cps_billions": 21.1513765108,
+          "model_billions": 10.866439601627636,
+          "groups": {
+            "with_children": {
+              "reporters": 6383,
+              "paid": 3932,
+              "share": 0.6160112799624001
+            },
+            "without_children": {
+              "reporters": 258,
+              "paid": 18,
+              "share": 0.06976744186046512
+            }
+          }
+        },
+        "wic": {
+          "reporting_units": 2428,
+          "paid_units": 1375,
+          "cps_billions": 3.043496055,
+          "model_billions": 3.71124755062113,
+          "groups": {
+            "child": {
+              "reporters": 1317,
+              "paid": 1105,
+              "share": 0.8390280941533789
+            },
+            "older": {
+              "reporters": 1111,
+              "paid": 270,
+              "share": 0.24302430243024303
+            }
+          }
+        },
+        "ssi": {
+          "reporting_units": 2165,
+          "paid_units": 1532,
+          "cps_billions": 58.754080163080005,
+          "model_billions": 37.81624568065294,
+          "groups": {
+            "below_aged": {
+              "reporters": 1431,
+              "paid": 1054,
+              "share": 0.7365478686233403
+            },
+            "aged": {
+              "reporters": 734,
+              "paid": 478,
+              "share": 0.6512261580381471
+            }
+          }
+        }
+      },
+      "census_school_lunch": {
+        "free_or_reduced": {
+          "units": 6641,
+          "cps_billions": 21.1513765108
+        },
+        "full_price": {
+          "units": 3343,
+          "cps_billions": 1.47257771122
+        },
+        "summer_ebt_only": {
+          "units": 138,
+          "cps_billions": 0.069310536
+        },
+        "lunches_and_reported_summer_ebt_without_snap": {
+          "units": 929,
+          "cps_billions": 3.11839973368
+        },
+        "kept": {
+          "units": 138,
+          "cps_billions": 0.069310536
+        }
+      },
+      "tax_units_across_spm_units": 0,
+      "joint": {
+        "filing": 57872,
+        "mismatches": 0
+      },
+      "state_payroll_tax_billions": 33.47526610618447
     }
-   },
-   "census_school_lunch": {
-    "free_or_reduced": {
-     "units": 7586,
-     "cps_billions": 21.86915935098
+  },
+  "income_shares": {
+    "2021": {
+      "interest": 0.6509452582423066,
+      "dividends": 0.7646916394085043,
+      "capital_gains": 0.9021443113223651
     },
-    "full_price": {
-     "units": 3490,
-     "cps_billions": 1.33134537234
+    "2022": {
+      "interest": 0.7062454209830374,
+      "dividends": 0.7596774332416127,
+      "capital_gains": 0.9456003324396038
     },
-    "summer_ebt_only": {
-     "units": 188,
-     "cps_billions": 0.0727103856
+    "2023": {
+      "interest": 0.8260300598677037,
+      "dividends": 0.666508619492615,
+      "capital_gains": 0.9323430675379677
     },
-    "lunches_and_summer_ebt": {
-     "units": 1002,
-     "cps_billions": 3.1210712608
+    "2024": {
+      "interest": 0.8260300598677037,
+      "dividends": 0.666508619492615,
+      "capital_gains": 0.9323430675379677
     },
-    "kept": {
-     "units": 1190,
-     "cps_billions": 0.5180808636
+    "2025": {
+      "interest": 0.8260300598677037,
+      "dividends": 0.666508619492615,
+      "capital_gains": 0.9323430675379677
     }
-   },
-   "tax_units_across_spm_units": 0,
-   "joint": {
-    "filing": 61129,
-    "mismatches": 0
-   },
-   "state_payroll_tax_billions": 28.85027231173284
   },
-  "2025": {
-   "county_fips": {
-    "coded": 22267,
-    "missing": 0,
-    "codes": []
-   },
-   "programs": {
-    "snap": {
-     "reporting_units": 5287,
-     "paid_units": 3755,
-     "cps_billions": 42.05612055076,
-     "model_billions": 31.3450614625,
-     "groups": {
-      "with_children": {
-       "reporters": 2150,
-       "paid": 1404,
-       "share": 0.6530232558139535
-      },
-      "without_children": {
-       "reporters": 3137,
-       "paid": 2351,
-       "share": 0.7494421421740517
-      }
-     }
+  "grants_set_to_zero": {
+    "2021": {
+      "ca_ala_general_assistance": "spm_unit",
+      "ca_cc_general_assistance": "spm_unit",
+      "ca_marin_general_relief": "spm_unit",
+      "ca_oc_general_relief": "spm_unit",
+      "ca_riv_general_relief": "spm_unit",
+      "ca_sbd_general_relief": "spm_unit",
+      "ca_scc_general_assistance": "spm_unit",
+      "ca_sf_caap": "spm_unit",
+      "ca_smc_general_assistance_countable_for_snap": "spm_unit",
+      "co_oap": "person",
+      "dc_gac": "spm_unit",
+      "dc_power": "spm_unit",
+      "la_general_relief": "spm_unit",
+      "la_general_relief_rent_contribution": "spm_unit",
+      "ma_eaedc": "spm_unit",
+      "ny_safety_net_assistance": "spm_unit",
+      "wa_rca": "spm_unit",
+      "wa_sfa": "spm_unit"
     },
-    "tanf": {
-     "reporting_units": 318,
-     "paid_units": 115,
-     "cps_billions": 3.8046808940699997,
-     "model_billions": 2.1110731252965986,
-     "groups": {
-      "with_children": {
-       "reporters": 227,
-       "paid": 114,
-       "share": 0.5022026431718062
-      },
-      "without_children": {
-       "reporters": 91,
-       "paid": 1,
-       "share": 0.01098901098901099
-      }
-     }
+    "2022": {
+      "ca_ala_general_assistance": "spm_unit",
+      "ca_cc_general_assistance": "spm_unit",
+      "ca_marin_general_relief": "spm_unit",
+      "ca_oc_general_relief": "spm_unit",
+      "ca_riv_general_relief": "spm_unit",
+      "ca_sbd_general_relief": "spm_unit",
+      "ca_scc_general_assistance": "spm_unit",
+      "ca_sf_caap": "spm_unit",
+      "ca_smc_general_assistance_countable_for_snap": "spm_unit",
+      "co_oap": "person",
+      "dc_gac": "spm_unit",
+      "dc_power": "spm_unit",
+      "la_general_relief": "spm_unit",
+      "la_general_relief_rent_contribution": "spm_unit",
+      "ma_eaedc": "spm_unit",
+      "ny_safety_net_assistance": "spm_unit",
+      "wa_rca": "spm_unit",
+      "wa_sfa": "spm_unit"
     },
-    "school_lunch": {
-     "reporting_units": 6641,
-     "paid_units": 3950,
-     "cps_billions": 21.1513765108,
-     "model_billions": 10.866439601627636,
-     "groups": {
-      "with_children": {
-       "reporters": 6383,
-       "paid": 3932,
-       "share": 0.6160112799624001
-      },
-      "without_children": {
-       "reporters": 258,
-       "paid": 18,
-       "share": 0.06976744186046512
-      }
-     }
+    "2023": {
+      "ca_ala_general_assistance": "spm_unit",
+      "ca_cc_general_assistance": "spm_unit",
+      "ca_marin_general_relief": "spm_unit",
+      "ca_oc_general_relief": "spm_unit",
+      "ca_riv_general_relief": "spm_unit",
+      "ca_sbd_general_relief": "spm_unit",
+      "ca_scc_general_assistance": "spm_unit",
+      "ca_sf_caap": "spm_unit",
+      "ca_smc_general_assistance_countable_for_snap": "spm_unit",
+      "co_oap": "person",
+      "dc_gac": "spm_unit",
+      "dc_power": "spm_unit",
+      "la_general_relief": "spm_unit",
+      "la_general_relief_rent_contribution": "spm_unit",
+      "ma_eaedc": "spm_unit",
+      "ny_safety_net_assistance": "spm_unit",
+      "wa_rca": "spm_unit",
+      "wa_sfa": "spm_unit"
     },
-    "wic": {
-     "reporting_units": 2428,
-     "paid_units": 1375,
-     "cps_billions": 3.043496055,
-     "model_billions": 3.71124755062113,
-     "groups": {
-      "child": {
-       "reporters": 1317,
-       "paid": 1105,
-       "share": 0.8390280941533789
-      },
-      "older": {
-       "reporters": 1111,
-       "paid": 270,
-       "share": 0.24302430243024303
-      }
-     }
+    "2024": {
+      "ca_ala_general_assistance": "spm_unit",
+      "ca_cc_general_assistance": "spm_unit",
+      "ca_marin_general_relief": "spm_unit",
+      "ca_oc_general_relief": "spm_unit",
+      "ca_riv_general_relief": "spm_unit",
+      "ca_sbd_general_relief": "spm_unit",
+      "ca_scc_general_assistance": "spm_unit",
+      "ca_sf_caap": "spm_unit",
+      "ca_smc_general_assistance_countable_for_snap": "spm_unit",
+      "co_oap": "person",
+      "dc_gac": "spm_unit",
+      "dc_power": "spm_unit",
+      "la_general_relief": "spm_unit",
+      "la_general_relief_rent_contribution": "spm_unit",
+      "ma_eaedc": "spm_unit",
+      "ny_safety_net_assistance": "spm_unit",
+      "wa_rca": "spm_unit",
+      "wa_sfa": "spm_unit"
     },
-    "ssi": {
-     "reporting_units": 2165,
-     "paid_units": 1532,
-     "cps_billions": 58.754080163080005,
-     "model_billions": 37.81624568065294,
-     "groups": {
-      "below_aged": {
-       "reporters": 1431,
-       "paid": 1054,
-       "share": 0.7365478686233403
-      },
-      "aged": {
-       "reporters": 734,
-       "paid": 478,
-       "share": 0.6512261580381471
-      }
-     }
+    "2025": {
+      "ca_ala_general_assistance": "spm_unit",
+      "ca_cc_general_assistance": "spm_unit",
+      "ca_marin_general_relief": "spm_unit",
+      "ca_oc_general_relief": "spm_unit",
+      "ca_riv_general_relief": "spm_unit",
+      "ca_sbd_general_relief": "spm_unit",
+      "ca_scc_general_assistance": "spm_unit",
+      "ca_sf_caap": "spm_unit",
+      "ca_smc_general_assistance_countable_for_snap": "spm_unit",
+      "co_oap": "person",
+      "dc_gac": "spm_unit",
+      "dc_power": "spm_unit",
+      "la_general_relief": "spm_unit",
+      "la_general_relief_rent_contribution": "spm_unit",
+      "ma_eaedc": "spm_unit",
+      "ny_safety_net_assistance": "spm_unit",
+      "wa_rca": "spm_unit",
+      "wa_sfa": "spm_unit"
     }
-   },
-   "census_school_lunch": {
-    "free_or_reduced": {
-     "units": 6641,
-     "cps_billions": 21.1513765108
-    },
-    "full_price": {
-     "units": 3343,
-     "cps_billions": 1.47257771122
-    },
-    "summer_ebt_only": {
-     "units": 138,
-     "cps_billions": 0.069310536
-    },
-    "lunches_and_reported_summer_ebt_without_snap": {
-     "units": 929,
-     "cps_billions": 3.11839973368
-    },
-    "kept": {
-     "units": 138,
-     "cps_billions": 0.069310536
-    }
-   },
-   "tax_units_across_spm_units": 0,
-   "joint": {
-    "filing": 57872,
-    "mismatches": 0
-   },
-   "state_payroll_tax_billions": 33.47526610618447
-  }
- },
- "income_shares": {
-  "2021": {
-   "interest": 0.6509452582423066,
-   "dividends": 0.7646916394085043,
-   "capital_gains": 0.9021443113223651
   },
-  "2022": {
-   "interest": 0.7062454209830374,
-   "dividends": 0.7596774332416127,
-   "capital_gains": 0.9456003324396038
+  "peak_memory_gb": {
+    "2021": 3.027,
+    "2022": 5.122,
+    "2023": 5.351,
+    "2024": 5.762,
+    "2025": 2.526
   },
-  "2023": {
-   "interest": 0.8260300598677037,
-   "dividends": 0.666508619492615,
-   "capital_gains": 0.9323430675379677
+  "minutes": {
+    "2021": 8.09,
+    "2022": 8.77,
+    "2023": 8.18,
+    "2024": 13.82,
+    "2025": 9.41
   },
-  "2024": {
-   "interest": 0.8260300598677037,
-   "dividends": 0.666508619492615,
-   "capital_gains": 0.9323430675379677
+  "ny_additional_ctc_billions": {
+    "2024": 0.26451052044476664
   },
-  "2025": {
-   "interest": 0.8260300598677037,
-   "dividends": 0.666508619492615,
-   "capital_gains": 0.9323430675379677
-  }
- },
- "grants_set_to_zero": {
-  "2021": {
-   "ca_ala_general_assistance": "spm_unit",
-   "ca_cc_general_assistance": "spm_unit",
-   "ca_marin_general_relief": "spm_unit",
-   "ca_oc_general_relief": "spm_unit",
-   "ca_riv_general_relief": "spm_unit",
-   "ca_sbd_general_relief": "spm_unit",
-   "ca_scc_general_assistance": "spm_unit",
-   "ca_sf_caap": "spm_unit",
-   "ca_smc_general_assistance_countable_for_snap": "spm_unit",
-   "co_oap": "person",
-   "dc_gac": "spm_unit",
-   "dc_power": "spm_unit",
-   "la_general_relief": "spm_unit",
-   "la_general_relief_rent_contribution": "spm_unit",
-   "ma_eaedc": "spm_unit",
-   "ny_safety_net_assistance": "spm_unit",
-   "wa_rca": "spm_unit",
-   "wa_sfa": "spm_unit"
-  },
-  "2022": {
-   "ca_ala_general_assistance": "spm_unit",
-   "ca_cc_general_assistance": "spm_unit",
-   "ca_marin_general_relief": "spm_unit",
-   "ca_oc_general_relief": "spm_unit",
-   "ca_riv_general_relief": "spm_unit",
-   "ca_sbd_general_relief": "spm_unit",
-   "ca_scc_general_assistance": "spm_unit",
-   "ca_sf_caap": "spm_unit",
-   "ca_smc_general_assistance_countable_for_snap": "spm_unit",
-   "co_oap": "person",
-   "dc_gac": "spm_unit",
-   "dc_power": "spm_unit",
-   "la_general_relief": "spm_unit",
-   "la_general_relief_rent_contribution": "spm_unit",
-   "ma_eaedc": "spm_unit",
-   "ny_safety_net_assistance": "spm_unit",
-   "wa_rca": "spm_unit",
-   "wa_sfa": "spm_unit"
-  },
-  "2023": {
-   "ca_ala_general_assistance": "spm_unit",
-   "ca_cc_general_assistance": "spm_unit",
-   "ca_marin_general_relief": "spm_unit",
-   "ca_oc_general_relief": "spm_unit",
-   "ca_riv_general_relief": "spm_unit",
-   "ca_sbd_general_relief": "spm_unit",
-   "ca_scc_general_assistance": "spm_unit",
-   "ca_sf_caap": "spm_unit",
-   "ca_smc_general_assistance_countable_for_snap": "spm_unit",
-   "co_oap": "person",
-   "dc_gac": "spm_unit",
-   "dc_power": "spm_unit",
-   "la_general_relief": "spm_unit",
-   "la_general_relief_rent_contribution": "spm_unit",
-   "ma_eaedc": "spm_unit",
-   "ny_safety_net_assistance": "spm_unit",
-   "wa_rca": "spm_unit",
-   "wa_sfa": "spm_unit"
-  },
-  "2024": {
-   "ca_ala_general_assistance": "spm_unit",
-   "ca_cc_general_assistance": "spm_unit",
-   "ca_marin_general_relief": "spm_unit",
-   "ca_oc_general_relief": "spm_unit",
-   "ca_riv_general_relief": "spm_unit",
-   "ca_sbd_general_relief": "spm_unit",
-   "ca_scc_general_assistance": "spm_unit",
-   "ca_sf_caap": "spm_unit",
-   "ca_smc_general_assistance_countable_for_snap": "spm_unit",
-   "co_oap": "person",
-   "dc_gac": "spm_unit",
-   "dc_power": "spm_unit",
-   "la_general_relief": "spm_unit",
-   "la_general_relief_rent_contribution": "spm_unit",
-   "ma_eaedc": "spm_unit",
-   "ny_safety_net_assistance": "spm_unit",
-   "wa_rca": "spm_unit",
-   "wa_sfa": "spm_unit"
-  },
-  "2025": {
-   "ca_ala_general_assistance": "spm_unit",
-   "ca_cc_general_assistance": "spm_unit",
-   "ca_marin_general_relief": "spm_unit",
-   "ca_oc_general_relief": "spm_unit",
-   "ca_riv_general_relief": "spm_unit",
-   "ca_sbd_general_relief": "spm_unit",
-   "ca_scc_general_assistance": "spm_unit",
-   "ca_sf_caap": "spm_unit",
-   "ca_smc_general_assistance_countable_for_snap": "spm_unit",
-   "co_oap": "person",
-   "dc_gac": "spm_unit",
-   "dc_power": "spm_unit",
-   "la_general_relief": "spm_unit",
-   "la_general_relief_rent_contribution": "spm_unit",
-   "ma_eaedc": "spm_unit",
-   "ny_safety_net_assistance": "spm_unit",
-   "wa_rca": "spm_unit",
-   "wa_sfa": "spm_unit"
-  }
- },
- "peak_memory_gb": {
-  "2021": 3.149,
-  "2022": 5.127,
-  "2023": 5.371,
-  "2024": 5.843,
-  "2025": 2.574
- },
- "minutes": {
-  "2021": 8.62,
-  "2022": 9.52,
-  "2023": 8.48,
-  "2024": 12.15,
-  "2025": 8.25
- },
- "built_at": "2026-12-22T19:33:35.979810+00:00",
- "published_to_pypi_on": "2026-12-20",
- "parameter_pin": {
-  "version": "2.184.2",
-  "commit": null
- },
- "recounted": "On 2026-12-22, after the build, census_school_lunch() in scripts/build_policyengine_overlays.py recounted census_school_lunch in checks.2024 and checks.2025 from the same survey files."
+  "built_at": "2026-12-26T18:32:16.590046+00:00"
 }
