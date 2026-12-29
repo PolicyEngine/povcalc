@@ -220,7 +220,7 @@ function lookupSummaryResult(
 function Accordion({ title, meta, open, onToggle, children }) {
   return (
     <div className="accordion">
-      <button className="accordion-trigger" onClick={onToggle}>
+      <button className="accordion-trigger" aria-expanded={open} onClick={onToggle}>
         <span>{title}</span>
         <span className="accordion-meta">
           {meta} {open ? "−" : "+"}
@@ -844,7 +844,7 @@ export default function App() {
       ? [
           {
             name: "Official OPM",
-            color: "#94a3b8",
+            color: "#8796ab",
             dashed: true,
             values: YEARS.map((yr) => summary.presets[String(yr)].opm.all_pct),
             measure: "opm",
@@ -853,7 +853,7 @@ export default function App() {
           },
           {
             name: "SPM as published",
-            color: "#0ea5e9",
+            color: "#0d9ede",
             dashed: true,
             values: YEARS.map((yr) => summary.presets[String(yr)].spm.all_pct),
             measure: "spm",
@@ -880,7 +880,7 @@ export default function App() {
             },
             {
               name: "Working-age (18–64)",
-              color: "#0ea5e9",
+              color: "#0d9ede",
               values: liveYearResults.map((r) => (r ? r.working_age_pct : null)),
               ...selectedLine("working_age_pct"),
             },
@@ -913,7 +913,7 @@ export default function App() {
               },
               {
                 name: "Asian (NH)",
-                color: "#0ea5e9",
+                color: "#0d9ede",
                 values: liveYearResults.map((r) => (r ? r.asian_pct : null)),
                 ...selectedLine(),
               },
@@ -951,7 +951,7 @@ export default function App() {
               },
               {
                 name: "Owners (mortgage)",
-                color: "#0ea5e9",
+                color: "#0d9ede",
                 values: liveYearResults.map((r) =>
                   r ? r.owner_with_mortgage_pct : null,
                 ),
@@ -1121,6 +1121,7 @@ export default function App() {
             ].map(([id, label]) => (
               <button
                 key={id}
+                aria-pressed={tab === id}
                 className={`pov-nav-link ${tab === id ? "active" : ""}`}
                 onClick={() => setTab(id)}
               >
@@ -1163,11 +1164,10 @@ export default function App() {
         <>
           <div className="action-bar">
             <div className="inline-controls">
-              <div className="segment" role="tablist" aria-label="Configuration mode">
+              <div className="segment" role="group" aria-label="Configuration mode">
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={configMode === "guided"}
+                  aria-pressed={configMode === "guided"}
                   className={configMode === "guided" ? "active" : ""}
                   onClick={() => setConfigMode("guided")}
                 >
@@ -1175,8 +1175,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={configMode === "all"}
+                  aria-pressed={configMode === "all"}
                   className={configMode === "all" ? "active" : ""}
                   onClick={() => setConfigMode("all")}
                 >
@@ -1189,6 +1188,7 @@ export default function App() {
                     {TOP_PRESETS.map(([id, lbl]) => (
                       <button
                         key={id}
+                        aria-pressed={activePreset === id && !variantSelect}
                         className={activePreset === id && !variantSelect ? "active" : ""}
                         onClick={() => selectTopPreset(id)}
                       >
@@ -1951,6 +1951,9 @@ export default function App() {
                           : "so we compare it with the SPM on corrected thresholds."}`}
                   </p>
                 )}
+              <div className="sr-only" aria-live="polite" aria-atomic="true">
+                {liveResult && `${measureLabel(activePreset, variantSelect, availableVariantPresets)}, ${year}, ${liveResult.all_pct.toFixed(2)}%`}
+              </div>
               {liveResult ? (
                 <div className="hero-row" ref={heroRef}>
                   <div>
@@ -2077,7 +2080,7 @@ export default function App() {
                   <h2 style={{ margin: 0 }}>
                     {trendSpan} poverty rate
                   </h2>
-                  <div className="segment sm" role="tablist" aria-label="Chart breakdown">
+                  <div className="segment sm" role="group" aria-label="Chart breakdown">
                     {[
                       ["overall", "Overall"],
                       ["age", "By age"],
@@ -2088,8 +2091,7 @@ export default function App() {
                     ].map(([k, lbl]) => (
                       <button
                         key={k}
-                        role="tab"
-                        aria-selected={breakdown === k}
+                        aria-pressed={breakdown === k}
                         className={breakdown === k ? "active" : ""}
                         onClick={() => setBreakdown(k)}
                       >
@@ -2154,6 +2156,7 @@ export default function App() {
                     type="button"
                     className="text-btn"
                     style={{ paddingLeft: 0 }}
+                    aria-expanded={showDataTable}
                     onClick={() => setShowDataTable((v) => !v)}
                   >
                     {showDataTable ? "Hide data table −" : "View data table +"}
@@ -2220,19 +2223,21 @@ export default function App() {
 
               <div className="drawer">
                 <div className="drawer-header">
-                  <button className="text-btn" onClick={() => setShowCode(!showCode)}>
+                  <button className="text-btn" aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>
                     {showCode ? "Hide Python / Stata code −" : "Export Python / Stata code +"}
                   </button>
                   {showCode && (
                     <div className="inline-controls">
                       <div className="segment sm">
                         <button
+                          aria-pressed={codeTab === "python"}
                           className={codeTab === "python" ? "active" : ""}
                           onClick={() => setCodeTab("python")}
                         >
                           Python
                         </button>
                         <button
+                          aria-pressed={codeTab === "stata"}
                           className={codeTab === "stata" ? "active" : ""}
                           onClick={() => setCodeTab("stata")}
                         >
@@ -2243,12 +2248,14 @@ export default function App() {
                         !spec.pool_household && (
                         <div className="segment sm">
                           <button
+                            aria-pressed={stataMode === "native"}
                             className={stataMode === "native" ? "active" : ""}
                             onClick={() => setStataMode("native")}
                           >
                             Native .do
                           </button>
                           <button
+                            aria-pressed={stataMode === "bridge"}
                             className={stataMode === "bridge" ? "active" : ""}
                             onClick={() => setStataMode("bridge")}
                           >
@@ -2329,6 +2336,7 @@ export default function App() {
               ].map(([id, lbl]) => (
                 <button
                   key={id}
+                  aria-pressed={decompMode === id}
                   className={decompMode === id ? "active" : ""}
                   onClick={() => setDecompMode(id)}
                 >
@@ -2481,12 +2489,14 @@ export default function App() {
               <div className="inline-controls">
                 <div className="segment">
                   <button
+                    aria-pressed={infBase === "opm"}
                     className={infBase === "opm" ? "active" : ""}
                     onClick={() => setInfBase("opm")}
                   >
                     OPM
                   </button>
                   <button
+                    aria-pressed={infBase === "spm"}
                     className={infBase === "spm" ? "active" : ""}
                     onClick={() => setInfBase("spm")}
                   >
@@ -2495,12 +2505,14 @@ export default function App() {
                 </div>
                 <div className="segment sm">
                   <button
+                    aria-pressed={infAnchor === 2019}
                     className={infAnchor === 2019 ? "active" : ""}
                     onClick={() => setInfAnchor(2019)}
                   >
                     2019 base
                   </button>
                   <button
+                    aria-pressed={infAnchor === 2021}
                     className={infAnchor === 2021 ? "active" : ""}
                     onClick={() => setInfAnchor(2021)}
                   >
@@ -2511,12 +2523,14 @@ export default function App() {
               <div className="inline-controls">
                 <div className="segment sm">
                   <button
+                    aria-pressed={infFilter === "aggregate"}
                     className={infFilter === "aggregate" ? "active" : ""}
                     onClick={() => setInfFilter("aggregate")}
                   >
                     Aggregate ({nAggregate})
                   </button>
                   <button
+                    aria-pressed={infFilter === "all"}
                     className={infFilter === "all" ? "active" : ""}
                     onClick={() => setInfFilter("all")}
                   >
@@ -2584,7 +2598,7 @@ export default function App() {
             geographic masking, and rounding. {groupRateNote(summary)}
           </p>
           <div className="table-scroll">
-            <table className="clean-table">
+            <table className="clean-table wide-table">
               <thead>
                 <tr>
                   <th>Year</th>
@@ -2602,14 +2616,14 @@ export default function App() {
                   const a = summary.microdata_audits[String(yr)];
                   return (
                     <tr key={yr}>
-                      <td><strong>{yr}</strong></td>
-                      <td className="num">{a.n_persons.toLocaleString()}</td>
-                      <td className="num">{a.n_opm_units.toLocaleString()}</td>
-                      <td className="num">{a.n_spm_units.toLocaleString()}</td>
-                      <td className="num neg">{a.opm_ftotval_vs_raw21_mismatches}</td>
-                      <td className="num neg">{a.opm_poor_mismatches}</td>
-                      <td className="num neg">{a.spm_resources_mismatches}</td>
-                      <td className="num neg">{a.spm_poor_mismatches}</td>
+                      <td role="rowheader"><strong>{yr}</strong></td>
+                      <td data-label="Persons" className="num">{a.n_persons.toLocaleString()}</td>
+                      <td data-label="Related Units" className="num">{a.n_opm_units.toLocaleString()}</td>
+                      <td data-label="Cohabiting Units" className="num">{a.n_spm_units.toLocaleString()}</td>
+                      <td data-label="FTOTVAL Diffs" className="num neg">{a.opm_ftotval_vs_raw21_mismatches}</td>
+                      <td data-label="OPM Diffs" className="num neg">{a.opm_poor_mismatches}</td>
+                      <td data-label="SPM Res Diffs" className="num neg">{a.spm_resources_mismatches}</td>
+                      <td data-label="SPM Diffs" className="num neg">{a.spm_poor_mismatches}</td>
                     </tr>
                   );
                 })}
@@ -2701,7 +2715,7 @@ export default function App() {
             <p className="chart-sub">{olderAdultHipmNote(summary)}</p>
             <p className="chart-sub">{CORRECTED_SPM_COLUMN_NOTE}</p>
             <div className="table-scroll">
-              <table className="clean-table">
+              <table className="clean-table wide-table">
                 <thead>
                   <tr>
                     <th>Benchmark</th>
@@ -2774,12 +2788,12 @@ export default function App() {
                         kind === "pct" ? Math.abs(diff) < 0.06 : Math.abs(diff) < 0.1;
                       return (
                         <tr key={`${label}-${src}`}>
-                          <td>{label}</td>
-                          <td style={{ color: "var(--muted-foreground)" }}>{src}</td>
-                          <td className="num">{pubFmt}</td>
-                          <td className="num">{corrected ? `${corrected.toFixed(1)}%` : ""}</td>
-                          <td className="num"><strong>{calcFmt}</strong></td>
-                          <td className={`num ${isClose ? "neg" : ""}`}>{diffFmt}</td>
+                          <td role="rowheader">{label}</td>
+                          <td data-label="Source" style={{ color: "var(--muted-foreground)" }}>{src}</td>
+                          <td data-label="Published" className="num">{pubFmt}</td>
+                          <td data-label="Census, corrected" className="num">{corrected ? `${corrected.toFixed(1)}%` : ""}</td>
+                          <td data-label="povcalc" className="num"><strong>{calcFmt}</strong></td>
+                          <td data-label="Diff" className={`num ${isClose ? "neg" : ""}`}>{diffFmt}</td>
                         </tr>
                       );
                     });
@@ -2918,7 +2932,7 @@ export default function App() {
       })()}
       </div>
       {tab === "explore" && liveResult && !heroVisible && (
-        <div className="pov-mobile-sticky" role="status" aria-live="polite">
+        <div className="pov-mobile-sticky">
           <div className="pov-mobile-sticky-main">
             <span className="pov-mobile-sticky-rate">
               {liveResult.all_pct.toFixed(2)}%

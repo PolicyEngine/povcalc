@@ -91,6 +91,11 @@
 }
 
 /* Segmented control */
+button[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 .segment {
   display: inline-flex;
   flex-wrap: wrap;
@@ -534,7 +539,63 @@ select.clean-select {
   padding: 10px 10px;
   border-bottom: 1px solid var(--border);
   text-align: left;
+}
+
+.clean-table td.num {
   white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .clean-table th,
+  .clean-table td {
+    padding: 8px 5px;
+  }
+
+  .clean-table tr > :first-child {
+    min-width: 7rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Keep the column headings available to screen readers. */
+  .wide-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .wide-table tbody tr {
+    display: grid;
+    padding: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .wide-table tbody td {
+    padding: 3px;
+    border: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .wide-table [role="rowheader"] {
+    font-weight: 600;
+  }
+
+  .wide-table td[data-label] {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    text-align: right;
+  }
+
+  .wide-table td[data-label]::before {
+    content: attr(data-label) / "";
+    text-align: left;
+    color: var(--muted-foreground);
+    font-weight: 400;
+  }
 }
 
 .clean-table tbody tr:last-child td {
@@ -929,6 +990,7 @@ select.clean-select {
 }
 
 .wiz-option-card {
+  position: relative;
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--border);
@@ -940,12 +1002,28 @@ select.clean-select {
   transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.wiz-option-card:not([aria-disabled="true"]):hover {
+.wiz-option-title {
+  text-align: left;
+  cursor: inherit;
+}
+
+/* Extend the choice across the card while keeping help independently clickable. */
+.wiz-option-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.wiz-option-card .pov-infotip-btn {
+  position: relative;
+}
+
+.wiz-option-card:not([data-disabled="true"]):hover {
   border-color: #81e6d9;
   background: #f6fffe;
 }
 
-.wiz-option-card[aria-disabled="true"] {
+.wiz-option-card[data-disabled="true"] {
   cursor: not-allowed;
 }
 

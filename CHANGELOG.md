@@ -3,6 +3,14 @@
 What changed in the Poverty Explorer, the `povcalc` package and the working
 paper, newest first.
 
+## 29 December 2026
+
+No published rate changed.
+
+- **Accessibility:** Keyboard and screen reader users can choose a measure,
+  hear the headline rate and read the charts as tables. Verification tables
+  wrap on phones.
+
 ## 26 December 2026
 
 No published rate changed.
