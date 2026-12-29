@@ -3,6 +3,16 @@
 What changed in the Poverty Explorer, the `povcalc` package and the working
 paper, newest first.
 
+## 26 December 2026
+
+No published rate changed.
+
+- **Base year:** A base year now changes only a custom measure's threshold. It
+  had also switched off the housing subsidy adjustment, which lowered the rate
+  for all people by up to 0.26 percentage points in the measures the Explorer
+  names. Choosing the year shown now gives the same result as leaving the base
+  year blank.
+
 ## 25 December 2026
 
 No published rate changed.

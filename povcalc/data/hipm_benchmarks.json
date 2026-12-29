@@ -704,5 +704,578 @@
    2.236987,
    2.236987
   ]
+ },
+ "generated_by": "scripts/build_hipm_benchmarks.py",
+ "carried_over": [
+  "source",
+  "notes",
+  "years",
+  "community_rating_fips",
+  "state_aca_silver_40_monthly",
+  "aca_age_curves_to_40"
+ ],
+ "schedule_sources": {
+  "medicare_need": "Annual spending per beneficiary. For 2018 to 2020 use the 2025 Medicare Trustees Report, Table V.D1, p. 201. For 2021 to 2024 use Census SEHSD working papers 2023-17 p. 6, 2024-05 p. 5, 2024-24 p. 3 and 2025-14 p. 3, respectively. For 2025 use the 2026 Trustees Report, Table V.D1, p. 204.",
+  "csr": "Annual individual limits under 45 CFR 156.130 and 156.420. HHS payment notices 2016-30433 Table 13, 2018-07355 Table 10, 2019-08017 Table 9 and 2020-10045 Table 4 cover 2018 to 2021. For 2022, notice 2021-09102 reduces the limit by two thirds or one fifth and rounds down to $50. For 2023 to 2025 use the annual CMS cost-sharing guidance.",
+  "aca_silver_40_monthly_index": "Mean monthly benchmark at age 40 from CMS area prices, weighted by MARSUPWT in the following year's CPS ASEC. Exclude infants and people whose main coverage is Medicare. Use the single-adult price in New York and Vermont.",
+  "contribution_pct": "IRS Revenue Procedures 2017-36, 2018-34 and 2019-29 for 2018 to 2020, then 26 USC 36B(b)(3)(A)(iii) for 2021 to 2025. Each row gives the lower bound as a percent of the guideline, then the starting and ending rates in percent.",
+  "fpl_2017": "HHS poverty guidelines for 2017 from policyengine-us gov/hhs/fpg.yaml. Amounts are for one person and each additional person.",
+  "rules": "45 CFR 147.102(c)(1) for child rating and 45 CFR 155.305(g) for cost-sharing bands. Census SEHSD-WP2021-26 Table A1 for the public coverage cap and SEHSD-WP2023-17 p. 8 for part-year Medicaid and credit eligibility.",
+  "family_tiers": "policyengine-us gov/aca/family_tier_ratings/ny.yaml and vt.yaml. Each value is the extra share of one adult's premium for all children together.",
+  "federal_age_factors": "CMS federal age curve dated May 31, 2017. Factors start at age zero and are relative to age 21.",
+  "nonexpansion_fips": "States without Medicaid expansion in effect on January 1, following Census SEHSD-WP2024-24 p. 4. Maine's expansion began after January 1 in 2019."
+ },
+ "medicare_need": {
+  "2018": 13615,
+  "2019": 14239,
+  "2020": 14399,
+  "2021": 15309,
+  "2022": 15727,
+  "2023": 16698,
+  "2024": 17786,
+  "2025": 18894
+ },
+ "csr": {
+  "2018": [
+   2450,
+   5850,
+   7350
+  ],
+  "2019": [
+   2600,
+   6300,
+   7900
+  ],
+  "2020": [
+   2700,
+   6500,
+   8150
+  ],
+  "2021": [
+   2850,
+   6800,
+   8550
+  ],
+  "2022": [
+   2900,
+   6950,
+   8700
+  ],
+  "2023": [
+   3000,
+   7250,
+   9100
+  ],
+  "2024": [
+   3150,
+   7550,
+   9450
+  ],
+  "2025": [
+   3050,
+   7350,
+   9200
+  ]
+ },
+ "aca_silver_40_monthly_index": {
+  "2018": 495.76,
+  "2019": 496.96,
+  "2020": 485.8,
+  "2021": 466.52,
+  "2022": 455.6,
+  "2023": 470.59,
+  "2024": 497.96,
+  "2025": 521.09
+ },
+ "contribution_pct": {
+  "2018": [
+   [
+    0,
+    2.01,
+    2.01
+   ],
+   [
+    133,
+    3.02,
+    4.03
+   ],
+   [
+    150,
+    4.03,
+    6.34
+   ],
+   [
+    200,
+    6.34,
+    8.1
+   ],
+   [
+    250,
+    8.1,
+    9.56
+   ],
+   [
+    300,
+    9.56,
+    9.56
+   ]
+  ],
+  "2019": [
+   [
+    0,
+    2.08,
+    2.08
+   ],
+   [
+    133,
+    3.11,
+    4.15
+   ],
+   [
+    150,
+    4.15,
+    6.54
+   ],
+   [
+    200,
+    6.54,
+    8.36
+   ],
+   [
+    250,
+    8.36,
+    9.86
+   ],
+   [
+    300,
+    9.86,
+    9.86
+   ]
+  ],
+  "2020": [
+   [
+    0,
+    2.06,
+    2.06
+   ],
+   [
+    133,
+    3.09,
+    4.12
+   ],
+   [
+    150,
+    4.12,
+    6.49
+   ],
+   [
+    200,
+    6.49,
+    8.29
+   ],
+   [
+    250,
+    8.29,
+    9.78
+   ],
+   [
+    300,
+    9.78,
+    9.78
+   ]
+  ],
+  "2021": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    150,
+    0,
+    2
+   ],
+   [
+    200,
+    2,
+    4
+   ],
+   [
+    250,
+    4,
+    6
+   ],
+   [
+    300,
+    6,
+    8.5
+   ],
+   [
+    400,
+    8.5,
+    8.5
+   ]
+  ],
+  "2022": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    150,
+    0,
+    2
+   ],
+   [
+    200,
+    2,
+    4
+   ],
+   [
+    250,
+    4,
+    6
+   ],
+   [
+    300,
+    6,
+    8.5
+   ],
+   [
+    400,
+    8.5,
+    8.5
+   ]
+  ],
+  "2023": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    150,
+    0,
+    2
+   ],
+   [
+    200,
+    2,
+    4
+   ],
+   [
+    250,
+    4,
+    6
+   ],
+   [
+    300,
+    6,
+    8.5
+   ],
+   [
+    400,
+    8.5,
+    8.5
+   ]
+  ],
+  "2024": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    150,
+    0,
+    2
+   ],
+   [
+    200,
+    2,
+    4
+   ],
+   [
+    250,
+    4,
+    6
+   ],
+   [
+    300,
+    6,
+    8.5
+   ],
+   [
+    400,
+    8.5,
+    8.5
+   ]
+  ],
+  "2025": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    150,
+    0,
+    2
+   ],
+   [
+    200,
+    2,
+    4
+   ],
+   [
+    250,
+    4,
+    6
+   ],
+   [
+    300,
+    6,
+    8.5
+   ],
+   [
+    400,
+    8.5,
+    8.5
+   ]
+  ]
+ },
+ "fpl_2017": {
+  "contiguous_48_dc": {
+   "base_1": 12060,
+   "increment": 4180
+  },
+  "alaska": {
+   "base_1": 15060,
+   "increment": 5230
+  },
+  "hawaii": {
+   "base_1": 13860,
+   "increment": 4810
+  }
+ },
+ "rules": {
+  "child_rating_age": 21,
+  "max_rated_children": 3,
+  "public_income_cap_share": 0.05,
+  "part_year_medicaid_share": 0.5,
+  "credit_floor_pct": 133,
+  "credit_floor_pct_nonexpansion": 100,
+  "credit_ceiling_pct": 400,
+  "credit_ceiling_last_year": 2020,
+  "csr_pct": [
+   200,
+   250
+  ]
+ },
+ "family_tiers": {
+  "36": {
+   "one_adult_children": 0.7,
+   "two_adults_children": 0.85
+  },
+  "50": {
+   "one_adult_children": 0.93,
+   "two_adults_children": 0.81
+  }
+ },
+ "federal_age_factors": [
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.765,
+  0.833,
+  0.859,
+  0.885,
+  0.913,
+  0.941,
+  0.97,
+  1,
+  1,
+  1,
+  1,
+  1.004,
+  1.024,
+  1.048,
+  1.087,
+  1.119,
+  1.135,
+  1.159,
+  1.183,
+  1.198,
+  1.214,
+  1.222,
+  1.23,
+  1.238,
+  1.246,
+  1.262,
+  1.278,
+  1.302,
+  1.325,
+  1.357,
+  1.397,
+  1.444,
+  1.5,
+  1.563,
+  1.635,
+  1.706,
+  1.786,
+  1.865,
+  1.952,
+  2.04,
+  2.135,
+  2.23,
+  2.333,
+  2.437,
+  2.548,
+  2.603,
+  2.714,
+  2.81,
+  2.873,
+  2.952,
+  3.0
+ ],
+ "nonexpansion_fips": {
+  "2018": [
+   1,
+   12,
+   13,
+   16,
+   20,
+   23,
+   28,
+   29,
+   31,
+   37,
+   40,
+   45,
+   46,
+   47,
+   48,
+   49,
+   51,
+   55,
+   56
+  ],
+  "2019": [
+   1,
+   12,
+   13,
+   16,
+   20,
+   23,
+   28,
+   29,
+   31,
+   37,
+   40,
+   45,
+   46,
+   47,
+   48,
+   49,
+   55,
+   56
+  ],
+  "2020": [
+   1,
+   12,
+   13,
+   20,
+   28,
+   29,
+   31,
+   37,
+   40,
+   45,
+   46,
+   47,
+   48,
+   55,
+   56
+  ],
+  "2021": [
+   1,
+   12,
+   13,
+   20,
+   28,
+   29,
+   37,
+   40,
+   45,
+   46,
+   47,
+   48,
+   55,
+   56
+  ],
+  "2022": [
+   1,
+   12,
+   13,
+   20,
+   28,
+   37,
+   45,
+   46,
+   47,
+   48,
+   55,
+   56
+  ],
+  "2023": [
+   1,
+   12,
+   13,
+   20,
+   28,
+   37,
+   45,
+   46,
+   47,
+   48,
+   55,
+   56
+  ],
+  "2024": [
+   1,
+   12,
+   13,
+   20,
+   28,
+   45,
+   47,
+   48,
+   55,
+   56
+  ],
+  "2025": [
+   1,
+   12,
+   13,
+   20,
+   28,
+   45,
+   47,
+   48,
+   55,
+   56
+  ]
  }
 }

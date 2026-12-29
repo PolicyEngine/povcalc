@@ -42,7 +42,14 @@ METHOD_KEYS = {
 }
 # Data files the value scan skips, with the reason.
 DATA_SKIPS = {
-    HIPM_BENCHMARKS: "Checked key by key until package C4 migrates it.",
+    HIPM_BENCHMARKS: (
+        "The offline rebuild checks the new schedules. The scan still "
+        "checks the carried-over schedules key by key."
+    ),
+    "povcalc/data/hipm_area_prices.json": (
+        "Plan prices and limits rebuilt from CMS files and compared byte "
+        "for byte by scripts/build_hipm_benchmarks.py --check."
+    ),
     "povcalc/data/receipt_2021_2025.json": (
         "Model output that scripts/build_all_artifacts.py writes; over 1 MB."
     ),
@@ -1330,7 +1337,7 @@ def _hipm_schedules():
         return
     config = json.loads(_read_source(HIPM_BENCHMARKS))
     if config.get("generated_by") == "scripts/build_hipm_benchmarks.py":
-        return
+        config = {key: config[key] for key in config["carried_over"]}
     year_fields = {
         key for year in config.get("years", {}).values() for key in year
     }

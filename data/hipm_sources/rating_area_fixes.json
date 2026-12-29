@@ -1,0 +1,80 @@
+{
+  "aliases": {
+    "source": "The audit matched these names on the CMS rating area pages to Census county codes by hand. Each key starts with the state abbreviation.",
+    "counties": {
+      "AK-anchorage": "02020",
+      "SD-oglalalakota": "46102",
+      "IL-lasalle": "17099",
+      "LA-lasalle": "22059",
+      "MD-baltimorecity": "24510",
+      "MO-stlouiscity": "29510",
+      "NV-carsoncity": "32510",
+      "VA-carolinecounty": "51033",
+      "IN-laporte": "18091",
+      "IN-lagrange": "18087",
+      "IL-dewitt": "17039",
+      "NM-donaana": "35013",
+      "FL-desoto": "12027",
+      "MO-stegenevieve": "29186"
+    }
+  },
+  "spellings": {
+    "source": "The audit corrected these spellings on the CMS pages when the name had no exact match in that state.",
+    "names": {
+      "sanbernadino": "sanbernardino",
+      "heralson": "haralson",
+      "vermillion": "vermilion",
+      "kosclusko": "kosciusko",
+      "deleware": "delaware",
+      "davless": "daviess",
+      "dubols": "dubois",
+      "chautaugua": "chautauqua",
+      "trail": "traill",
+      "galia": "gallia"
+    }
+  },
+  "overrides": [
+    {
+      "source": "CMS divides Los Angeles County between two areas by three-digit ZIP code. The county gets the area with the larger share of its residents (59%) in the Census Bureau's 2010 ZIP code tabulation area to county file. CMS's own county lists place every split Alaska borough the same way.",
+      "areas": {
+        "16": ["06037"]
+      }
+    },
+    {
+      "source": "CMS lists Massachusetts's areas by three-digit ZIP code. Each county gets the area with the largest share of its residents in the same Census file. That share is 45% in Middlesex County, 48% in Norfolk County and at least 78% elsewhere.",
+      "areas": {
+        "1": ["25003", "25011", "25013", "25015"],
+        "2": ["25027"],
+        "4": ["25009"],
+        "5": ["25017", "25021", "25025"],
+        "6": ["25005", "25023"],
+        "7": ["25001", "25007", "25019"]
+      }
+    },
+    {
+      "source": "New Jersey's individual market has one area. The CMS page also lists six areas for small employers.",
+      "areas": {
+        "1": ["34001", "34003", "34005", "34007", "34009", "34011", "34013", "34015", "34017", "34019", "34021", "34023", "34025", "34027", "34029", "34031", "34033", "34035", "34037", "34039", "34041"]
+      }
+    },
+    {
+      "source": "Maine had four areas through 2024. The Maine Bureau of Insurance's testimony on LD 1331 of April 14, 2021 lists Penobscot, Piscataquis and Somerset in area 3 and Aroostook, Hancock and Washington in area 4. The CMS page shows the five areas in use from 2025.",
+      "through": 2024,
+      "areas": {
+        "3": ["23019", "23021", "23025"],
+        "4": ["23003", "23009", "23029"]
+      }
+    },
+    {
+      "source": "Washington's five areas for plans through December 31, 2018, from WAC 284-43-6700 as printed in WSR 18-07-053.",
+      "through": 2018,
+      "areas": {
+        "1": ["53033"],
+        "2": ["53009", "53015", "53027", "53029", "53031", "53035", "53041", "53045", "53049", "53053", "53055", "53057", "53061", "53067", "53069", "53073"],
+        "3": ["53011", "53039", "53059"],
+        "4": ["53019", "53043", "53051", "53063", "53065"],
+        "5": ["53001", "53003", "53005", "53007", "53013", "53017", "53021", "53023", "53025", "53037", "53047", "53071", "53075", "53077"]
+      }
+    }
+  ]
+}

@@ -743,7 +743,7 @@ def compute_resources(
         housing = inkind_vecs["housing"]
         if _adjusts_housing_subsidy(spec, year) and not (
             spec.transfer_source == "reported_receipt"
-            and _exact_corrected(spec, year)
+            and _exact_corrected(replace(spec, anchor_year=None), year)
         ):
             housing = _recap_housing_subsidy(df, spec, ctx, inkind_vecs)
         total += housing
@@ -988,11 +988,10 @@ def _exact_corrected(spec, year):
 def _adjusts_housing_subsidy(
     spec: PovertyMeasure, reference_year: int
 ) -> bool:
-    """Price anchors, health need and cutoff multiples leave subsidies fixed."""
+    """A base year, health need or cutoff multiple leaves the cap alone."""
     return (
         reference_year in REFERENCE_YEARS
         and spec.threshold_structure == "component_basket"
-        and spec.anchor_year is None
         and spec.include_housing_subsidies
         and spec.transfer_source != "reported_dollars_only"
         and (
@@ -1011,13 +1010,22 @@ def _adjusts_housing_subsidy(
 def _recap_housing_subsidy(df, spec, ctx, transfers):
     """Estimate the loss at the new cap, bounded by the fall in housing need.
 
-    The public file does not tell us how much a higher cap would release.
+    The public file does not tell us how much a higher cap would release. The
+    cap follows the reference year's own basket: a base year moves only the
+    threshold.
     """
     benefit = transfers["housing"]
     if not np.any(benefit > 0):
         return benefit
     year = df["reference_year"].iat[0]
-    ratios = ce_choice_ratios(year, spec)
+    try:
+        ratios = ce_choice_ratios(year, spec)
+    except ValueError:
+        # A measure with a base in another year can show a year without CE
+        # choice ratios of its own. Keep the subsidies Census capped.
+        if spec.anchor_year in (None, year):
+            raise
+        return benefit
     comp = _component_basket_2a2c(year, spec)
     shares = census_geoadj_housing_shares(year)
     custom = _corrected_basket(spec)
@@ -1151,6 +1159,9 @@ def _threshold_parts(
         meta["anchor_year"] = anc_yr
         meta["inflation_index"] = spec.inflation_index
         meta["inflation_factor"] = round(factor, 6)
+    # A base year equal to the reference year inflates nothing.
+    if anc_yr == ref_year:
+        anc_yr = None
     # The base threshold, and the AK/HI ratio applied to a non-HHS one,
     # come from the anchor year when anchored, otherwise the reference year.
     base_yr = ref_year if anc_yr is None else anc_yr
@@ -1171,11 +1182,9 @@ def _threshold_parts(
             adjusted = base * _apply_geo_factor(
                 df, spec.geographic_adjustment, base_yr
             )
-            # A base year equal to the reference year inflates nothing, so it
-            # rounds as no base year does.
             base = (
                 np.round(adjusted)
-                if anc_yr in (None, ref_year)
+                if anc_yr is None
                 else _round_half_up(adjusted)
             )
 
@@ -1190,7 +1199,7 @@ def _threshold_parts(
             base = float(g["base_1"]) + float(g["increment"]) * (size - 1)
             if spec.geographic_adjustment == "acs_rent_index":
                 base = base * df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
-        if anc_yr is not None and anc_yr != ref_year:
+        if anc_yr is not None:
             base = _round_half_up(base * factor)
 
     else:  # component_basket
