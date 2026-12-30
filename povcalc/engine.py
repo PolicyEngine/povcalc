@@ -455,9 +455,18 @@ def _align_and_sum_overlay(
                 f"Overlay column {col} has missing or non-finite values "
                 f"for {invalid} of {len(df)} people."
             )
-        rounded = np.round(
+        # A float sum can put an exact half dollar on the wrong side of
+        # the tie. Add whole cents for taxes, preserving finer inputs.
+        scale = 1
+        if col in TAX_OVERLAY_COLUMNS:
+            cents = np.rint(vals * 100)
+            if np.array_equal(cents / 100, vals):
+                vals = cents.astype(np.int64)
+                scale = 100
+        totals = (
             pd.Series(vals, index=df.index).groupby(source_id).transform("sum")
         )
+        rounded = np.round(totals / scale)
         if is_household:
             rounded = rounded.where(first_in_spm, 0.0)
             rounded = rounded.groupby(unit_id).transform("sum")
