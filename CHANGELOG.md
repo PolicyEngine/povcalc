@@ -3,6 +3,48 @@
 What changed in the Poverty Explorer, the `povcalc` package and the working
 paper, newest first.
 
+## 30 December 2026, second update
+
+The official poverty rate and the Supplemental Poverty Measure (SPM) rate as
+published stay the same.
+
+- **Health-inclusive poverty measure:** It now follows the rules in Census's
+  papers more closely. For all people, our rates come within 0.09 percentage
+  points of Census's current rates for 2022 to 2024.
+
+  | Year | Before | Now |
+  |---|---:|---:|
+  | 2018 | 15.42% | 15.67% |
+  | 2019 | 14.12% | 14.43% |
+  | 2020 | 11.34% | 11.64% |
+  | 2021 | 9.53% | 9.69% |
+  | 2022 | 14.20% | 14.31% |
+  | 2023 | 14.72% | 14.89% |
+  | 2024 | 14.66% | 14.88% |
+  | 2025 | 14.75% | 14.92% |
+
+  - **Prices:** The benchmark plan comes from the rating area, not a state
+    average. We price it at the age in the year before the survey. New York and Vermont
+    use their family tiers. The need covers average Medicare spending
+    for people whose main coverage is Medicare, and leaves out newborns.
+  - **Value of coverage:** Medicaid for part of the year counts for half a
+    year. People who buy coverage get the premium tax credit if they qualify by
+    income, and nothing otherwise.
+  - **Premiums and other costs:** Premiums count up to the value of the
+    coverage. Other costs count up to the benchmark plan's limit, or a lower
+    one for some people with low incomes. With Medicaid, each counts up to 5%
+    of household income at most. With Medicare alone, we count the Part B premium and
+    all other costs.
+  - **Base years:** They are available for this measure again. The need and the value of
+    coverage now move together.
+- **TAXSIM taxes:** The Explorer uses a newer version of TAXSIM with several hundred
+  corrections. The rate with its taxes changes by 0.02 percentage points at
+  most for all people, from 2009 to 2025.
+- **Students and survivors:** Supplemental Security Income leaves out some earnings
+  of students under 22. PolicyEngine's calculation now does so for every student
+  the rule covers. Survivor income that the survey doesn't assign to a source counts as a pension in
+  both tax options.
+
 ## 30 December 2026
 
 Rates for all people change by at most 0.22 percentage points. The official

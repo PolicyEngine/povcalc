@@ -3,7 +3,7 @@ historical:
   records: "1,708,741"
   taxsim_gap: "0.20"
   taxsim_gap_later: "0.13"
-  taxsim_gap_children: "0.35"
+  taxsim_gap_children: "0.36"
   taxsim_gap_children_later: "0.24"
   census_spm_years: "nine"
   census_spm_same: "five"

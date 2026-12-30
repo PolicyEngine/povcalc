@@ -442,8 +442,8 @@ def test_caption_names_the_pull_request_beside_the_commit():
     commit = HISTORY["versions"]["povcalc_commit"]
     table = build.render_table(SUMMARY)
     assert (
-        f"commit `{commit[:7]}` ([pull request 81]"
-        "(https://github.com/PolicyEngine/povcalc/pull/81))"
+        f"commit `{commit[:7]}` ([pull request 82]"
+        "(https://github.com/PolicyEngine/povcalc/pull/82))"
     ) in table
 
     def change(summary):

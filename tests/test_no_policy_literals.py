@@ -89,7 +89,6 @@ CENSUS_AGE = "Census OPM threshold cell."
 REPORTING_AGE = "Poverty reporting age group."
 MEDICAID = "PE-US has no national Medicaid income limit yet."
 HIPM = "Microcosm retains the older health rules."
-HIPM_PAPER = "Package C6 will rebuild the paper after the HIPM migration."
 COINCIDENCE = "Published poverty threshold equal to an HHS guideline amount."
 CE_TABLE = (
     "A standard error in percentage points in the CE choices table, which "
@@ -415,36 +414,12 @@ KNOWN_FAILURES = [
         "g_starts) >=",
         HIPM,
     ),
-    *[
-        ExceptionSite(
-            PAPER,
-            "Atomic specification (`PovertyMeasure`)",
-            value,
-            fragment,
-            HIPM_PAPER,
-        )
-        for value, fragment in (
-            (65, "beneficiary premium for people aged"),
-            (65, "MOOP cap for people aged"),
-            (0.412, "child-only factor or VT's full adult rate"),
-        )
-    ],
-    ExceptionSite(
-        PAPER, "Limitations and future work", 0.412, "New York's", HIPM_PAPER
-    ),
     ExceptionSite(
         PAPER,
         "CE threshold choices",
         1.3,
         "| 45th to 55th percentile | +0.1% (0.3) | −0.1% (0.3) | +0.8% (1.3) |",
         CE_TABLE,
-    ),
-    ExceptionSite(
-        PAPER,
-        "Limitations and future work",
-        2512.8,
-        "Part D base beneficiary premium",
-        HIPM_PAPER,
     ),
     *[
         ExceptionSite(HIPM_BENCHMARKS, "years", key, key, HIPM)

@@ -64,7 +64,7 @@ the survey alone. A full build requires all six extracts.
 ## Build the PolicyEngine overlays
 
 First run `python scripts/build_taxsim_overlays.py --out TAXSIM_DIR` with
-`POVCALC_TAXSIM_BIN` set to the binary built from TAXSIM commit `1e9dc85`.
+`POVCALC_TAXSIM_BIN` set to the binary built from TAXSIM commit `cd55947`.
 The PolicyEngine build reads its payment-year state rebates.
 With the CPS ASEC ZIP files in the local cache and all changes under
 `povcalc/` and `scripts/` committed, run this command from the repository

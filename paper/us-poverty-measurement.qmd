@@ -3,7 +3,7 @@ title: "Unbundling poverty measurement"
 author:
   - name: "Max Ghenis"
     affiliation: "PolicyEngine"
-date: "December 26, 2026"
+date: "December 30, 2026"
 bibliography: references.bib
 abstract: |
   Public debates over US poverty routinely cite divergent numbers because the
@@ -30,16 +30,10 @@ abstract: |
   (five of six match when both are rounded to 0.1M). Some others miss by more: by 0.16M for
   the 2024 refundable Child Tax Credit and 0.11M for 2024 medical expenses.
   `povcalc`'s public-use HIPM
-  approximation, built from state-average ACA
-  SLCSP benchmarks, CMS age-rating curves, the federal 3-child cap,
-  CMS Medicare Part B + Part D base premiums, reported premiums (`PHIP_VAL`)
-  plus the Medicare Part B premiums simulated in the CPS ASEC (`PEMCPREM`),
-  statutory ACA OOP maximums, CMS Medicare Advantage OOP caps, and a
-  \$0 cap for Medicaid, CHIP, and other means-tested coverage, comes within
-  0.20 pp of the all-person rates in Census's
-  HIPM working papers for
-  2022–2024 (14.20% vs. 14.0%, 14.72% vs. 14.8%, and 14.66% vs. 14.8%; Census's
-  2023 working paper revised 2022 to 14.3%) and gives 14.75% in 2025. Building on Census
+  approximation, built from CMS's benchmark plans by rating area and the rules in
+  Census's working papers, comes within 0.09 pp of the all-person rates Census now
+  gives for 2022–2024 (14.31% vs. 14.3%, 14.89% vs. 14.8%, and 14.88% vs. 14.8%)
+  and gives 14.92% in 2025. Building on Census
   research that traces the divergence to yearly threshold updates, and using
   both a 9-step sequential waterfall and a hybrid
   domain-first plus 64-coalition Shapley decomposition, we find that the change
@@ -71,9 +65,9 @@ abstract: |
   comparison does not measure.
 ---
 
-**Figures as of 26 December 2026** (data version `2026-12-26-v1`). We used
+**Figures as of 30 December 2026** (data version `2026-12-30-v1`). We used
 `povcalc` 0.1.0, NBER TAXSIM 35 version `2026120313` with later corrections in
-`PolicyEngine/taxsim` (commit `1e9dc85`, 20 December 2026), and `policyengine-us` 2.239.12 (PyPI release
+`PolicyEngine/taxsim` (commit `cd55947`, 30 December 2026), and `policyengine-us` 2.239.12 (PyPI release
 on 20 December 2026). We compute differences from unrounded rates, so they can
 differ by 0.01 from the differences between printed rates.
 
@@ -140,8 +134,8 @@ The contribution is fourfold:
    within 0.08M of the six Census marginal program-effect counts shown here
    (the largest gap we found for any other single element in Census's
    2022–2025 tables is 0.16M); and
-   comes within 0.20 pp of the all-person rates in Census's public HIPM working papers
-   across 2022–2024 (0.08–0.14 pp against Census's revised 2022–2024 series).
+   comes within 0.09 pp of the all-person rates Census now gives for the HIPM
+   in 2022–2024.
    A separate pipeline applies row-level checks to the SPM variables in Census's
    2009–2017 files and computes four measures' rates for those years
    (@tbl-historical).
@@ -209,31 +203,38 @@ measure-specific field names in the core schema:
    out-of-pocket expenses (MOOP, including Medicare Part B premiums `PEMCPREM`),
    capped or uncapped work and childcare expenses, and child support paid can
    each be deducted (the last two only with the full SPM unit). Health-inclusive accounting (HIPM) adds a
-   health insurance need ($\text{HIN}_u$: each state's ACA age-40 SLCSP, an
-   unweighted average of PolicyEngine US rating-area premiums taken to age 40
-   with the state's own age curve in AL, DC, MA, MN, MS, OR, and UT, CMS's
-   default 3:1 curve elsewhere, and the single-adult rate in NY and VT;
-   `povcalc` adjusts that benchmark to other ages with the default, MA, or DC
-   curve, not yet the AL, MN, MS, OR, or UT curve; replaces NY's and VT's
-   family tiers with per-person rates, charging the adult rate from age 21
-   and, under 21, NY's 0.412 child-only factor or VT's full adult rate; and
-   applies the [45 CFR 147.102](https://www.law.cornell.edu/cfr/text/45/147.102) cap, which counts at most three children under
-   21 per family, to these per-person premiums within each SPM unit (or OPM
-   family unit), including the NY and VT approximation; plus the annualized
-   CMS Medicare Part B standard monthly premium and Part D national base
-   beneficiary premium for people aged 65 or older or reporting Medicare
-   coverage last year, `MCARE == 1`) to the threshold, and adds net health
-   insurance value ($\text{HIB}_u - \text{Prem}_u - \text{NonPremMOOP}_u^{\text{cap}}$,
-   where $\text{HIB}_u$ sums the full annual need of each person covered at
-   any time last year, `COV == 1`, including people covered for only part of
-   the year; $\text{Prem}_u = \text{PHIP\_VAL} + \text{PEMCPREM}$ in full; and
-   $\text{NonPremMOOP}_u^{\text{cap}}$ is non-premium MOOP,
-   `PMED_VAL + POTC_VAL`, deducted in full for the uninsured and capped for
-   each insured person at \$0 for anyone with Medicaid, CHIP, or other
-   means-tested coverage at any time last year, `MCAID == 1`, including dual
-   enrollees; otherwise at the CMS Medicare Advantage mandatory in-network
-   MOOP cap for people aged 65 or older or with Medicare, or the statutory
-   HHS ACA individual OOP limit for everyone else) to resources.
+   health insurance need to the threshold. To resources it adds the value of
+   coverage, net of premiums and other medical costs. It follows Census's working
+   papers [@creamer2024hipm2022; @creamer2024hipm2023; @creamer2025hipm2024].
+
+   *Need.* For people whose main coverage is Medicare, the need is average
+   Medicare spending per beneficiary. For everyone else, insured or not, it is
+   the second-lowest-cost silver plan in the rating area. We price that plan at
+   the person's age in the year before the survey, on the federal age curve. In New York
+   and Vermont we use the states' family tiers. Elsewhere we count at most three children
+   under 21 in a tax unit
+   ([45 CFR 147.102](https://www.law.cornell.edu/cfr/text/45/147.102)). Where
+   the public file hides the county, we take the most expensive benchmark in the
+   metropolitan area, or else in the state, as Census does. Infants born after
+   the reference year have no need.
+
+   *Benefit.* The benefit equals the need for Medicare, full-year Medicaid,
+   employer, and veterans' coverage. It is half the need for people with
+   Medicaid for part of the year. People who buy coverage and qualify by income
+   get the premium tax credit. Other people who buy coverage, and the uninsured,
+   get nothing.
+
+   *Premiums.* Reported premiums (`PHIP_VAL`) count up to the value of the
+   coverage, or up to 5 percent of household income with Medicaid if that is
+   lower. For people with Medicare alone, we count only the Part B premium that
+   the CPS ASEC simulates (`PEMCPREM`). For people who buy coverage, the credit
+   already leaves out what they pay.
+
+   *Other medical costs.* These (`PMED_VAL + POTC_VAL`) count up to the
+   benchmark plan's out-of-pocket limit. People with bought or veterans'
+   coverage get the limits the law sets by income, unless someone in the
+   household has employer coverage. With Medicaid the cap is the lower of the plan's limit and 5
+   percent of household income. With Medicare alone, costs count in full.
 5. **Modular thresholds, geography, scale, and inflation indexing.** Three
    threshold structures are supported: (a) Census's official 48-cell threshold
    matrix, which descends from Orshansky's 1963 food-based thresholds
@@ -292,13 +293,10 @@ measure-specific field names in the core schema:
    to a base year from 2018 to 2025 and uprated using any of **23 BLS and BEA inflation
    indices, BLS's posted FCSUti price index [@bls2026fcsuticpi], and an
    approximate FCSUti composite**.
-   The Explorer offers no base year for health-inclusive measures, because
-   `povcalc` moves their health insurance need with the index but not their
-   insurance benefit.
 6. **Tax-benefit microsimulation overlays.** Users can swap across three tax
    models on identical Census `TAX_ID` units—the Census Tax Model (2018–2025),
    NBER TAXSIM 35 [@feenberg1993taxsim] as modified in `PolicyEngine/taxsim`
-   (commit `1e9dc85`, 20 December 2026, which corrects NBER's source version
+   (commit `cd55947`, 30 December 2026, which corrects NBER's source version
    `2026120313`; federal and state law through 2025 and FICA
    through 2026), and PolicyEngine US (gated to
    2021–2025, when it covers income tax in DC and every state that has
@@ -613,13 +611,13 @@ SPM series anchored to 2019 [@creamer2026anchoring, Appendix Table 3].
 | 2025 marginal effect: SNAP | Census P60-290 Table 6 | -3.1M | -3.13M | -0.03M |
 | 2018 / 2019 / 2020 / 2021 anchored SPM (2019 base, CPI-U) | Census SEHSD-WP2026-09 Appendix Table 3 | 13.1% / 11.7% / 8.8% / 7.5% | 13.03% / 11.71% / 8.80% / 7.48% | -0.07 / +0.01 / -0.00 / -0.02 pp |
 | 2022 / 2023 / 2024 anchored SPM (2019 base, CPI-U) | Census SEHSD-WP2026-09 Appendix Table 3 | 11.5% / 11.2% / 10.7% | 11.61% / 11.16% / 10.65% | +0.11 / -0.04 / -0.05 pp |
-| 2024 HIPM (All persons)* | Census SEHSD-WP2025-14 | 14.8% | 14.66% | -0.14 pp |
-| 2023 HIPM (All persons)* | Census SEHSD-WP-2024-24 | 14.8% | 14.72% | -0.08 pp |
-| 2022 HIPM (All persons)* | Census SEHSD-WP2024-05 | 14.0% | 14.20% | +0.20 pp |
-| 2024 HIPM: below 50% / below 200%* | Census SEHSD-WP2025-14 Appendix Table 4 | 5.5% / 42.3% | 5.28% / 42.24% | -0.22 / -0.06 pp |
-| 2023 HIPM: below 50% / below 200%* | Census SEHSD-WP-2024-24 Appendix Table 6 | 5.6% / 42.3% | 5.45% / 42.16% | -0.15 / -0.14 pp |
+| 2024 HIPM (All persons)* | Census SEHSD-WP2025-14, Table 3 | 14.8% | 14.88% | +0.08 pp |
+| 2023 HIPM (All persons)* | Census SEHSD-WP-2024-24, Table 2 | 14.8% | 14.89% | +0.09 pp |
+| 2022 HIPM (All persons)* | Census SEHSD-WP-2024-24, Table 2 | 14.3% | 14.31% | +0.01 pp |
+| 2024 HIPM: below 50% / below 200%* | Census SEHSD-WP2025-14 Appendix Table 4 | 5.5% / 42.3% | 5.54% / 42.37% | +0.04 / +0.07 pp |
+| 2023 HIPM: below 50% / below 200%* | Census SEHSD-WP-2024-24 Appendix Table 6 | 5.6% / 42.3% | 5.68% / 42.30% | +0.08 / -0.00 pp |
 
-: External validation of `povcalc` CPS ASEC outputs (2018–2025) against published Census Bureau reports and working papers. Marginal-effect rows give the number of people in SPM poverty with one element minus the number after Census or `povcalc` removes it, so a negative value means the element lowers the count. \*HIPM rows use `povcalc`'s public-use HIPM approximation: 51-state ACA SLCSP benchmarks, age-40 benchmarks adjusted to other ages by the default, MA, or DC curve, per-person NY and VT rates in place of their family tiers, the federal 3-child rating cap (applied to the NY and VT approximation too), CMS Medicare Part B + Part D base premiums, reported premiums (`PHIP_VAL`) plus the Medicare Part B premiums simulated in the CPS ASEC (`PEMCPREM`), statutory ACA OOP maximums, CMS Medicare Advantage in-network OOP caps, and a \$0 OOP cap for Medicaid, CHIP, and other means-tested coverage (`MCAID == 1`). The 2018 SPM benchmark is the 12.8% in Census's corrected P60-268; Census's 2023 HIPM paper revised 2022 HIPM to 14.3%, which puts `povcalc` 0.10 pp below it. The published below-200% HIPM rates are the sums of Census's rounded shares below 200 percent. {#tbl-external}
+: External validation of `povcalc` CPS ASEC outputs (2018–2025) against published Census Bureau reports and working papers. Marginal-effect rows give the number of people in SPM poverty with one element minus the number after Census or `povcalc` removes it, so a negative value means the element lowers the count. \*HIPM rows use `povcalc`'s public-use HIPM approximation (item 4). The 2018 SPM benchmark is the 12.8% in Census's corrected P60-268. Census first published 14.0% for the 2022 HIPM and revised it to 14.3% in its 2023 paper. The published below-200% HIPM rates are the sums of Census's rounded shares below 200 percent. {#tbl-external}
 
 Every all-person OPM and SPM rate across 2018–2025 falls within 0.07 pp of the
 rate in that year's own Census P60 report (P60-266 through P60-290, with
@@ -642,15 +640,9 @@ method, and the table's note says the revised one. Its 2019 rate of 11.7 percent
 is the original method's rate as first published. Census's series ends in 2024; Census's anchored rates for 2025 start from 2024 thresholds instead
 [@ditommaso2026thresholds].
 
-With person-level Medicare Part B premiums (`PEMCPREM`), CMS Medicare Part B +
-Part D schedules, and Medicare Advantage OOP caps, `povcalc`'s public-use HIPM
-approximation is within
-**0.20 pp** of the all-person rates in Census's originally published 2022–2024 HIPM working papers (and
-**0.08–0.14 pp** of the revised 2022–2024 series), even though Census links
-each of the 502 market rating areas' benchmark plans to the CPS ASEC at the
-lowest geography on the public-use file (county where identified, else metro,
-else state) [@creamer2024hipm2022], while `povcalc` uses state-level SLCSP
-benchmarks.
+`povcalc`'s public-use HIPM approximation is within **0.09 pp** of the all-person
+rates Census now gives for 2022–2024. For 2018–2024 it is within 0.23 pp
+[@creamer2025hipm2024, Appendix Table 1]; the largest gap is in 2019 (14.43% vs. 14.2%).
 
 # Methodological series breaks (2009–2025)
 
@@ -913,9 +905,10 @@ sub-indices show how sensitive anchored rates are to the choice of deflator;
 they are not proposed threshold updaters. Uprating by CPI Shelter lifts 2025
 2019-anchored SPM to 10.98% (+0.73 pp vs. CPI-U) and 2021-anchored SPM to
 11.46% (+0.90 pp), whereas CPI Medical Care lowers it to 8.83%. CPI Medical
-Care enters only as one of these deflators: `povcalc` does not tie it to HIPM,
-and in the Python package an anchored HIPM threshold's health insurance need
-follows whichever index the user picks. BLS's posted FCSUti price index rises slightly faster than the
+Care enters only as one of these deflators: `povcalc` does not tie it to HIPM.
+An anchored HIPM moves the health insurance need and the value of coverage
+together. Both follow the average benchmark premium back to the base year, and
+then the index the user picks. BLS's posted FCSUti price index rises slightly faster than the
 composite: 29.3% from 2019 to 2025 against 28.8%, and 22.4% from 2021 against
 21.9% (CPI-U: 25.9% and 18.8% on the 11-month basis; 26.0% and 18.9% in BLS's
 own CPI-U column). It puts 2025 anchored SPM at 10.83% from a 2019 base and
@@ -958,7 +951,7 @@ across five measures.
 | HHS FPL (100%) | 10.15% | 7.45% | 17.18% | 13.84% | 7.42% | 12.90% | 9.67% | 13.14% | 4.91% | 24.77% | 5.26% |
 | SPM | 13.11% | 9.25% | 19.77% | 20.03% | 12.69% | 12.72% | 13.30% | 12.12% | 4.22% | 41.17% | 5.28% |
 | Anchored SPM (2019, CPI-U) | 10.25% | 7.42% | 15.34% | 15.36% | 9.66% | 9.65% | 10.38% | 9.48% | 3.79% | 35.46% | 4.47% |
-| Health-Inclusive (HIPM) | 14.75% | 10.02% | 21.70% | 24.27% | 13.11% | 14.39% | 14.95% | 13.67% | 5.40% | 42.13% | 6.34% |
+| Health-Inclusive (HIPM) | 14.92% | 9.97% | 21.95% | 24.81% | 13.48% | 15.09% | 15.01% | 14.51% | 5.68% | 42.28% | 6.59% |
 
 : 2025 US poverty rates by 5-group race/ethnicity, metro/non-metro status, poverty depth, and FGT(1) gap for five measures (CPS ASEC survey year 2026). This paper reports no standard errors, so it does not test small differences between subgroups, such as the SPM rates for Hispanic (20.03%) and Black non-Hispanic (19.77%) people. The metro and non-metro columns omit people whose metropolitan status the public-use file does not identify. The OPM and HHS FPL rows exclude unrelated children under 15 (about 0.4 million people), as the official measure does; the other rows include them. The HIPM's 50 and 200 percent lines scale only the non-health part of the threshold and add the full health need, and its FGT(1) gap is a share of the non-health part. {#tbl-race}
 
@@ -980,12 +973,12 @@ Three patterns stand out:
    (NH) nearly unchanged (12.66% to 12.72%).
 2. **Health inclusion raises deep poverty, and raises poverty most among the
    uninsured:** Under
-   `povcalc`'s public-use HIPM approximation, 2025 headline poverty is **14.75%**
-   (+1.64 pp above SPM), with uninsured poverty rising from 26.33% (SPM) to
-   **43.38%** (HIPM), insured poverty rising by 0.34 pp,
-   from 12.0% to 12.3%, and older-adult poverty at **15.54%** vs. 15.38% SPM.
-   Census finds the reverse for older adults, slightly lower poverty under its
-   HIPM: 14.8% vs. 15.0% in 2024 [@creamer2025hipm2024]. Deep poverty is **5.40%**
+   `povcalc`'s public-use HIPM approximation, 2025 headline poverty is **14.92%**
+   (+1.81 pp above SPM). Uninsured poverty rises from 26.33% (SPM) to
+   **43.37%** (HIPM), and insured poverty rises by 0.53 pp,
+   from 12.0% to 12.5%. Older-adult poverty is lower, at **14.90%** vs. 15.38% SPM.
+   Census also finds slightly lower poverty for older adults under its
+   HIPM: 14.8% vs. 15.0% in 2024 [@creamer2025hipm2024]. Deep poverty is **5.68%**
    under our HIPM vs. 4.22% under the SPM. Census also finds more deep poverty
    under its HIPM: 5.5% vs. 4.2% in 2024 [@creamer2025hipm2024, Appendix Table 4].
    Our HIPM's uninsured group leaves out infants born after the reference year, as
@@ -1016,9 +1009,9 @@ IRS refundable credit outlays [@irs2024afr, p. 149]).
 | 2020 | 9.98% | 9.13% | 8.99% | — | — |
 | 2021 | 8.72% | 7.77% | 7.79% | 7.81% | — |
 | 2022 | 13.73% | 12.39% | 12.33% | 12.37% | — |
-| 2023 | 14.19% | 12.93% | 12.91% | 12.92% | — |
+| 2023 | 14.19% | 12.93% | 12.90% | 12.92% | — |
 | 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.42% |
-| 2025 | 14.11% | 13.11% | 13.03% | 13.04% | 13.59% |
+| 2025 | 14.11% | 13.11% | 13.02% | 13.04% | 13.59% |
 
 : Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (when the model covers income tax in DC and every state that has one) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch, starting from the benefits families report and checking who is eligible (reported take-up). The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students. The overlay counts lunches only for households that reported free or reduced-price ones. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. So does the Summer EBT in Census's lunch value, except in 2025 if a child in the household usually ate school lunches. {#tbl-crossmodel}
 
@@ -1027,7 +1020,7 @@ IRS refundable credit outlays [@irs2024afr, p. 149]).
 1. **Tax models agree closely.** Across 2018–2025, the SPM rate for all people
    with NBER TAXSIM 35 taxes differs from the Census Tax Model's rate by
    0.02–0.13 pp. Across 2021–2025, the PolicyEngine US rate differs from
-   Census's by at most 0.07 pp and from TAXSIM's by 0.01–0.04 pp.
+   Census's by at most 0.07 pp and from TAXSIM's by 0.02–0.04 pp.
    In 2022, PolicyEngine US puts the rate 0.02 pp below Census's and 0.04 pp
    above TAXSIM's. Both options count one-time state
    rebates in the year paid. They use Census's amounts for 2022 and TAXSIM's
@@ -1170,45 +1163,26 @@ Python package:
   people have family income below `FPOVCUT` while `PERLIS == 2`. Adding
   standard errors from Census's 160 person-level replicate weights
   (`PWWGT1`–`PWWGT160`) is planned for a future release.
-- **HIPM geography and coverage timing:** Public-use CPS ASEC suppresses county codes
-  for over half of households and flags part-year coverage (`COV_CYR`,
-  `MCAID_CYR`) without coverage months;
-  `povcalc` uses state-level ACA age-40 SLCSP benchmarks (unweighted
-  averages of rating-area premiums, which in 2025 run from about 27% above KFF's
-  enrollment-weighted average in Nevada to 11% below it in New York
-  [@kff2026benchmark], taken to age 40 with the state's own age
-  curve where it has one or CMS's default curve otherwise; New York and
-  Vermont use the single-adult rate), CMS's default age curve or the
-  Massachusetts or DC curve at other ages (the Alabama, Minnesota,
-  Mississippi, Oregon, and Utah curves so far set only those states' age-40
-  benchmarks), per-person rates in place of New York's and Vermont's family
-  tiers (the adult rate from age 21; under 21, New York's 0.412 child-only
-  factor or Vermont's full adult rate), the federal 3-child (`<21`) cap (45 CFR 147.102) within each SPM unit (or OPM family unit), which it also applies to the New York and Vermont approximation, CMS Medicare Part B +
-  Part D base premiums, reported premiums (`PHIP_VAL`) plus the Medicare Part B
-  premiums simulated in the CPS ASEC (`PEMCPREM`), statutory ACA
-  OOP maximums, CMS Medicare Advantage OOP caps, and \$0 caps for Medicaid,
-  CHIP, and other means-tested coverage—staying within 0.20 pp of the all-person rates in Census's public HIPM working papers (which
-  link rating-area benchmark plans at the lowest public-use geography: county,
-  metro, state) across 2022–2024 (0.08–0.14 pp against Census's revised
-  2022–2024 series). Some group rates differ by more: in 2024, ours is about
-  0.4 pp lower for children, 0.3 pp higher for older adults, and 0.2 pp lower for
-  the uninsured. `povcalc/data/hipm_benchmarks.json` does not yet record a source
-  for each premium, cap, and age curve. Key differences between this public-use HIPM
-  approximation and Census's HIPM include state rather than rating-area SLCSP
-  geography; a Medicare need equal to the Part B standard premium plus the
-  Part D base beneficiary premium (\$2,512.80 in 2024) instead of Census's
-  average government contribution to Medicare (\$17,786 in 2024) plus a drug
-  plan; a full-year benefit equal to need for everyone covered at any time in
-  the year, where Census assigns zero value to individually purchased coverage
-  without a subsidy [@creamer2024hipm2022] and
-  part-year benefits to people with Medicaid for only part of the year;
-  premiums subtracted in full, where Census caps out-of-pocket premium
-  spending [@creamer2025hipm2024]; and non-premium medical spending deducted in
-  full for the uninsured and capped at legal maximums for the insured (\$0 with
-  Medicaid, CHIP, or other means-tested coverage), where Census caps both at the
-  benchmark plan's out-of-pocket maximum [@creamer2024hipm2022]. The 0.20 pp agreement
-  therefore compares different methods; it does not replicate Census's
-  estimates.
+- **HIPM coverage, geography, and open rules:** In the 2024 file, the public-use CPS
+  ASEC names the county for about 46 percent of people and the metropolitan
+  area for another 38 percent. The rest get their state's most expensive benchmark,
+  as in Census's method [@creamer2024hipm2022]. The file flags part-year
+  coverage without its months. It also lacks Census's insurance units, so we
+  group people by tax unit and type of coverage.
+
+  Census's papers leave some rules open. We follow the table Census reprints
+  [@creamer2021hipm, Table A1] in two choices: we cap medical costs with
+  Medicaid at 5 percent of household income, and we leave them uncapped with
+  Medicare alone. We infer a third. Census's text can be read as deducting the premiums
+  that people with Medicare report. We deduct only Part B, because that
+  comes closer to several counts in Census's own tables. Deducting both would raise the 2024 rate
+  by about 0.18 pp, and the rate for older adults by about 0.80 pp.
+
+  Two groups still differ from Census. Among people with Medicaid for part of
+  the year, our rate is about 8 to 9 points below Census's in 2022–2024. The premium tax credit
+  lifts about 24 to 38 percent more people out of poverty in our version than in
+  Census's in 2021–2024. The close match for all people comes partly from errors that cancel, so
+  it does not show that we replicate Census's estimates.
 - **TAXSIM earnings.** Strike pay counts as wages for income tax. Employer
   disability pay does too, until Social Security's earliest retirement age.
   Payroll tax excludes both from wages.
@@ -1221,7 +1195,8 @@ Python package:
   dividends, or long-term vs. short-term capital gains, the PolicyEngine US tax
   overlay splits each using annual IRS SOI totals (through 2023; later years
   reuse 2023) while disaggregating pensions, retirement withdrawals, survivor
-  payments, and disability payments by CPS source codes. Taxes and transfers
+  payments, and disability payments by CPS source codes. Survivor income that the
+  file doesn't assign to a source counts as a pension in both tax models. Taxes and transfers
   run separately in 2024–2025 because tax and benefit rules count some CPS
   income differently. The overlays still depart from the law in places. WIC's
   income test leaves out military survivor annuities, and Ohio SNAP counts
@@ -1241,8 +1216,8 @@ Python package:
   2021–2025, transfers 2024–2025) ran on
   `policyengine-us` 2.239.12 (published to PyPI on 2026-12-20) with
   `policyengine-core` 3.49.32, and the TAXSIM overlays (2018–2025) on
-  `PolicyEngine/taxsim` commit `1e9dc85`
-  (2026-12-20). Both build records, in `povcalc/data/`, hold input and overlay
+  `PolicyEngine/taxsim` commit `cd55947`
+  (2026-12-30). Both build records, in `povcalc/data/`, hold input and overlay
   SHA-256 checksums. PolicyEngine US's
   also records its checks, none of which failed. The TAXSIM script tests that
   each income input raises AGI and stops if one doesn't, but its record doesn't
