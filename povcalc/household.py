@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from .asec import CORRECTED_COLUMNS, require_corrected_spm
 from .housing import census_housing_inputs
 from .reference import load_spm_base_thresholds
 
@@ -144,6 +145,9 @@ def build_household_frame(df: pd.DataFrame) -> pd.DataFrame:
     if df.attrs.get("povcalc_unit") == "household":
         return df
     unit_id, is_reference, fallbacks = household_membership(df)
+    # Selecting one row per unit and summing can both hide missing values.
+    if CORRECTED_COLUMNS.keys() & set(df):
+        require_corrected_spm(df, df["reference_year"].iat[0])
     sum_cols = [*COMPOSITION_COLUMNS, *MONEY_COLUMNS]
     for column in ("corrected_housing_subsidy", "corrected_other_resources"):
         if column in df:

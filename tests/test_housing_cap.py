@@ -247,6 +247,22 @@ def test_corrected_resources_and_missing_columns():
     )
 
 
+@pytest.mark.parametrize("column", CORRECTED_COLUMNS)
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+def test_reject_nonfinite_corrections_before_evaluation_and_pooling(
+    column, value
+):
+    df = _synthetic_households().assign(reference_year=2024)
+    df[column] = df[column].astype(float)
+    # A second person in a unit would disappear when pooling households.
+    df.loc[df.SPM_ID.duplicated(), column] = value
+    for compute in (compute_thresholds, compute_resources, evaluate_measure):
+        with pytest.raises(ValueError, match=f"finite {column}"):
+            compute(df, HARMONIZED)
+    with pytest.raises(ValueError, match=f"finite {column}"):
+        build_household_frame(df)
+
+
 def test_corrected_household_with_only_a_corrected_subsidy():
     df = _synthetic_households().assign(
         reference_year=2024,

@@ -919,14 +919,20 @@ def corrected_extract_path(year: int) -> Path:
 
 
 def require_corrected_spm(df: pd.DataFrame, year: int) -> None:
-    if year in CORRECTED_SPM_EXTRACTS and not CORRECTED_COLUMNS.keys() <= set(
-        df
-    ):
+    if year not in CORRECTED_SPM_EXTRACTS:
+        return
+    if not CORRECTED_COLUMNS.keys() <= set(df):
         meta = CORRECTED_SPM_EXTRACTS[year]
         raise ValueError(
             f"Corrected SPM values require {corrected_extract_path(year)} "
             f"from {meta['url']}."
         )
+    for column in CORRECTED_COLUMNS:
+        values = df[column].to_numpy(dtype=np.float64, na_value=np.nan)
+        if not np.isfinite(values).all():
+            raise ValueError(
+                f"Expected finite {column} values from {corrected_extract_path(year)}."
+            )
 
 
 def attach_corrected_spm(
