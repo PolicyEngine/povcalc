@@ -681,12 +681,12 @@ for (const name of ["DivergingBarChart", "HorizontalBarChart"]) {
     for (const innerWidth of [1280, 375]) {
       globalThis.window = { innerWidth };
       try {
-        const items = [{ key: "a", label: "First", value: 1.25 }];
+        const items = [{ key: "a", label: "First", value: 3.47 }];
         const markup = renderToStaticMarkup(React.createElement(Chart, { items }));
         if (innerWidth === 1280) assert.match(markup, /<svg role="img" aria-label="[^"]+"[^>]*><desc>[^<]+<\/desc>/);
         assert.match(markup, /aria-expanded="false">View data table/);
         assert.match(markup, /hidden=""><table/);
-        assert.ok(markup.includes(`<th scope="row">First</th><td class="num">${name === "DivergingBarChart" ? "+1.25" : "1.25%"}</td>`));
+        assert.ok(markup.includes(`<th scope="row">First</th><td class="num">${name === "DivergingBarChart" ? "+3.47" : "3.47%"}</td>`));
       } finally {
         delete globalThis.window;
       }
