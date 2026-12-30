@@ -10,6 +10,14 @@ No published rate changed.
 - **Prices:** Five older levels of the fixed-weight FCSUti index now match
   spm-calculator 1.1.0. The Explorer uses none of them in the results it shows.
 
+## 29 December 2026
+
+No published rate changed.
+
+- **Accessibility:** Keyboard and screen reader users can choose a measure,
+  hear the headline rate and read the charts as tables. Verification tables
+  wrap on phones.
+
 ## 26 December 2026
 
 No published rate changed.
