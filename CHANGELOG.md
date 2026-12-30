@@ -27,6 +27,8 @@ the health-inclusive poverty rate stay the same.
   and employer disability pay before retirement age as earnings. Both options
   now require survey evidence that an adult dependent who isn't a student
   can't work before counting that person as disabled.
+- **Prices.** Five older levels of the fixed-weight FCSUti index now match
+  spm-calculator 1.1.0. The Explorer uses none of them in the results it shows.
 
 ## 29 December 2026
 

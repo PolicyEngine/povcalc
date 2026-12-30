@@ -6,9 +6,8 @@ thresholds pages. PolicyEngine Chronicle does not hold the series yet, so this
 script reads a committed copy of the page's table from
 data/inflation_index_sources/, checks it against the SHA-256 pinned here,
 parses the FCSUti column and writes it as ``indices.bls_fcsuti``; nothing is
-typed in by hand. It also sets the file's ``count``. The file's other 24
-series come from a generator that was never committed (see its
-``generated_by``), so the script leaves them as they are.
+typed in by hand. It also sets the file's ``count``. It leaves all other
+series alone, including the approximation built by build_fcsuti_cpi.py.
 
 Usage:
   python scripts/build_bls_fcsuti_index.py          # write the entry
