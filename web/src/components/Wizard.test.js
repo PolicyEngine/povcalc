@@ -1762,6 +1762,9 @@ test("each share of median spending names its method", () => {
   for (const change of [{ pool_household: true }, { housing_tenure_split: false }, { anchor_year: 2019 }]) {
     assert.equal(ceShareLabel({ ...corrected, ...change }, refData, 2022), "82%, BLS corrected tables");
   }
+  // The basket gives a measure opened from the official one the same scale.
+  assert.equal(ceShareLabel({ ...corrected, equivalence_scale: "orshansky_48cell" }, refData, 2022),
+    "82%, Census's corrected thresholds");
   // A base year rebuilds the threshold, so the summary names BLS's tables.
   assert.equal(summaryRow({ ...corrected, anchor_year: 2019 }, "CE basket"), "82%, BLS corrected tables");
   assert.deepEqual(withCeShare(custom, "census", refData), base);

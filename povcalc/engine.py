@@ -965,7 +965,9 @@ def _exact_corrected(spec, year):
         and spec.anchor_year in (None, year)
         and spec.housing_tenure_split
         and spec.geographic_adjustment == "acs_rent_index"
-        and spec.effective_equivalence_scale == "three_parameter"
+        # The basket has no 48-cell matrix, so that choice gives Betson's scale.
+        and spec.effective_equivalence_scale
+        in ("three_parameter", "orshansky_48cell")
         and abs(spec.ce_reference_share - CE_REFERENCE_SHARE) < 1e-9
         and abs(spec.other_needs_multiplier - CE_OTHER_NEEDS_MULTIPLIER) < 1e-9
     ):

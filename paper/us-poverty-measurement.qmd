@@ -804,8 +804,8 @@ similar: 44.2, 42.1, and 40.0 percent. Table
 - **Pre-pandemic 2018–2025 and 2019–2025:** The SPM threshold block's Shapley
   contribution rises by **+2.10 pp** over 2018–2025 and **+2.08 pp** over
   2019–2025, as large as or larger than the whole
-  pre-pandemic-to-2025 SPM–OPM divergence (+1.95 pp from 2018; +1.66 pp from
-  2019) in our point estimates. The margins are 0.14 pp and 0.42 pp, and
+  pre-pandemic-to-2025 SPM–OPM divergence (+1.95 pp from 2018; +1.66 pp
+  from 2019) in our point estimates. The margins are 0.14 pp and 0.42 pp, and
   Census's margin of error on one year's all-person SPM rate is about 0.3 pp
   [@creamer2026anchoring, Table 4]; we have not tested the difference. For
   children the block rises by **+2.53 pp** and **+2.47 pp**, against divergences

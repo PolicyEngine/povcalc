@@ -20,6 +20,9 @@ the health-inclusive poverty rate stay the same.
   in-kind benefits also use the corrected resources. The Explorer rounds
   housing shares to three decimal places. This also changes the 2025 poverty
   gap under the National Academy of Sciences scale from 5.0973% to 5.0972%.
+- **SPM without home internet:** The difference printed beside this measure
+  changes in four years, in percentage points: -0.43 to -0.42 in 2019, -0.35 to
+  -0.36 in 2021, -0.51 to -0.50 in 2022 and -0.65 to -0.64 in 2024.
 - **Tax options.** The PolicyEngine tax option counts one-time state rebates
   in the year families receive them, including New York's extra child payment
   in 2024. This affects the SPM with PolicyEngine taxes alone and with

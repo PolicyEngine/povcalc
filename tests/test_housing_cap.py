@@ -222,7 +222,14 @@ def test_corrected_resources_and_missing_columns():
         corrected_housing_subsidy=8000,
         corrected_other_resources=-20,
     )
-    specs = [PRESETS["spm"], HARMONIZED, replace(HARMONIZED, anchor_year=2019)]
+    # A basket opened from the official measure keeps its 48-cell choice.
+    from_opm = replace(HARMONIZED, equivalence_scale="orshansky_48cell")
+    specs = [
+        PRESETS["spm"],
+        HARMONIZED,
+        replace(HARMONIZED, anchor_year=2019),
+        from_opm,
+    ]
     bundle = build_web_unit_bundle(df, overlays={})
     rows = browser(build_web_reference(), [(bundle, s) for s in specs])
     first = ~df.SPM_ID.duplicated()
@@ -234,6 +241,11 @@ def test_corrected_resources_and_missing_columns():
         np.testing.assert_array_equal(
             [r["resources"] for r in result["unit_results"]], expected[first]
         )
+    np.testing.assert_array_equal(
+        compute_thresholds(df, from_opm)[0],
+        compute_thresholds(df, HARMONIZED)[0],
+    )
+    assert rows[3] == rows[1]
     missing = df.drop(columns=list(CORRECTED_COLUMNS))
     for compute in (compute_thresholds, compute_resources):
         with pytest.raises(
