@@ -2,7 +2,7 @@
   "version": "2.239.12",
   "policyengine_core": "3.49.32",
   "python": "3.13.15",
-  "povcalc_commit": "5255ab3084f84f47a49c219fef6ce11da90493dd",
+  "povcalc_commit": "a582f8d50ef9876e95cfc0b93643045f879c668c",
   "published_to_pypi_on": "2026-12-20",
   "parameter_pin": {
     "version": "2.184.2",
@@ -47,25 +47,25 @@
     "Payroll tax includes state contributions, such as California's disability insurance. Census counts federal payroll tax only."
   ],
   "inputs": {
-    "taxsim_2021.csv.gz": "4bbb08fb8856adcdb3ba75a3ea04b11ca59214b7b2b5fd0f3f1fc468be0bca44",
+    "taxsim_2021.csv.gz": "642c70414210a23c67ea9a296dd1b1847bfff6991fdecc6ac14f578c7e8ca0f8",
     "asecpub22csv.zip": "7338011adefca16dae30a4469ddaf0c01cef579b607b26b4bceec749376e4ac9",
-    "taxsim_2022.csv.gz": "68f786c3c241fce83bbb0968d727570b7b88bb6be96b1eb56a7f9af9d8959cea",
+    "taxsim_2022.csv.gz": "c1853eb277be012797379bdf7f0dc0fad0e25e65d735e5bdcc3c689f676ad7d9",
     "asecpub23csv.zip": "d2e000250782adfbdd7f29c82b66d866591a30f0d330496698ec19f9c784ce11",
-    "taxsim_2023.csv.gz": "66029b601c62c1a23e8cd22d3974f475ac719d61ce57be62757c00b124da26b0",
+    "taxsim_2023.csv.gz": "1bcbdbe09c1a855a9d23e3b1ec5453fa0d26cb9d2fbc481e55ab05b4a66d7f9a",
     "asecpub24csv.zip": "cdb39cdac34bef99dd0940ab28e306f692404c2eea44d85dfd634214872a0a09",
-    "taxsim_2024.csv.gz": "4a8cd920beeaea5cfd1e98f112fdbe35e07a33707a8f13ee0e0e86aef47278cb",
+    "taxsim_2024.csv.gz": "3d9f36ad96eb2f8b0090f65de88d2dda3bc3db19c8c288732b0a73f438ce5269",
     "asecpub25csv.zip": "318845a2b5e0034eb2973898de1738f4df0025727de38499e7669cb9c0deef0b",
-    "taxsim_2025.csv.gz": "90d6a8cdb80d01df9e3d3246efd8f5b9ea2ac1b58ae241c7a2c237ad161c5ae6",
+    "taxsim_2025.csv.gz": "2619abd41c979fd6da3dc5f4d1a1963b8e251546f2f524cd585d38de859170d7",
     "asecpub26csv.zip": "fe819d0d2fc4470c282e76c247b8aa8b6054811619730307e9f2fe6186707d93"
   },
   "overlays": {
-    "policyengine_tax_2021.csv.gz": "3b3dc265b3ae3696de588d3a4705ed80eccb701123b870b186371cc93930301b",
-    "policyengine_tax_2022.csv.gz": "61c00cf0f08f9e54503f378fdffcd61e603823d4e067c9d5e8b51f697d43426f",
-    "policyengine_tax_2023.csv.gz": "b08f9afe8fbf78d96916d572beda13cd620379f27abf9b3e467d09b758456ef4",
+    "policyengine_tax_2021.csv.gz": "da616d3baec3a73e2450438b099a5f43b5a8c0375653259417dda8133967f876",
+    "policyengine_tax_2022.csv.gz": "b7a98104e7b045d344763c1075e03ca679a591df11b8f99538ca4dd35f4f4c9b",
+    "policyengine_tax_2023.csv.gz": "afb81064e8b1c9c91781b732a68abed32fe73cfac5ca0859ad3d9e7ca3e7015e",
     "policyengine_tax_2024.csv.gz": "f6c3b0e89d72b9d893dae42b834a4a5da0c89e74774bc044a4cce980ff7e412a",
-    "policyengine_transfer_2024.csv.gz": "bf80543af36047e498d7ca8a55abe69dd4f2baec1e710983e0c1efd464f2074a",
-    "policyengine_tax_2025.csv.gz": "dedcd9edf534ba86f340c782acc5c4c04ea9cf4eb4562fd42e02d4ab9552768c",
-    "policyengine_transfer_2025.csv.gz": "489d5c7ae1c59e8e6b3716b9b6d0c18ee89ddbe73249759b3cbfd7675fb15bb0"
+    "policyengine_transfer_2024.csv.gz": "d510e8625cc6623cad6b2064a76c51714c23c8c706f2b090c77ab6dfa389345b",
+    "policyengine_tax_2025.csv.gz": "57bd063183f85c174dabd73372bc46ea762f2a7097dc1072b468332fa46c9e3e",
+    "policyengine_transfer_2025.csv.gz": "733618a1ee6487c6571501296a063651b15868ccdabc2e4e477f9a41092e5ecd"
   },
   "failed_checks": [],
   "checks": {
@@ -191,7 +191,7 @@
           "reporting_units": 2157,
           "paid_units": 1558,
           "cps_billions": 55.912965998779995,
-          "model_billions": 37.11870794701106,
+          "model_billions": 37.12744821366996,
           "groups": {
             "below_aged": {
               "reporters": 1518,
@@ -318,7 +318,7 @@
           "reporting_units": 2165,
           "paid_units": 1532,
           "cps_billions": 58.754080163080005,
-          "model_billions": 37.81624568065294,
+          "model_billions": 37.82078078745294,
           "groups": {
             "below_aged": {
               "reporters": 1431,
@@ -493,21 +493,21 @@
     }
   },
   "peak_memory_gb": {
-    "2021": 3.027,
-    "2022": 5.122,
-    "2023": 5.351,
-    "2024": 5.762,
-    "2025": 2.526
+    "2021": 3.204,
+    "2022": 5.159,
+    "2023": 5.357,
+    "2024": 6.123,
+    "2025": 2.691
   },
   "minutes": {
-    "2021": 8.09,
-    "2022": 8.77,
-    "2023": 8.18,
-    "2024": 13.82,
-    "2025": 9.41
+    "2021": 7.07,
+    "2022": 8.06,
+    "2023": 8.92,
+    "2024": 14.39,
+    "2025": 7.56
   },
   "ny_additional_ctc_billions": {
     "2024": 0.26451052044476664
   },
-  "built_at": "2026-12-26T18:32:16.590046+00:00"
+  "built_at": "2026-12-30T09:42:50.810480+00:00"
 }
