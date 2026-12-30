@@ -3,6 +3,13 @@
 What changed in the Poverty Explorer, the `povcalc` package and the working
 paper, newest first.
 
+## 30 December 2026
+
+No published rate changed.
+
+- **Prices:** Five older levels of the fixed-weight FCSUti index now match
+  spm-calculator 1.1.0. The Explorer uses none of them in the results it shows.
+
 ## 26 December 2026
 
 No published rate changed.

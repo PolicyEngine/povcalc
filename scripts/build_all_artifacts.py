@@ -323,8 +323,12 @@ def write_summary(payload: dict) -> None:
 
 def write_aggregates(payload: dict) -> None:
     write_summary(payload)
+    write_reference(build_web_reference())
+
+
+def write_reference(reference: dict) -> None:
     (WEB_DATA_DIR / "reference.json").write_text(
-        json.dumps(build_web_reference(), separators=(",", ":")),
+        json.dumps(reference, separators=(",", ":")),
         encoding="utf-8",
     )
 
