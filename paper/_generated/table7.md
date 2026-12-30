@@ -8,7 +8,7 @@
 | WIC | \$3.2B | \$4.3B | \$4.9B | FY2024 |
 | School meals | \$23.3B | \$12.1B | \$22.0B | FY2024 |
 | Housing subsidies (capped) | \$33.6B | \$33.6B | n/a | — |
-| EITC | \$42.8B | \$44.7B | \$60.0B | FY2024 |
+| EITC | \$42.8B | \$44.5B | \$60.0B | FY2024 |
 | Refundable CTC (ACTC) | \$21.8B | \$22.1B | \$26.2B | FY2024 |
 | Social Security | \$1,226.3B | \$1,226.3B | \$1,450.0B | CY2024 |
 

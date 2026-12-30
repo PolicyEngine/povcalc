@@ -75,6 +75,26 @@ def test_chronicle_rows_name_the_pinned_commit():
         assert src["sha256"] == builder.SOURCES[name]["pin_sha256"]
 
 
+def test_paper_cross_model_rates_match_the_summary():
+    summary = json.loads(SUMMARY.read_text())
+    table = PAPER.read_text().split("| Year | CPS Reported Dollars Only |")[1]
+    rows = table.split("\n\n", 1)[0].splitlines()[2:]
+    expected = []
+    for year in summary["reference_years"]:
+        presets = summary["presets"][str(year)]
+        models = summary["model_comparisons"][str(year)]
+        measures = [
+            presets["spm_reported_transfers"],
+            presets["spm"],
+            models["spm_taxsim"],
+            models.get("spm_policyengine_tax"),
+            models.get("spm_policyengine_all"),
+        ]
+        rates = [f"{m['all_pct']:.2f}%" if m else "—" for m in measures]
+        expected.append(f"| {year} | " + " | ".join(rates) + " |")
+    assert rows == expected
+
+
 def test_paper_table_is_generated_from_the_json():
     builder = _builder()
     expected = builder.render_table(_bench(), json.loads(SUMMARY.read_text()))

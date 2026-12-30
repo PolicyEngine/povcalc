@@ -3,7 +3,7 @@ title: "Unbundling poverty measurement"
 author:
   - name: "Max Ghenis"
     affiliation: "PolicyEngine"
-date: "December 23, 2026"
+date: "December 26, 2026"
 bibliography: references.bib
 abstract: |
   Public debates over US poverty routinely cite divergent numbers because the
@@ -61,7 +61,7 @@ abstract: |
   BLS and BEA indices (plus BLS's posted FCSUti price index and an
   approximate FCSUti composite). SPM rates under the Census Tax Model
   (2018–2025), NBER TAXSIM 35 (2018–2025), and PolicyEngine US taxes
-  (`policyengine-us` 2.239.12; 2021–2025) stay within about 0.15 pp of each
+  (`policyengine-us` 2.239.12; 2021–2025) stay within about 0.13 pp of each
   other. Using PolicyEngine US to calculate SNAP, SSI, TANF, WIC, and school
   lunch (2024–2025), starting from the benefits families report and checking who
   is eligible, raises the rate by about 0.5 pp. A 2024 comparison
@@ -71,7 +71,7 @@ abstract: |
   comparison does not measure.
 ---
 
-**Figures as of 23 December 2026** (data version `2026-12-23-v1`). We used
+**Figures as of 26 December 2026** (data version `2026-12-26-v1`). We used
 `povcalc` 0.1.0, NBER TAXSIM 35 version `2026120313` with later corrections in
 `PolicyEngine/taxsim` (commit `1e9dc85`, 20 December 2026), and `policyengine-us` 2.239.12 (PyPI release
 on 20 December 2026). We compute differences from unrounded rates, so they can
@@ -247,10 +247,12 @@ measure-specific field names in the core schema:
    [@citro1995measuring, p. 57]. By default, the Explorer uses the thresholds
    Census published. The Harmonized SPM instead uses the corrected thresholds
    and housing subsidies Census published for 2019–2024, and Census's original
-   ones for 2018 and 2025. Users can also apply any whole percentage from 78%
-   to 83% (BLS uses 82%) to the component means in BLS's corrected tables for
-   2019 Revised–2025, or for 2018 to components `povcalc` reconstructs to
-   approximate BLS's earlier thresholds. Changing the other-needs multiplier,
+   ones for 2018 and 2025. For 2019 Revised–2025, users can apply any whole
+   percentage from 78% to 83% (BLS uses 82%) to the component means in BLS's
+   corrected tables. In 2018, the 82% setting with the other SPM defaults
+   keeps Census's earlier method. For other shares in 2018, `povcalc` uses
+   components it reconstructs from BLS's earlier thresholds. Changing the
+   other-needs multiplier,
    the sharing unit, the scale, the tenure split or the rent adjustment of the
    Harmonized SPM also switches to these component means. The percentages other
    than 82% offer a sensitivity check across the panel's range and do not
@@ -276,10 +278,13 @@ measure-specific field names in the core schema:
    plus medical expenses above 3% of income. It reduces a subsidy only
    when the new cap falls below the published subsidy, by at most the drop
    in housing need. The public file omits the uncapped benefit, so
-   `povcalc` cannot estimate increases. For the corrected series in
-   2019–2024, this starts from Census's corrected subsidy, or from its original
-   one with PolicyEngine's transfers. Anchored rates keep housing subsidies
-   at the values Census capped at its own thresholds.
+   `povcalc` cannot estimate increases. For 2019–2024, measures that use or
+   modify the corrected basket start from Census's corrected subsidy and
+   other resource changes when they use reported receipt and pool resources
+   in SPM units or whole households. With PolicyEngine's transfers they
+   start from Census's original subsidy. A base year changes
+   only the threshold. Even for custom measures, housing subsidies stay the
+   same as without a base year.
    For CE thresholds, users can choose the Betson 3-parameter
    [@betson1996equivalence], 1995 NAS $(A + pK)^f$ [@citro1995measuring], or
    linear per-person scale; the official matrix and HHS guidelines carry their
@@ -502,7 +507,7 @@ Agreement in 2018 checks only the reconstruction arithmetic. Whole-dollar
 Census base thresholds in `povcalc/data/spm_base_thresholds.json`, multiplied by
 the CPS ASEC's `SPM_EQUIVSCALE` and `SPM_GEOADJ`, reproduce `SPM_POVTHRESHOLD` to
 within \$0.50 rounding. Client-side JavaScript (`povEngine.js`) applies the same
-rules as Python to eight compact gzipped unit bundles (85.84 MB total), which
+rules as Python to eight compact gzipped unit bundles (86.49 MB total), which
 the site downloads only when users leave the precomputed presets.
 
 ::: {.content-visible when-meta="ce_choices_live"}
@@ -1007,23 +1012,24 @@ IRS refundable credit outlays [@irs2024afr, p. 149]).
 | Year | CPS Reported Dollars Only | CPS Reported Receipt (SPM as published) | CPS + TAXSIM 35 Taxes | CPS + PE US Taxes (2021–2025) | CPS + PE US Taxes & Reported-Take-up Transfers (2024–2025) |
 |---:|---:|---:|---:|---:|---:|
 | 2018 | 14.18% | 12.73% | 12.69% | — | — |
-| 2019 | 12.94% | 11.71% | 11.65% | — | — |
+| 2019 | 12.94% | 11.71% | 11.64% | — | — |
 | 2020 | 9.98% | 9.13% | 8.99% | — | — |
-| 2021 | 8.72% | 7.77% | 7.79% | 7.82% | — |
-| 2022 | 13.73% | 12.39% | 12.33% | 12.48% | — |
-| 2023 | 14.19% | 12.93% | 12.91% | 12.93% | — |
-| 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.43% |
-| 2025 | 14.11% | 13.11% | 13.02% | 13.06% | 13.62% |
+| 2021 | 8.72% | 7.77% | 7.79% | 7.81% | — |
+| 2022 | 13.73% | 12.39% | 12.33% | 12.37% | — |
+| 2023 | 14.19% | 12.93% | 12.91% | 12.92% | — |
+| 2024 | 14.04% | 12.93% | 12.89% | 12.93% | 13.42% |
+| 2025 | 14.11% | 13.11% | 13.03% | 13.04% | 13.59% |
 
 : Cross-model SPM poverty rates on CPS ASEC (2018–2025). PolicyEngine US tax overlays cover 2021–2025 (when the model covers income tax in DC and every state that has one) and transfer overlays cover 2024–2025 (excluding 2021–2023 because of the pandemic school-meal waivers and pre-FY2024 WIC cash-value-benefit gaps). The transfer overlay calculates SNAP, SSI, TANF, WIC, and school lunch, starting from the benefits families report and checking who is eligible (reported take-up). The model values a lunch at USDA's rate for a free or reduced-price lunch minus its rate for a full-price one, including lunches a state makes free for all students. The overlay counts lunches only for households that reported free or reduced-price ones. SSI that includes payments for a child, cash assistance reported without TANF, housing subsidies, LIHEAP, and broadband keep their CPS ASEC values. So does the Summer EBT in Census's lunch value, except in 2025 if a child in the household usually ate school lunches. {#tbl-crossmodel}
 
 {{< include _generated/table7.md >}}
 
-1. **Tax models agree closely:** Across 2018–2025, NBER TAXSIM 35 puts the SPM
-   rate for all people within 0.02–0.14 pp of the Census Tax Model's in every
-   year (including +0.02 pp in 2021), while PolicyEngine US puts it within
-   0.00–0.10 pp across 2021–2025 (within 0.03–0.04 pp of TAXSIM in 2021 and
-   2023–2025, and 0.15 pp in 2022). Both options count one-time state
+1. **Tax models agree closely.** Across 2018–2025, the SPM rate for all people
+   with NBER TAXSIM 35 taxes differs from the Census Tax Model's rate by
+   0.02–0.13 pp. Across 2021–2025, the PolicyEngine US rate differs from
+   Census's by at most 0.07 pp and from TAXSIM's by 0.01–0.04 pp.
+   In 2022, PolicyEngine US puts the rate 0.02 pp below Census's and 0.04 pp
+   above TAXSIM's. Both options count one-time state
    rebates in the year paid. They use Census's amounts for 2022 and TAXSIM's
    estimates from the payment year's income for other years. Oregon's kicker
    stays in the return year. Only the PolicyEngine option includes New York's
@@ -1034,9 +1040,10 @@ IRS refundable credit outlays [@irs2024afr, p. 149]).
 2. **Transfer accounting drives much larger shifts than tax models:** In 2025,
    transfer assumptions span 1.00 pp—from 14.11% using raw survey-reported
    dollars only (cash benefits plus `HFDVAL`/`HENGVAL`, with housing subsidies,
-   school lunch, WIC, and broadband counted as \$0) to 13.62% under PolicyEngine US's
-   reported-take-up transfers (with either Census's taxes or PolicyEngine US's)
-   down to 13.11% under Census SPM reported receipt.
+   school lunch, WIC, and broadband counted as \$0) down to 13.11% under
+   Census SPM reported receipt. With PolicyEngine US's reported-take-up
+   transfers, the rate is 13.62% with Census's taxes and 13.59% with
+   PolicyEngine US's taxes.
 3. **CPS ASEC totals for SNAP, WIC, SSI, and Social Security fall short of
    administrative totals:** In Table 7, CPS ASEC totals come to under half of
    SNAP benefits (\$44.4B vs. \$93.5B), about two-thirds of WIC food costs
@@ -1083,7 +1090,7 @@ IRS refundable credit outlays [@irs2024afr, p. 149]).
    reported. Its cash assistance total (\$5.2B) is \$2.3B of calculated TANF
    plus \$2.9B of other reported assistance. The EITC needs no survey report:
    the model assumes everyone eligible claims it, though the credit can still
-   come to \$0. The credit it calculates totals \$44.7B, against \$42.8B in the
+   come to \$0. The credit it calculates totals \$44.5B, against \$42.8B in the
    Census Tax Model.
 
 # Poverty rates from 2009 to 2025
