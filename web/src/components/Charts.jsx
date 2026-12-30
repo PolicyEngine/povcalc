@@ -77,6 +77,13 @@ const CHAR_WIDTH = 0.62;
 const ABOVE = -9;
 const BELOW = 19;
 
+// Keep the series hue for small labels, with at least 4.5:1 on white.
+const labelColors = {
+  "#8796ab": "#64748b",
+  "#0d9ede": "#0369a1",
+  "#d97706": "#b45309",
+};
+
 /**
  * Where a crowded line's rate labels go: a map from year to the label's
  * offset from its point. Labels sit side by side, above their point or, if
@@ -189,8 +196,10 @@ export function TrendDrawing({
   }
 
   const selectable = (yr) => Boolean(onSelectYear) && selectableYears.includes(yr);
-  const pickProps = (yr) =>
-    selectable(yr) ? { style: { cursor: "pointer" }, onClick: () => onSelectYear(yr) } : {};
+  const pickProps = (yr) => ({
+    "aria-hidden": true,
+    ...(selectable(yr) && { style: { cursor: "pointer" }, onClick: () => onSelectYear(yr) }),
+  });
 
   return (
     <div>
@@ -204,14 +213,20 @@ export function TrendDrawing({
                 background: s.color,
                 display: "inline-block",
                 borderRadius: 2,
-                opacity: s.dashed ? 0.75 : 1,
+                flexShrink: 0,
               }}
             />
             <strong>{s.name}</strong>
           </span>
         ))}
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <svg
+        role="img"
+        aria-label="Poverty rates over time"
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ width: "100%", height: "auto", display: "block" }}
+      >
+        <desc>Lines show rates by year. Use the Year menu to change the selected year.</desc>
         {breakMarks.map((b) => {
           const from = xOf(years.indexOf(b.from));
           const to = xOf(years.indexOf(b.to));
@@ -361,7 +376,7 @@ export function TrendDrawing({
                         textAnchor={i === 0 ? "start" : "middle"}
                         fontSize={fontSizeLabel}
                         fontWeight="700"
-                        fill={s.color}
+                        fill={labelColors[s.color] ?? s.color}
                         stroke="#ffffff"
                         strokeWidth="3.5"
                         paintOrder="stroke"
@@ -385,7 +400,7 @@ export function TrendDrawing({
             textAnchor="start"
             fontSize={compact ? "11.5" : "10.5"}
             fontWeight={el.dashed ? "600" : "700"}
-            fill={el.color}
+            fill={labelColors[el.color] ?? el.color}
           >
             {el.dashed ? el.v.toFixed(1) : el.v.toFixed(2)}%
           </text>
@@ -406,6 +421,46 @@ export function labelLines(label, width = 44) {
  * Horizontal diverging bar chart for Shapley / Waterfall / Trend Divergence / Marginal effects.
  */
 export function DivergingBarChart({ items, unitSuffix = " pp" }) {
+  return (
+    <>
+      <DivergingBars items={items} unitSuffix={unitSuffix} />
+      <BarTable items={items} changes />
+    </>
+  );
+}
+
+function BarTable({ items, changes = false }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="text-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Hide data table −" : "View data table +"}
+      </button>
+      <div className="table-scroll" hidden={!open}>
+        <table className="clean-table">
+          <thead>
+            <tr>
+              <th>{changes ? "Factor" : "Price index"}</th>
+              <th className="num">{changes ? "Change in percentage points" : "Poverty rate"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map(({ key, label, value }) => (
+              <tr key={key ?? label}>
+                <th scope="row">{label}</th>
+                <td className="num">
+                  {changes && value >= 0 ? "+" : ""}{value.toFixed(2)}{changes ? "" : "%"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function DivergingBars({ items, unitSuffix }) {
   const compact = useIsCompactViewport();
   const maxAbs = Math.max(0.5, ...items.map((it) => Math.abs(it.value)));
 
@@ -454,7 +509,13 @@ export function DivergingBarChart({ items, unitSuffix = " pp" }) {
   const halfW = chartW / 2 - 10;
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
+    <svg
+      role="img"
+      aria-label="Changes in the poverty rate"
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ width: "100%", height: "auto", display: "block" }}
+    >
+      <desc>Bars show changes in percentage points. Decreases extend left and increases extend right.</desc>
       <line x1={zeroX} x2={zeroX} y1={4} y2={height - 8} stroke="#94a3b8" strokeWidth="1" />
       {items.map((it, idx) => {
         const y = idx * rowH + 8;
@@ -500,6 +561,15 @@ export function DivergingBarChart({ items, unitSuffix = " pp" }) {
  * Horizontal comparison bar chart across inflation indices.
  */
 export function HorizontalBarChart({ items, highlightKey }) {
+  return (
+    <>
+      <HorizontalBars items={items} highlightKey={highlightKey} />
+      <BarTable items={items} />
+    </>
+  );
+}
+
+function HorizontalBars({ items, highlightKey }) {
   const compact = useIsCompactViewport();
   const maxVal = Math.max(1, ...items.map((it) => it.value));
   const span = Math.max(maxVal, 1);
@@ -514,7 +584,7 @@ export function HorizontalBarChart({ items, highlightKey }) {
             ? "#0f766e"
             : it.category === "aggregate"
               ? "#2563eb"
-              : "#94a3b8";
+              : "#8796ab";
           return (
             <div className="compact-bar-row" key={it.key}>
               <div className="compact-bar-meta">
@@ -531,7 +601,7 @@ export function HorizontalBarChart({ items, highlightKey }) {
               <div className="compact-hbar-track">
                 <div
                   className="compact-hbar-fill"
-                  style={{ width: `${pct}%`, background: fill, opacity: isHi ? 1 : 0.85 }}
+                  style={{ width: `${pct}%`, background: fill }}
                 />
               </div>
             </div>
@@ -549,7 +619,13 @@ export function HorizontalBarChart({ items, highlightKey }) {
   const height = items.length * rowH + 14;
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
+    <svg
+      role="img"
+      aria-label="Poverty rates by price index"
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ width: "100%", height: "auto", display: "block" }}
+    >
+      <desc>Longer bars show higher poverty rates under different measures of inflation.</desc>
       {items.map((it, idx) => {
         const y = idx * rowH + 6;
         const w = Math.max(2, (it.value / span) * (chartW - 12));
@@ -558,7 +634,7 @@ export function HorizontalBarChart({ items, highlightKey }) {
           ? "#0f766e"
           : it.category === "aggregate"
             ? "#2563eb"
-            : "#94a3b8";
+            : "#8796ab";
         return (
           <g key={it.key}>
             <text
@@ -571,7 +647,7 @@ export function HorizontalBarChart({ items, highlightKey }) {
             >
               {it.label.length > 36 ? it.label.slice(0, 34) + "…" : it.label}
             </text>
-            <rect x={labelW} y={y + 3} width={w} height={14} rx={3} fill={fill} opacity={isHi ? 1 : 0.85} />
+            <rect x={labelW} y={y + 3} width={w} height={14} rx={3} fill={fill} />
             <text
               x={width - 4}
               y={y + 14}

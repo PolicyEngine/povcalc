@@ -2286,3 +2286,110 @@ test("the CSV names the measure it holds and links to it", async (t) => {
     page.unmount();
   }
 });
+
+test("accessibility: wizard choices and help have separate controls", async () => {
+  const { page, until } = open("");
+  const view = wizardTree(await until(trendIn, "the chart"));
+  const option = find(view, (n) => n.type?.name === "OptionCard" && n.props.info)[0];
+  const row = option.type(option.props);
+  assert.notEqual(row.props.role, "button");
+  const [choice] = buttons(row, /./);
+  assert.equal(text(choice), option.props.title);
+  assert.equal(choice.props["aria-pressed"], option.props.selected);
+  const help = (n) => n.type?.name === "InfoTip";
+  assert.equal(find(choice, help).length, 0);
+  assert.equal(find(row, help)[0].props.title, option.props.title);
+  page.unmount();
+});
+
+test("accessibility: every view uses pressed buttons with a visible underline", async () => {
+  const { page, until } = open("");
+  let tree = await until(trendIn, "the chart");
+  const check = (root) => {
+    assert.equal(find(root, (n) => /^tab(list)?$/.test(n.props?.role)).length, 0);
+    const choices = buttons(root, /./).filter((b) => /\bactive\b/.test(b.props.className));
+    assert.ok(choices.length);
+    for (const b of choices) assert.equal(b.props["aria-pressed"], true, text(b));
+  };
+  check(wizardTree(tree));
+  for (const label of [/^All controls$/, /^OPM → SPM$/, /^Inflation$/, /^Verification$/, /^Paper$/]) {
+    click(label)(tree);
+    tree = await until((t) => buttons(t, label)[0]?.props.className.includes("active"), "active view");
+    check(tree);
+  }
+  assert.match(readFileSync(new URL("./styles.css", import.meta.url), "utf8"),
+    /button\[aria-pressed="true"\]\s*\{[^}]*text-decoration: underline/);
+  page.unmount();
+});
+
+test("accessibility: folded sections report whether they are open", async () => {
+  const { page, until } = open("");
+  let tree = await until(trendIn, "the chart");
+  const [toggle] = buttons(tree, /^View data table/);
+  assert.equal(toggle.props["aria-expanded"], false);
+  toggle.props.onClick();
+  tree = await until((t) => buttons(t, /^Hide data table/).length, "table");
+  assert.equal(buttons(tree, /^Hide data table/)[0].props["aria-expanded"], true);
+  click(/^All controls$/)(tree);
+  const folds = (t) => find(t, (n) => n.type?.name === "Accordion")
+    .map((n) => buttons(n.type(n.props), /./)[0]);
+  tree = await until((t) => folds(t).length, "accordions");
+  for (const b of folds(tree)) assert.equal(b.props["aria-expanded"], text(b).endsWith("−"));
+  page.unmount();
+});
+
+test("accessibility: one polite headline follows the Year menu", async () => {
+  const { page, until } = open("");
+  let tree = await until(trendIn, "the chart");
+  const year = (t) => find(t, (n) => n.props?.ariaLabel === "Reference year")[0].props;
+  assert.deepEqual(year(tree).options.map((o) => Number(o.value)).reverse(), trendIn(tree).selectableYears);
+  year(tree).onValueChange("2024");
+  tree = await until((t) => trendIn(t)?.selectedYear === 2024, "year change");
+  const live = find(tree, (n) => n.props?.["aria-live"] === "polite" && text(n).includes(heroRate(tree)));
+  assert.equal(live.length, 1);
+  assert.equal(live[0].props["aria-atomic"], "true");
+  assert.equal(text(live[0]), `Supplemental Poverty Measure (SPM), 2024, ${heroRate(tree)}`);
+  page.unmount();
+});
+
+test("accessibility: trend lines contrast at least 3:1 against white", async () => {
+  for (const breakdown of ["overall", "age", "race", "housing"]) {
+    const { trend } = await trendOf(`?breakdown=${breakdown}`);
+    for (const { color } of trend.series) {
+      const rgb = color.slice(1).match(/../g).map((h) => parseInt(h, 16) / 255);
+      const [r, g, b] = rgb.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      assert.ok(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 3, color);
+    }
+  }
+});
+
+test("accessibility: phone rows wrap and keep labels beside verification figures", async () => {
+  const { page, until } = open("?tab=audit");
+  const tree = await until(loaded, "Verification");
+  const wide = find(tree, (n) => n.type === "table" && /wide-table/.test(n.props.className));
+  assert.equal(wide.length, 2);
+  for (const table of wide) {
+    const headers = find(table, (n) => n.type === "th").map(text);
+    for (const row of find(table, (n) => n.type === "tr").slice(1)) {
+      const cells = find(row, (n) => n.type === "td");
+      assert.deepEqual(cells.slice(1).map((n) => n.props["data-label"]), headers.slice(1));
+    }
+  }
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.clean-table tr > :first-child\s*\{[^}]*white-space: normal/);
+  page.unmount();
+});
+
+test("accessibility: phone trend rows pair each figure and break with its heading", async () => {
+  const { page, until } = open("");
+  click(/^View data table/)(await until(trendIn, "the chart"));
+  const tree = await until((t) => buttons(t, /^Hide data table/).length, "table");
+  const [table] = find(tree, (n) => n.type === "table");
+  assert.match(table.props.className, /wide-table/);
+  const headers = find(table, (n) => n.type === "th").map(text);
+  for (const row of find(table, (n) => n.type === "tr").slice(1)) {
+    const cells = find(row, (n) => n.type === "td");
+    assert.deepEqual(cells.slice(1).map((n) => String(n.props["data-label"])), headers.slice(1));
+  }
+  page.unmount();
+});

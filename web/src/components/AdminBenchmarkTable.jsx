@@ -16,7 +16,7 @@ export function AdminBenchmarkTable({ summary, bench }) {
       </h2>
       <p className="chart-sub">{noteText(bench)}</p>
       <div className="table-scroll">
-        <table className="clean-table">
+        <table className="clean-table wide-table">
           <thead>
             <tr>
               <th>Program</th>
@@ -29,13 +29,13 @@ export function AdminBenchmarkTable({ summary, bench }) {
           <tbody>
             {tableRows(summary, bench).map((r) => (
               <tr key={r.key}>
-                <td>{r.label}</td>
-                <td className="num">{r.cps}</td>
-                <td className="num">{r.pe}</td>
-                <td className="num" style={muted} title={r.title}>
+                <td role="rowheader">{r.label}</td>
+                <td data-label="CPS ASEC Estimates" className="num">{r.cps}</td>
+                <td data-label="PolicyEngine US on CPS ASEC" className="num">{r.pe}</td>
+                <td data-label="Administrative Benchmark" className="num" style={muted} title={r.title}>
                   {r.admin}
                 </td>
-                <td style={muted}>{r.period}</td>
+                <td data-label="Period" style={muted}>{r.period}</td>
               </tr>
             ))}
           </tbody>

@@ -252,25 +252,22 @@ function OptionCard({
   info,
   disabledNote,
 }) {
-  function handleKeyDown(e) {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      onClick();
-    }
-  }
   return (
     <div
-      role="button"
-      tabIndex={disabledNote ? -1 : 0}
-      aria-disabled={disabledNote ? true : undefined}
-      aria-pressed={selected}
-      onClick={disabledNote ? undefined : onClick}
-      onKeyDown={disabledNote ? undefined : handleKeyDown}
       className={`wiz-option-card${selected ? " selected" : ""}`}
+      data-disabled={disabledNote ? true : undefined}
     >
       <div className="wiz-option-head">
-        <span className="wiz-option-title pov-label-tip">
-          {title}
+        <span className="pov-label-tip">
+          <button
+            type="button"
+            className="wiz-option-title"
+            aria-pressed={selected}
+            disabled={Boolean(disabledNote)}
+            onClick={onClick}
+          >
+            {title}
+          </button>
           {info && (
             <InfoTip
               title={title}
@@ -1225,6 +1222,7 @@ export function Wizard({
                 type="button"
                 className="text-btn"
                 style={{ paddingLeft: 0 }}
+                aria-expanded={showCashDetails}
                 onClick={() => setShowCashDetails((v) => !v)}
               >
                 {showCashDetails
@@ -1627,13 +1625,12 @@ export function Wizard({
         )}
       </div>
 
-      <div className="wiz-step-pills" role="tablist" aria-label="Wizard steps">
+      <div className="wiz-step-pills" role="group" aria-label="Wizard steps">
         {WIZARD_STEPS.map((s, idx) => (
           <button
             key={s.id}
             type="button"
-            role="tab"
-            aria-selected={idx === clampedStep}
+            aria-pressed={idx === clampedStep}
             className={`wiz-step-pill${idx === clampedStep ? " active" : idx < clampedStep ? " visited" : ""}`}
             onClick={() => setStep(idx)}
           >

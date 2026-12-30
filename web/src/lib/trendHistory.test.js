@@ -650,3 +650,46 @@ test("the CSV puts each unbroken run on its own row with its reason", () => {
   assert.equal(body.at(-2)[2], 'a "b", c');
   assert.deepEqual([body.at(-1)[1], body.at(-1).at(-1)], ["2009 to 2010", "x, y"]);
 });
+
+test("accessibility: the trend describes the Year menu and hides click targets", () => {
+  const markup = draw({
+    years: YEARS, series: overall("spm").series, onSelectYear() {},
+  }, 375);
+  assert.match(markup, /<svg role="img" aria-label="[^"]+"[^>]*><desc>[^<]*Year menu/);
+  const targets = markup.match(/<g[^>]*cursor:pointer[^>]*>/g);
+  assert.ok(targets.length > YEARS.length);
+  for (const target of targets) assert.match(target, /aria-hidden="true"/);
+});
+
+test("accessibility: small trend labels contrast at least 4.5:1", () => {
+  const series = ["#8796ab", "#0d9ede", "#d97706"].map((color, i) => ({
+    name: String(i), color, values: [10 + i, 11 + i],
+  }));
+  const markup = draw({ years: [2024, 2025], series }, 1280);
+  const labels = [...markup.matchAll(/<text [^>]*fill="#([0-9a-f]{6})"[^>]*>[\d.]+%<\/text>/g)];
+  assert.ok(labels.length >= series.length);
+  for (const [, hex] of labels) {
+    const [r, g, b] = hex.match(/../g).map((h) => parseInt(h, 16) / 255)
+      .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    assert.ok(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5, hex);
+  }
+});
+
+for (const name of ["DivergingBarChart", "HorizontalBarChart"]) {
+  test(`accessibility: ${name} has a description and folded values on both layouts`, async () => {
+    const Chart = (await component("Charts"))[name];
+    for (const innerWidth of [1280, 375]) {
+      globalThis.window = { innerWidth };
+      try {
+        const items = [{ key: "a", label: "First", value: 3.47 }];
+        const markup = renderToStaticMarkup(React.createElement(Chart, { items }));
+        if (innerWidth === 1280) assert.match(markup, /<svg role="img" aria-label="[^"]+"[^>]*><desc>[^<]+<\/desc>/);
+        assert.match(markup, /aria-expanded="false">View data table/);
+        assert.match(markup, /hidden=""><table/);
+        assert.ok(markup.includes(`<th scope="row">First</th><td class="num">${name === "DivergingBarChart" ? "+3.47" : "3.47%"}</td>`));
+      } finally {
+        delete globalThis.window;
+      }
+    }
+  });
+}
