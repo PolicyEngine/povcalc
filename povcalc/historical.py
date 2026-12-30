@@ -34,6 +34,7 @@ from .asec import (
     _id_values,
     _sha256_file,
     dependent_ancestors,
+    taxsim_dependent_ages,
 )
 from .reference import pe_parameter
 
@@ -239,7 +240,7 @@ HISTORICAL_RELEASES: Dict[int, Dict[str, object]] = {
 HISTORICAL_PERSON_FIELDS: Tuple[str, ...] = tuple(
     """
     PH_SEQ PF_SEQ PPPOS A_LINENO A_SPOUSE PELNMOM PELNDAD
-    A_AGE A_SEX A_HSCOL A_FTPT
+    A_AGE A_SEX A_HSCOL A_FTPT RSNNOTW RESNSSI1 RESNSSI2
     A_FAMTYP A_FAMREL PERRP FAMREL POV_UNIV PERLIS PTOTVAL PEARNVAL POTHVAL
     WSAL_VAL SEMP_VAL FRSE_VAL UC_VAL WC_VAL SS_VAL SSI_VAL PAW_VAL VET_VAL
     SRVS_VAL DSAB_VAL RET_VAL1 RET_VAL2 RET_SC1 RET_SC2 RTM_VAL SUR_SC1 SUR_SC2
@@ -259,6 +260,8 @@ OPTIONAL_HISTORICAL_PERSON_FIELDS = frozenset(
         "ALM_VAL",
         "STATETAX_A",
         "STATETAX_AC",
+        "RESNSSI1",
+        "RESNSSI2",
         "RESNSS1",
         "RESNSS2",
         "A_HSCOL",
@@ -808,7 +811,7 @@ def verify_historical_identities(df: pd.DataFrame) -> HistoricalAudit:
 
 
 def build_historical_taxsim_inputs(
-    df: pd.DataFrame, reference_year: int
+    df: pd.DataFrame, reference_year: int, *, payroll: bool = False
 ) -> pd.DataFrame:
     """Build TAXSIM 35 input table from a historical 2009-2017 microdata frame."""
     pp = df.reset_index(drop=True)
@@ -827,6 +830,7 @@ def build_historical_taxsim_inputs(
         "gov.ssa.social_security.minimum_retirement_age", 2018
     )
     earned_dis = paid("DIS", 2, 3, 5).where(pp["A_AGE"] < retirement_age, 0)
+    extra = earned_dis + other(12)
     reasons = pp[["RESNSS1", "RESNSS2"]]
     childrens = reasons.eq(7).any(axis=1) & reasons.isin([0, 7]).all(axis=1)
     # Legacy RET_SC codes (SY2010-SY2018): 1=company/union, 2=fed govt,
@@ -839,7 +843,7 @@ def build_historical_taxsim_inputs(
     alimony = pp["ALM_VAL"] if "ALM_VAL" in pp else 0
     income = pd.DataFrame(
         {
-            "wages": pp["WSAL_VAL"],
+            "wages": pp["WSAL_VAL"] if payroll else pp["WSAL_VAL"] + extra,
             "semp": pp["SEMP_VAL"] + pp["FRSE_VAL"],
             "ui": pp["UC_VAL"],
             "dividends": pp["DIV_VAL"],
@@ -854,7 +858,7 @@ def build_historical_taxsim_inputs(
             + other(20),
             "gssi": pp["SS_VAL"].mask(childrens, 0) + railroad,
             "otherprop": pp["RNT_VAL"] + other(7, 8) + paid("SUR", 8),
-            "nonprop": earned_dis + other(12),
+            "nonprop": extra if payroll else 0,
         }
     )
 
@@ -885,9 +889,7 @@ def build_historical_taxsim_inputs(
         ancestor = (parent | grandparent)[is_dep]
     else:
         ancestor = pd.Series(False, index=deps.index)
-    part_time = deps["A_AGE"].between(19, 23) & (deps["A_FTPT"] == 2)
-    age = deps["A_AGE"].clip(lower=1)
-    age = age.where((age < 19) | part_time | ancestor, 18)
+    age = taxsim_dependent_ages(deps, ancestor)
     ages = (
         deps.assign(age=age)
         .sort_values("age", kind="stable")

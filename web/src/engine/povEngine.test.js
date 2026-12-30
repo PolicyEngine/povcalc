@@ -85,6 +85,7 @@ const unitBundle = (year, { fips, nper, kids, adults, cash }) => {
     w_all: fill(1),
     w_work: fill(1),
     w_ins: fill(1),
+    c_thresh: fill(0), c_house: fill(0), c_other: fill(0),
     ...Object.fromEntries(ZERO_COLUMNS.map((column) => [column, fill(0)])),
   };
   return { reference_year: year, related: units, cohabiting: units };
@@ -187,6 +188,46 @@ for (const year of [2024, 2025]) {
     assert.deepEqual(updated.unit_results.map((unit) => unit.threshold), thresholds);
   });
 }
+
+test("the reference family gets BLS's all-tenure amount in each tenure", () => {
+  const spm = defaultSpecForPreset("spm", REF);
+  const pooled = { ...spm, housing_tenure_split: false };
+  const missing = { ...REF, spm_all_tenure_bases: undefined };
+  for (const year of REF.reference_years) {
+    const bundle = unitBundle(year, {
+      fips: [6, 6, 6], nper: [4, 4, 4], kids: [2, 2, 2], adults: [2, 2, 2],
+      cash: [0, 0, 0],
+    });
+    const u = bundle.cohabiting;
+    u.ten = [1, 2, 3];
+    u.ce_thresh = u.ten.map((t) => REF.spm_base_thresholds[year][t]);
+    const result = evaluateBundle(bundle, REF, pooled, { includeUnitResults: true });
+    assert.deepEqual(result.unit_results.map((r) => r.threshold),
+      Array(3).fill(REF.spm_all_tenure_bases[year]));
+    assert.throws(() => evaluateBundle(bundle, missing, pooled), /all-tenure/);
+    assert.doesNotThrow(() => evaluateBundle(bundle, missing, spm));
+  }
+});
+
+test("corrected measures require the extract columns on CPS only", () => {
+  const bundle = unitBundle(2019, {
+    fips: [6], nper: [4], kids: [2], adults: [2], cash: [10000],
+  });
+  const spec = VARIANT_PRESETS.spm_consistent_2026.apply(REF);
+  const u = bundle.cohabiting;
+  u.house = [9000];
+  u.c_house = [8000];
+  u.c_other = [-20];
+  u.c_thresh = [28913];
+  const { resources, threshold } = evaluateBundle(bundle, REF, spec,
+    { includeUnitResults: true }).unit_results[0];
+  assert.equal(resources, 17980);
+  assert.equal(threshold, 28913);
+  delete u.c_house;
+  assert.throws(() => evaluateBundle(bundle, REF, spec), /spm_2019_extract/);
+  bundle.calculated_only = true;
+  assert.doesNotThrow(() => evaluateBundle(bundle, REF, spec));
+});
 
 test("custom baskets use the shares behind the income reference year's factor", () => {
   assert.match(rentIndexMethod(), /housing shares Census used/);

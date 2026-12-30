@@ -26,6 +26,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # scripts/build_all_artifacts.py --limits-only to publish the new text. The
 # record keeps the list its run had.
 KNOWN_LIMITS = [
+    "One-time state rebates count in the year paid. For 2022 the amounts are Census's. For other years we use TAXSIM with the payment year's income, since CPS lacks the earlier return that set eligibility.",
+    "The PolicyEngine option counts New York's extra child credit payment of 2024 and the TAXSIM option doesn't. Oregon's kicker counts on the return year.",
+    "For 2023, Census's tax notes count rebates in three states and its poverty report says four. TAXSIM counts payments in seven states besides Oregon.",
     "Without rent data, SNAP's shelter deduction covers at most utilities.",
     "Without asset data, everyone passes asset tests.",
     "The model starts from the benefits families report and checks who is eligible. Many who report a benefit get $0, because the model finds them ineligible or calculates no payment. SSI that includes payments for a child and cash assistance reported without TANF stay as reported.",
@@ -50,6 +53,7 @@ KNOWN_LIMITS = [
     "SNAP and school meals do not net rent under OI_OFF 7 against losses in RNT_VAL because the code also covers royalties.",
     "WIC omits military survivor annuities from countable income (policyengine-us#10890).",
     "The model assumes everyone eligible claims the EITC. The credit can still come to $0.",
+    "An adult dependent who doesn't study counts as permanently and totally disabled if they get SSI or Social Security for a disability, or didn't work in the year because of illness or disability.",
     "Dependent relatives other than parents and grandparents may count as EITC qualifying children even when the relationship does not qualify.",
     "The model has no variable for dependents' own state income tax.",
     "Homes without a county code use the state's first county.",
@@ -84,7 +88,7 @@ def model_variables(system, year, mode=None):
         )
         variables[
             "tax"
-        ] = """income_tax_before_refundable_credits income_tax state_income_tax
+        ] = """income_tax_before_refundable_credits income_tax state_income_tax_before_one_time_rebates
         employee_payroll_tax employee_social_security_tax employee_medicare_tax
         additional_medicare_tax employee_state_payroll_tax self_employment_tax
         dependent_income_tax tax_unit_is_joint""".split()
@@ -228,6 +232,44 @@ def _round_tax(p, tax, fica):
         tax[name] = (rows[name] + _on_filer(p, residual[name])).round(2)
 
 
+# New York paid this credit a year after the return that set eligibility.
+NY_PAYMENT = (36, 2024, 2023, "ny_additional_ctc")
+
+
+def ny_payment(persons, households, year, system):
+    state, payment_year, law_year, variable = NY_PAYMENT
+    amounts = pd.Series(0.0, index=persons.index)
+    if year != payment_year:
+        return amounts
+    homes = households.loc[households.GESTFIPS == state].reset_index(drop=True)
+    mask = persons.PH_SEQ.isin(homes.H_SEQ)
+    people = persons.loc[mask].reset_index(drop=True)
+    tables = pe.build_tables(
+        people, homes, pe.read_policy(system, law_year), mode="tax"
+    )
+    results = run_year(tables, law_year, {"tax": [variable]}, 1)
+    if results.input_problems:
+        raise ValueError(results.input_problems)
+    credit = results.entities["tax_unit"][variable].where(
+        _has_filer(people), 0
+    )
+    amounts.loc[mask] = _on_filer(people, credit).to_numpy()
+    if not (amounts * persons.MARSUPWT).sum() > 0:
+        raise ValueError(f"No {variable} payments in {year}")
+    return amounts
+
+
+def with_rebates(persons, path):
+    rebates = pd.read_csv(path, usecols=[*KEYS, "state_rebates_paid"])
+    joined = persons.merge(rebates, on=KEYS, how="left", validate="1:1")
+    if (
+        len(joined) != len(rebates)
+        or not np.isfinite(joined.state_rebates_paid).all()
+    ):
+        raise ValueError(f"State rebates do not match survey in {path}")
+    return joined
+
+
 def overlay_frames(persons, households, results, year, transfer_results=None):
     p = persons.reset_index(drop=True)
     q, t = results.entities["person"], results.entities["tax_unit"]
@@ -253,7 +295,8 @@ def overlay_frames(persons, households, results, year, transfer_results=None):
         eitc=on_return(t.eitc),
         actc=on_return(t.refundable_ctc),
         other_credits=on_return(other),
-        sttax=on_return(t.state_income_tax),
+        sttax=on_return(t.state_income_tax_before_one_time_rebates)
+        - p.state_rebates_paid,
         fica=own + _on_filer(p, rest) + self_employment,
     )
     _round_tax(p, tax, fica)
@@ -609,13 +652,22 @@ def read_survey(year):
     return source, persons, households
 
 
-def build_year(year, out, chunks):
+def build_year(year, out, chunks, taxsim_overlays):
     start = time.monotonic()
     part = dict(checks={}, environment=_environment())
     from policyengine_us.system import system
     from policyengine_us.tools.geography import county_helpers
 
     source, persons, households = read_survey(year)
+    taxsim_path = taxsim_overlays / f"taxsim_{year}.csv.gz"
+    part["inputs"] = {taxsim_path.name: asec._sha256_file(taxsim_path)}
+    persons = with_rebates(persons, taxsim_path)
+    if year == NY_PAYMENT[1]:
+        extra = ny_payment(persons, households, year, system)
+        persons["state_rebates_paid"] += extra
+        part["ny_additional_ctc_billions"] = float(
+            extra @ persons.MARSUPWT / 1e11
+        )
     policy = pe.read_policy(system, year)
     tables = pe.build_tables(persons, households, policy, mode="tax")
     results = run_year(
@@ -679,6 +731,22 @@ def _environment():
     )
 
 
+def _release_record(version):
+    """The parameter files' version, and the PyPI date if still the same."""
+    data = ROOT / "povcalc" / "data"
+    pinned = json.loads((data / "pe_parameters.json").read_text())
+    last = json.loads((data / "policyengine_us_build.json").read_text())
+    if last["version"] != version:
+        raise SystemExit(
+            f"Record version {version} and its PyPI date in "
+            "povcalc/data/policyengine_us_build.json first"
+        )
+    return dict(
+        published_to_pypi_on=last["published_to_pypi_on"],
+        parameter_pin=pinned["policyengine_us"],
+    )
+
+
 def write_year(year, out, source, frames, part, start):
     overlays = {}
     for kind, frame in zip(("tax", "transfer"), frames):
@@ -690,7 +758,10 @@ def write_year(year, out, source, frames, part, start):
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     scale = 1 if sys.platform == "darwin" else 1024
     part.update(
-        inputs={source.name: asec._sha256_file(source)},
+        inputs={
+            **part.get("inputs", {}),
+            source.name: asec._sha256_file(source),
+        },
         overlays=overlays,
         peak_memory_gb=round(peak * scale / 1e9, 3),
         minutes=round((time.monotonic() - start) / 60, 2),
@@ -701,6 +772,7 @@ def write_year(year, out, source, frames, part, start):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--taxsim-overlays", type=Path, required=True)
     years = engine.PE_TAX_OVERLAY_YEARS
     parser.add_argument(
         "--years", type=int, nargs="+", choices=years, default=years
@@ -731,11 +803,13 @@ def main(argv=None):
         parser.error("--out must be a new or empty directory")
     try:
         environment = _environment()
+        release = _release_record(environment["version"])
     except BaseException:
         pending.unlink()
         raise
     record = dict(
         **environment,
+        **release,
         chunks=args.chunks,
         generated_by="scripts/build_policyengine_overlays.py",
         take_up="reported",
@@ -747,7 +821,10 @@ def main(argv=None):
     spawn = get_context("spawn").Process
     for year in dict.fromkeys(args.years):
         path = out / f"year_{year}.json"
-        worker = spawn(target=build_year, args=(year, out, args.chunks))
+        worker = spawn(
+            target=build_year,
+            args=(year, out, args.chunks, args.taxsim_overlays),
+        )
         worker.start()
         worker.join()
         if worker.exitcode or not path.is_file():

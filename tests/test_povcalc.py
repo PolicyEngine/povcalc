@@ -45,6 +45,7 @@ from povcalc import (
     load_hipm_benchmarks,
     load_inflation_indices,
     load_opm_threshold_matrices,
+    load_spm_all_tenure_bases,
     load_spm_base_thresholds,
     lookup_fpl_guidelines,
     lookup_opm_thresholds,
@@ -217,8 +218,17 @@ def _add_spm_aggregates(persons: pd.DataFrame) -> None:
 
 
 def _synthetic_asec(reference_year: int = 2025) -> pd.DataFrame:
-    return assemble_asec_microdata(
+    df = assemble_asec_microdata(
         *_synthetic_tables(reference_year), reference_year
+    )
+    return _with_corrections(df)
+
+
+def _with_corrections(df):
+    return df.assign(
+        corrected_spm_threshold=df.SPM_POVTHRESHOLD,
+        corrected_housing_subsidy=df.SPM_CAPHOUSESUB,
+        corrected_other_resources=0,
     )
 
 
@@ -463,6 +473,26 @@ def test_spec_schema_is_measure_agnostic_and_excludes_relative_poverty():
         assert "median" not in spec.label.lower()
 
 
+@pytest.mark.parametrize("year", REFERENCE_YEARS)
+def test_one_threshold_is_blss_all_tenure_amount(year):
+    amount = load_spm_all_tenure_bases()[year]
+    bases = load_spm_base_thresholds()[year]
+    assert min(bases.values()) <= amount <= max(bases.values())
+    assert build_web_reference()["spm_all_tenure_bases"][str(year)] == amount
+    df = _synthetic_asec(year)
+    df["SPM_NUMPER"], df["SPM_NUMKIDS"], df["SPM_NUMADULTS"] = 4, 2, 2
+    df["SPM_GEOADJ"] = df["SPM_EQUIVSCALE"] = 1.0
+    df["SPM_TENMORTSTATUS"] = np.resize([1, 2, 3], len(df))
+    df["SPM_POVTHRESHOLD"] = df["SPM_TENMORTSTATUS"].map(bases)
+    thresholds, _ = compute_thresholds(df, PRESETS["spm_no_tenure"])
+    assert (thresholds == amount).all()
+    for cash, rate in [(amount - 1, 100), (amount, 0)]:
+        df["rec_spm_totval"] += cash - df["SPM_RESOURCES"]
+        df["SPM_RESOURCES"] = cash
+        bridge = compute_opm_to_spm_bridge(df)
+        assert bridge["steps"][7]["all_pct"] == rate
+
+
 def test_web_reference_exports_census_geoadj_housing_shares():
     source = DATA_DIR / "census_geoadj_housing_shares.json"
     expected = json.loads(source.read_text(encoding="utf-8"))["years"]
@@ -475,9 +505,11 @@ def test_web_reference_exports_census_geoadj_housing_shares():
         assert shares == expected[year]
         assert shares.keys() == row["housing_share_of_threshold"].keys()
         if year in ("2018", "2025"):
-            assert shares == row["housing_share_of_threshold"]
-        else:
-            assert all(round(v, 3) == v for v in shares.values())
+            assert shares == {
+                k: round(v, 3)
+                for k, v in row["housing_share_of_threshold"].items()
+            }
+        assert all(round(v, 3) == v for v in shares.values())
 
 
 def test_dc_rent_index_uses_census_shares():
@@ -1564,7 +1596,7 @@ def _do_file_frames(reference_year: int = 2025):
         ("varied", _varied_tables(reference_year)),
     ):
         frame = assemble_asec_microdata(*tables, reference_year)
-        out.append((label, frame, set(tables[0].columns)))
+        out.append((label, _with_corrections(frame), set(tables[0].columns)))
     return out
 
 
@@ -2205,9 +2237,10 @@ def _synthetic_households() -> pd.DataFrame:
             "HENGVAL": [50, 300, 0, 0, 0],
         }
     )
-    return assemble_asec_microdata(
+    df = assemble_asec_microdata(
         persons, pd.DataFrame(families), households, year
     )
+    return _with_corrections(df)
 
 
 def _household_overlays(df):
@@ -2254,7 +2287,11 @@ def _household_cases():
         ),
         "2021-anchored SPM": replace(spm, anchor_year=2021),
         "SPM without geography": replace(spm, geographic_adjustment="none"),
-        "Harmonized SPM": PRESETS["spm_consistent_2026"],
+        # Whole households always rebuild the corrected threshold, so compare a
+        # basket for which SPM units rebuild it too.
+        "Corrected basket": replace(
+            PRESETS["spm_consistent_2026"], other_needs_multiplier=1.15
+        ),
         "NAS equivalence scale": PRESETS["spm_nas_scale"],
         "Zero threshold multiplier": replace(spm, threshold_multiplier=0),
         "Zero NAS child weight": replace(
@@ -2534,6 +2571,9 @@ def _household_ref_data():
     cpi = load_inflation_indices()["cpi_u"]
     hipm = load_hipm_benchmarks()["years"]
     return {
+        "spm_all_tenure_bases": {
+            y: load_spm_all_tenure_bases()[y] for y in years
+        },
         "spm_base_thresholds": {
             y: load_spm_base_thresholds()[y] for y in years
         },
@@ -2578,6 +2618,24 @@ def _household_ref_data():
         "pe_parameters": load_pe_parameters(),
         "methods": load_methods(),
     }
+
+
+def test_households_rebuild_censuss_corrected_threshold():
+    """Census has no corrected threshold for a pooled household, so whole
+    households use BLS's tables even when they hold one SPM unit."""
+    df = _synthetic_households()
+    spec = PRESETS["spm_consistent_2026"]
+    pooled = replace(spec, pool_household=True)
+    single = df["PH_SEQ"].ge(3).to_numpy()
+    unit = compute_thresholds(df, spec)[0][single]
+    np.testing.assert_array_equal(unit, df["SPM_POVTHRESHOLD"][single])
+    household = compute_thresholds(df, pooled)[0][single]
+    assert (household != unit).any()
+    # A multiplier just off BLS's makes SPM units rebuild theirs too.
+    rebuilt = replace(spec, other_needs_multiplier=1.2 + 1e-8)
+    np.testing.assert_array_equal(
+        household, compute_thresholds(df, rebuilt)[0][single]
+    )
 
 
 def test_household_browser_fixture_is_current(tmp_path):

@@ -24,8 +24,7 @@ EXCEPTIONS = {
     ("opm", "2025", "nonmetro_pct"): -0.4461,
     ("spm", "2022", "nonmetro_pct"): -0.4526,
     ("spm", "2025", "nonmetro_pct"): -0.6813,
-    ("spm_consistent_2026", "2019", "nonmetro_pct"): -0.1519,
-    ("spm_consistent_2026", "2024", "nonmetro_pct"): 0.1935,
+    ("spm_consistent_2026", "2024", "nonmetro_pct"): 0.1606,
 }
 HIPM_GAPS = {
     ("2018", "all_pct"): -0.0757,

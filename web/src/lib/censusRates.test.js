@@ -76,8 +76,8 @@ test("the measure without home internet is compared with the SPM on the same thr
   };
   const corrected = "SPM on corrected thresholds";
   assert.deepEqual(YEARS.slice(1).map((year) => difference("spm_ce_no_internet", year)), [
-    ["-0.43", corrected], ["-0.33", corrected], ["-0.35", corrected], ["-0.51", corrected],
-    ["-0.56", corrected], ["-0.65", corrected], ["-0.59", "SPM"],
+    ["-0.42", corrected], ["-0.33", corrected], ["-0.36", corrected], ["-0.50", corrected],
+    ["-0.56", corrected], ["-0.64", corrected], ["-0.59", "SPM"],
   ]);
   // One year's thresholds carried to every year aren't that year's corrected ones.
   const anchored = { ...VARIANT_PRESETS.spm_ce_no_internet.apply(refData), anchor_year: 2019 };

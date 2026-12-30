@@ -15,6 +15,7 @@ from test_povcalc import (
     _synthetic_asec,
     _synthetic_tables,
     _varied_tables,
+    _with_corrections,
 )
 
 import povcalc
@@ -254,7 +255,7 @@ def _random_native_frame(year, rng):
         persons["SPM_RESOURCES"] < persons["SPM_POVTHRESHOLD"]
     ).astype(int)
     frame = assemble_asec_microdata(persons, families, households, year)
-    return "random amounts", frame, set(persons.columns)
+    return "random amounts", _with_corrections(frame), set(persons.columns)
 
 
 def _warned_native_differences(native, spec, frame, person_columns):
@@ -367,7 +368,9 @@ def test_stata_bridge_runs_housing_adjustments(monkeypatch, spec, year):
     people, families, households = _synthetic_tables(year)
     people.loc[people["SPM_ID"] == 1001, "SPM_CAPHOUSESUB"] = 12000
     _add_spm_aggregates(people)
-    frame = assemble_asec_microdata(people, families, households, year)
+    frame = _with_corrections(
+        assemble_asec_microdata(people, families, households, year)
+    )
     if spec.include_housing_subsidies:
         resources = compute_resources(frame, spec)
         assert resources[0] < frame["SPM_RESOURCES"].iat[0]

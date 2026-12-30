@@ -113,7 +113,7 @@ const BASE_YEAR_OFF_NOTICE = healthBaseYearNotice("povcalc turned off the base y
 // `asOf` is the latest day any of the figures were computed, so a release that
 // only corrects text in the data files leaves it alone. A paper-only revision
 // changes the paper links and neither of the others.
-const DATA_VERSION = { figures: "2026-12-23-v1", asOf: "2026-12-23", paperRevision: 3 };
+const DATA_VERSION = { figures: "2026-12-26-v1", asOf: "2026-12-26", paperRevision: 4 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -1245,6 +1245,7 @@ export default function App() {
                   <WizardSummary
                     dataset={dataset}
                     spec={spec}
+                    year={year}
                     baseYear={spec.anchor_year ?? year}
                     activePreset={activePreset}
                     variantSelect={variantSelect}
@@ -1341,7 +1342,7 @@ export default function App() {
                         onValueChange={(v) =>
                           setSpecBulk((prev) => withCeShare(prev, v, refData))
                         }
-                        options={ceShareOptions(refData)}
+                        options={ceShareOptions(refData, spec, year)}
                       />
                     </div>
                     <div className="field">
@@ -1935,8 +1936,8 @@ export default function App() {
                 (!spec.ce_include_inkind || !spec.ce_include_internet) && (
                   <p className="wiz-note">
                     {(spec.anchor_year ?? year) === 2018 ? (
-                      <>povcalc reconstructs 2018 components to approximate BLS’s earlier thresholds.
-                        This preset gives the same result as that reconstruction.</>
+                      <>The 2018 basket includes neither home internet nor imputed in-kind benefits,
+                        so this choice takes nothing out of it.</>
                     ) : (
                       <>This preset subtracts {!spec.ce_include_inkind ? "imputed in-kind benefits" : "home internet"} from
                         the original band means. Households trade off spending across items,

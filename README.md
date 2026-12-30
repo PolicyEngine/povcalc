@@ -51,15 +51,28 @@ print(compute_shapley_opm_to_spm(df))
 open("replicate_2025.do", "w").write(generate_stata_do(spm_anchored_pce, 2025))
 ```
 
+## Census survey files
+
+Keep CPS ASEC ZIP files and Census's six [corrected SPM extracts](https://www2.census.gov/programs-surveys/supplemental-poverty-measure/extracts/)
+(`spm_2019_extract.xlsx` through `spm_2024_extract.xlsx`) in
+`~/.cache/spm-calculator/cps-asec` or set `POVCALC_CPS_CACHE`.
+`load_asec_microdata(year, download=True)` downloads missing files and
+checks their SHA-256 hashes. The harmonized series uses Census's corrected
+thresholds and resources for those six years. The original SPM still uses
+the survey alone. A full build requires all six extracts.
+
 ## Build the PolicyEngine overlays
 
+First run `python scripts/build_taxsim_overlays.py --out TAXSIM_DIR` with
+`POVCALC_TAXSIM_BIN` set to the binary built from TAXSIM commit `1e9dc85`.
+The PolicyEngine build reads its payment-year state rebates.
 With the CPS ASEC ZIP files in the local cache and all changes under
 `povcalc/` and `scripts/` committed, run this command from the repository
 root. Choose a new or empty directory for `DIR` outside the overlay cache,
 `povcalc/` and `scripts/`.
 
 ```bash
-uv run --no-project --python 3.13 --with-requirements scripts/requirements-policyengine.txt --with-editable . python scripts/build_policyengine_overlays.py --out DIR
+uv run --no-project --python 3.13 --with-requirements scripts/requirements-policyengine.txt --with-editable . python scripts/build_policyengine_overlays.py --taxsim-overlays TAXSIM_DIR --out DIR
 ```
 
 Allow about 45 minutes for all five years, based on a timed sample.

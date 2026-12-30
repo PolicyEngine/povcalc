@@ -52,6 +52,9 @@ def _person_row(**overrides) -> dict:
         A_AGE=40,
         A_HSCOL=0,
         A_FTPT=0,
+        RSNNOTW=0,
+        RESNSSI1=0,
+        RESNSSI2=0,
         WSAL_VAL=0,
         SEMP_VAL=0,
         FRSE_VAL=0,
@@ -459,9 +462,9 @@ def test_build_historical_taxsim_inputs_legacy_sources_ancestors_joint_and_split
                 RET_VAL2=3000,
                 SUR_SC1=8,  # estates/trusts -> otherprop
                 SUR_VAL1=700,
-                DIS_SC1=2,  # employer disability < 62 -> nonprop
+                DIS_SC1=2,  # employer disability < 62 -> wages
                 DIS_VAL1=800,
-                OI_OFF=12,  # strike pay -> nonprop
+                OI_OFF=12,  # strike pay -> wages
                 OI_VAL=900,
                 SPM_CHILDCAREXPNS=3000,
             ),
@@ -544,7 +547,7 @@ def test_build_historical_taxsim_inputs_legacy_sources_ancestors_joint_and_split
     assert u101["depx"] == 2
     assert u101["age1"] == 8
     assert u101["age2"] == 74
-    assert u101["pwages"] == 30000
+    assert u101["pwages"] == 31700
     assert u101["swages"] == 15000
     assert u101["psemp"] == 1500
     assert u101["pui"] == 1000
@@ -553,7 +556,9 @@ def test_build_historical_taxsim_inputs_legacy_sources_ancestors_joint_and_split
     )  # RET_SC=6 (3000) + ALM_VAL (1100) + OI 20 (500)
     assert u101["gssi"] == 1200  # RET_SC=5 railroad only; child SS excluded
     assert u101["otherprop"] == 1200  # RNT_VAL 500 + SUR 8 700
-    assert u101["nonprop"] == 1700  # DIS 2 (< 62) 800 + OI 12 900
+    assert u101["nonprop"] == 0
+    payroll = build_historical_taxsim_inputs(df, 2013, payroll=True).loc[0]
+    assert (payroll.pwages, payroll.nonprop) == (30000, 1700)
     assert u101["childcare"] == pytest.approx(1000.0)
 
     u105 = out.loc[4]
@@ -643,6 +648,9 @@ def test_load_historical_asec_microdata_synthetic(
         ("FIN_VAL", 6),
         ("OI_VAL", 6),
         ("OI_OFF", 2),
+        ("RSNNOTW", 1),
+        ("RESNSSI1", 1),
+        ("RESNSSI2", 1),
         ("DEP_STAT", 2),
         ("FILESTAT", 1),
         ("FEDTAX_AC", 6),

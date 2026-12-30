@@ -3,6 +3,36 @@
 What changed in the Poverty Explorer, the `povcalc` package and the working
 paper, newest first.
 
+## 30 December 2026
+
+Rates for all people change by at most 0.22 percentage points. The official
+poverty rate, the Supplemental Poverty Measure (SPM) rate as published and
+the health-inclusive poverty rate stay the same.
+
+- **One threshold for renters and owners.** The Explorer uses the Bureau of
+  Labor Statistics' national amount for all three housing groups. This lowers
+  the 2019 rate from 12.33% to 12.11% and changes how much of the difference
+  between the official measure and the SPM the chart attributes to the
+  threshold level and to separate thresholds for renters and owners.
+- **Corrected thresholds.** The harmonized SPM uses Census's corrected
+  thresholds and resources for 2019 to 2024. It matches the SPM as published
+  in 2018 and 2025. The baskets without home internet or without imputed
+  in-kind benefits also use the corrected resources. The Explorer rounds
+  housing shares to three decimal places. This also changes the 2025 poverty
+  gap under the National Academy of Sciences scale from 5.0973% to 5.0972%.
+- **SPM without home internet:** The difference printed beside this measure
+  changes in four years, in percentage points: -0.43 to -0.42 in 2019, -0.35 to
+  -0.36 in 2021, -0.51 to -0.50 in 2022 and -0.65 to -0.64 in 2024.
+- **Tax options.** The PolicyEngine tax option counts one-time state rebates
+  in the year families receive them, including New York's extra child payment
+  in 2024. This affects the SPM with PolicyEngine taxes alone and with
+  PolicyEngine taxes and transfers. For income tax, TAXSIM counts strike pay
+  and employer disability pay before retirement age as earnings. Both options
+  now require survey evidence that an adult dependent who isn't a student
+  can't work before counting that person as disabled.
+- **Prices.** Five older levels of the fixed-weight FCSUti index now match
+  spm-calculator 1.1.0. The Explorer uses none of them in the results it shows.
+
 ## 29 December 2026
 
 No published rate changed.

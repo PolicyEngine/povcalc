@@ -8,6 +8,7 @@ from itertools import product
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 from test_engine_invariants import browser
 from test_povcalc import (
@@ -24,8 +25,17 @@ from povcalc import (
     evaluate_measure,
     load_asec_microdata,
 )
-from povcalc.asec import default_asec_zip_path
-from povcalc.engine import _adjusts_housing_subsidy, load_cached_overlays
+from povcalc.asec import (
+    CORRECTED_COLUMNS,
+    attach_corrected_spm,
+    corrected_extract_path,
+    default_asec_zip_path,
+)
+from povcalc.engine import (
+    _adjusts_housing_subsidy,
+    _component_basket_2a2c,
+    load_cached_overlays,
+)
 from povcalc.export import build_web_reference
 from povcalc.household import build_household_frame
 from povcalc.housing import _tenant_payment
@@ -94,9 +104,198 @@ def test_housing_adjustment_agrees_for_every_page_pooling_choice():
         assert actual == _adjusts_housing_subsidy(spec, 2024), spec
 
 
-def test_harmonized_rates_track_census_to_one_printed_increment():
-    # Census SEHSD-WP2026-17 prints its corrected series to a tenth of a
-    # percentage point. The public-use data cannot reproduce it exactly.
+@pytest.mark.parametrize(
+    "year, count, thousands, rates",
+    [
+        (2019, 17684, 37860, (11.7, 12.4, 11.1, 12.7)),
+        (2020, 14278, 29561, (9.1, 9.6, 8.8, 9.4)),
+        (2021, 11024, 25247, (7.7, 5.1, 7.8, 10.6)),
+        (2022, 16809, 40059, (12.1, 12.0, 11.6, 13.8)),
+        (2023, 17692, 42542, (12.7, 13.5, 12.1, 14.0)),
+        (2024, 17656, 43798, (13.0, 13.4, 12.2, 15.1)),
+    ],
+)
+def test_corrected_series_is_censuss(
+    monkeypatch, year, count, thousands, rates
+):
+    if not (
+        default_asec_zip_path(year).exists()
+        and corrected_extract_path(year).exists()
+    ):
+        pytest.skip("CPS or corrected extract not cached")
+    # Read the workbook once. Keep the published flags separate from engine inputs.
+    extract = pd.read_excel(corrected_extract_path(year))
+    monkeypatch.setattr(pd, "read_excel", lambda path: extract)
+    df = load_asec_microdata(year)
+    expected = (
+        df[["PH_SEQ", "PPPOS"]]
+        .merge(
+            extract.rename(columns=str.upper).rename(
+                columns={"H_SEQ": "PH_SEQ"}
+            ),
+            on=["PH_SEQ", "PPPOS"],
+            validate="1:1",
+        )
+        .SPM_POOR
+    )
+    poor = (
+        compute_resources(df, HARMONIZED)
+        < compute_thresholds(df, HARMONIZED)[0]
+    )
+    np.testing.assert_array_equal(poor, expected)
+    assert poor.sum() == count
+    assert round(df.weight[poor].sum() / 1000) == thousands
+    # Census SEHSD-WP2026-17 Table 4 uses internal data.
+    result = evaluate_measure(df, HARMONIZED)
+    for key, target in zip(
+        ("all_pct", "child_pct", "working_age_pct", "older_adult_pct"), rates
+    ):
+        assert abs(result[key] - target) <= (
+            0.10 if key == "all_pct" else 0.12
+        )
+
+
+@pytest.mark.parametrize("year, thousands", [(2018, 41302), (2025, 44390)])
+def test_corrected_series_equals_the_spm_in_2018_and_2025(year, thousands):
+    if not default_asec_zip_path(year).exists():
+        pytest.skip("CPS not cached")
+    df = load_asec_microdata(year)
+    published = evaluate_measure(df, PRESETS["spm"])
+    assert round(published["poor_thousands"]) == thousands
+    cases = [HARMONIZED]
+    if year == 2018:
+        cases.extend(
+            [PRESETS["spm_ce_cash_only"], PRESETS["spm_ce_no_internet"]]
+        )
+    for measure in cases:
+        result = evaluate_measure(df, measure)
+        for k in published:
+            if k.endswith("_pct"):
+                assert result[k] == published[k]
+
+
+def test_extract_validates_people_units_and_poverty():
+    df = pd.DataFrame(
+        dict(
+            PH_SEQ=[1, 1, 1],
+            PPPOS=[1, 2, 3],
+            SPM_ID=[1, 1, 2],
+            SPM_RESOURCES=100,
+            SPM_CAPHOUSESUB=10,
+        )
+    )
+    x = pd.DataFrame(
+        dict(
+            H_SEQ=[1, 1, 1],
+            PPPOS=[3, 2, 1],
+            SPM_ID=[11, 22, 22],
+            SPM_POVTHRESHOLD=[75, 100, 100],
+            SPM_RESOURCES=91.231,
+            SPM_CAPHOUSESUB=5.1251,
+            SPM_POOR=[0, 1, 1],
+            SPM_GEOADJ=1,
+        )
+    )
+    out = attach_corrected_spm(df, x)
+    assert out.corrected_spm_threshold.tolist() == [100, 100, 75]
+    assert (out.corrected_housing_subsidy == 5.13).all()
+    assert (out.corrected_other_resources == -3.90).all()
+    for bad in [
+        x.iloc[:2],
+        x.assign(PPPOS=[4, 2, 1]),
+        x.assign(PPPOS=[3, 1, 1]),
+        x.assign(SPM_ID=1),
+        x.assign(SPM_ID=[11, 22, 33]),
+        x.assign(SPM_RESOURCES=np.inf),
+        x.assign(SPM_CAPHOUSESUB=[0, 1, 2]),
+        x.assign(SPM_POOR=0),
+        x.assign(SPM_RESOURCES=99.999),
+    ]:
+        with pytest.raises(ValueError):
+            attach_corrected_spm(df, bad)
+
+
+def test_corrected_resources_and_missing_columns():
+    df = _synthetic_asec(2019).assign(
+        SPM_TENMORTSTATUS=3,
+        SPM_CAPHOUSESUB=9000,
+        corrected_housing_subsidy=8000,
+        corrected_other_resources=-20,
+    )
+    # A basket opened from the official measure keeps its 48-cell choice.
+    from_opm = replace(HARMONIZED, equivalence_scale="orshansky_48cell")
+    specs = [
+        PRESETS["spm"],
+        HARMONIZED,
+        replace(HARMONIZED, anchor_year=2019),
+        from_opm,
+    ]
+    bundle = build_web_unit_bundle(df, overlays={})
+    rows = browser(build_web_reference(), [(bundle, s) for s in specs])
+    first = ~df.SPM_ID.duplicated()
+    for spec, result in zip(specs, rows):
+        expected = compute_resources(df, PRESETS["spm"]) - (
+            0 if spec == specs[0] else 1020
+        )
+        np.testing.assert_array_equal(compute_resources(df, spec), expected)
+        np.testing.assert_array_equal(
+            [r["resources"] for r in result["unit_results"]], expected[first]
+        )
+    np.testing.assert_array_equal(
+        compute_thresholds(df, from_opm)[0],
+        compute_thresholds(df, HARMONIZED)[0],
+    )
+    assert rows[3] == rows[1]
+    missing = df.drop(columns=list(CORRECTED_COLUMNS))
+    for compute in (compute_thresholds, compute_resources):
+        with pytest.raises(
+            ValueError, match="spm_2019_extract.xlsx.*https://"
+        ):
+            compute(missing, HARMONIZED)
+    no_housing = replace(HARMONIZED, include_housing_subsidies=False)
+    np.testing.assert_array_equal(
+        compute_resources(df, no_housing),
+        compute_resources(df, specs[0]) - 9020,
+    )
+
+
+@pytest.mark.parametrize("column", CORRECTED_COLUMNS)
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+def test_reject_nonfinite_corrections_before_evaluation_and_pooling(
+    column, value
+):
+    df = _synthetic_households().assign(reference_year=2024)
+    df[column] = df[column].astype(float)
+    # A second person in a unit would disappear when pooling households.
+    df.loc[df.SPM_ID.duplicated(), column] = value
+    for compute in (compute_thresholds, compute_resources, evaluate_measure):
+        with pytest.raises(ValueError, match=f"finite {column}"):
+            compute(df, HARMONIZED)
+    with pytest.raises(ValueError, match=f"finite {column}"):
+        build_household_frame(df)
+
+
+def test_corrected_household_with_only_a_corrected_subsidy():
+    df = _synthetic_households().assign(
+        reference_year=2024,
+        SPM_CAPHOUSESUB=0,
+        corrected_housing_subsidy=8000,
+        corrected_other_resources=-20,
+    )
+    bundle = build_web_unit_bundle(df, overlays={})
+    spec = replace(HARMONIZED, pool_household=True, ce_reference_share=0.78)
+    (result,) = browser(build_web_reference(), [(bundle, spec)])
+    pooled = build_household_frame(df)
+    first = ~pooled.SPM_ID.duplicated()
+    assert pooled.corrected_other_resources.iloc[0] == -40
+    np.testing.assert_allclose(
+        [r["resources"] for r in result["unit_results"]],
+        compute_resources(df, spec)[first],
+    )
+
+
+def test_published_corrected_rates_are_within_a_tenth_of_censuss():
+    # Census SEHSD-WP2026-17 uses internal data and prints a tenth of a point.
     path = Path(__file__).resolve().parents[1] / "web/public/data/summary.json"
     presets = json.loads(path.read_text())["presets"]
     corrected = (11.7, 9.1, 7.7, 12.1, 12.7, 13.0)
@@ -104,8 +303,23 @@ def test_harmonized_rates_track_census_to_one_printed_increment():
         assert abs(presets[str(year)][HARMONIZED.name]["all_pct"] - rate) < 0.1
 
 
+def test_shares_are_rounded_for_both_thresholds_and_caps():
+    for year in range(2018, 2026):
+        basket = _component_basket_2a2c(year, HARMONIZED)
+        for code, share in basket["housing_share_by_tenure"].items():
+            assert share == round(share, 3)
+            assert (
+                basket["housing_by_tenure"][code]
+                == share * basket["total_by_tenure"][code]
+            )
+
+
 @pytest.mark.skipif(
-    not default_asec_zip_path(2019).exists(), reason="ASEC 2020 not cached"
+    not (
+        default_asec_zip_path(2019).exists()
+        and corrected_extract_path(2019).exists()
+    ),
+    reason="ASEC 2020 not cached",
 )
 def test_cap_improves_agreement_with_census_table_2():
     df = load_asec_microdata(2019)
@@ -152,20 +366,21 @@ def test_only_reduce_assistance_above_the_new_cap(benefit):
         SPM_GEOADJ=1,
         SPM_EQUIVSCALE=1,
         SPM_CAPHOUSESUB=benefit,
+        corrected_housing_subsidy=benefit,
         rec_spm_totval=10000,
         SPM_NUMKIDS=0,
         SPM_HAGE=40,
     )
-    # Published renter base and share, then the corrected renter basket.
-    old = 28881 * 0.493
-    new = 0.82 * (12254.2828 + 2433.0622 + 630.3205 + 29.0971)
+    spec = replace(HARMONIZED, ce_reference_share=0.78)
+    old = 28913.05 * 0.435
+    new = _component_basket_2a2c(2019, spec)["total_by_tenure"][3] * 0.435
     expected = max(benefit - (old - new), min(benefit, new - 3000))
-    np.testing.assert_allclose(_housing(frame, HARMONIZED), expected)
+    np.testing.assert_allclose(_housing(frame, spec), expected)
     np.testing.assert_allclose(_housing(frame, PRESETS["spm"]), benefit)
     for multiplier in (0, 0.5, 2):
-        modified = replace(HARMONIZED, threshold_multiplier=multiplier)
+        modified = replace(spec, threshold_multiplier=multiplier)
         np.testing.assert_allclose(_housing(frame, modified), expected)
-    health = replace(HARMONIZED, include_health_insurance_need=True)
+    health = replace(spec, include_health_insurance_need=True)
     np.testing.assert_allclose(_housing(frame, health), expected)
 
 
@@ -174,6 +389,7 @@ def test_housing_scope_and_browser_parity(year):
     frame = _synthetic_asec(year).assign(
         SPM_TENMORTSTATUS=3,
         SPM_CAPHOUSESUB=9000,
+        corrected_housing_subsidy=9000,
         rec_spm_totval=20000,
     )
     bundle = build_web_unit_bundle(frame, overlays={})
@@ -212,12 +428,14 @@ def test_housing_scope_and_browser_parity(year):
             err_msg=spec.name,
         )
         housing = _housing(frame, spec)
-        if spec in published:
+        if spec in published or spec == HARMONIZED:
             np.testing.assert_allclose(housing, 9000)
         else:
             assert np.all((housing >= 0) & (housing <= 9000))
-            if spec.ce_reference_share == 0.78 or (
-                year not in (2018, 2025) and spec in variants[:4]
+            if (
+                spec.ce_reference_share == 0.78
+                or (year not in (2018, 2025) and spec == variants[1])
+                or spec == PRESETS["spm_no_tenure"]
             ):
                 assert np.any(housing < 9000), spec.name
     assert not _housing(
@@ -325,7 +543,7 @@ def test_legal_family_housing_with_age_sorted_cps_and_keyed_overlay():
     ]
     results = browser(build_web_reference(), [(bundle, s) for s in specs])
     for spec, result, expected in zip(
-        specs, results, (12.3294, 13.3632), strict=True
+        specs, results, (12.3168, 13.3507), strict=True
     ):
         assert evaluate_measure(frame, spec, overlays)["all_pct"] == expected
         assert round(result["all_pct"], 4) == expected

@@ -80,6 +80,12 @@ def build_taxsim_overlay_year(
 ) -> pd.DataFrame:
     ts_in = build_historical_taxsim_inputs(df, reference_year)
     ts_out = _run_taxsim(ts_in, taxsim_bin).set_axis(ts_in.index)
+    payroll = build_historical_taxsim_inputs(df, reference_year, payroll=True)
+    fica = ts_out["tfica"]
+    if payroll["nonprop"].any():
+        fica = _run_taxsim(payroll, taxsim_bin).set_axis(payroll.index)[
+            "tfica"
+        ]
     fiitax, siitax = ts_out["fiitax"], ts_out["siitax"]
     eitc, actc = ts_out["v25"], ts_out["actc"]
     if reference_year in (2009, 2010):
@@ -90,11 +96,7 @@ def build_taxsim_overlay_year(
         # this credit and fedtax_bc is approximate, because another credit can
         # fit under the cap. Together they always equal TAXSIM's federal tax.
         earny_pos = (
-            ts_in["pwages"]
-            + ts_in["swages"]
-            + ts_in["psemp"]
-            + ts_in["ssemp"]
-            + ts_in["nonprop"]
+            ts_in["pwages"] + ts_in["swages"] + ts_in["psemp"] + ts_in["ssemp"]
         ) > 0
         tax_after_nonref = (
             ts_out["v28"] + ts_out["v27"] - ts_out["v22"] - ts_out["v24"]
@@ -118,7 +120,7 @@ def build_taxsim_overlay_year(
             "actc": actc,
             "other_credits": other_credits,
             "sttax": siitax,
-            "fica": ts_out["tfica"],
+            "fica": fica,
         }
     )
     if not np.isfinite(out.to_numpy(float)).all():

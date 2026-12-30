@@ -26,6 +26,7 @@ import {
   CPS_ONLY_VARIANTS,
   VARIANT_PRESETS,
   ceShareLabel,
+  ceShareOptions,
   withCeShare,
   YEARS,
 } from "../lib/variantPresets.js";
@@ -1203,7 +1204,7 @@ test("the threshold step disables the base year for a health-inclusive measure",
 // The summary's value beside ``label``.
 const summaryRow = (spec, label) => {
   const tree = renderWith({ slots: [] }, () => WizardSummary({
-    spec, activePreset: null, variantPresets, refData, versions: VERSIONS, baseYear: 2025,
+    spec, activePreset: null, variantPresets, refData, versions: VERSIONS, year: 2025, baseYear: 2025,
   }));
   const [row] = find(tree, (n) =>
     n.props?.className === "wiz-summary-row" && text(find(n, (m) => m.type === "span")[0]) === label);
@@ -1651,9 +1652,9 @@ test("a link carries a tab's own controls only while that tab shows", () => {
   }
 });
 
-// Queries and rates from main at 6da3c92, before one control replaced the CE
-// band share list and the harmonize switch. Its buildScenarioQuery wrote every
-// query, and its parser and engine gave each rate on this fixture.
+// Queries from main at 6da3c92, before one control replaced the CE band
+// share list and the harmonize switch. In 2025 the harmonized preset now
+// uses the survey threshold, just like the SPM.
 const OLD_CE_LINKS = [
   ["?", 44.27584571779591],
   ["?housing_tenure_split=false", 33.0021230507269],
@@ -1663,7 +1664,7 @@ const OLD_CE_LINKS = [
   ["?other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
   ["?other_needs_multiplier=1.25", 44.27584571779591],
   ["?other_needs_multiplier=1.25&housing_tenure_split=false", 55.08939444558201],
-  ["?harmonize_ce_methodology=true", 33.0021230507269],
+  ["?harmonize_ce_methodology=true", 44.27584571779591],
   ["?harmonize_ce_methodology=true&housing_tenure_split=false", 55.08939444558201],
   ["?harmonize_ce_methodology=true&other_needs_multiplier=1", 33.0021230507269],
   ["?harmonize_ce_methodology=true&other_needs_multiplier=1&housing_tenure_split=false", 33.0021230507269],
@@ -1687,12 +1688,12 @@ const OLD_CE_LINKS = [
   ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.15&housing_tenure_split=false", 55.08939444558201],
   ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.25", 44.27584571779591],
   ["?ce_reference_share=0.83&harmonize_ce_methodology=true&other_needs_multiplier=1.25&housing_tenure_split=false", 66.36311711265101],
-  ["?variant=spm_consistent_2026", 33.0021230507269],
+  ["?variant=spm_consistent_2026", 44.27584571779591],
   ["?variant=spm_ce_no_internet", 33.0021230507269],
   ["?variant=spm_ce_cash_only", 33.0021230507269],
 ];
 
-test("links the old CE controls wrote keep their estimates", () => {
+test("links the old CE controls wrote select the intended baskets", () => {
   for (const [query, rate] of OLD_CE_LINKS) {
     const parsed = parseLink(query);
     assert.equal(parsed?.notice ?? null, null, query);
@@ -1722,6 +1723,18 @@ test("old links to edited basket presets say what they drop", () => {
   }
 });
 
+test("the 2018 label keeps the shared basket choice and its value", () => {
+  const { spec, year, notice } = parseLink("?year=2018&variant=spm_consistent_2026");
+  assert.equal(notice, null);
+  assert.deepEqual(spec, VARIANT_PRESETS.spm_consistent_2026.apply(refData));
+  const option = ceShareOptions(refData, spec, year).find((o) => o.value === "0.82");
+  assert.equal(option.label, "As published by Census, earlier method");
+  assert.deepEqual(withCeShare(defaultSpecForPreset("spm", refData), option.value, refData), spec);
+  const reopened = parseLink(buildScenarioQuery(spec, null, "", year, refData));
+  assert.equal(reopened.year, 2018);
+  assert.deepEqual(reopened.spec, spec);
+});
+
 test("each share of median spending names its method", () => {
   const base = defaultSpecForPreset("spm", refData);
   for (let p = 78; p <= 83; p++) {
@@ -1734,12 +1747,26 @@ test("each share of median spending names its method", () => {
         ...base, ce_reference_share: p / 100, harmonize_ce_methodology: flag,
       });
       assert.equal(ceShareLabel(spec, refData, 2025),
-        flag || p !== 82 ? `${p}%, BLS corrected tables` : "As published by Census");
+        p !== 82 ? `${p}%, BLS corrected tables` : flag ? "82%, as published by Census" : "As published by Census");
     }
   }
   const custom = { ...base, other_needs_multiplier: 1 };
   assert.equal(ceShareLabel(custom, refData, 2025), "82%, BLS corrected tables");
   assert.equal(ceShareLabel(custom, refData, 2018), "82%, reconstructed components");
+  // The harmonized series keeps Census's earlier method in 2018.
+  const corrected = { ...base, harmonize_ce_methodology: true };
+  assert.deepEqual([2018, 2019, 2024, 2025].map((year) => ceShareLabel(corrected, refData, year)), [
+    "As published by Census, earlier method", "82%, Census's corrected thresholds",
+    "82%, Census's corrected thresholds", "82%, as published by Census",
+  ]);
+  for (const change of [{ pool_household: true }, { housing_tenure_split: false }, { anchor_year: 2019 }]) {
+    assert.equal(ceShareLabel({ ...corrected, ...change }, refData, 2022), "82%, BLS corrected tables");
+  }
+  // The basket gives a measure opened from the official one the same scale.
+  assert.equal(ceShareLabel({ ...corrected, equivalence_scale: "orshansky_48cell" }, refData, 2022),
+    "82%, Census's corrected thresholds");
+  // A base year rebuilds the threshold, so the summary names BLS's tables.
+  assert.equal(summaryRow({ ...corrected, anchor_year: 2019 }, "CE basket"), "82%, BLS corrected tables");
   assert.deepEqual(withCeShare(custom, "census", refData), base);
   assert.equal(withCeShare(base, "0.82", refData).harmonize_ce_methodology, true);
 });

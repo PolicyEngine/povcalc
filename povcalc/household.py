@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from .asec import CORRECTED_COLUMNS, require_corrected_spm
 from .housing import census_housing_inputs
 from .reference import load_spm_base_thresholds
 
@@ -144,7 +145,13 @@ def build_household_frame(df: pd.DataFrame) -> pd.DataFrame:
     if df.attrs.get("povcalc_unit") == "household":
         return df
     unit_id, is_reference, fallbacks = household_membership(df)
+    # Selecting one row per unit and summing can both hide missing values.
+    if CORRECTED_COLUMNS.keys() & set(df):
+        require_corrected_spm(df, df["reference_year"].iat[0])
     sum_cols = [*COMPOSITION_COLUMNS, *MONEY_COLUMNS]
+    for column in ("corrected_housing_subsidy", "corrected_other_resources"):
+        if column in df:
+            sum_cols.append(column)
     ref_cols = [*REFERENCE_COLUMNS, "SPM_EQUIVSCALE", "SPM_POVTHRESHOLD"]
     _require_columns(df, (*sum_cols, *ref_cols))
 
@@ -155,6 +162,10 @@ def build_household_frame(df: pd.DataFrame) -> pd.DataFrame:
     spm_units["_household_housing_need"], spm_units["_household_payment"] = (
         census_housing_inputs(df.loc[first_in_spm])
     )
+    if "corrected_housing_subsidy" in df:
+        spm_units["_household_corrected_need"], _ = census_housing_inputs(
+            df.loc[first_in_spm], corrected=True
+        )
     hipm_cols = list(HIPM_UNIT_COLUMNS)
     spm_units[hipm_cols] = np.round(spm_units[hipm_cols])
     groups = spm_units.groupby(spm_groups, sort=False)

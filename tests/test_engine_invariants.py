@@ -35,6 +35,7 @@ from povcalc import (
     load_hipm_benchmarks,
     load_inflation_indices,
     load_opm_threshold_matrices,
+    load_spm_all_tenure_bases,
     load_spm_base_thresholds,
     write_web_unit_bundle,
 )
@@ -158,6 +159,7 @@ def references():
     data["hipm_benchmarks"]["years"][year] = load_hipm_benchmarks()["years"][
         str(year)
     ]
+    data["spm_all_tenure_bases"][year] = load_spm_all_tenure_bases()[year]
     data["spm_base_thresholds"][year] = load_spm_base_thresholds()[year]
     data["fpl_guidelines"][year] = load_fpl_guidelines()[year]
     return data

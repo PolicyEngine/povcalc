@@ -1,6 +1,7 @@
 import {
   defaultSpecForPreset,
   snapGrossIncomeLimit,
+  usesCensusCorrectedThreshold,
   usesHarmonizedCe,
 } from "../engine/povEngine.js";
 
@@ -9,9 +10,14 @@ export const YEARS = Object.freeze([
   2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025,
 ]);
 
-// The 1995 NAS Panel's range, applied to the same component means.
-export function ceShareOptions(refData) {
+const EARLIER_METHOD = "As published by Census, earlier method";
+
+// Keep the same values in shared links even when the 2018 label differs.
+export function ceShareOptions(refData, spec, year) {
   const current = refData.methods.ce_reference_share.value;
+  const earlier = year === 2018 && usesCensusCorrectedThreshold(
+    withCeShare(spec, String(current), refData), refData, year,
+  );
   // Older reference files only carry the default share.
   const shares = refData.ce_components.nas_reference_shares ??
     [0.78, 0.79, 0.8, 0.81, 0.82, 0.83];
@@ -19,7 +25,9 @@ export function ceShareOptions(refData) {
     { value: "census", label: "As published by Census" },
     ...shares.map((share) => ({
       value: String(share),
-      label: `${Math.round(share * 100)}%${share === current ? " (BLS share)" : ""}`,
+      label: earlier && share === current
+        ? EARLIER_METHOD
+        : `${Math.round(share * 100)}%${share === current ? " (BLS share)" : ""}`,
     })),
   ];
 }
@@ -30,8 +38,13 @@ export function ceShareValue(spec, refData) {
 
 export function ceShareLabel(spec, refData, year) {
   if (ceShareValue(spec, refData) === "census") return "As published by Census";
-  const source = (spec.anchor_year ?? year) === 2018 ? "reconstructed components" : "BLS corrected tables";
-  return `${Math.round(spec.ce_reference_share * 100)}%, ${source}`;
+  const base = spec.anchor_year ?? year;
+  const share = `${Math.round(spec.ce_reference_share * 100)}%`;
+  if (usesCensusCorrectedThreshold(spec, refData, year)) {
+    if (base === 2018) return EARLIER_METHOD;
+    return `${share}, ${base <= 2024 ? "Census's corrected thresholds" : "as published by Census"}`;
+  }
+  return `${share}, ${base === 2018 ? "reconstructed components" : "BLS corrected tables"}`;
 }
 
 export function withCeShare(spec, value, refData) {
@@ -54,7 +67,7 @@ export function withCeShare(spec, value, refData) {
 export const CE_SHARE_INFO = {
   title: "Share of median spending",
   concept: "The 1995 NAS Panel suggested 78% to 83% of median spending on food, clothing and shelter including utilities for families with two adults and two children (Citro and Michael, 1995, p. 57). BLS currently uses 82%.",
-  method: "“As published by Census” uses the thresholds Census applied in each year's original release. Each percentage uses mean spending in the 47th–53rd percentile band from BLS's corrected tables, 2019 Revised–2025. The percentages other than 82% are a sensitivity check across the panel's range and do not reproduce other BLS methods. For 2018, povcalc reconstructs components to approximate BLS's earlier thresholds.",
+  method: "“As published by Census” uses the thresholds Census first published each year. With the standard SPM settings, the corrected series uses Census's earlier method in 2018, its corrected thresholds for 2019–2024 and its original thresholds for 2025. BLS uses 82% for 2019 Revised–2025. For custom baskets, povcalc uses mean spending in the 47th–53rd percentile band from those BLS tables. For 2018, it reconstructs components to approximate BLS's earlier thresholds. Other percentages test how the choice affects the rate.",
 };
 
 export const ANCHOR_INFO = {
@@ -75,7 +88,7 @@ export const ANCHORED_SUBSIDIES =
 
 export const HOUSING_SUBSIDY_INFO = {
   title: "Housing subsidies",
-  method: "Census caps each housing subsidy at the housing part of its own threshold minus the tenant's payment. For other thresholds built from CE spending, povcalc estimates the tenant's payment from income and deductions. HHS guideline and official poverty thresholds keep Census's subsidies. It lowers a subsidy only if it exceeds the new cap, and by no more than the drop in the housing amount. It can't raise a subsidy when the cap rises, because the public file leaves out the uncapped benefit. " + ANCHORED_SUBSIDIES,
+  method: "Census caps each housing subsidy at the housing part of its own threshold minus the tenant's payment. The SPM on corrected thresholds uses the subsidies Census published with its correction for 2019 to 2024, and Census's original ones for 2018 and 2025. For other thresholds built from CE spending, povcalc estimates the tenant's payment from income and deductions. If you change the corrected basket for 2019 to 2024, the estimate starts from Census's corrected subsidy for SPM units and whole households using reported receipt. With PolicyEngine's transfers it starts from Census's original subsidy. It lowers a subsidy only if it exceeds the new cap, and by no more than the drop in the housing amount. It can't raise a subsidy when the cap rises, because the public file leaves out the uncapped benefit. HHS guideline and official poverty thresholds keep Census's subsidies. " + ANCHORED_SUBSIDIES,
 };
 
 function anchoredSpm(year, index) {
@@ -121,7 +134,7 @@ export const VARIANT_PRESETS = {
   },
   spm_consistent_2026: {
     label: "Harmonized SPM (2019 Revised–2025, earlier method in 2018)",
-    description: "The SPM on one threshold method from 2019 on. The Bureau of Labor Statistics (BLS) corrected its 2019 to 2024 thresholds in July 2026 and used the corrected method for 2025 from the start. The 2018 thresholds approximate its earlier method. For all people in 2019 to 2024, its rates come within 0.1 percentage points of Census's corrected ones.",
+    description: "The SPM on corrected thresholds. The Bureau of Labor Statistics (BLS) corrected its 2019 to 2024 thresholds in July 2026. For those years this measure uses the thresholds and resources, including housing subsidies, that Census published with the correction. In 2018 and 2025 it equals the SPM. For all people in 2019 to 2024, its rates come within 0.1 percentage points of Census's corrected ones.",
     apply: (refData) => ({
       ...defaultSpecForPreset("spm", refData),
       harmonize_ce_methodology: true,

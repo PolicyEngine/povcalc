@@ -21,7 +21,7 @@ import pandas as pd
 
 from .engine import summarize_poverty_flags
 from .reference import (
-    load_ce_components,
+    load_spm_all_tenure_bases,
     load_spm_base_thresholds,
     lookup_opm_thresholds,
 )
@@ -109,19 +109,14 @@ def compute_opm_to_spm_bridge(
         ref_year,
     )
     bases = load_spm_base_thresholds()[ref_year]
-    ce_mix = load_ce_components()["years"][str(ref_year)]["tenure_mix"]
-    asec_pooled = (
-        float(ce_mix["owner_with_mortgage"]) * bases[1]
-        + float(ce_mix["owner_without_mortgage"]) * bases[2]
-        + float(ce_mix["renter"]) * bases[3]
-    )
+    asec_pooled = load_spm_all_tenure_bases()[ref_year]
     tenure = df["SPM_TENMORTSTATUS"].to_numpy(dtype=np.int64)
     cur_base = np.empty(len(df), dtype=np.float64)
     for t_code in (1, 2, 3):
         cur_base[tenure == t_code] = bases[t_code]
     geoadj = df["SPM_GEOADJ"].to_numpy(dtype=np.float64)
     spm_thresh = df["SPM_POVTHRESHOLD"].to_numpy(dtype=np.float64)
-    # Strip geoadj for tenure-only SPM threshold; use tenure-weighted pooled base for Step 8
+    # Strip geoadj for tenure-only SPM threshold; use BLS's all-tenure base for Step 8
     spm_thresh_no_geo = np.round(
         spm_thresh / np.where(geoadj > 0, geoadj, 1.0)
     )

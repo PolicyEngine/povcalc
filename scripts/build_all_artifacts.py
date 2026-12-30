@@ -55,6 +55,7 @@ from povcalc import (
     verify_microdata_identities,
     write_web_unit_bundle,
 )
+from povcalc.asec import CORRECTED_SPM_EXTRACTS, require_corrected_spm
 from povcalc.engine import (
     PE_TAX_OVERLAY_YEARS,
     PE_TRANSFER_OVERLAY_YEARS,
@@ -323,8 +324,12 @@ def write_summary(payload: dict) -> None:
 
 def write_aggregates(payload: dict) -> None:
     write_summary(payload)
+    write_reference(build_web_reference())
+
+
+def write_reference(reference: dict) -> None:
     (WEB_DATA_DIR / "reference.json").write_text(
-        json.dumps(build_web_reference(), separators=(",", ":")),
+        json.dumps(reference, separators=(",", ":")),
         encoding="utf-8",
     )
 
@@ -341,6 +346,13 @@ def read_aggregates() -> dict:
     return payload
 
 
+def asec_inputs(year):
+    inputs = dict(ASEC_RELEASES[year])
+    if year in CORRECTED_SPM_EXTRACTS:
+        inputs["corrected_extract"] = CORRECTED_SPM_EXTRACTS[year]
+    return inputs
+
+
 def refresh_presets() -> None:
     """Recompute presets while retaining the original full build metadata."""
     payload = read_aggregates()
@@ -349,7 +361,7 @@ def refresh_presets() -> None:
         df = load_asec_microdata(year)
         audit = verify_microdata_identities(df)
         if (
-            payload["inputs"][key] != ASEC_RELEASES[year]
+            payload["inputs"][key] != asec_inputs(year)
             or not audit.all_core_zero
             or audit.to_dict() != payload["microdata_audits"][key]
         ):
@@ -407,6 +419,7 @@ def main() -> None:
 
     for ry in REFERENCE_YEARS:
         df = load_asec_microdata(ry)
+        require_corrected_spm(df, ry)
         audit = verify_microdata_identities(df)
         if not audit.all_core_zero:
             raise AssertionError(
@@ -591,7 +604,7 @@ def main() -> None:
         "all_years_core_zero": all(
             audits[str(ry)]["all_core_zero"] for ry in REFERENCE_YEARS
         ),
-        "inputs": {str(ry): ASEC_RELEASES[ry] for ry in REFERENCE_YEARS},
+        "inputs": {str(ry): asec_inputs(ry) for ry in REFERENCE_YEARS},
         "web_bundle_bytes": bundle_sizes,
         "microdata_audits": audits,
         "opm_to_spm_bridges": bridges,
