@@ -19,6 +19,7 @@ POLICY = {
     "retirement_age": 56,
     "dependent_age": 19,
     "student_age": 24,
+    "ssi_student_age": 21,
     "wic_child_age": 4,
     "shares": {"interest": 0.8, "dividends": 0.7, "capital_gains": 0.6},
     "grants_off": {"person_grant": "person", "unit_grant": "spm_unit"},
@@ -59,6 +60,7 @@ EXPENSES = """health_insurance_premiums_without_medicare_part_b
 other_medical_expenses over_the_counter_health_expenses child_support_expense""".split()
 CASH = "snap_reported_unit_cash_assistance"
 CARE = "spm_unit_pre_subsidy_childcare_expenses"
+SSI_STUDENT = "is_ssi_blind_or_disabled_working_student_exclusion_eligible"
 SUBSIDY = "child_care_subsidies"
 LUNCH = ["HHOTLUN", "HFLUNCH", "HFLUNNO", "HESEBT_YN", "HFOODSP"]
 FLAGS = {
@@ -185,7 +187,7 @@ def test_schema_and_receipt(cps):
     floats = (
         INCOMES + COMPONENTS + EXPENSES + ["mn_msa_person", "person_grant"]
     )
-    floats += ["age", "weekly_hours_worked_before_lsr"]
+    floats += ["age", "weekly_hours_worked_before_lsr", SSI_STUDENT]
     schema("person", ints, floats, "school_meal_child_breakfast_tier", FLAGS)
     person, unit = tables["person"], tables["spm_unit"]
     assert person[["person_grant", "mn_msa_person"]].eq(0).all().all()
@@ -238,6 +240,20 @@ def test_school_age_imputation(cps):
     p["A_FTPT"] = 0
     out = pe.build_tables(p, h, POLICY)["person"]
     assert out.is_full_time_student.tolist() == [False, True, True, False] * 3
+
+
+def test_ssi_student_exclusion(cps):
+    p, h = cps
+    p["A_AGE"] = [17, 18, 18, 19, 20, 21, 18, 18, 18, 18, 18, 18]
+    p["DEP_STAT"] = [0, 0, 1, 1] + [0] * 8
+    p["A_HSCOL"] = [0, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 0]
+    p["A_FTPT"] = [0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 0]
+    # Rows 6 and 7 report SSI for a child. Row 6 also reports poor vision.
+    p["SSI_VAL"] = 100
+    p.loc[p.index[6], "PEDISEYE"] = 1
+    out = pe.build_tables(p, h, POLICY)["person"]
+    assert np.flatnonzero(out[SSI_STUDENT]).tolist() == [0, 1, 2, 3, 4, 8]
+    assert np.flatnonzero(out.is_full_time_student).tolist() == [0, 3, 8]
 
 
 def test_disability_evidence_for_adult_dependents(cps):
@@ -328,11 +344,12 @@ def test_income_and_expenses(cps):
         0,
         55,
         66,
-        77,
+        0,
         88,
         99,
         12,
     ]
+    assert out.taxable_private_pension_income.eq(77).all()
     assert out[EXPENSES].iloc[0].tolist() == [80, 70, 60, 50]
     assert out[SPLITS].iloc[0].tolist() == [80, 20, 140, 60, -180, -120]
     assert out.workers_compensation.tolist()[:4] == [110, 130, 150, 90]
@@ -389,7 +406,7 @@ def test_survivor_benefits(cps, slot, other, rent, snap):
     pe.check_income_conserved(p, tables, POLICY, mode="tax")
     out = tables["person"]
     for name, base, codes in (
-        ("taxable_private_pension_income", 0, [1, 9, 10]),
+        ("taxable_private_pension_income", 5, [1, 9, 10]),
         ("taxable_public_pension_income", 0, [2, 4]),
         ("military_retirement_pay_survivors", 0, [3]),
         ("social_security_survivors", 40, [5]),
@@ -398,7 +415,7 @@ def test_survivor_benefits(cps, slot, other, rent, snap):
         ("rental_income", rent, []),
         ("snap_rental_income", snap, []),
         ("school_meal_net_rental_income", snap, []),
-        ("survivor_benefits", 5, [0, 6, 7, 11]),
+        ("survivor_benefits", 0, [0, 6, 7, 11]),
     ):
         expected = base + 100 * np.isin(range(12), codes)
         np.testing.assert_array_equal(out[name], expected, err_msg=name)
@@ -407,8 +424,8 @@ def test_survivor_benefits(cps, slot, other, rent, snap):
     bout = btables["person"]
     assert bout.estate_income.eq(0).all()
     assert bout.passive_estate_income.eq(0).all()
-    expected_sur = 5 + 100 * np.isin(range(12), [0, 6, 7, 11])
-    np.testing.assert_array_equal(bout.survivor_benefits, expected_sur)
+    for name in ("survivor_benefits", "taxable_private_pension_income"):
+        np.testing.assert_array_equal(bout[name], out[name])
     expected_pen = 20 + 100 * (np.arange(12) == 8)
     np.testing.assert_array_equal(
         bout.tax_exempt_private_pension_income, expected_pen

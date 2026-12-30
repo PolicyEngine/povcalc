@@ -34,6 +34,7 @@ from povcalc.asec import (
     ensure_asec_zip,
     find_zip_member,
     taxsim_dependent_ages,
+    unlisted_survivor_income,
 )
 from povcalc.reference import pe_parameter
 
@@ -127,7 +128,7 @@ TAXSIM_PERSON_COLS = tuple(
     WSAL_VAL SEMP_VAL FRSE_VAL TRDINT_VAL DIV_VAL RNT_VAL ANN_VAL UC_VAL OI_VAL OI_OFF
     SS_VAL RESNSS1 RESNSS2 RSNNOTW RESNSSI1 RESNSSI2 SSI_VAL
     PEN_SC1 PEN_SC2 PEN_VAL1 PEN_VAL2 DST_SC1 DST_SC2 DST_VAL1 DST_VAL2
-    SUR_SC1 SUR_SC2 SUR_VAL1 SUR_VAL2 DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2
+    SRVS_VAL SUR_SC1 SUR_SC2 SUR_VAL1 SUR_VAL2 DIS_SC1 DIS_SC2 DIS_VAL1 DIS_VAL2
     SPM_ID SPM_CHILDCAREXPNS
     """.split()
 )
@@ -207,6 +208,7 @@ def _taxable_income(
             + pp["ANN_VAL"]
             + paid("DST", 1, 2, 4, 5, 6, 7)
             + paid("SUR", 1, 2, 3, 4, 9, 10)
+            + unlisted_survivor_income(pp)
             + paid("DIS", 2, 3, 4, 5, 9, 10)
             - earned
             + other(20),
