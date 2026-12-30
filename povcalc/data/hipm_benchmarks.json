@@ -1,81 +1,60 @@
 {
- "source": "ACA SLCSP premiums and statutory CMS Medicare premium schedules for povcalc's public-use approximation of the Health-Inclusive Poverty Measure (HIPM), following Korenman & Remler (2016) and Census Bureau SEHSD HIPM.",
+ "source": "Public-use approximation of Census's Health-Inclusive Poverty Measure (HIPM). See schedule_sources and data/hipm_sources/README.md.",
  "notes": [
-  "Non-elderly health insurance need (HIN): State-level ACA 2nd-lowest-cost Silver plan (SLCSP) age-40 monthly premium across all 50 states and DC (the unweighted average of the rating-area premiums that PolicyEngine US derives from KFF's data, 2018-2025, without Florida area 22 and South Carolina areas 9 and 19, which had no values there when the averages were taken), taken to age 40 with each state's own age curve where it has one, annualized (x12), and rated at other ages by the exact 65-age CMS 3:1 default curve or the MA (2:1) or DC curve, with per-person NY and VT rates (the adult rate from age 21; under 21, 0.412 in NY and 1.0 in VT) in place of their family tiers, enforcing the statutory ACA 3-child (<21) rating cap (45 CFR 147.102).",
-  "Medicare (65+ or MCARE==1) health insurance need (HIN): Annualized statutory CMS Medicare Part B standard monthly premium + CMS Part D national base beneficiary premium.",
-  "Non-premium MOOP caps (insured): Statutory HHS annual ACA individual OOP maximum ($7,350 in 2018 to $9,200 in 2025) for other insured people, statutory CMS Medicare Advantage mandatory in-network MOOP limit ($6,700 in 2018-2020 to $9,350 in 2025) for people 65 or older or with Medicare, and $0 for anyone with Medicaid, CHIP, or other means-tested coverage (MCAID==1).",
-  "Health insurance premiums subtracted from HIB include both private/other premiums (PHIP_VAL) and Medicare Part B premiums (PEMCPREM), matching SPM_MEDXPNS to $0 across all 1,221,587 CPS ASEC rows (2018-2025)."
+  "The CPS measure uses hipm_area_prices.json, the federal age curve, family tiers and Medicare spending per beneficiary.",
+  "The age-40 monthly index moves insurance need and gross benefits together with a base year.",
+  "Only Microcosm uses the older state averages, age curves, Medicare premium benchmark and Medicare Advantage cost limit."
  ],
  "years": {
   "2018": {
-   "aca_silver_40_monthly": 521.58,
-   "aca_oop_max_individual": 7350.0,
-   "medicare_part_b_monthly": 134.0,
-   "medicare_part_d_base_monthly": 35.02,
+   "aca_silver_40_monthly": 495.76,
+   "aca_oop_max_individual": 7350,
    "medicare_benchmark_annual": 2028.24,
    "medicare_ma_moop_cap_individual": 6700.0
   },
   "2019": {
-   "aca_silver_40_monthly": 526.73,
-   "aca_oop_max_individual": 7900.0,
-   "medicare_part_b_monthly": 135.5,
-   "medicare_part_d_base_monthly": 33.19,
+   "aca_silver_40_monthly": 496.96,
+   "aca_oop_max_individual": 7900,
    "medicare_benchmark_annual": 2024.28,
    "medicare_ma_moop_cap_individual": 6700.0
   },
   "2020": {
-   "aca_silver_40_monthly": 506.59,
-   "aca_oop_max_individual": 8150.0,
-   "medicare_part_b_monthly": 144.6,
-   "medicare_part_d_base_monthly": 32.74,
+   "aca_silver_40_monthly": 485.8,
+   "aca_oop_max_individual": 8150,
    "medicare_benchmark_annual": 2128.08,
    "medicare_ma_moop_cap_individual": 6700.0
   },
   "2021": {
-   "aca_silver_40_monthly": 490.08,
-   "aca_oop_max_individual": 8550.0,
-   "medicare_part_b_monthly": 148.5,
-   "medicare_part_d_base_monthly": 33.06,
+   "aca_silver_40_monthly": 466.52,
+   "aca_oop_max_individual": 8550,
    "medicare_benchmark_annual": 2178.72,
    "medicare_ma_moop_cap_individual": 7550.0
   },
   "2022": {
-   "aca_silver_40_monthly": 481.57,
-   "aca_oop_max_individual": 8700.0,
-   "medicare_part_b_monthly": 170.1,
-   "medicare_part_d_base_monthly": 33.37,
+   "aca_silver_40_monthly": 455.6,
+   "aca_oop_max_individual": 8700,
    "medicare_benchmark_annual": 2441.64,
    "medicare_ma_moop_cap_individual": 7550.0
   },
   "2023": {
-   "aca_silver_40_monthly": 498.96,
-   "aca_oop_max_individual": 9100.0,
-   "medicare_part_b_monthly": 164.9,
-   "medicare_part_d_base_monthly": 32.74,
+   "aca_silver_40_monthly": 470.59,
+   "aca_oop_max_individual": 9100,
    "medicare_benchmark_annual": 2371.68,
    "medicare_ma_moop_cap_individual": 8300.0
   },
   "2024": {
-   "aca_silver_40_monthly": 521.91,
-   "aca_oop_max_individual": 9450.0,
-   "medicare_part_b_monthly": 174.7,
-   "medicare_part_d_base_monthly": 34.7,
+   "aca_silver_40_monthly": 497.96,
+   "aca_oop_max_individual": 9450,
    "medicare_benchmark_annual": 2512.8,
    "medicare_ma_moop_cap_individual": 8850.0
   },
   "2025": {
-   "aca_silver_40_monthly": 548.75,
-   "aca_oop_max_individual": 9200.0,
-   "medicare_part_b_monthly": 185.0,
-   "medicare_part_d_base_monthly": 36.78,
+   "aca_silver_40_monthly": 521.09,
+   "aca_oop_max_individual": 9200,
    "medicare_benchmark_annual": 2661.36,
    "medicare_ma_moop_cap_individual": 9350.0
   }
  },
- "community_rating_fips": [
-  36,
-  50
- ],
  "state_aca_silver_40_monthly": {
   "2018": {
    "1": 559.97,
@@ -707,23 +686,21 @@
  },
  "generated_by": "scripts/build_hipm_benchmarks.py",
  "carried_over": [
-  "source",
-  "notes",
-  "years",
-  "community_rating_fips",
   "state_aca_silver_40_monthly",
-  "aca_age_curves_to_40"
+  "aca_age_curves_to_40",
+  "years.*.medicare_benchmark_annual",
+  "years.*.medicare_ma_moop_cap_individual"
  ],
  "schedule_sources": {
   "medicare_need": "Annual spending per beneficiary. For 2018 to 2020 use the 2025 Medicare Trustees Report, Table V.D1, p. 201. For 2021 to 2024 use Census SEHSD working papers 2023-17 p. 6, 2024-05 p. 5, 2024-24 p. 3 and 2025-14 p. 3, respectively. For 2025 use the 2026 Trustees Report, Table V.D1, p. 204.",
   "csr": "Annual individual limits under 45 CFR 156.130 and 156.420. HHS payment notices 2016-30433 Table 13, 2018-07355 Table 10, 2019-08017 Table 9 and 2020-10045 Table 4 cover 2018 to 2021. For 2022, notice 2021-09102 reduces the limit by two thirds or one fifth and rounds down to $50. For 2023 to 2025 use the annual CMS cost-sharing guidance.",
-  "aca_silver_40_monthly_index": "Mean monthly benchmark at age 40 from CMS area prices, weighted by MARSUPWT in the following year's CPS ASEC. Exclude infants and people whose main coverage is Medicare. Use the single-adult price in New York and Vermont.",
   "contribution_pct": "IRS Revenue Procedures 2017-36, 2018-34 and 2019-29 for 2018 to 2020, then 26 USC 36B(b)(3)(A)(iii) for 2021 to 2025. Each row gives the lower bound as a percent of the guideline, then the starting and ending rates in percent.",
   "fpl_2017": "HHS poverty guidelines for 2017 from policyengine-us gov/hhs/fpg.yaml. Amounts are for one person and each additional person.",
   "rules": "45 CFR 147.102(c)(1) for child rating and 45 CFR 155.305(g) for cost-sharing bands. Census SEHSD-WP2021-26 Table A1 for the public coverage cap and SEHSD-WP2023-17 p. 8 for part-year Medicaid and credit eligibility.",
   "family_tiers": "policyengine-us gov/aca/family_tier_ratings/ny.yaml and vt.yaml. Each value is the extra share of one adult's premium for all children together.",
   "federal_age_factors": "CMS federal age curve dated May 31, 2017. Factors start at age zero and are relative to age 21.",
-  "nonexpansion_fips": "States without Medicaid expansion in effect on January 1, following Census SEHSD-WP2024-24 p. 4. Maine's expansion began after January 1 in 2019."
+  "nonexpansion_fips": "States without Medicaid expansion in effect on January 1, following Census SEHSD-WP2024-24 p. 4. Maine's expansion began after January 1 in 2019.",
+  "aca_silver_40_monthly": "Mean monthly benchmark at age 40 from CMS area prices, weighted by MARSUPWT in the following year's CPS ASEC. Exclude infants and people whose main coverage is Medicare. Use the single-adult price in New York and Vermont."
  },
  "medicare_need": {
   "2018": 13615,
@@ -776,16 +753,6 @@
    7350,
    9200
   ]
- },
- "aca_silver_40_monthly_index": {
-  "2018": 495.76,
-  "2019": 496.96,
-  "2020": 485.8,
-  "2021": 466.52,
-  "2022": 455.6,
-  "2023": 470.59,
-  "2024": 497.96,
-  "2025": 521.09
  },
  "contribution_pct": {
   "2018": [

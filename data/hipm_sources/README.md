@@ -2,8 +2,8 @@
 
 These files let us rebuild local silver plan prices for 2018 through 2025
 without downloading anything or reading survey records. They also document
-a set of health policy schedules. The Explorer and Microcosm still use the
-older benchmarks.
+the health policy schedules used with these prices in the Explorer. Only
+Microcosm keeps the older benchmarks.
 
 ## Where the files came from
 
@@ -74,9 +74,9 @@ The second compares both files byte for byte without writing. Keep the
 existing benchmark file in place. The script copies its original fields
 listed in `carried_over`, including the old state averages and age curves,
 which these inputs cannot reproduce. `--check` therefore doesn't verify those
-fields. The new index has its own key,
-`aca_silver_40_monthly_index`. The usual check copies its recorded values
-without opening any survey files.
+fields. The script copies the recorded `aca_silver_40_monthly_index` from
+`schedules.json` to each year’s `aca_silver_40_monthly` without opening
+any survey files.
 
 To verify the index independently, run one income year at a time. For example,
 the following command uses the 2025 CPS ASEC ZIP for income year 2024 in

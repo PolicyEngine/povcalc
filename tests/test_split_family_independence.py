@@ -20,7 +20,6 @@ from povcalc import (
     compute_resources,
     compute_thresholds,
     generate_stata_do,
-    load_hipm_benchmarks,
     load_opm_threshold_matrices,
 )
 from povcalc.asec import UNRECORDED_FAMILY_CODE
@@ -31,7 +30,6 @@ from povcalc.engine import (
     _resolve_custom_unit_ids,
     _unit_context,
 )
-from povcalc.reference import lookup_state_aca_silver_annual
 
 references = invariants.references
 TARGET_FIPS = 6
@@ -369,24 +367,20 @@ def test_seeded_family_health_and_outcomes_are_independent(references):
     )
     split = replace(related, pool_related_subfamilies=False)
     cases, expected = [], []
-    medicare = load_hipm_benchmarks()["years"]["2025"][
-        "medicare_benchmark_annual"
-    ]
     for _ in range(8):
         ages = [rng.integers(40, 60), 21, 20, 17, 16, 15]
         ages.extend(rng.integers(0, 15, size=rng.integers(1, 5)))
         coverage = rng.integers(1, 3, size=len(ages))
         coverage[2:5] = [1, 1, 2]
-        # Age 21 counts separately. The 20-year-old has Medicare. The
-        # three highest ACA child rates belong to ages 17, 16 and 15.
-        rates = lookup_state_aca_silver_annual([6] * 6, ages[:6], 2025)
-        rates[2] = medicare
-        hin, hib = rates.sum(), rates[coverage[:6] == 1].sum()
         for number in (None, rng.integers(5, 100), 4):
             tables = _sharing_tables(ages, coverage, number)
+            # The secondary family files separately, even when sharing.
+            tables[0]["TAX_ID"] = tables[0]["PF_SEQ"]
             frame = assemble_asec_microdata(*tables, 2025)
             bundle = build_web_unit_bundle(frame, overlays={})
             if number is None:
+                hin = frame.hipm_person_hin.sum()
+                hib = frame.hipm_person_hib.sum()
                 resources, thresholds, poor = invariants.cps_arrays(
                     frame, related
                 )
@@ -429,37 +423,38 @@ def test_seeded_family_health_and_outcomes_are_independent(references):
         assert result["unit_results"][0] == outcome
 
 
-def test_partial_pooling_rates_only_members_present():
-    """A pooled pair of families regains two premiums when a third leaves."""
+def test_partial_pooling_keeps_the_tax_units_prices():
     tables = _sharing_tables([43, 17, 16, 15, 14], [1, 1, 2, 1, 1], 4)
     frame = assemble_asec_microdata(*tables, 2025)
     pooled = replace(SPLIT_OPM, pool_cohabiting_partners=True)
+    # This synthetic household has just one tax unit. Removing some members
+    # cannot restore the prices of children outside the original cap.
+    rated = frame.loc[frame.hipm_person_hin > 0, "A_AGE"]
+    assert sorted(rated) == [18, 19, 20, 35, 43, 55]
     pair = frame[frame.A_FAMTYP != 3]
-    # The whole unit rates children aged 20, 19 and 18. After removing
-    # the subfamily, it rates 20, 17 and 16. The 16-year-old is uninsured.
-    for members, spec, rated in (
-        (frame, _whole(pooled), [43, 55, 35, 20, 19, 18]),
-        (frame, pooled, [43, 55, 35, 20, 19, 18]),
-        (pair, pooled, [43, 55, 20, 17, 16]),
+    for members, spec in (
+        (frame, _whole(pooled)),
+        (frame, pooled),
+        (pair, pooled),
+        (frame, SPLIT_OPM),
+        (frame, PRESETS["opm"]),
     ):
         ctx = _unit_context(members, spec)
-        rates = lookup_state_aca_silver_annual([6] * len(rated), rated, 2025)
-        assert ctx["unit_id"].nunique() == 1
-        np.testing.assert_allclose(ctx["hin"], rates.sum(), atol=0.001, rtol=0)
-        np.testing.assert_allclose(
-            ctx["hib"], rates[np.array(rated) != 16].sum(), atol=0.001, rtol=0
-        )
-    # Splitting also restores the subfamily's own 17-year-old, excluded
-    # from both the related family's and the whole SPM unit's benchmarks.
-    sub = frame.A_FAMTYP == 3
-    amount = lookup_state_aca_silver_annual(
-        [6] * 4, frame.A_AGE[sub], 2025
-    ).sum()
-    ctx = _unit_context(frame, SPLIT_OPM)
+        for field in ("hin", "hib", "prem", "nonprem_moop"):
+            expected = (
+                members[f"hipm_person_{field}"]
+                .groupby(ctx["unit_id"])
+                .transform("sum")
+            )
+            np.testing.assert_allclose(ctx[field], expected)
+
     split = build_web_unit_bundle(frame, overlays={})["split_related"]
-    for field in ("hin", "hib"):
-        np.testing.assert_allclose(ctx[field][sub], amount, atol=0.001, rtol=0)
-        assert split[field][-1] == round(amount)
+    groups = frame.groupby("split_unit_id", sort=False)
+    for field in ("hin", "hib", "prem", "nonprem_moop"):
+        key = "nonprem" if field == "nonprem_moop" else field
+        assert (
+            split[key] == groups[f"hipm_person_{field}"].sum().round().tolist()
+        )
 
 
 def test_split_ids_preserve_order_and_match_stata_and_fallback():

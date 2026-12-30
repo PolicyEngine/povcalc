@@ -22,13 +22,10 @@ DATA = ROOT / "povcalc" / "data"
 BENCHMARKS = DATA / "hipm_benchmarks.json"
 PRICES = DATA / "hipm_area_prices.json"
 GENERATED_BY = "scripts/build_hipm_benchmarks.py"
-CARRIED_OVER = (
-    "source",
-    "notes",
-    "years",
-    "community_rating_fips",
-    "state_aca_silver_40_monthly",
-    "aca_age_curves_to_40",
+MICROCOSM_FIELDS = ("state_aca_silver_40_monthly", "aca_age_curves_to_40")
+MICROCOSM_YEAR_FIELDS = (
+    "medicare_benchmark_annual",
+    "medicare_ma_moop_cap_individual",
 )
 
 
@@ -295,8 +292,8 @@ def price_index(year, prices, schedules):
     import pandas as pd
 
     from povcalc.asec import ASEC_RELEASES, ensure_asec_zip, find_zip_member
+    from povcalc.health import COVERAGE, MEDICARE, main_coverage
 
-    coverage = ("MCARE", "MCAID", "GRP", "MIL", "DIR", "CHAMPVA", "VACARE")
     survey = ASEC_RELEASES[int(year)]["survey_year"]
     with ZipFile(ensure_asec_zip(int(year))) as archive:
 
@@ -314,25 +311,15 @@ def price_index(year, prices, schedules):
                 "PH_SEQ",
                 "MARSUPWT",
                 "COV",
-                *coverage,
-                *("I_" + c for c in coverage),
+                *COVERAGE,
+                *("I_" + c for c in COVERAGE),
             ],
         )
 
     households["price"] = household_prices(households, year, prices, schedules)
     price = people["PH_SEQ"].map(households.set_index("H_SEQ")["price"])
 
-    # Reported coverage wins over logical, hot-deck and whole-unit imputations,
-    # in that order. Medicare wins ties. Flag -1 counts as reported.
-    def rank(kind):
-        flag = people["I_" + kind].clip(lower=0)
-        return np.where(people[kind] == 1, np.array([0, 2, 1, 3])[flag], 4)
-
-    medicare = people["MCARE"] == 1
-    score = rank("MCARE")
-    for kind in coverage[1:]:
-        medicare &= score <= rank(kind)
-    use = (people["COV"] != 0) & ~medicare
+    use = (people["COV"] != 0) & (main_coverage(people) != MEDICARE)
     return round(
         float(np.average(price[use], weights=people.loc[use, "MARSUPWT"])), 2
     )
@@ -368,10 +355,35 @@ def main():
         return int(actual != expected)
 
     old = json.loads(BENCHMARKS.read_text())
+    index = schedules.pop("aca_silver_40_monthly_index")
+    sources = schedules["schedule_sources"]
+    sources["aca_silver_40_monthly"] = sources.pop(
+        "aca_silver_40_monthly_index"
+    )
     benchmarks = {
-        **{key: old[key] for key in CARRIED_OVER},
+        "source": "Public-use approximation of Census's Health-Inclusive Poverty Measure (HIPM). See schedule_sources and data/hipm_sources/README.md.",
+        "notes": [
+            "The CPS measure uses hipm_area_prices.json, the federal age curve, family tiers and Medicare spending per beneficiary.",
+            "The age-40 monthly index moves insurance need and gross benefits together with a base year.",
+            "Only Microcosm uses the older state averages, age curves, Medicare premium benchmark and Medicare Advantage cost limit.",
+        ],
+        "years": {
+            year: {
+                "aca_silver_40_monthly": value,
+                "aca_oop_max_individual": schedules["csr"][year][-1],
+                **{
+                    key: old["years"][year][key]
+                    for key in MICROCOSM_YEAR_FIELDS
+                },
+            }
+            for year, value in index.items()
+        },
+        **{key: old[key] for key in MICROCOSM_FIELDS},
         "generated_by": GENERATED_BY,
-        "carried_over": CARRIED_OVER,
+        "carried_over": [
+            *MICROCOSM_FIELDS,
+            *(f"years.*.{key}" for key in MICROCOSM_YEAR_FIELDS),
+        ],
         **schedules,
     }
     outputs = {

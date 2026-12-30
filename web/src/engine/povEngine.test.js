@@ -17,7 +17,6 @@ import {
   exportRefusalNotice,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
-  healthBaseYearNotice,
   isHealthInclusive,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
@@ -26,7 +25,6 @@ import {
   rentIndexMethod,
   supportedAnchorYear,
   usesCohabitingUnit,
-  withoutHealthBaseYear,
 } from "./povEngine.js";
 import { depthLabels, headlineResult, unavailableModelNotice } from "../lib/headline.js";
 import { VARIANT_PRESETS, withCeShare } from "../lib/variantPresets.js";
@@ -448,9 +446,9 @@ test("anchored OPM and HHS keep half-up rounding before health need", () => {
     unit({ ...opm, geographic_adjustment: "acs_rent_index" }).threshold, 753,
   );
   assert.equal(unit(fpl).threshold, 1505);
-  // Health need adds 1.5 to 1505 and rounds the total to the even dollar.
+  // Health need rounds 1.5 to 2 before adding it to 1505.
   assert.deepEqual(unit({ ...opm, include_health_insurance_need: true }), {
-    resources: 1506, threshold: 1506, poor: false,
+    resources: 1506, threshold: 1507, poor: true,
   });
 });
 
@@ -954,34 +952,19 @@ test("a depth label never rounds its line, even in the last digit", () => {
   }
 });
 
-test("no export pairs health insurance with a base year", () => {
-  const notice = healthBaseYearNotice("povcalc cannot export these settings");
-  const spm = defaultSpecForPreset("spm", REF);
-  const health = [
-    { include_health_insurance_need: true },
-    { include_health_insurance_benefit: true },
-    { include_health_insurance_need: true, include_health_insurance_benefit: true },
-  ];
-  for (const fields of health) {
-    const annual = { ...spm, ...fields };
-    const anchored = { ...annual, anchor_year: 2019 };
-    assert.ok(isHealthInclusive(annual));
-    assert.equal(exportRefusalNotice(annual, 2025, REF), null);
-    assert.equal(exportRefusalNotice(anchored, 2025, REF), notice);
-    for (const generate of [generatePythonSnippetFromSpec, generateStataSnippetFromSpec]) {
-      assert.throws(() => generate(anchored, null, 2025, REF), new Error(notice));
-    }
-    assert.deepEqual(withoutHealthBaseYear(anchored), annual);
-    assert.equal(withoutHealthBaseYear(annual), annual);
+test("health insurance and a base year can be exported together", () => {
+  for (const [need, benefit] of [[true, false], [false, true], [true, true]]) {
+    const spec = {
+      ...defaultSpecForPreset("hipm", REF),
+      include_health_insurance_need: need,
+      include_health_insurance_benefit: benefit,
+      anchor_year: 2019,
+    };
+    assert.ok(isHealthInclusive(spec));
+    assert.equal(exportRefusalNotice(spec, 2025, REF), null);
+    assert.match(generatePythonSnippetFromSpec(spec, null, 2025, REF), /2019/);
+    assert.doesNotThrow(() => generateStataSnippetFromSpec(spec, null, 2025, REF));
   }
-  // Every named measure keeps the base year it has.
-  for (const { apply } of Object.values(VARIANT_PRESETS)) {
-    const spec = apply(REF);
-    assert.equal(withoutHealthBaseYear(spec), spec);
-  }
-  const anchored = { ...spm, anchor_year: 2019 };
-  assert.equal(withoutHealthBaseYear(anchored), anchored);
-  assert.equal(exportRefusalNotice(anchored, 2025, REF), null);
 });
 
 test("native Stata uses the default for an invalid threshold multiplier", () => {
