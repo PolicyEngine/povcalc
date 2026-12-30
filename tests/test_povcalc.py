@@ -23,7 +23,6 @@ from povcalc import (
     PRESETS,
     REFERENCE_YEARS,
     PovertyMeasure,
-    asec,
     assemble_asec_microdata,
     build_web_unit_bundle,
     compute_marginal_element_effects,
@@ -558,7 +557,7 @@ def test_packaged_tables_and_five_year_receipt():
                 0.5 < res["deep_50_pct"] < res["all_pct"] < res["near_200_pct"]
             )
             assert res["fgt1_pct"] > 0.5
-        # Statutory HIPM shows sharply higher uninsured poverty and tracks Census 2022-2024 closely
+        # The public-use HIPM estimate is higher for uninsured people.
         hipm_res = receipt["presets"][y]["hipm"]
         assert hipm_res["uninsured_pct"] > hipm_res["insured_pct"] + 15.0
 
@@ -568,7 +567,7 @@ def test_packaged_tables_and_five_year_receipt():
             td["divergence_pp"]["all"], abs=1e-2
         )
 
-    # State-level ACA SLCSP: 51 jurisdictions and NY/VT pure community rating.
+    # Microcosm still uses state prices and community rating in NY and VT.
     hipm_cfg = load_hipm_benchmarks()
     assert len(hipm_cfg["state_aca_silver_40_monthly"]["2025"]) == 51
     ny_25_60 = lookup_state_aca_silver_annual(
@@ -730,35 +729,6 @@ def test_pe_parameter_reads_the_table_and_rejects_missing_entries():
         pe_parameter(MEDICARE_ELIGIBILITY_AGE, 2026)
     with pytest.raises(ValueError, match="no PolicyEngine US parameter"):
         pe_parameter("gov.hhs.medicare.eligibility.max_age", 2025)
-
-
-def test_asec_medicare_age_comes_from_pe_parameters(monkeypatch):
-    calls = []
-    read_parameter = asec.pe_parameter
-
-    def lowered_age(path, year):
-        calls.append((path, year))
-        if path == MEDICARE_ELIGIBILITY_AGE:
-            return 40
-        return read_parameter(path, year)
-
-    baseline = _synthetic_asec(2025)
-    monkeypatch.setattr(asec, "pe_parameter", lowered_age)
-    lowered = _synthetic_asec(2025)
-
-    assert calls == [(MEDICARE_ELIGIBILITY_AGE, 2025)]
-    medicare = float(
-        load_hipm_benchmarks()["years"]["2025"]["medicare_benchmark_annual"]
-    )
-    age = lowered["A_AGE"].to_numpy()
-    # The uninsured 40-year-old reports no Medicare, so only age moves them.
-    assert baseline["hipm_person_hin"].to_numpy()[age == 40][0] != medicare
-    assert lowered["hipm_person_hin"].to_numpy()[age == 40][0] == medicare
-    younger = age < 40
-    assert np.array_equal(
-        baseline["hipm_person_hin"].to_numpy()[younger],
-        lowered["hipm_person_hin"].to_numpy()[younger],
-    )
 
 
 def _threshold_frame(
@@ -2277,6 +2247,7 @@ def _household_cases():
     return {
         "SPM": spm,
         "HIPM": PRESETS["hipm"],
+        "2021-anchored HIPM": replace(PRESETS["hipm"], anchor_year=2021),
         "Orshansky": replace(
             spm, threshold_structure="orshansky_food_multiplier"
         ),

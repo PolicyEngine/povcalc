@@ -6,9 +6,8 @@ Includes:
 - Official Census 48-cell OPM threshold matrices (2018-2025)
 - Official HHS ASPE Federal Poverty Guidelines (48+DC, Alaska, Hawaii)
 - BLS/Census SPM base thresholds & CE component means (2018, 2019R-2025)
-- ACA SLCSP premiums (51 jurisdictions + exact 65-age curves) & CMS Medicare
-  Part B/Part D/MA MOOP schedules for povcalc's public-use approximation of
-  the Health-Inclusive Poverty Measure (HIPM)
+- CMS area prices and health schedules for the public-use HIPM approximation
+- Older state prices and Medicare benchmarks for Microcosm
 """
 
 from __future__ import annotations
@@ -186,10 +185,14 @@ def load_spm_base_thresholds() -> Dict[int, Dict[int, float]]:
 def load_hipm_benchmarks() -> Dict[str, object]:
     """Return ACA SLCSP and CMS Medicare schedules for the HIPM approximation."""
     path = DATA_DIR / "hipm_benchmarks.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    # The web export includes this entire result. Keep the new schedules
-    # out of the published reference and the current calculations.
-    return {key: data[key] for key in data["carried_over"]}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def load_hipm_area_prices() -> dict:
+    """Monthly silver benchmark and both out-of-pocket limits by area."""
+    path = DATA_DIR / "hipm_area_prices.json"
+    return json.loads(path.read_text(encoding="utf-8"))["years"]
 
 
 @lru_cache(maxsize=1)
@@ -374,7 +377,12 @@ def lookup_fpl_guidelines(
         raise ValueError(
             f"No HHS FPL guidelines for reference year {reference_year}."
         )
-    info = guidelines[reference_year]
+    return _guideline_amounts(
+        unit_size, state_fips, guidelines[reference_year]
+    ) * float(multiplier)
+
+
+def _guideline_amounts(unit_size, state_fips, info):
     size = np.maximum(np.asarray(unit_size, dtype=np.int64), 1)
     fips = np.asarray(state_fips, dtype=np.int64)
     base = np.full(
@@ -391,11 +399,11 @@ def lookup_fpl_guidelines(
     inc[ak] = float(info["alaska"]["increment"])
     base[hi] = float(info["hawaii"]["base_1"])
     inc[hi] = float(info["hawaii"]["increment"])
-    return (base + inc * (size - 1)) * float(multiplier)
+    return base + inc * (size - 1)
 
 
 def cms_aca_age_ratio_to_40(ages: np.ndarray) -> np.ndarray:
-    """Exact 65-age statutory CMS 3:1 ACA age-rating curve normalized to age 40."""
+    """Microcosm's statutory CMS age-rating curve normalized to age 40."""
     cfg = load_hipm_benchmarks()
     lut = np.asarray(cfg["aca_age_curves_to_40"]["default"], dtype=np.float64)
     a = np.clip(np.asarray(ages, dtype=np.int64), 0, len(lut) - 1)
@@ -407,7 +415,7 @@ def lookup_state_aca_silver_annual(
     ages: np.ndarray,
     reference_year: int,
 ) -> np.ndarray:
-    """Compute annual non-elderly ACA SLCSP benchmark by state FIPS and age.
+    """Compute Microcosm's annual ACA benchmark by state FIPS and age.
 
     Uses 51-jurisdiction age-40 monthly SLCSP averages (unweighted means of
     PolicyEngine US rating-area premiums, taken to age 40 with each state's own

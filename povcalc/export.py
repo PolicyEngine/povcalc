@@ -19,7 +19,6 @@ from .asec import (
     FAMILY_NUMBER_LIMIT,
     HOUSEHOLD_NUMBER_LIMIT,
     PERSON_INCOME_COLUMNS,
-    _apply_aca_3child_cap,
 )
 from .engine import (
     TAX_OVERLAY_COLUMNS,
@@ -78,7 +77,12 @@ def build_web_reference() -> dict:
             str(yr): {str(k): v for k, v in d.items()}
             for yr, d in load_spm_base_thresholds().items()
         },
-        "hipm_benchmarks": load_hipm_benchmarks(),
+        "hipm_benchmarks": {
+            "years": {
+                year: {"aca_silver_40_monthly": data["aca_silver_40_monthly"]}
+                for year, data in load_hipm_benchmarks()["years"].items()
+            }
+        },
         "ce_components": components,
         "pe_parameters": load_pe_parameters(),
         "methods": load_methods(),
@@ -986,12 +990,6 @@ def build_web_unit_bundle(
     split_w = _agg_weights(rel_df, "split_unit_id")
     sgrp = rel_df.groupby("split_unit_id", sort=False)
     split_ids = rel_df["split_unit_id"]
-    split_health = (
-        _apply_aca_3child_cap(rel_df, split_ids)
-        .groupby(split_ids, sort=False)
-        .sum()
-        .loc[split_w.index]
-    )
     split_nper = sgrp["P_SEQ"].count().loc[split_w.index].to_numpy(dtype=int)
     s_kid_flags, s_head_age = _custom_unit_head_inputs(rel_df, split_ids)
     s_is_kid = pd.Series(s_kid_flags, index=rel_df.index)
@@ -1121,8 +1119,18 @@ def build_web_unit_bundle(
         )
         .astype(int)
         .tolist(),
-        "hin": split_health["hin"].round().astype(int).tolist(),
-        "hib": split_health["hib"].round().astype(int).tolist(),
+        "hin": sgrp["hipm_person_hin"]
+        .sum()
+        .loc[split_w.index]
+        .round()
+        .astype(int)
+        .tolist(),
+        "hib": sgrp["hipm_person_hib"]
+        .sum()
+        .loc[split_w.index]
+        .round()
+        .astype(int)
+        .tolist(),
         "prem": np.round(
             sgrp["hipm_person_prem"].sum().loc[split_w.index].to_numpy()
         )

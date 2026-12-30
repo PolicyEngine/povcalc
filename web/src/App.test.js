@@ -17,17 +17,14 @@ import {
   ceChoiceRatios,
   defaultSpecForPreset,
   evaluateBundle,
-  HEALTH_BASE_YEAR_REASON,
   PE_TAX_OVERLAY_YEARS,
   PE_TRANSFER_OVERLAY_YEARS,
   exportRefusalNotice,
-  healthBaseYearNotice,
 } from "./engine/povEngine.js";
 import {
   CORRECTED_SPM_COLUMN_NOTE,
   CORRECTED_SPM_NOTE,
   SAMPLING_NOTE,
-  olderAdultHipmNote,
 } from "./lib/censusRates.js";
 import { METRO_BREAK, METRO_SOURCES, POPULATION_2025 } from "./lib/trendHistory.js";
 import { HIPM_PREMIUMS, VARIANT_PRESETS } from "./lib/variantPresets.js";
@@ -712,7 +709,7 @@ test("with the CE option live, a link's CE choices load the ratios and apply", a
 });
 
 const retiredWarnings = /povcalc#60|Local rent adjustments for|Housing subsidies for \d{4}|recovered index differs by tenure/;
-const anchoredDisclosure = "A base year changes only the threshold. Housing subsidies stay as they are without one.";
+const anchoredDisclosure = "A base year changes the threshold. If the measure counts health insurance, the need and gross benefit move together. Housing subsidies and all other resources stay as they are without a base year.";
 
 test("live and cached results explain rents and subsidies in help without warnings", async () => {
   for (const [query, bundle] of [
@@ -1805,35 +1802,18 @@ const anchorBox = checkRow(/^Anchor to fixed base year/);
 const shownNotice = (tree, notice) =>
   find(tree, (n) => n.props?.role === "status" && text(n).includes(notice)).length > 0;
 
-test("adding health insurance turns off the base year in both panels", async () => {
-  const notice = healthBaseYearNotice("povcalc turned off the base year");
-  const reason = (tree) => find(tree, (n) => n.type === "p" && text(n) === HEALTH_BASE_YEAR_REASON);
+test("adding health insurance keeps the base year in both panels", async () => {
   for (const label of [/^Include health insurance need/, /^Health insurance need/, /^Health insurance benefit/]) {
     const { page, until } = open("?variant=spm_anchored_2019_cpi_u", unitsFor);
     click(/^All controls$/)(await until(loaded, "the page"));
     let tree = await until(anchorBox, "All controls");
     assert.equal(anchorBox(tree).input.props.checked, true);
     assert.ok(!anchorBox(tree).input.props.disabled);
-    assert.equal(reason(tree).length, 0);
-
     checkRow(label)(tree).input.props.onChange({ target: { checked: true } });
-    tree = await until((t) => anchorBox(t).input.props.disabled, `${label}`);
-    assert.equal(anchorBox(tree).input.props.checked, false);
-    assert.equal(find(tree, (n) => n.props?.ariaLabel === "Base year").length, 0);
-    assert.equal(reason(tree).length, 1);
-    assert.ok(shownNotice(tree, notice));
-    assert.ok(!window.location.search.includes("anchor_year"));
-    // A click that reaches the disabled box changes nothing.
-    anchorBox(tree).input.props.onChange({ target: { checked: true } });
-    await settle();
-    assert.equal(anchorBox(page.tree).input.props.checked, false);
-
-    checkRow(label)(page.tree).input.props.onChange({ target: { checked: false } });
-    tree = await until((t) => !anchorBox(t).input.props.disabled, "the base year on offer again");
-    assert.equal(anchorBox(tree).input.props.checked, false);
-    assert.equal(reason(tree).length, 0);
-    // The next change of measure clears the notice.
-    assert.ok(!shownNotice(tree, notice));
+    tree = await until((t) => checkRow(label)(t).input.props.checked, String(label));
+    assert.equal(anchorBox(tree).input.props.checked, true);
+    assert.ok(!anchorBox(tree).input.props.disabled);
+    assert.match(window.location.search, /anchor_year=2019/);
     page.unmount();
   }
 
@@ -1844,84 +1824,52 @@ test("adding health insurance turns off the base year in both panels", async () 
   let tree = await until(wizardIn, "the expenses step");
   card(tree, "Health-inclusive accounting (HIPM)").props.onClick();
   tree = await until((t) => wizardIn(t).props.spec.include_health_insurance_need, "health insurance");
-  assert.equal(wizardIn(tree).props.spec.anchor_year, null);
-  assert.ok(shownNotice(tree, notice));
+  assert.equal(wizardIn(tree).props.spec.anchor_year, 2019);
   wizardIn(tree).props.setStep(4);
   tree = await until((t) => wizardIn(t).props.step === 4, "the threshold step");
   const chip = (t) => find(wizardTree(t), (n) =>
     n.type?.name === "ToggleChip" && text(n) === "Anchored to base year")[0];
-  assert.equal(chip(tree).props.disabled, true);
-  assert.equal(reason(wizardTree(tree)).length, 1);
+  assert.ok(!chip(tree).props.disabled);
   page.unmount();
-});
-
-test("the notice that the base year is off lasts until the next change of measure", async () => {
-  const off = healthBaseYearNotice("povcalc turned off the base year");
-  const menu = (tree) => find(tree, (n) => n.props?.ariaLabel === "More presets")[0];
-  const changes = {
-    "another preset": click(/^OPM$/),
-    "a variant": (tree) => menu(tree).props.onValueChange("fpl_130"),
-    "a sharing-unit box": (tree) =>
-      checkRow(/^Pool related subfamilies/)(tree).input.props.onChange({ target: { checked: false } }),
-  };
-  for (const [name, change] of Object.entries(changes)) {
-    const { page, until } = open("?variant=spm_anchored_2019_cpi_u", unitsFor);
-    click(/^All controls$/)(await until(loaded, "the page"));
-    const tree = await until(anchorBox, "All controls");
-    checkRow(/^Health insurance need/)(tree).input.props.onChange({ target: { checked: true } });
-    await until((t) => shownNotice(t, off), "the notice");
-    change(page.tree);
-    await until((t) => !shownNotice(t, off), name);
-    page.unmount();
-  }
 });
 
 const MICROCOSM_NOTICE =
   "This page uses CPS ASEC only, so povcalc opened this Microcosm US link on CPS ASEC.";
 
-test("turning off the base year keeps a link's own notice", async () => {
-  const off = healthBaseYearNotice("povcalc turned off the base year");
+test("adding health insurance keeps a link's own notice", async () => {
   const { page, until } = open("?dataset=microcosm&anchor_year=2019", unitsFor);
   click(/^All controls$/)(await until(loaded, "the page"));
   let tree = await until(anchorBox, "All controls");
   assert.ok(shownNotice(tree, MICROCOSM_NOTICE));
   const need = checkRow(/^Health insurance need/);
   need(tree).input.props.onChange({ target: { checked: true } });
-  tree = await until((t) => shownNotice(t, off), "both notices");
+  tree = await until((t) => need(t).input.props.checked, "health insurance");
   assert.ok(shownNotice(tree, MICROCOSM_NOTICE));
-  need(tree).input.props.onChange({ target: { checked: false } });
-  tree = await until((t) => !shownNotice(t, off), "the next change of measure");
-  assert.ok(shownNotice(tree, MICROCOSM_NOTICE));
-  need(tree).input.props.onChange({ target: { checked: true } });
-  await settle();
-  assert.ok(!shownNotice(page.tree, off), "the base year was off already");
+  assert.equal(anchorBox(tree).input.props.checked, true);
   click(/^Dismiss$/)(page.tree);
   await until((t) => !shownNotice(t, MICROCOSM_NOTICE), "no notice");
   page.unmount();
 });
 
-test("the health-inclusive preset offers no base year and other presets do", async () => {
-  for (const [query, offered] of [["", true], ["?preset=opm", true], ["?preset=hipm", false]]) {
-    const { page, until } = open(query);
-    click(/^All controls$/)(await until(loaded, "the page"));
-    const tree = await until(anchorBox, query);
-    assert.equal(Boolean(anchorBox(tree).input.props.disabled), !offered, query);
-    assert.equal(text(tree).includes(HEALTH_BASE_YEAR_REASON), !offered, query);
-    page.unmount();
-  }
+test("the health-inclusive preset offers a base year", async () => {
+  const { page, until } = open("?preset=hipm", unitsFor);
+  click(/^All controls$/)(await until(loaded, "the page"));
+  const tree = await until(anchorBox, "All controls");
+  assert.ok(!anchorBox(tree).input.props.disabled);
+  anchorBox(tree).input.props.onChange({ target: { checked: true } });
+  await until((t) => anchorBox(t).input.props.checked, "base year");
+  assert.match(window.location.search, /anchor_year=2019/);
+  page.unmount();
 });
 
-test("an old link with health insurance and a base year opens without the base year", async () => {
+test("a custom link keeps health insurance and the base year", async () => {
   const link = "?deduct_medical_oop=false&include_health_insurance_benefit=true" +
-    "&include_health_insurance_need=true";
-  const { page, until } = open(`${link}&anchor_year=2019`, unitsFor);
-  const tree = await until(heroRate, "the rate");
-  assert.ok(shownNotice(tree, healthBaseYearNotice("povcalc ignored this link's base year")));
-  assert.ok(!window.location.search.includes("anchor_year"));
+    "&include_health_insurance_need=true&anchor_year=2019";
+  const { page, until } = open(link, unitsFor);
+  await until(heroRate, "the rate");
+  assert.match(window.location.search, /anchor_year=2019/);
+  assert.match(window.location.search, /include_health_insurance_need=true/);
   page.unmount();
-  const plain = open(link, unitsFor);
-  assert.equal(heroRate(tree), heroRate(await plain.until(heroRate, "the plain rate")));
-  plain.page.unmount();
 });
 
 test("a health-inclusive poverty gap says what it is a share of", async () => {
@@ -2126,18 +2074,6 @@ test("the page warns of double-counted medical costs only when they are", async 
   }
 });
 
-test("the guided steps' HIPM gets the note on older adults too", async () => {
-  const { page, until } = open("?breakdown=age", unitsFor);
-  const summaryStep = (t) => find(t, (n) => n.type?.name === "WizardSummary")[0];
-  summaryStep(await until(summaryStep, "the summary")).props.onEditStep(3);
-  card(await until(wizardIn, "the expenses step"), "Health-inclusive accounting (HIPM)").props.onClick();
-  const tree = await until((t) =>
-    wizardIn(t).props.spec.include_health_insurance_need && notesIn(t), "the HIPM by age");
-  assert.equal(wizardIn(tree).props.activePreset, null);
-  assert.ok(notesIn(tree).leads.includes(olderAdultHipmNote(JSON.parse(DATA["summary.json"]))));
-  page.unmount();
-});
-
 test("a link's notice on its sharing unit goes when the measure changes", async () => {
   const { page, until } = open(
     "?pool_cohabiting_partners=false&pool_foster_children=false&pool_unrelated_children_under_15=false",
@@ -2206,10 +2142,7 @@ test("Census's corrected rates and its margin stay in view under the chart", asy
     assert.equal(notes.cautions.filter((c) => c.id === POPULATION_2025.id).length, 1, query);
     for (const id of POPULATION_2025.sources) assert.ok(notes.sources[id], query);
   }
-  // By age, the HIPM's note starts with how older adults' rates compare.
-  const older = olderAdultHipmNote(JSON.parse(DATA["summary.json"]));
-  assert.deepEqual((await trendOf("?preset=hipm&breakdown=age")).notes.leads, [older, SAMPLING_NOTE]);
-  assert.ok(!(await trendOf("?preset=hipm")).notes.leads.includes(older));
+  assert.deepEqual((await trendOf("?preset=hipm&breakdown=age")).notes.leads, [SAMPLING_NOTE]);
 });
 
 test("the Verification table shows Census's corrected SPM rates beside the published ones", async () => {
@@ -2230,7 +2163,10 @@ test("the Verification table shows Census's corrected SPM rates beside the publi
   });
   const said = text(tree).replace(/\s+/g, " ");
   assert.ok(said.includes(CORRECTED_SPM_COLUMN_NOTE));
-  assert.ok(said.includes(olderAdultHipmNote(JSON.parse(DATA["summary.json"]))));
+  assert.ok(said.includes("35.8% against 45.0% in 2024"));
+  assert.ok(said.includes("including how to count Medicare premiums"));
+  assert.equal(rows.find(([label]) => label === "2022 HIPM (All persons)*")[2], "14.3%");
+  assert.equal(rows.filter(([label]) => label.includes("HIPM (All persons)")).length, 7);
   assert.ok(said.includes("2022 Official OPM vs. SPM as first published vs. HIPM"));
   assert.ok(said.includes(HIPM_PREMIUMS));
   assert.doesNotMatch(said, /Official SPM/);

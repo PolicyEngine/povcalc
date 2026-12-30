@@ -73,18 +73,23 @@ export const CE_SHARE_INFO = {
 export const ANCHOR_INFO = {
   title: "Base-year anchoring",
   concept: "An anchored threshold moves with prices only. The SPM's own thresholds reflect spending on necessities as well as prices. BLS uses prices to express each year’s spending in threshold-year dollars.",
-  method: "povcalc multiplies the base-year threshold by the ratio of the selected price index in the current year to its value in the base year.",
+  method: "povcalc multiplies the base-year threshold by the ratio of the selected price index in the current year to its value in the base year. For health insurance, it first converts both need and gross benefit to base-year prices using the average benchmark premium. It then applies the same inflation adjustment to both. Premiums paid and other medical costs stay in the year shown.",
 };
 
 // Where the HIPM's health insurance need for people without Medicare comes from.
 export const HIPM_PREMIUMS =
-  "For people under 65 without Medicare, povcalc uses one benchmark premium per state: the " +
-  "unweighted average of the premiums PolicyEngine US derives from KFF's data for the state's " +
-  "rating areas. It leaves out area 22 in Florida and areas 9 and 19 in South Carolina, which had " +
-  "no premiums there when we took the average.";
+  "For people whose main coverage is not Medicare, povcalc uses the second-lowest-cost silver plan in their rating area, from CMS’s plan files. Where the public file hides the county, it uses the most expensive of those plans in the metropolitan area or, failing that, in the state, as Census does.";
+
+export const HIPM_METHOD =
+  "This is povcalc's public-use approximation of Census's HIPM. " + HIPM_PREMIUMS +
+  " The need uses age in the year before the survey, with family tiers in New York and Vermont and a federal 3-child (<21) cap per tax unit elsewhere. For people whose main coverage is Medicare, the need is average Medicare spending per person." +
+  " The benefit equals the need for employer coverage, Medicare, full-year Medicaid and veterans’ coverage. It is half the need for part-year Medicaid, the premium tax credit for people who buy coverage directly and qualify, and zero for other direct buyers and uninsured people." +
+  " Premiums count up to the value of coverage. For Medicare alone we count only Part B. For direct buyers the credit already accounts for their contribution." +
+  " Other medical costs count up to the benchmark plan’s limit, which can be lower for low-income direct buyers and veterans without employer coverage in the household. With Medicaid, including people who also have Medicare, premiums and other costs are each capped at 5% of household income. With Medicare alone, other costs count in full. Census's papers leave some rules open, including which Medicare premiums to count." +
+  " The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need. Census publishes no HIPM poverty gap. povcalc measures it as a share of the non-health part.";
 
 export const ANCHORED_SUBSIDIES =
-  "A base year changes only the threshold. Housing subsidies stay as they are without one.";
+  "A base year changes the threshold. If the measure counts health insurance, the need and gross benefit move together. Housing subsidies and all other resources stay as they are without a base year.";
 
 export const HOUSING_SUBSIDY_INFO = {
   title: "Housing subsidies",

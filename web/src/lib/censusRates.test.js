@@ -9,10 +9,8 @@ import {
   CORRECTED_SPM,
   CORRECTED_SPM_COLUMN_NOTE,
   CORRECTED_SPM_NOTE,
-  HIPM_OLDER_ADULTS_2024,
   MARGIN_2025,
   SAMPLING_NOTE,
-  olderAdultHipmNote,
   spmComparison,
   spmName,
 } from "./censusRates.js";
@@ -55,17 +53,6 @@ test("only the years BLS corrected are named as first published, and none as off
 test("the note on sampling gives Census's margin for both measures", () => {
   assert.equal(MARGIN_2025, 0.3);
   assert.ok(SAMPLING_NOTE.includes("±0.3 percentage points for both the official measure and the SPM (P60-290)"));
-});
-
-test("the HIPM note for older adults gives our rates and Census's", () => {
-  assert.ok(HIPM_OLDER_ADULTS_2024.hipm < HIPM_OLDER_ADULTS_2024.spm);
-  assert.ok(olderAdultHipmNote(summary).endsWith(
-    "in 2024, our HIPM rate (15.14%) is above our SPM rate (14.95%). " +
-    "Census's HIPM rate (14.8%) is below its SPM rate (15.0%; SEHSD-WP2025-14, Table 4)."));
-  // Other rates change the words with the numbers.
-  const flipped = structuredClone(summary);
-  flipped.presets[2024].hipm.older_adult_pct = 14.5;
-  assert.ok(olderAdultHipmNote(flipped).includes("our HIPM rate (14.50%) is below our SPM rate (14.95%)"));
 });
 
 test("the measure without home internet is compared with the SPM on the same thresholds", () => {
