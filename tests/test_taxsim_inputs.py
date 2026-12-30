@@ -90,11 +90,35 @@ def test_each_source_reaches_only_its_field(columns, field):
         columns, source, code = columns
         p[source] = code
     p[columns] = [11, 7, 0, 15, 9, 4, 0, 2]
+    if columns.startswith("SUR_VAL"):
+        p["SRVS_VAL"] = p[columns]
     if field:
         spouse = {"pwages": "swages", "psemp": "ssemp", "pui": "sui"}
         expected.loc[[0, 3, 5, 7], field] = [11, 15, 4, 2]
         expected.loc[[0, 3], spouse.get(field, field)] += [7, 9]
     pd.testing.assert_frame_equal(sent(p), expected)
+
+
+def test_unlisted_survivor_income():
+    p = people()
+    cols = ["SUR_SC1", "SUR_VAL1", "SUR_SC2", "SUR_VAL2", "SRVS_VAL"]
+    p.loc[[0, 1, 2, 3, 5, 7], cols] = [
+        [5, 1100, 8, 200, 1600],  # railroad and estate
+        [6, 100, 0, 0, 150],  # spouse's untaxed source
+        [0, 0, 0, 0, 400],  # dependent's own return
+        [1, 1100, 1, 200, 1600],
+        [1, 1100, 8, 200, 1300],
+        [1, 1100, 8, 200, 1200],
+    ]
+    out = sent(p)
+    assert out.loc[[0, 2, 3, 5, 7], "pensions"].tolist() == [
+        350,
+        400,
+        1600,
+        1100,
+        1100,
+    ]
+    assert (out.loc[0, "gssi"], out.loc[0, "otherprop"]) == (1100, 200)
 
 
 def test_employer_disability_pay_is_earned_until_62():

@@ -373,6 +373,34 @@ def test_ssi_status(benefit_model):
     assert ssi["couple"].tolist() == [ssi["single"], 0]
 
 
+def test_high_school_student_ssi_and_eitc():
+    homes = []
+    for age in range(17, 23):
+        student = dict(
+            A_AGE=age,
+            A_HSCOL=1,
+            A_FTPT=1,
+            WSAL_VAL=6_000,
+            SSI_VAL=5_000,
+            RESNSSI1=1,
+        )
+        homes.append([student])
+        homes.append([dict(A_AGE=45), student | dict(DEP_STAT=1, PEPAR1=1)])
+    people, households = _cps(homes)
+    tables = pe.build_tables(
+        people, households, pe.read_policy(system, 2025), mode="benefit"
+    )
+    results = build.run_year(tables, 2025, dict(ssi=["ssi"]), 1)
+    ssi = results.entities["person"].ssi[people.WSAL_VAL > 0]
+    assert ssi.tolist() == [11_604] * 10 + [9_114] * 2
+
+    # The 2021 childless EITC student rule concerns postsecondary study.
+    tables = pe.build_tables(people, households, pe.read_policy(system, 2021))
+    results = build.run_year(tables, 2021, dict(tax=["eitc"]), 1)
+    independent = results.entities["tax_unit"].eitc.iloc[::2]
+    assert independent.iloc[2:5].tolist() == [918] * 3
+
+
 def test_other_interest_and_dividends(model, benefit_model):
     homes = ["ssi-oi-5", "ssi-oi-6"]
     ssi = benefit_model.amounts("ssi")

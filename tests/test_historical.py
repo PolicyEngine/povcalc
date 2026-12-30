@@ -71,6 +71,7 @@ def _person_row(**overrides) -> dict:
         RET_SC2=0,
         RET_VAL2=0,
         RTM_VAL=0,
+        SRVS_VAL=0,
         SUR_SC1=0,
         SUR_VAL1=0,
         SUR_SC2=0,
@@ -462,6 +463,7 @@ def test_build_historical_taxsim_inputs_legacy_sources_ancestors_joint_and_split
                 RET_VAL2=3000,
                 SUR_SC1=8,  # estates/trusts -> otherprop
                 SUR_VAL1=700,
+                SRVS_VAL=700,
                 DIS_SC1=2,  # employer disability < 62 -> wages
                 DIS_VAL1=800,
                 OI_OFF=12,  # strike pay -> wages
@@ -584,6 +586,28 @@ def test_retirement_income_above_its_two_sources_counts_as_a_pension():
     assert pensions(**railroad, RTM_VAL=1400) == (400, 1000)
     # The total never takes away an amount that a source reports.
     assert pensions(**company, RTM_VAL=900) == (1000, 0)
+
+
+@pytest.mark.parametrize(
+    "first, second, total, expected",
+    [
+        (1, 1, 1600, (1600, 0, 0)),
+        (5, 8, 1600, (300, 1100, 200)),
+        (6, 10, 1600, (500, 0, 0)),
+        (1, 8, 1300, (1100, 0, 200)),
+        (1, 8, 1200, (1100, 0, 200)),
+    ],
+)
+def test_unlisted_survivor_income(first, second, total, expected):
+    row = _person_row(
+        SUR_SC1=first,
+        SUR_VAL1=1100,
+        SUR_SC2=second,
+        SUR_VAL2=200,
+        SRVS_VAL=total,
+    )
+    out = build_historical_taxsim_inputs(pd.DataFrame([row]), 2014).loc[0]
+    assert (out.pensions, out.gssi, out.otherprop) == expected
 
 
 @pytest.mark.parametrize(
@@ -917,18 +941,24 @@ def test_build_writes_every_series_with_its_own_weight(tmp_path, monkeypatch):
     }
 
 
+@pytest.mark.parametrize(
+    "state_tax, payroll_adjustment, poor_pct",
+    [([0, 0], 0.4, 0.0), ([2.01, -0.51], -1, 100.0)],
+)
 def test_taxsim_line_rounds_each_units_taxes_to_whole_dollars(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, state_tax, payroll_adjustment, poor_pct
 ):
     receipt, _, build = _run_build(monkeypatch, tmp_path, [""])
     df = _verified_unit(2014)
     before_tax = df["SPM_RESOURCES"] + df["SPM_FEDTAX"]
     before_tax = (before_tax + df["SPM_STTAX"] + df["SPM_FICA"]).iloc[0]
-    # Taxes of 40 cents more than the unit can pay and stay out of poverty.
+    # At the poverty line, 40 cents rounds away. A $1.50 state tax rounds
+    # to $2 and more than offsets a $1 cut in payroll tax.
     taxes = ["fedtax_bc", "eitc", "actc", "other_credits", "sttax"]
     overlay = pd.DataFrame(0.0, index=range(2), columns=taxes)
     room = before_tax - df["SPM_POVTHRESHOLD"].iloc[0]
-    overlay["fica"] = [room + 0.4, 0.0]
+    overlay["sttax"] = state_tax
+    overlay["fica"] = [room + payroll_adjustment, 0.0]
     monkeypatch.setattr(build_hist, "HISTORICAL_YEARS", (2014,))
     monkeypatch.setattr(
         build_hist, "load_historical_asec_microdata", lambda *_, **__: df
@@ -938,7 +968,7 @@ def test_taxsim_line_rounds_each_units_taxes_to_whole_dollars(
     )
     build()
     series = json.loads(receipt.read_text(encoding="utf-8"))["series"]["2014"]
-    assert series["spm_taxsim"]["all_pct"] == 0.0
+    assert series["spm_taxsim"]["all_pct"] == poor_pct
 
 
 def test_historical_receipt_2009_2017_valid_and_zero_diff():

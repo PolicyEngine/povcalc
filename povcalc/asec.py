@@ -400,6 +400,11 @@ def _id_values(values: pd.Series, limit: int = 2**63) -> np.ndarray:
     return values.to_numpy(dtype=np.int64)
 
 
+def unlisted_survivor_income(p: pd.DataFrame) -> pd.Series:
+    """Treat any excess over the two listed sources as source 10, other."""
+    return (p["SRVS_VAL"] - p["SUR_VAL1"] - p["SUR_VAL2"]).clip(lower=0)
+
+
 def cannot_work(p: pd.DataFrame) -> pd.Series:
     """Survey evidence of inability to work for the dependent age test."""
     if "RSNNOTW" not in p:
