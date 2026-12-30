@@ -96,6 +96,11 @@ button[aria-pressed="true"] {
   text-underline-offset: 0.18em;
 }
 
+/* The page's own navigation already marks the open view with a bar. */
+button.pov-nav-link[aria-pressed="true"] {
+  text-decoration: none;
+}
+
 .segment {
   display: inline-flex;
   flex-wrap: wrap;
@@ -588,6 +593,11 @@ select.clean-select {
     justify-content: space-between;
     gap: 12px;
     text-align: right;
+  }
+
+  /* A blank cell would leave its label alone on a row. */
+  .wide-table td[data-label]:empty {
+    display: none;
   }
 
   .wide-table td[data-label]::before {
