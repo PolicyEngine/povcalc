@@ -1370,7 +1370,7 @@ export function Wizard({
                 <InfoTip
                   title="Threshold structure"
                   concept="How the baseline poverty line is constructed before equivalence scaling and geographic adjustment."
-                  method="The component basket follows the share of median spending you pick. “As published by Census” starts from each year's published SPM thresholds. At 82% with the standard basket, unit, tenure, scale and rent adjustment and no base year, the corrected series uses the corrected thresholds Census published for 2019–2024 and Census's original ones for 2018 and 2025. For other choices, povcalc uses BLS's corrected tables for 2019 Revised–2025 and reconstructs spending components for 2018. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
+                  method="“As published by Census” starts from each year's published SPM thresholds. The corrected series keeps Census's earlier method in 2018. With the standard SPM settings, 82% uses Census's corrected thresholds for 2019–2024 and its original ones for 2025. For custom baskets, povcalc uses BLS's corrected tables for 2019 Revised–2025 and reconstructs spending components for 2018. Orshansky 1963 food (×3) uses official Census 48-cell OPM matrices. HHS linear guideline uses official Federal Register FPL schedules."
                 />
               </span>
               <div className="wiz-chip-group">
@@ -1426,7 +1426,7 @@ export function Wizard({
                       onValueChange={(v) =>
                         setSpecBulk((prev) => withCeShare(prev, v, refData))
                       }
-                      options={ceShareOptions(refData)}
+                      options={ceShareOptions(refData, spec, year)}
                     />
                   </div>
                   <div className="field" style={{ marginBottom: 0 }}>

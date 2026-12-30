@@ -26,6 +26,7 @@ import {
   CPS_ONLY_VARIANTS,
   VARIANT_PRESETS,
   ceShareLabel,
+  ceShareOptions,
   withCeShare,
   YEARS,
 } from "../lib/variantPresets.js";
@@ -1722,6 +1723,18 @@ test("old links to edited basket presets say what they drop", () => {
   }
 });
 
+test("the 2018 label keeps the shared basket choice and its value", () => {
+  const { spec, year, notice } = parseLink("?year=2018&variant=spm_consistent_2026");
+  assert.equal(notice, null);
+  assert.deepEqual(spec, VARIANT_PRESETS.spm_consistent_2026.apply(refData));
+  const option = ceShareOptions(refData, spec, year).find((o) => o.value === "0.82");
+  assert.equal(option.label, "As published by Census, earlier method");
+  assert.deepEqual(withCeShare(defaultSpecForPreset("spm", refData), option.value, refData), spec);
+  const reopened = parseLink(buildScenarioQuery(spec, null, "", year, refData));
+  assert.equal(reopened.year, 2018);
+  assert.deepEqual(reopened.spec, spec);
+});
+
 test("each share of median spending names its method", () => {
   const base = defaultSpecForPreset("spm", refData);
   for (let p = 78; p <= 83; p++) {
@@ -1740,10 +1753,10 @@ test("each share of median spending names its method", () => {
   const custom = { ...base, other_needs_multiplier: 1 };
   assert.equal(ceShareLabel(custom, refData, 2025), "82%, BLS corrected tables");
   assert.equal(ceShareLabel(custom, refData, 2018), "82%, reconstructed components");
-  // The standard basket at 82% is Census's own series in every year.
+  // The harmonized series keeps Census's earlier method in 2018.
   const corrected = { ...base, harmonize_ce_methodology: true };
   assert.deepEqual([2018, 2019, 2024, 2025].map((year) => ceShareLabel(corrected, refData, year)), [
-    "82%, as published by Census", "82%, Census's corrected thresholds",
+    "As published by Census, earlier method", "82%, Census's corrected thresholds",
     "82%, Census's corrected thresholds", "82%, as published by Census",
   ]);
   for (const change of [{ pool_household: true }, { housing_tenure_split: false }, { anchor_year: 2019 }]) {

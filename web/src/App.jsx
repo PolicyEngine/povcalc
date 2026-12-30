@@ -113,7 +113,7 @@ const BASE_YEAR_OFF_NOTICE = healthBaseYearNotice("povcalc turned off the base y
 // `asOf` is the latest day any of the figures were computed, so a release that
 // only corrects text in the data files leaves it alone. A paper-only revision
 // changes the paper links and neither of the others.
-const DATA_VERSION = { figures: "2026-12-23-v1", asOf: "2026-12-23", paperRevision: 3 };
+const DATA_VERSION = { figures: "2026-12-26-v1", asOf: "2026-12-26", paperRevision: 4 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -1342,7 +1342,7 @@ export default function App() {
                         onValueChange={(v) =>
                           setSpecBulk((prev) => withCeShare(prev, v, refData))
                         }
-                        options={ceShareOptions(refData)}
+                        options={ceShareOptions(refData, spec, year)}
                       />
                     </div>
                     <div className="field">
