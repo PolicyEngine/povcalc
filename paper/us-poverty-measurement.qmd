@@ -31,7 +31,7 @@ abstract: |
   the 2024 refundable Child Tax Credit and 0.11M for 2024 medical expenses.
   `povcalc`'s public-use HIPM
   approximation, built from CMS's benchmark plans by rating area and the rules in
-  Census's working papers, comes within 0.09 pp of the all-person rates Census now
+  Census's working papers, comes within about 0.09 pp of the all-person rates Census now
   gives for 2022–2024 (14.31% vs. 14.3%, 14.89% vs. 14.8%, and 14.88% vs. 14.8%)
   and gives 14.92% in 2025. Building on Census
   research that traces the divergence to yearly threshold updates, and using
@@ -134,7 +134,7 @@ The contribution is fourfold:
    within 0.08M of the six Census marginal program-effect counts shown here
    (the largest gap we found for any other single element in Census's
    2022–2025 tables is 0.16M); and
-   comes within 0.09 pp of the all-person rates Census now gives for the HIPM
+   comes within about 0.09 pp of the all-person rates Census now gives for the HIPM
    in 2022–2024.
    A separate pipeline applies row-level checks to the SPM variables in Census's
    2009–2017 files and computes four measures' rates for those years
@@ -220,21 +220,28 @@ measure-specific field names in the core schema:
 
    *Benefit.* The benefit equals the need for Medicare, full-year Medicaid,
    employer, and veterans' coverage. It is half the need for people with
-   Medicaid for part of the year. People who buy coverage and qualify by income
-   get the premium tax credit. Other people who buy coverage, and the uninsured,
-   get nothing.
+   Medicaid for part of the year. People who buy coverage get the premium
+   tax credit if their income qualifies and nobody in the household has
+   employer coverage or TRICARE. Other people who buy coverage, and the
+   uninsured, get nothing.
 
    *Premiums.* Reported premiums (`PHIP_VAL`) count up to the value of the
    coverage, or up to 5 percent of household income with Medicaid if that is
-   lower. For people with Medicare alone, we count only the Part B premium that
-   the CPS ASEC simulates (`PEMCPREM`). For people who buy coverage, the credit
-   already leaves out what they pay.
+   lower. For people with Medicare but not Medicaid, we count only the Part B
+   premium that the CPS ASEC simulates (`PEMCPREM`). For people with both, we
+   count the two together, under the Medicaid cap. For people who buy coverage,
+   the credit already leaves out what they pay.
 
    *Other medical costs.* These (`PMED_VAL + POTC_VAL`) count up to the
-   benchmark plan's out-of-pocket limit. People with bought or veterans'
-   coverage get the limits the law sets by income, unless someone in the
-   household has employer coverage. With Medicaid the cap is the lower of the plan's limit and 5
-   percent of household income. With Medicare alone, costs count in full.
+   benchmark plan's out-of-pocket limit. For people with bought or veterans'
+   coverage, the cap is the lower of that limit and the one the law sets by
+   income, unless someone in the household has employer coverage or TRICARE. With
+   Medicaid the cap is the lower of the plan's limit and 5 percent of household
+   income. With Medicare but not Medicaid, costs count in full.
+
+   The caps on premiums and on other costs apply separately. Each covers the
+   people in a tax unit who share a type of coverage, and people with both
+   Medicare and Medicaid form their own group.
 5. **Modular thresholds, geography, scale, and inflation indexing.** Three
    threshold structures are supported: (a) Census's official 48-cell threshold
    matrix, which descends from Orshansky's 1963 food-based thresholds
@@ -283,9 +290,8 @@ measure-specific field names in the core schema:
    modify the corrected basket start from Census's corrected subsidy and
    other resource changes when they use reported receipt and pool resources
    in SPM units or whole households. With PolicyEngine's transfers they
-   start from Census's original subsidy. A base year changes
-   only the threshold. Even for custom measures, housing subsidies stay the
-   same as without a base year.
+   start from Census's original subsidy. Even for custom measures, housing
+   subsidies stay the same with a base year as without one.
    For CE thresholds, users can choose the Betson 3-parameter
    [@betson1996equivalence], 1995 NAS $(A + pK)^f$ [@citro1995measuring], or
    linear per-person scale; the official matrix and HHS guidelines carry their
@@ -439,11 +445,11 @@ The TAXSIM series rests on these choices and limits:
   reference year 2020, Census's payroll-tax amount also includes what federal employees pay
   toward their own retirement. TAXSIM's payroll tax leaves those contributions
   out, so this series does not subtract them from income.
-- **Making Work Pay:** TAXSIM lowers this credit, which ran in 2009 and 2010,
+- **Making Work Pay:** This credit ran in 2009 and 2010. For 2009, TAXSIM lowers it
   for anyone with Social Security income, as if they had received the one-time
   federal recovery payment that reduced it. The IRS says most of those
-  payments were issued in 2009 [@irs2010schedulem, line 10], so we have proposed
-  that TAXSIM stop the reduction for 2010 [@taxsim2026issue653].
+  payments were issued in 2009 [@irs2010schedulem, line 10], so we changed
+  TAXSIM to lower the credit for 2009 only [@taxsim2026issue653].
 
 The Explorer holds only rates for these years, not person records, so custom
 measures start in 2018. The files also lack inputs that many custom measures
@@ -640,8 +646,8 @@ method, and the table's note says the revised one. Its 2019 rate of 11.7 percent
 is the original method's rate as first published. Census's series ends in 2024; Census's anchored rates for 2025 start from 2024 thresholds instead
 [@ditommaso2026thresholds].
 
-`povcalc`'s public-use HIPM approximation is within **0.09 pp** of the all-person
-rates Census now gives for 2022–2024. For 2018–2024 it is within 0.23 pp
+`povcalc`'s public-use HIPM approximation is within about **0.09 pp** of the all-person
+rates Census now gives for 2022–2024. For 2018–2024 it is within about 0.23 pp
 [@creamer2025hipm2024, Appendix Table 1]; the largest gap is in 2019 (14.43% vs. 14.2%).
 
 # Methodological series breaks (2009–2025)
@@ -1020,7 +1026,7 @@ IRS refundable credit outlays [@irs2024afr, p. 149]).
 1. **Tax models agree closely.** Across 2018–2025, the SPM rate for all people
    with NBER TAXSIM 35 taxes differs from the Census Tax Model's rate by
    0.02–0.13 pp. Across 2021–2025, the PolicyEngine US rate differs from
-   Census's by at most 0.07 pp and from TAXSIM's by 0.02–0.04 pp.
+   Census's by at most about 0.07 pp and from TAXSIM's by 0.02–0.04 pp.
    In 2022, PolicyEngine US puts the rate 0.02 pp below Census's and 0.04 pp
    above TAXSIM's. Both options count one-time state
    rebates in the year paid. They use Census's amounts for 2022 and TAXSIM's
@@ -1116,9 +1122,9 @@ in 2018, mixes a change in poverty with a change in how Census measured it.
 
 The SPM and the anchored SPM count the same resources in each year, so a gap
 between them comes from their thresholds. Swapping Census's taxes for TAXSIM's
-moves the SPM rate for all people by at most {{< var historical.taxsim_gap >}} pp
+moves the SPM rate for all people by at most about {{< var historical.taxsim_gap >}} pp
 in any year from 2009 to 2017 and {{< var historical.taxsim_gap_later >}} pp from
-2018 to 2025. It moves the rate for children by at most
+2018 to 2025. It moves the rate for children by at most about
 {{< var historical.taxsim_gap_children >}} pp from 2009 to 2017 and
 {{< var historical.taxsim_gap_children_later >}} pp from 2018 to 2025. To
 keep the lines legible, @fig-historical leaves that series out.
@@ -1173,15 +1179,18 @@ Python package:
   Census's papers leave some rules open. We follow the table Census reprints
   [@creamer2021hipm, Table A1] in two choices: we cap medical costs with
   Medicaid at 5 percent of household income, and we leave them uncapped with
-  Medicare alone. We infer a third. Census's text can be read as deducting the premiums
-  that people with Medicare report. We deduct only Part B, because that
+  Medicare but not Medicaid. We infer a third. Census's text can be read as
+  deducting the premiums that people with Medicare report. For those without
+  Medicaid, we deduct only Part B, because that
   comes closer to several counts in Census's own tables. Deducting both would raise the 2024 rate
   by about 0.18 pp, and the rate for older adults by about 0.80 pp.
 
-  Two groups still differ from Census. Among people with Medicaid for part of
-  the year, our rate is about 8 to 9 points below Census's in 2022–2024. The premium tax credit
-  lifts about 24 to 38 percent more people out of poverty in our version than in
-  Census's in 2021–2024. The close match for all people comes partly from errors that cancel, so
+  Some results still differ from Census. Among people with Medicaid for part of
+  the year, our rate is about 8 to 9 points below Census's in 2022–2024. Among
+  people with Medicaid all year, it is 0.6 to 1.0 points above. These two gaps
+  partly offset each other. The premium tax credit lifts about 24 to 38 percent more
+  people out of poverty in our version than in Census's in 2021–2024, which
+  lowers our rate. The close match for all people comes partly from errors that cancel, so
   it does not show that we replicate Census's estimates.
 - **TAXSIM earnings.** Strike pay counts as wages for income tax. Employer
   disability pay does too, until Social Security's earliest retirement age.

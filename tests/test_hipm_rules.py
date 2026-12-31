@@ -9,10 +9,11 @@ import zipfile
 import numpy as np
 import pandas as pd
 import pytest
+from test_povcalc import _synthetic_asec
 
 from povcalc import asec, health
 from povcalc.asec import default_asec_zip_path
-from povcalc.export import build_web_reference
+from povcalc.export import build_web_reference, build_web_unit_bundle
 from scripts.build_hipm_benchmarks import (
     BENCHMARKS,
     GENERATED_BY,
@@ -274,6 +275,33 @@ def test_shared_expenses_and_separate_duals(prices):
         amounts.prem.iloc[:2].sum()
     )
     assert (amounts.hib <= amounts.hin).all()
+
+
+def test_each_web_table_adds_up_its_own_units_people(monkeypatch):
+    # Powers of two make every sum name the people in it.
+    names = ["hin", "hib", "prem", "nonprem_moop"]
+    monkeypatch.setattr(
+        asec,
+        "health_amounts",
+        lambda frame, year: pd.DataFrame(
+            {
+                name: 2.0 ** (np.arange(len(frame)) + 6 * i)
+                for i, name in enumerate(names)
+            },
+            index=frame.index,
+        ),
+    )
+    bundle = build_web_unit_bundle(_synthetic_asec(), overlays={})
+    # A parent (1) shares an SPM unit and a family with a related subfamily
+    # (2 and 4). An unrelated child (16) is outside the official universe.
+    expected = {
+        "cohabiting": [7, 24, 32],
+        "related": [7, 8, 32],
+        "split_related": [1, 6, 8, 32],
+    }
+    for table, sums in expected.items():
+        for i, name in enumerate(["hin", "hib", "prem", "nonprem"]):
+            assert bundle[table][name] == [s * 64**i for s in sums]
 
 
 def test_direct_buyers_share_one_contribution_in_proportion_to_need(prices):

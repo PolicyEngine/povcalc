@@ -9,8 +9,8 @@ The official poverty rate and the Supplemental Poverty Measure (SPM) rate as
 published stay the same.
 
 - **Health-inclusive poverty measure:** It now follows the rules in Census's
-  papers more closely. For all people, our rates come within 0.09 percentage
-  points of Census's current rates for 2022 to 2024.
+  papers more closely. For all people, our rates come within about 0.09
+  percentage points of Census's current rates for 2022 to 2024.
 
   | Year | Before | Now |
   |---|---:|---:|
@@ -28,8 +28,9 @@ published stay the same.
     use their family tiers. The need covers average Medicare spending
     for people whose main coverage is Medicare, and leaves out newborns.
   - **Value of coverage:** Medicaid for part of the year counts for half a
-    year. People who buy coverage get the premium tax credit if they qualify by
-    income, and nothing otherwise.
+    year. People who buy coverage get the premium tax credit if their income
+    qualifies and nobody in the household has employer coverage or TRICARE.
+    Otherwise they get nothing.
   - **Premiums and other costs:** Premiums count up to the value of the
     coverage. Other costs count up to the benchmark plan's limit, or a lower
     one for some people with low incomes. With Medicaid, each counts up to 5%
@@ -41,9 +42,9 @@ published stay the same.
   corrections. The rate with its taxes changes by 0.02 percentage points at
   most for all people, from 2009 to 2025.
 - **Students and survivors:** Supplemental Security Income leaves out some earnings
-  of students under 22. PolicyEngine's calculation now does so for every student
-  the rule covers. Survivor income that the survey doesn't assign to a source counts as a pension in
-  both tax options.
+  of students under 22. PolicyEngine's calculation now also does so for full-time
+  high school students who file a tax return. Survivor income that the survey
+  doesn't assign to a source counts as a pension in both tax options.
 
 ## 30 December 2026
 

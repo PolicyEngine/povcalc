@@ -416,10 +416,10 @@ def test_comparison_sentences_name_the_people_they_cover():
         "incomes and expenses: they hide the highest amounts."
     ) in text
     assert (
-        "moves the SPM rate for all people by at most "
+        "moves the SPM rate for all people by at most about "
         f"{var('taxsim_gap')} pp in any year from 2009 to 2017 and "
         f"{var('taxsim_gap_later')} pp from 2018 to 2025. It moves "
-        f"the rate for children by at most {var('taxsim_gap_children')} pp "
+        f"the rate for children by at most about {var('taxsim_gap_children')} pp "
         f"from 2009 to 2017 and {var('taxsim_gap_children_later')} pp from "
         "2018 to 2025."
     ) in text
