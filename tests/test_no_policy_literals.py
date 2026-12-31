@@ -43,8 +43,8 @@ METHOD_KEYS = {
 # Data files the value scan skips, with the reason.
 DATA_SKIPS = {
     HIPM_BENCHMARKS: (
-        "The offline rebuild checks the new schedules. The scan still "
-        "checks the carried-over schedules key by key."
+        "The offline rebuild checks the CPS schedules. The scan still "
+        "checks the older Microcosm schedules key by key."
     ),
     "povcalc/data/hipm_area_prices.json": (
         "Plan prices and limits rebuilt from CMS files and compared byte "
@@ -88,8 +88,7 @@ MODULE = "<module>"
 CENSUS_AGE = "Census OPM threshold cell."
 REPORTING_AGE = "Poverty reporting age group."
 MEDICAID = "PE-US has no national Medicaid income limit yet."
-HIPM = "Package C4 will migrate HIPM policy inputs."
-HIPM_PAPER = "Package C6 will rebuild the paper after the HIPM migration."
+HIPM = "Microcosm retains the older health rules."
 COINCIDENCE = "Published poverty threshold equal to an HHS guideline amount."
 CE_TABLE = (
     "A standard error in percentage points in the CE choices table, which "
@@ -327,6 +326,7 @@ ALLOWLIST = [
             '"Older adults (65+)", "older_adult_pct"',
             "2025 OPM (Older adults",
             "2025 SPM (Older adults",
+            "2024 HIPM (Older adults",
         )
     ],
     ExceptionSite(
@@ -335,20 +335,6 @@ ALLOWLIST = [
         65,
         'value: "older_adult", label: "Older adults',
         REPORTING_AGE,
-    ),
-    ExceptionSite(
-        "web/src/lib/censusRates.js",
-        "olderAdultHipmNote",
-        65,
-        "For people 65 and over in 2024",
-        REPORTING_AGE,
-    ),
-    ExceptionSite(
-        "web/src/lib/variantPresets.js",
-        MODULE,
-        65,
-        "For people under 65 without Medicare",
-        HIPM,
     ),
     *[
         ExceptionSite(
@@ -399,12 +385,6 @@ KNOWN_FAILURES = [
     ExceptionSite(
         WIZARD, "Wizard", 1.38, "138% (Medicaid)", MEDICAID, count=2
     ),
-    ExceptionSite(
-        "povcalc/asec.py", MODULE, 21, "ACA_CHILD_AGE_LIMIT =", HIPM
-    ),
-    ExceptionSite(
-        "povcalc/asec.py", MODULE, 3, "ACA_RATED_CHILDREN_CAP =", HIPM
-    ),
     *[
         ExceptionSite(
             "povcalc/reference.py",
@@ -434,31 +414,6 @@ KNOWN_FAILURES = [
         "g_starts) >=",
         HIPM,
     ),
-    ExceptionSite(APP, "App", 65, "CMS MA MOOP cap for", HIPM),
-    ExceptionSite(
-        APP, "App", 65, "for people under 65 without Medicare", HIPM, count=2
-    ),
-    ExceptionSite(WIZARD, MODULE, 65, "statutory CMS Medicare Part B+D", HIPM),
-    ExceptionSite(
-        WIZARD, "Wizard", 65, "statutory CMS Medicare Part B+D", HIPM
-    ),
-    *[
-        ExceptionSite(
-            PAPER,
-            "Atomic specification (`PovertyMeasure`)",
-            value,
-            fragment,
-            HIPM_PAPER,
-        )
-        for value, fragment in (
-            (65, "beneficiary premium for people aged"),
-            (65, "MOOP cap for people aged"),
-            (0.412, "child-only factor or VT's full adult rate"),
-        )
-    ],
-    ExceptionSite(
-        PAPER, "Limitations and future work", 0.412, "New York's", HIPM_PAPER
-    ),
     ExceptionSite(
         PAPER,
         "CE threshold choices",
@@ -466,20 +421,9 @@ KNOWN_FAILURES = [
         "| 45th to 55th percentile | +0.1% (0.3) | −0.1% (0.3) | +0.8% (1.3) |",
         CE_TABLE,
     ),
-    ExceptionSite(
-        PAPER,
-        "Limitations and future work",
-        2512.8,
-        "Part D base beneficiary premium",
-        HIPM_PAPER,
-    ),
     *[
         ExceptionSite(HIPM_BENCHMARKS, "years", key, key, HIPM)
         for key in (
-            "aca_silver_40_monthly",
-            "aca_oop_max_individual",
-            "medicare_part_b_monthly",
-            "medicare_part_d_base_monthly",
             "medicare_benchmark_annual",
             "medicare_ma_moop_cap_individual",
         )
@@ -489,7 +433,6 @@ KNOWN_FAILURES = [
         for key in (
             "state_aca_silver_40_monthly",
             "aca_age_curves_to_40",
-            "community_rating_fips",
         )
     ],
 ]
@@ -497,10 +440,6 @@ KNOWN_FAILURES = [
 # These ACA values also occur in fixtures, family-size rules, and array logic.
 # Restrict their extra checks to the policy expressions pending package C4.
 HIPM_PYTHON_EXPRESSIONS = {
-    ("povcalc/asec.py", MODULE): (
-        "ACA_CHILD_AGE_LIMIT =",
-        "ACA_RATED_CHILDREN_CAP =",
-    ),
     ("povcalc/reference.py", "lookup_state_aca_silver_annual"): (
         "age_ratio = np.where(ny,",
         "age_ratio = np.where(vt,",
@@ -1337,7 +1276,11 @@ def _hipm_schedules():
         return
     config = json.loads(_read_source(HIPM_BENCHMARKS))
     if config.get("generated_by") == "scripts/build_hipm_benchmarks.py":
-        config = {key: config[key] for key in config["carried_over"]}
+        for field in config["carried_over"]:
+            key = field.removeprefix("years.*.")
+            scope = "years" if field != key else "schedules"
+            yield Literal(HIPM_BENCHMARKS, scope, key, key, 0)
+        return
     year_fields = {
         key for year in config.get("years", {}).values() for key in year
     }

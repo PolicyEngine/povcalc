@@ -11,16 +11,13 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import {
-  HEALTH_BASE_YEAR_REASON,
   SPM_POOLING,
   aggregateHouseholdUnits,
   defaultSpecForPreset,
   evaluateBundle,
   exportRefusalNotice,
   fplIncomeLimitOptions,
-  healthBaseYearNotice,
   requiresCohabitingUnit,
-  withoutHealthBaseYear,
 } from "../engine/povEngine.js";
 import {
   CPS_ONLY_VARIANTS,
@@ -198,9 +195,7 @@ function guidedSession(versions = VERSIONS) {
       app.variantSelect = "";
       app.activePreset = null;
       setSpec((prev) => {
-        const next = withoutHealthBaseYear(
-          typeof updater === "function" ? updater(prev) : updater,
-        );
+        const next = typeof updater === "function" ? updater(prev) : updater;
         if (requiresCohabitingUnit(next)) Object.assign(next, SPM_POOLING);
         return next;
       });
@@ -311,7 +306,7 @@ test("the Wizard explains both CE baskets, local rents and Census's subsidy cap"
   session.app.step = 2;
   const subsidy = tip("Housing subsidies").method;
   assert.match(subsidy, /estimates the tenant's payment/);
-  assert.match(subsidy, /A base year changes only the threshold/);
+  assert.match(subsidy, /the need and gross benefit move together/);
   session.app.step = 4;
   const basket = tip("BLS Consumer Expenditure (CE) basket").concept;
   assert.match(basket, /five years of Consumer Expenditure/);
@@ -1138,8 +1133,7 @@ test("a link's CE choices a measure cannot honor open with BLS's and say so", ()
   assert.ok(long.notice.includes(`ce_band=${"x".repeat(24)}…`));
 });
 
-test("a link with health insurance and a base year drops the base year and says so", () => {
-  const notice = healthBaseYearNotice("povcalc ignored this link's base year");
+test("a custom link with health insurance keeps a supported base year", () => {
   const both = "include_health_insurance_benefit=true&include_health_insurance_need=true";
   for (const health of [
     `${both}&deduct_medical_oop=false`,
@@ -1148,15 +1142,11 @@ test("a link with health insurance and a base year drops the base year and says 
     `variant=opm_plus&pool_household=true&${both}`,
     "preset=hipm&pool_household=true",
   ]) {
-    const plain = parseLink(`?${health}&anchor_year=null`);
     for (const year of YEARS) {
       const link = `?${health}&anchor_year=${year}`;
       const parsed = parseLink(link);
-      assert.equal(parsed.spec.anchor_year, null, link);
-      assert.equal(parsed.notice, notice, link);
-      const { notice: _notice, ...opened } = parsed;
-      const { notice: _none, ...expected } = plain;
-      assert.deepEqual(opened, expected, link);
+      assert.equal(parsed.spec.anchor_year, year, link);
+      assert.equal(parsed.notice, null, link);
       // The page then writes a link that opens the same way in silence.
       const again = parseLink(
         `?${buildScenarioQuery(parsed.spec, null, "", parsed.year, refData)}`,
@@ -1169,12 +1159,12 @@ test("a link with health insurance and a base year drops the base year and says 
   assert.equal(parseLink(`?${both}`).notice, null);
   assert.equal(parseLink("?anchor_year=2019").spec.anchor_year, 2019);
   assert.match(parseLink(`?${both}&anchor_year=2026`).notice, ANCHOR_NOTICE);
-  assert.ok(!parseLink(`?${both}&anchor_year=2026`).notice.includes(notice));
-  // A variant's own base year goes with an unsupported one, in one notice.
+  // An unsupported year keeps the variant’s own base year and notice.
   const pooled = `variant=spm_anchored_2019_cpi_u&pool_household=true&${both}`;
   for (const year of [2026, 1999, "soon"]) {
     const parsed = parseLink(`?${pooled}&anchor_year=${year}`);
-    assert.deepEqual([parsed.spec.anchor_year, parsed.notice], [null, notice]);
+    assert.equal(parsed.spec.anchor_year, 2019);
+    assert.match(parsed.notice, ANCHOR_NOTICE);
   }
   // The same link by name ignores the health fields, so the year's own notice stays.
   const named = parseLink(`?variant=spm_anchored_2019_cpi_u&${both}&anchor_year=2026`);
@@ -1182,10 +1172,10 @@ test("a link with health insurance and a base year drops the base year and says 
   assert.match(named.notice, ANCHOR_NOTICE);
   // CE choices make a named link custom, so its base year counts.
   const ce = parseCe("?preset=hipm&anchor_year=2021&ce_years=3");
-  assert.deepEqual([ce.spec.anchor_year, ce.spec.ce_years, ce.notice], [null, 3, notice]);
+  assert.deepEqual([ce.spec.anchor_year, ce.spec.ce_years, ce.notice], [2021, 3, null]);
 });
 
-test("the threshold step disables the base year for a health-inclusive measure", () => {
+test("the threshold step offers a base year for a health-inclusive measure", () => {
   const step = (start) => {
     const session = guidedSession();
     for (const action of [start, "5. Threshold"]) session.act(action);
@@ -1195,10 +1185,10 @@ test("the threshold step disables the base year for a health-inclusive measure",
     const rendered = chip.type(chip.props);
     assert.equal(rendered.type, "button");
     assert.equal(rendered.props.disabled, Boolean(chip.props.disabled));
-    return [rendered.props.disabled, text(tree).includes(HEALTH_BASE_YEAR_REASON)];
+    return rendered.props.disabled;
   };
-  assert.deepEqual(step(HIPM), [true, true]);
-  assert.deepEqual(step(OPM), [false, false]);
+  assert.equal(step(HIPM), false);
+  assert.equal(step(OPM), false);
 });
 
 // The summary's value beside ``label``.

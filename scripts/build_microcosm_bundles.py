@@ -183,6 +183,7 @@ def extract_year_bundle(sim, yr: int) -> tuple[dict, dict]:
         ) + _calc_sum_to_entity(sim, "medicare_part_b_premium", yr, "person")
         p_insured = p_medicare | p_medicaid | (p_prem_check > 0)
 
+    # Microcosm keeps the older state prices, age rules and individual caps.
     hipm_cfg = load_hipm_benchmarks()
     yr_str = str(yr)
     hipm_yr = hipm_cfg["years"][yr_str]

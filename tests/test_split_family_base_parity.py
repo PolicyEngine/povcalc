@@ -65,6 +65,10 @@ def test_split_family_outputs_match_base_with_related_subfamilies():
     ):
         assert split[field][1] == corrected
         split[field][1] = original
+    # Census's health rules changed these columns; test_hipm_rules.py checks them.
+    for table in ("cohabiting", "related", "split_related"):
+        for field in ("hin", "hib", "prem", "nonprem"):
+            del bundle[table][field]
     bundle_json = json.dumps(bundle, sort_keys=True, separators=(",", ":"))
 
     actual = {
@@ -76,7 +80,8 @@ def test_split_family_outputs_match_base_with_related_subfamilies():
         "poor": (resources < thresholds).tolist(),
         "bundle_sha256": sha256(bundle_json.encode()).hexdigest(),
     }
-    # Captured on 114bee6, except for the corrected subfamily above.
+    # Captured on 114bee6, except for the corrected subfamily above. The digest
+    # without the health columns is the same at 8c97c2c, before their new rules.
     assert actual == {
         "head_age": [40, 20, 20, 70, 10, 35, 40, 20],
         "kids": [0, 2, 2, 0, 0, 0, 0, 2],
@@ -94,6 +99,6 @@ def test_split_family_outputs_match_base_with_related_subfamilies():
         ],
         "poor": [False, True, True, False, True, False, False, True],
         "bundle_sha256": (
-            "48cb177711ca4b35d740efb919021817282d7fdc6580798774024c954ee02519"
+            "72d4ed2aa123d47276cea0ddda34df8aeab1d0db3207ac13d92b29bc56443717"
         ),
     }

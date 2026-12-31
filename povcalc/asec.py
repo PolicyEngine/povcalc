@@ -20,14 +20,8 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from .reference import (
-    MEDICARE_ELIGIBILITY_AGE,
-    REFERENCE_YEARS,
-    load_hipm_benchmarks,
-    lookup_opm_thresholds,
-    lookup_state_aca_silver_annual,
-    pe_parameter,
-)
+from .health import COVERAGE, health_amounts
+from .reference import REFERENCE_YEARS, lookup_opm_thresholds
 
 ASEC_RELEASES: Dict[int, Dict[str, object]] = {
     2018: {
@@ -206,6 +200,14 @@ PERSON_INCOME_COLUMNS: Tuple[str, ...] = (
     EARNINGS_COLUMNS + OTHER_INCOME_COLUMNS
 )
 
+HEALTH_PERSON_COLUMNS = (
+    "TAX_ID",
+    "MCAID_CYR",
+    *COVERAGE,
+    *("I_" + kind for kind in COVERAGE),
+)
+HEALTH_HOUSEHOLD_COLUMNS = ("GTCO", "GTCBSA", "HTOTVAL")
+
 PERSON_CORE_COLUMNS: Tuple[str, ...] = (
     "PH_SEQ",
     "PF_SEQ",
@@ -228,8 +230,7 @@ PERSON_CORE_COLUMNS: Tuple[str, ...] = (
     "STATETAX_A",
     "FICA",
     "COV",
-    "MCARE",
-    "MCAID",
+    *HEALTH_PERSON_COLUMNS,
     "PRIV",
     "PHIP_VAL",
     "PMED_VAL",
@@ -304,14 +305,9 @@ HOUSEHOLD_COLUMNS: Tuple[str, ...] = (
     "HFDVAL",
     "HENGVAL",
     "GTMETSTA",
+    *HEALTH_HOUSEHOLD_COLUMNS,
 )
 
-
-# ACA family rating (45 CFR 147.102): premiums count at most three covered
-# children under age 21. The paper and Explorer state both limits;
-# tests/test_admin_benchmarks.py checks that their copy matches these values.
-ACA_CHILD_AGE_LIMIT = 21
-ACA_RATED_CHILDREN_CAP = 3
 
 # Reserve two keys per two-digit family number. Every packed ID must also
 # be an exact integer in the native Stata export's double precision.
@@ -404,6 +400,11 @@ def _id_values(values: pd.Series, limit: int = 2**63) -> np.ndarray:
     return values.to_numpy(dtype=np.int64)
 
 
+def unlisted_survivor_income(p: pd.DataFrame) -> pd.Series:
+    """Treat any excess over the two listed sources as source 10, other."""
+    return (p["SRVS_VAL"] - p["SUR_VAL1"] - p["SUR_VAL2"]).clip(lower=0)
+
+
 def cannot_work(p: pd.DataFrame) -> pd.Series:
     """Survey evidence of inability to work for the dependent age test."""
     if "RSNNOTW" not in p:
@@ -475,30 +476,27 @@ def _split_unit_ids(frame: pd.DataFrame) -> np.ndarray:
     return 2 * (household * FAMILY_NUMBER_LIMIT + number) + sub
 
 
-def _apply_aca_3child_cap(
-    frame: pd.DataFrame, unit_ids: pd.Series
-) -> pd.DataFrame:
-    """Per person: health-insurance need and benefit within ``unit_ids``.
-
-    ACA premiums rate at most ACA_RATED_CHILDREN_CAP children under
-    ACA_CHILD_AGE_LIMIT in a family (45 CFR 147.102). Each sharing unit keeps
-    its own highest-premium children. Medicare enrollees don't count.
-    """
-    hin = frame["hipm_person_hin_raw"].to_numpy(copy=True)
-    child_idx = np.flatnonzero(frame["hipm_aca_child"])
-    if child_idx.size:
-        ids = unit_ids.to_numpy()
-        order = np.lexsort((-hin[child_idx], ids[child_idx]))
-        sorted_idx = child_idx[order]
-        sorted_u = ids[sorted_idx]
-        _, first_pos = np.unique(sorted_u, return_index=True)
-        group_starts = np.repeat(
-            first_pos, np.diff(np.append(first_pos, len(sorted_u)))
+def _health_defaults(out):
+    """Fill columns absent from synthetic inputs. The survey requires them."""
+    if "TAX_ID" not in out:
+        out["TAX_ID"] = out["SPM_ID"]
+    if "GRP" not in out:
+        group = (out["COV"] == 1) & (out["MCARE"] != 1) & (out["MCAID"] != 1)
+        out["GRP"] = np.where(group, 1, 2)
+    if "MCAID_CYR" not in out:
+        out["MCAID_CYR"] = np.select(
+            [out["COV"] == 0, out["MCAID"] == 1], [0, 3], 1
         )
-        ranks = np.arange(len(sorted_u)) - group_starts
-        hin[sorted_idx[ranks >= ACA_RATED_CHILDREN_CAP]] = 0.0
-    hib = np.where(frame["is_insured"].to_numpy() == 1, hin, 0.0)
-    return pd.DataFrame({"hin": hin, "hib": hib}, index=frame.index)
+    for kind in COVERAGE:
+        if kind not in out:
+            out[kind] = 2
+        if "I_" + kind not in out:
+            out["I_" + kind] = 0
+    for area in ("GTCO", "GTCBSA"):
+        if area not in out:
+            out[area] = 0
+    if "HTOTVAL" not in out:
+        out["HTOTVAL"] = out.groupby("PH_SEQ")["PTOTVAL"].transform("sum")
 
 
 def assemble_asec_microdata(
@@ -530,7 +528,13 @@ def assemble_asec_microdata(
         validate="many_to_one",
     )
     hh_cols = ["H_SEQ", "GESTFIPS"]
-    for opt_hh in ("HFDVAL", "HENGVAL", "GTMETSTA", "HRHTYPE"):
+    for opt_hh in (
+        "HFDVAL",
+        "HENGVAL",
+        "GTMETSTA",
+        "HRHTYPE",
+        *HEALTH_HOUSEHOLD_COLUMNS,
+    ):
         if opt_hh in households.columns:
             hh_cols.append(opt_hh)
     hh = households[hh_cols].rename(columns={"H_SEQ": "PH_SEQ"})
@@ -575,6 +579,7 @@ def assemble_asec_microdata(
         if default_zero not in out.columns:
             out[default_zero] = 1 if default_zero == "COV" else 0
 
+    _health_defaults(out)
     out["split_unit_id"] = _split_unit_ids(out)
     is_relsub = out["FTYPE"] == 3
     if is_relsub.any() and out.loc[is_relsub, "PF1_FFPOS"].isna().any():
@@ -755,74 +760,15 @@ def assemble_asec_microdata(
         out["GTMETSTA"].to_numpy(dtype=np.int64) == 2
     ).astype(np.int64)
 
-    # Health-Inclusive Poverty Measure (HIPM) health-insurance need & benefit
-    # using 51-state ACA SLCSP benchmarks + MA/DC age curves + per-person NY/VT rates + ACA 3-child (<21) cap
-    # and statutory CMS Medicare Part B + Part D base premiums + CMS MA in-network MOOP caps
-    hipm_cfg = load_hipm_benchmarks()
-    yr_cfg = hipm_cfg["years"][str(reference_year)]
-    mcare_annual = float(yr_cfg["medicare_benchmark_annual"])
-    age_arr = out["A_AGE"].to_numpy(dtype=np.int64)
-    fips_arr = out["GESTFIPS"].to_numpy(dtype=np.int64)
-    medicare_age = pe_parameter(MEDICARE_ELIGIBILITY_AGE, reference_year)
-    is_medicare = (age_arr >= medicare_age) | (out["MCARE"].to_numpy() == 1)
-    is_medicaid = out["MCAID"].to_numpy() == 1
-    is_insured = out["COV"].to_numpy() == 1
-    aca_person_annual = lookup_state_aca_silver_annual(
-        fips_arr, age_arr, reference_year
-    )
-    # Keep the uncapped benchmark so any sharing unit can rate its own
-    # children, including children left out by the SPM unit's cap.
-    out["hipm_person_hin_raw"] = np.where(
-        is_medicare,
-        mcare_annual,
-        aca_person_annual,
-    )
-    out["hipm_aca_child"] = (~is_medicare) & (age_arr < ACA_CHILD_AGE_LIMIT)
-    out["is_insured"] = is_insured.astype(np.int64)
-    spm_health = _apply_aca_3child_cap(out, out["SPM_ID"])
-    opm_health = _apply_aca_3child_cap(out, out["opm_unit_id"])
-
-    # Non-premium MOOP (PMED_VAL + POTC_VAL), capped per insured person at statutory
-    # annual ACA OOP max ($7,350-$9,450), statutory CMS Medicare Advantage in-network
-    # MOOP cap ($6,700-$9,350), or $0 for Medicaid, CHIP, or other means-tested
-    # coverage (MCAID == 1)
-    moop_cap_noneld = float(yr_cfg["aca_oop_max_individual"])
-    moop_cap_mcare = float(yr_cfg["medicare_ma_moop_cap_individual"])
-    person_nonprem_moop = out["PMED_VAL"].to_numpy(dtype=np.float64) + out[
-        "POTC_VAL"
-    ].to_numpy(dtype=np.float64)
-    person_moop_cap = np.where(
-        is_medicaid,
-        0.0,
-        np.where(is_medicare, moop_cap_mcare, moop_cap_noneld),
-    )
-    person_hipm_nonprem = np.where(
-        is_insured,
-        np.minimum(person_nonprem_moop, person_moop_cap),
-        person_nonprem_moop,
-    )
-    # Include both private/other premiums (PHIP_VAL) and Medicare Part B premiums (PEMCPREM),
-    # as SPM_MEDXPNS does: it is the SPM unit's total of PHIP_VAL, PEMCPREM, PMED_VAL and POTC_VAL.
-    person_prem = out["PHIP_VAL"].to_numpy(dtype=np.float64) + out[
-        "PEMCPREM"
-    ].to_numpy(dtype=np.float64)
-
-    out["hipm_person_hin"] = spm_health["hin"]
-    out["hipm_person_hib"] = spm_health["hib"]
-    out["hipm_person_prem"] = person_prem
-    out["hipm_person_nonprem_moop"] = person_hipm_nonprem
-    out["hipm_unit_hin"] = out.groupby("SPM_ID")["hipm_person_hin"].transform(
-        "sum"
-    )
-    out["hipm_unit_hib"] = out.groupby("SPM_ID")["hipm_person_hib"].transform(
-        "sum"
-    )
-    out["hipm_unit_prem"] = out.groupby("SPM_ID")[
-        "hipm_person_prem"
-    ].transform("sum")
-    out["hipm_unit_nonprem_moop"] = out.groupby("SPM_ID")[
-        "hipm_person_nonprem_moop"
-    ].transform("sum")
+    # Published insurance groups still use COV, including its infant code.
+    out["is_insured"] = (out["COV"] == 1).astype(np.int64)
+    health = health_amounts(out, reference_year)
+    spm = health.groupby(out["SPM_ID"]).transform("sum")
+    opm = health.groupby(out["opm_unit_id"]).transform("sum")
+    for name in health:
+        out[f"hipm_person_{name}"] = health[name]
+        out[f"hipm_unit_{name}"] = spm[name]
+        out[f"opm_unit_{name}"] = opm[name]
     out["person_moop_total"] = (
         out["PHIP_VAL"].to_numpy(dtype=np.float64)
         + out["PEMCPREM"].to_numpy(dtype=np.float64)
@@ -865,15 +811,6 @@ def assemble_asec_microdata(
     )
     out["opm_moop"] = out.groupby("opm_unit_id")[
         "person_moop_total"
-    ].transform("sum")
-    opm_totals = opm_health.groupby(out["opm_unit_id"]).transform("sum")
-    out["opm_unit_hin"] = opm_totals["hin"]
-    out["opm_unit_hib"] = opm_totals["hib"]
-    out["opm_unit_prem"] = out.groupby("opm_unit_id")[
-        "hipm_person_prem"
-    ].transform("sum")
-    out["opm_unit_nonprem_moop"] = out.groupby("opm_unit_id")[
-        "hipm_person_nonprem_moop"
     ].transform("sum")
 
     allocate_reported_dollars(out)
@@ -1014,6 +951,11 @@ def load_asec_microdata(
             find_zip_member(archive, f"pppub{yy}.csv")
         ) as handle:
             persons = pd.read_csv(handle, usecols=lambda c: c in want_person)
+            missing = set(HEALTH_PERSON_COLUMNS) - set(persons)
+            if missing:
+                raise ValueError(
+                    f"Missing CPS health columns: {sorted(missing)}"
+                )
         with archive.open(
             find_zip_member(archive, f"ffpub{yy}.csv")
         ) as handle:

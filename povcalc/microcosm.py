@@ -19,6 +19,7 @@ from .engine import (
     _ce_choice_scaled,
     _is_default_bls_ce_basket,
     _round_half_up,
+    _scaled_health,
     ce_choice_ratios,
     poverty_gap,
     poverty_line,
@@ -29,7 +30,6 @@ from .reference import (
     linear_per_person_scale,
     load_ce_components,
     load_fpl_guidelines,
-    load_hipm_benchmarks,
     load_spm_all_tenure_bases,
     load_spm_base_thresholds,
     lookup_opm_thresholds,
@@ -136,7 +136,6 @@ def evaluate_microcosm_measure(
         raise ValueError("Household units are not built for Microcosm US yet.")
     b = bundle if bundle is not None else load_microcosm_bundle(reference_year)
     yr = int(b.get("reference_year", b.get("year", reference_year)))
-    yr_str = str(yr)
 
     if not spec.pool_related_subfamilies:
         raise ValueError(
@@ -236,12 +235,14 @@ def evaluate_microcosm_measure(
         hib = np.asarray(u["hib"], dtype=np.float64)
         prem = np.asarray(u["prem"], dtype=np.float64)
         nonprem = np.asarray(u["nonprem"], dtype=np.float64)
-        res += (hib - prem) - nonprem
+        res += (
+            _scaled_health(hib, spec, yr) - np.round(prem) - np.round(nonprem)
+        )
     if spec.deduct_medical_oop:
         res -= np.asarray(u["moop"], dtype=np.float64)
 
     # 2. Thresholds
-    anc_yr = spec.anchor_year
+    anc_yr = None if spec.anchor_year == yr else spec.anchor_year
     target_yr = anc_yr if anc_yr is not None else yr
     target_yr_str = str(target_yr)
     inf_fac = (
@@ -250,9 +251,6 @@ def evaluate_microcosm_measure(
         else 1.0
     )
 
-    hipm_cfg = load_hipm_benchmarks()
-    hipm_cur = hipm_cfg["years"][yr_str]
-    hipm_target = hipm_cfg["years"][target_yr_str]
     ce_comp = load_ce_components()
     ce_bases = load_spm_base_thresholds()
 
@@ -461,18 +459,7 @@ def evaluate_microcosm_measure(
 
     with_need = None
     if spec.include_health_insurance_need:
-        health_scale = (
-            (
-                float(hipm_target["aca_silver_40_monthly"])
-                / float(hipm_cur["aca_silver_40_monthly"])
-            )
-            * inf_fac
-            if anc_yr is not None
-            else 1.0
-        )
-        with_need = np.round(
-            thresh + np.asarray(u["hin"], dtype=np.float64) * health_scale
-        )
+        with_need = np.round(thresh + _scaled_health(u["hin"], spec, yr))
 
     poor = res < poverty_line(thresh, with_need, mult)
     deep_50 = res < poverty_line(thresh, with_need, mult, 0.5)

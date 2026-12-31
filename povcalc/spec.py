@@ -527,7 +527,7 @@ PRESETS: Dict[str, PovertyMeasure] = {
     ),
     "hipm": PovertyMeasure(
         name="hipm",
-        label="Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
+        label="Health-Inclusive Poverty Measure (public-use approximation of Census's HIPM)",
         **_after_tax_inkind_kwargs(
             deduct_medical_oop=False,
             include_health_insurance_benefit=True,

@@ -19,12 +19,6 @@ export const CORRECTED_SPM = Object.freeze({
  */
 export const MARGIN_2025 = 0.3;
 
-/**
- * Census's HIPM and SPM rates for older adults (SEHSD-WP2025-14, Table 4).
- * 2024 is the latest year with a Census HIPM rate.
- */
-export const HIPM_OLDER_ADULTS_2024 = Object.freeze({ hipm: 14.8, spm: 15.0 });
-
 // Our SPM rates use the thresholds as first published in these years. The 2019
 // rate uses Census's original method, which BLS's correction doesn't touch.
 const FIRST_PUBLISHED_YEARS = [2020, 2021, 2022, 2023, 2024];
@@ -59,17 +53,6 @@ export const SAMPLING_NOTE =
   "These rates come from a sample survey, so small differences may be sampling error: Census's 90 " +
   `percent margin of error on the 2025 rate for all people is ±${MARGIN_2025.toFixed(1)} percentage ` +
   "points for both the official measure and the SPM (P60-290), and smaller groups often have wider margins.";
-
-/** Our HIPM and SPM rates for older adults beside Census's. */
-export function olderAdultHipmNote(summary) {
-  const { hipm, spm } = summary.presets[2024];
-  const [ours, beside] = [hipm, spm].map((rates) => rates.older_adult_pct.toFixed(2));
-  const relation = ours === beside ? "the same as" : Number(ours) > Number(beside) ? "above" : "below";
-  const census = HIPM_OLDER_ADULTS_2024;
-  return `For people 65 and over in 2024, our HIPM rate (${ours}%) is ${relation} our SPM rate (${beside}%). ` +
-    `Census's HIPM rate (${census.hipm.toFixed(1)}%) is below its SPM rate (${census.spm.toFixed(1)}%; ` +
-    "SEHSD-WP2025-14, Table 4).";
-}
 
 /** Whether BLS corrected ``year``'s thresholds after Census first used them. */
 export const thresholdsCorrected = (year) => year in CORRECTED_SPM;

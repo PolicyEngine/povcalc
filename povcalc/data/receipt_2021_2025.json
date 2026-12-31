@@ -1,6 +1,6 @@
 {
  "generated_by": "scripts/build_all_artifacts.py",
- "generated_on": "2026-12-26",
+ "generated_on": "2026-12-30",
  "versions": {
   "povcalc": "0.1.0",
   "policyengine_us": "2.239.12",
@@ -8,7 +8,7 @@
    "version": "2.239.12",
    "policyengine_core": "3.49.32",
    "python": "3.13.15",
-   "povcalc_commit": "5255ab3084f84f47a49c219fef6ce11da90493dd",
+   "povcalc_commit": "a582f8d50ef9876e95cfc0b93643045f879c668c",
    "published_to_pypi_on": "2026-12-20",
    "parameter_pin": {
     "version": "2.184.2",
@@ -18,25 +18,25 @@
    "generated_by": "scripts/build_policyengine_overlays.py",
    "take_up": "reported",
    "inputs": {
-    "taxsim_2021.csv.gz": "4bbb08fb8856adcdb3ba75a3ea04b11ca59214b7b2b5fd0f3f1fc468be0bca44",
+    "taxsim_2021.csv.gz": "642c70414210a23c67ea9a296dd1b1847bfff6991fdecc6ac14f578c7e8ca0f8",
     "asecpub22csv.zip": "7338011adefca16dae30a4469ddaf0c01cef579b607b26b4bceec749376e4ac9",
-    "taxsim_2022.csv.gz": "68f786c3c241fce83bbb0968d727570b7b88bb6be96b1eb56a7f9af9d8959cea",
+    "taxsim_2022.csv.gz": "c1853eb277be012797379bdf7f0dc0fad0e25e65d735e5bdcc3c689f676ad7d9",
     "asecpub23csv.zip": "d2e000250782adfbdd7f29c82b66d866591a30f0d330496698ec19f9c784ce11",
-    "taxsim_2023.csv.gz": "66029b601c62c1a23e8cd22d3974f475ac719d61ce57be62757c00b124da26b0",
+    "taxsim_2023.csv.gz": "1bcbdbe09c1a855a9d23e3b1ec5453fa0d26cb9d2fbc481e55ab05b4a66d7f9a",
     "asecpub24csv.zip": "cdb39cdac34bef99dd0940ab28e306f692404c2eea44d85dfd634214872a0a09",
-    "taxsim_2024.csv.gz": "4a8cd920beeaea5cfd1e98f112fdbe35e07a33707a8f13ee0e0e86aef47278cb",
+    "taxsim_2024.csv.gz": "3d9f36ad96eb2f8b0090f65de88d2dda3bc3db19c8c288732b0a73f438ce5269",
     "asecpub25csv.zip": "318845a2b5e0034eb2973898de1738f4df0025727de38499e7669cb9c0deef0b",
-    "taxsim_2025.csv.gz": "90d6a8cdb80d01df9e3d3246efd8f5b9ea2ac1b58ae241c7a2c237ad161c5ae6",
+    "taxsim_2025.csv.gz": "2619abd41c979fd6da3dc5f4d1a1963b8e251546f2f524cd585d38de859170d7",
     "asecpub26csv.zip": "fe819d0d2fc4470c282e76c247b8aa8b6054811619730307e9f2fe6186707d93"
    },
    "overlays": {
-    "policyengine_tax_2021.csv.gz": "3b3dc265b3ae3696de588d3a4705ed80eccb701123b870b186371cc93930301b",
-    "policyengine_tax_2022.csv.gz": "61c00cf0f08f9e54503f378fdffcd61e603823d4e067c9d5e8b51f697d43426f",
-    "policyengine_tax_2023.csv.gz": "b08f9afe8fbf78d96916d572beda13cd620379f27abf9b3e467d09b758456ef4",
+    "policyengine_tax_2021.csv.gz": "da616d3baec3a73e2450438b099a5f43b5a8c0375653259417dda8133967f876",
+    "policyengine_tax_2022.csv.gz": "b7a98104e7b045d344763c1075e03ca679a591df11b8f99538ca4dd35f4f4c9b",
+    "policyengine_tax_2023.csv.gz": "afb81064e8b1c9c91781b732a68abed32fe73cfac5ca0859ad3d9e7ca3e7015e",
     "policyengine_tax_2024.csv.gz": "f6c3b0e89d72b9d893dae42b834a4a5da0c89e74774bc044a4cce980ff7e412a",
-    "policyengine_transfer_2024.csv.gz": "bf80543af36047e498d7ca8a55abe69dd4f2baec1e710983e0c1efd464f2074a",
-    "policyengine_tax_2025.csv.gz": "dedcd9edf534ba86f340c782acc5c4c04ea9cf4eb4562fd42e02d4ab9552768c",
-    "policyengine_transfer_2025.csv.gz": "489d5c7ae1c59e8e6b3716b9b6d0c18ee89ddbe73249759b3cbfd7675fb15bb0"
+    "policyengine_transfer_2024.csv.gz": "d510e8625cc6623cad6b2064a76c51714c23c8c706f2b090c77ab6dfa389345b",
+    "policyengine_tax_2025.csv.gz": "57bd063183f85c174dabd73372bc46ea762f2a7097dc1072b468332fa46c9e3e",
+    "policyengine_transfer_2025.csv.gz": "733618a1ee6487c6571501296a063651b15868ccdabc2e4e477f9a41092e5ecd"
    },
    "failed_checks": [],
    "checks": {
@@ -162,7 +162,7 @@
        "reporting_units": 2157,
        "paid_units": 1558,
        "cps_billions": 55.912965998779995,
-       "model_billions": 37.11870794701106,
+       "model_billions": 37.12744821366996,
        "groups": {
         "below_aged": {
          "reporters": 1518,
@@ -289,7 +289,7 @@
        "reporting_units": 2165,
        "paid_units": 1532,
        "cps_billions": 58.754080163080005,
-       "model_billions": 37.81624568065294,
+       "model_billions": 37.82078078745294,
        "groups": {
         "below_aged": {
          "reporters": 1431,
@@ -464,34 +464,34 @@
     }
    },
    "peak_memory_gb": {
-    "2021": 3.027,
-    "2022": 5.122,
-    "2023": 5.351,
-    "2024": 5.762,
-    "2025": 2.526
+    "2021": 3.204,
+    "2022": 5.159,
+    "2023": 5.357,
+    "2024": 6.123,
+    "2025": 2.691
    },
    "minutes": {
-    "2021": 8.09,
-    "2022": 8.77,
-    "2023": 8.18,
-    "2024": 13.82,
-    "2025": 9.41
+    "2021": 7.07,
+    "2022": 8.06,
+    "2023": 8.92,
+    "2024": 14.39,
+    "2025": 7.56
    },
    "ny_additional_ctc_billions": {
     "2024": 0.26451052044476664
    },
-   "built_at": "2026-12-26T18:32:16.590046+00:00"
+   "built_at": "2026-12-30T09:42:50.810480+00:00"
   },
   "taxsim_repo": "PolicyEngine/taxsim",
-  "taxsim_commit": "1e9dc85",
+  "taxsim_commit": "cd55947",
   "taxsim_compile_date": "2026120313",
   "taxsim_law_through": 2025,
   "taxsim_build": {
    "generated_by": "scripts/build_taxsim_overlays.py",
    "taxsim_repo": "PolicyEngine/taxsim",
-   "taxsim_commit": "1e9dc850fbc107ecbd0bddd179c735b852d4890e",
-   "taxsim_sha256": "eafdf331586bd694b1aaa3f6a37c464d516f9fb2a9971e9409624b528bcd5d88",
-   "povcalc_commit": "5255ab3084f84f47a49c219fef6ce11da90493dd",
+   "taxsim_commit": "cd55947ecec7cf416e4c310b503b74d5745679e7",
+   "taxsim_sha256": "03a4b2e94d874ba13e9dd35296e7a8147c91c903db076896d47088444ce66f73",
+   "povcalc_commit": "a582f8d50ef9876e95cfc0b93643045f879c668c",
    "inputs": {
     "2018": {
      "zip_name": "asecpub19csv.zip",
@@ -527,16 +527,16 @@
     }
    },
    "overlays": {
-    "taxsim_2018.csv.gz": "54cdd863d22ebaf59235890cd426d8ad3acf6a849770072b70dc1c69d34a984c",
-    "taxsim_2019.csv.gz": "1c0de6f15a7d7cd52605aeab4d95a8021797b6ed7e0db3a89607f0784c577b70",
-    "taxsim_2020.csv.gz": "42974e1c1fe6b64cbbd68c58b1aa40e11272c82b30456fc0c31f87081a1781e5",
-    "taxsim_2021.csv.gz": "4bbb08fb8856adcdb3ba75a3ea04b11ca59214b7b2b5fd0f3f1fc468be0bca44",
-    "taxsim_2022.csv.gz": "68f786c3c241fce83bbb0968d727570b7b88bb6be96b1eb56a7f9af9d8959cea",
-    "taxsim_2023.csv.gz": "66029b601c62c1a23e8cd22d3974f475ac719d61ce57be62757c00b124da26b0",
-    "taxsim_2024.csv.gz": "4a8cd920beeaea5cfd1e98f112fdbe35e07a33707a8f13ee0e0e86aef47278cb",
-    "taxsim_2025.csv.gz": "90d6a8cdb80d01df9e3d3246efd8f5b9ea2ac1b58ae241c7a2c237ad161c5ae6"
+    "taxsim_2018.csv.gz": "0c21af9bedac45735b2c3939bde2b896cb49d4c83a63e93b584a0127e7114502",
+    "taxsim_2019.csv.gz": "32f7df5ccf77380d50453d147707c95ae2c94e080c1dda077176172d897aab39",
+    "taxsim_2020.csv.gz": "5d803cad08c3f70b2735ccdb8d4c33a70ea3af485642d6b9bcd0601c38f58482",
+    "taxsim_2021.csv.gz": "642c70414210a23c67ea9a296dd1b1847bfff6991fdecc6ac14f578c7e8ca0f8",
+    "taxsim_2022.csv.gz": "c1853eb277be012797379bdf7f0dc0fad0e25e65d735e5bdcc3c689f676ad7d9",
+    "taxsim_2023.csv.gz": "1bcbdbe09c1a855a9d23e3b1ec5453fa0d26cb9d2fbc481e55ab05b4a66d7f9a",
+    "taxsim_2024.csv.gz": "3d9f36ad96eb2f8b0090f65de88d2dda3bc3db19c8c288732b0a73f438ce5269",
+    "taxsim_2025.csv.gz": "2619abd41c979fd6da3dc5f4d1a1963b8e251546f2f524cd585d38de859170d7"
    },
-   "built_at": "2026-12-26T17:42:21.958028+00:00"
+   "built_at": "2026-12-30T08:55:31.146662+00:00"
   },
   "policyengine_us_known_limits": [
    "One-time state rebates count in the year paid. For 2022 the amounts are Census's. For other years we use TAXSIM with the payment year's income, since CPS lacks the earlier return that set eligibility.",
@@ -687,14 +687,14 @@
   }
  },
  "web_bundle_bytes": {
-  "2018": 11382617,
-  "2019": 10224931,
-  "2020": 11061696,
-  "2021": 11782620,
-  "2022": 10692332,
-  "2023": 10622580,
-  "2024": 10694139,
-  "2025": 10025365
+  "2018": 11408763,
+  "2019": 10252488,
+  "2020": 11087573,
+  "2021": 11815954,
+  "2022": 10722779,
+  "2023": 10657405,
+  "2024": 10721860,
+  "2025": 10051109
  },
  "microdata_audits": {
   "2018": {
@@ -8042,33 +8042,33 @@
    },
    "hipm": {
     "name": "hipm",
-    "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
+    "label": "Health-Inclusive Poverty Measure (public-use approximation of Census's HIPM)",
     "reference_year": 2018,
     "threshold_structure": "component_basket",
     "tax_model": "census_tax_model",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 15.4243,
-    "child_pct": 17.2013,
-    "working_age_pct": 15.207,
-    "older_adult_pct": 13.7546,
-    "white_pct": 9.9509,
-    "black_pct": 23.3118,
-    "hispanic_pct": 27.5528,
-    "asian_pct": 15.813,
-    "other_race_pct": 17.15,
-    "metro_pct": 15.3952,
-    "nonmetro_pct": 15.4855,
-    "owner_with_mortgage_pct": 7.2562,
-    "owner_without_mortgage_pct": 14.3905,
-    "renter_pct": 26.6849,
-    "insured_pct": 12.3401,
-    "uninsured_pct": 48.5559,
-    "poor_thousands": 50029.76,
+    "all_pct": 15.6744,
+    "child_pct": 17.6719,
+    "working_age_pct": 15.536,
+    "older_adult_pct": 13.401,
+    "white_pct": 10.0743,
+    "black_pct": 24.2032,
+    "hispanic_pct": 27.8459,
+    "asian_pct": 15.7735,
+    "other_race_pct": 17.6165,
+    "metro_pct": 15.5364,
+    "nonmetro_pct": 16.4672,
+    "owner_with_mortgage_pct": 7.3575,
+    "owner_without_mortgage_pct": 14.4177,
+    "renter_pct": 27.3083,
+    "insured_pct": 12.7248,
+    "uninsured_pct": 47.4352,
+    "poor_thousands": 50840.95,
     "universe_thousands": 324355.84,
-    "deep_50_pct": 6.1482,
-    "near_200_pct": 42.7575,
-    "fgt1_pct": 7.0114
+    "deep_50_pct": 6.337,
+    "near_200_pct": 43.019,
+    "fgt1_pct": 7.2571
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -8878,33 +8878,33 @@
    },
    "hipm": {
     "name": "hipm",
-    "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
+    "label": "Health-Inclusive Poverty Measure (public-use approximation of Census's HIPM)",
     "reference_year": 2019,
     "threshold_structure": "component_basket",
     "tax_model": "census_tax_model",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 14.117,
-    "child_pct": 15.3937,
-    "working_age_pct": 13.8954,
-    "older_adult_pct": 13.2087,
-    "white_pct": 9.3014,
-    "black_pct": 20.6516,
-    "hispanic_pct": 25.6642,
-    "asian_pct": 12.7234,
-    "other_race_pct": 14.2483,
-    "metro_pct": 14.1031,
-    "nonmetro_pct": 14.096,
-    "owner_with_mortgage_pct": 6.5724,
-    "owner_without_mortgage_pct": 13.479,
-    "renter_pct": 25.3912,
-    "insured_pct": 11.2325,
-    "uninsured_pct": 46.9477,
-    "poor_thousands": 45918.12,
+    "all_pct": 14.4332,
+    "child_pct": 16.0647,
+    "working_age_pct": 14.3584,
+    "older_adult_pct": 12.5192,
+    "white_pct": 9.336,
+    "black_pct": 21.2485,
+    "hispanic_pct": 26.2845,
+    "asian_pct": 14.0664,
+    "other_race_pct": 15.0848,
+    "metro_pct": 14.3116,
+    "nonmetro_pct": 15.1749,
+    "owner_with_mortgage_pct": 6.9166,
+    "owner_without_mortgage_pct": 13.3958,
+    "renter_pct": 26.0345,
+    "insured_pct": 11.5883,
+    "uninsured_pct": 46.8882,
+    "poor_thousands": 46946.55,
     "universe_thousands": 325268.18,
-    "deep_50_pct": 5.5445,
-    "near_200_pct": 40.0749,
-    "fgt1_pct": 6.3888
+    "deep_50_pct": 5.8174,
+    "near_200_pct": 40.3657,
+    "fgt1_pct": 6.6229
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -9714,33 +9714,33 @@
    },
    "hipm": {
     "name": "hipm",
-    "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
+    "label": "Health-Inclusive Poverty Measure (public-use approximation of Census's HIPM)",
     "reference_year": 2020,
     "threshold_structure": "component_basket",
     "tax_model": "census_tax_model",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 11.3395,
-    "child_pct": 12.4013,
-    "working_age_pct": 11.3969,
-    "older_adult_pct": 9.7526,
-    "white_pct": 7.3249,
-    "black_pct": 17.2608,
-    "hispanic_pct": 20.6549,
-    "asian_pct": 9.5645,
-    "other_race_pct": 11.7845,
-    "metro_pct": 11.4538,
-    "nonmetro_pct": 10.5307,
-    "owner_with_mortgage_pct": 4.9923,
-    "owner_without_mortgage_pct": 10.13,
-    "renter_pct": 20.9985,
-    "insured_pct": 8.6926,
-    "uninsured_pct": 39.5842,
-    "poor_thousands": 36988.96,
+    "all_pct": 11.6424,
+    "child_pct": 12.9869,
+    "working_age_pct": 11.7588,
+    "older_adult_pct": 9.4782,
+    "white_pct": 7.5819,
+    "black_pct": 17.9697,
+    "hispanic_pct": 20.6961,
+    "asian_pct": 10.1405,
+    "other_race_pct": 12.3962,
+    "metro_pct": 11.6481,
+    "nonmetro_pct": 11.5741,
+    "owner_with_mortgage_pct": 5.2234,
+    "owner_without_mortgage_pct": 10.274,
+    "renter_pct": 21.5398,
+    "insured_pct": 9.0724,
+    "uninsured_pct": 39.0888,
+    "poor_thousands": 37976.99,
     "universe_thousands": 326195.44,
-    "deep_50_pct": 4.6689,
-    "near_200_pct": 37.0284,
-    "fgt1_pct": 5.2198
+    "deep_50_pct": 4.9225,
+    "near_200_pct": 37.4274,
+    "fgt1_pct": 5.4707
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -10550,33 +10550,33 @@
    },
    "hipm": {
     "name": "hipm",
-    "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
+    "label": "Health-Inclusive Poverty Measure (public-use approximation of Census's HIPM)",
     "reference_year": 2021,
     "threshold_structure": "component_basket",
     "tax_model": "census_tax_model",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 9.5255,
-    "child_pct": 7.1419,
-    "working_age_pct": 10.0073,
-    "older_adult_pct": 10.9351,
-    "white_pct": 6.5112,
-    "black_pct": 12.9434,
-    "hispanic_pct": 16.3631,
-    "asian_pct": 10.1223,
-    "other_race_pct": 10.0974,
-    "metro_pct": 9.6431,
-    "nonmetro_pct": 8.6946,
-    "owner_with_mortgage_pct": 4.2584,
-    "owner_without_mortgage_pct": 9.4169,
-    "renter_pct": 16.8356,
-    "insured_pct": 7.2526,
-    "uninsured_pct": 34.6346,
-    "poor_thousands": 31312.44,
+    "all_pct": 9.6926,
+    "child_pct": 7.479,
+    "working_age_pct": 10.2847,
+    "older_adult_pct": 10.4888,
+    "white_pct": 6.5228,
+    "black_pct": 13.3387,
+    "hispanic_pct": 16.6931,
+    "asian_pct": 10.6217,
+    "other_race_pct": 10.646,
+    "metro_pct": 9.7429,
+    "nonmetro_pct": 9.2432,
+    "owner_with_mortgage_pct": 4.3514,
+    "owner_without_mortgage_pct": 9.4095,
+    "renter_pct": 17.2578,
+    "insured_pct": 7.4611,
+    "uninsured_pct": 34.4264,
+    "poor_thousands": 31861.53,
     "universe_thousands": 328721.88,
-    "deep_50_pct": 3.8225,
-    "near_200_pct": 35.4437,
-    "fgt1_pct": 4.3573
+    "deep_50_pct": 3.9666,
+    "near_200_pct": 35.5663,
+    "fgt1_pct": 4.4763
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -11386,33 +11386,33 @@
    },
    "hipm": {
     "name": "hipm",
-    "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
+    "label": "Health-Inclusive Poverty Measure (public-use approximation of Census's HIPM)",
     "reference_year": 2022,
     "threshold_structure": "component_basket",
     "tax_model": "census_tax_model",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 14.1974,
-    "child_pct": 14.8867,
-    "working_age_pct": 13.9034,
-    "older_adult_pct": 14.3511,
-    "white_pct": 9.923,
-    "black_pct": 18.5884,
-    "hispanic_pct": 24.8213,
-    "asian_pct": 12.5264,
-    "other_race_pct": 14.2698,
-    "metro_pct": 14.2509,
-    "nonmetro_pct": 13.7884,
-    "owner_with_mortgage_pct": 6.5666,
-    "owner_without_mortgage_pct": 13.6017,
-    "renter_pct": 25.3776,
-    "insured_pct": 11.5381,
-    "uninsured_pct": 45.3686,
-    "poor_thousands": 46941.13,
+    "all_pct": 14.3085,
+    "child_pct": 15.3017,
+    "working_age_pct": 14.0643,
+    "older_adult_pct": 13.9094,
+    "white_pct": 9.8268,
+    "black_pct": 19.3501,
+    "hispanic_pct": 25.0906,
+    "asian_pct": 12.7091,
+    "other_race_pct": 14.5255,
+    "metro_pct": 14.2914,
+    "nonmetro_pct": 14.3584,
+    "owner_with_mortgage_pct": 6.5526,
+    "owner_without_mortgage_pct": 13.5912,
+    "renter_pct": 25.7746,
+    "insured_pct": 11.7274,
+    "uninsured_pct": 44.5738,
+    "poor_thousands": 47308.45,
     "universe_thousands": 330631.7,
-    "deep_50_pct": 5.5536,
-    "near_200_pct": 41.8288,
-    "fgt1_pct": 6.4539
+    "deep_50_pct": 5.7214,
+    "near_200_pct": 41.8251,
+    "fgt1_pct": 6.6142
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -12222,33 +12222,33 @@
    },
    "hipm": {
     "name": "hipm",
-    "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
+    "label": "Health-Inclusive Poverty Measure (public-use approximation of Census's HIPM)",
     "reference_year": 2023,
     "threshold_structure": "component_basket",
     "tax_model": "census_tax_model",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 14.7167,
-    "child_pct": 16.2367,
-    "working_age_pct": 14.3564,
-    "older_adult_pct": 14.0682,
-    "white_pct": 9.5801,
-    "black_pct": 20.0287,
-    "hispanic_pct": 26.6514,
-    "asian_pct": 13.9343,
-    "other_race_pct": 15.1115,
-    "metro_pct": 14.8379,
-    "nonmetro_pct": 13.8391,
-    "owner_with_mortgage_pct": 6.6693,
-    "owner_without_mortgage_pct": 13.006,
-    "renter_pct": 27.2223,
-    "insured_pct": 12.0661,
-    "uninsured_pct": 45.3701,
-    "poor_thousands": 48915.8,
+    "all_pct": 14.8926,
+    "child_pct": 16.7401,
+    "working_age_pct": 14.6023,
+    "older_adult_pct": 13.6055,
+    "white_pct": 9.6318,
+    "black_pct": 20.4867,
+    "hispanic_pct": 26.9,
+    "asian_pct": 14.1392,
+    "other_race_pct": 15.9001,
+    "metro_pct": 14.968,
+    "nonmetro_pct": 14.186,
+    "owner_with_mortgage_pct": 6.7913,
+    "owner_without_mortgage_pct": 12.9143,
+    "renter_pct": 27.715,
+    "insured_pct": 12.3008,
+    "uninsured_pct": 44.8723,
+    "poor_thousands": 49500.51,
     "universe_thousands": 332382.49,
-    "deep_50_pct": 5.4458,
-    "near_200_pct": 42.1583,
-    "fgt1_pct": 6.4032
+    "deep_50_pct": 5.6762,
+    "near_200_pct": 42.2952,
+    "fgt1_pct": 6.586
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -13058,33 +13058,33 @@
    },
    "hipm": {
     "name": "hipm",
-    "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
+    "label": "Health-Inclusive Poverty Measure (public-use approximation of Census's HIPM)",
     "reference_year": 2024,
     "threshold_structure": "component_basket",
     "tax_model": "census_tax_model",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 14.6562,
-    "child_pct": 15.6474,
-    "working_age_pct": 14.1527,
-    "older_adult_pct": 15.1442,
-    "white_pct": 9.477,
-    "black_pct": 22.1787,
-    "hispanic_pct": 25.0892,
-    "asian_pct": 12.9325,
-    "other_race_pct": 15.2765,
-    "metro_pct": 14.7918,
-    "nonmetro_pct": 13.8781,
-    "owner_with_mortgage_pct": 6.9688,
-    "owner_without_mortgage_pct": 13.2153,
-    "renter_pct": 26.2587,
-    "insured_pct": 12.1116,
-    "uninsured_pct": 43.7271,
-    "poor_thousands": 49492.57,
+    "all_pct": 14.8844,
+    "child_pct": 16.075,
+    "working_age_pct": 14.5012,
+    "older_adult_pct": 14.7379,
+    "white_pct": 9.5771,
+    "black_pct": 22.6356,
+    "hispanic_pct": 25.5475,
+    "asian_pct": 13.0644,
+    "other_race_pct": 15.6375,
+    "metro_pct": 14.9355,
+    "nonmetro_pct": 14.6442,
+    "owner_with_mortgage_pct": 7.1181,
+    "owner_without_mortgage_pct": 13.3609,
+    "renter_pct": 26.6661,
+    "insured_pct": 12.341,
+    "uninsured_pct": 43.9695,
+    "poor_thousands": 50263.19,
     "universe_thousands": 337689.64,
-    "deep_50_pct": 5.2777,
-    "near_200_pct": 42.2384,
-    "fgt1_pct": 6.3037
+    "deep_50_pct": 5.5402,
+    "near_200_pct": 42.3705,
+    "fgt1_pct": 6.5081
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -13894,33 +13894,33 @@
    },
    "hipm": {
     "name": "hipm",
-    "label": "Health-Inclusive Poverty Measure (public-use HIPM approximation: CE Basket + ACA SLCSP/CMS Medicare Health)",
+    "label": "Health-Inclusive Poverty Measure (public-use approximation of Census's HIPM)",
     "reference_year": 2025,
     "threshold_structure": "component_basket",
     "tax_model": "census_tax_model",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 14.7537,
-    "child_pct": 15.6697,
-    "working_age_pct": 14.1716,
-    "older_adult_pct": 15.5377,
-    "white_pct": 10.019,
-    "black_pct": 21.7002,
-    "hispanic_pct": 24.2747,
-    "asian_pct": 13.1144,
-    "other_race_pct": 14.3898,
-    "metro_pct": 14.9473,
-    "nonmetro_pct": 13.6666,
-    "owner_with_mortgage_pct": 6.9229,
-    "owner_without_mortgage_pct": 13.3762,
-    "renter_pct": 26.7221,
-    "insured_pct": 12.295,
-    "uninsured_pct": 43.3779,
-    "poor_thousands": 49949.23,
+    "all_pct": 14.9239,
+    "child_pct": 16.0937,
+    "working_age_pct": 14.5122,
+    "older_adult_pct": 14.9016,
+    "white_pct": 9.9698,
+    "black_pct": 21.9517,
+    "hispanic_pct": 24.807,
+    "asian_pct": 13.4771,
+    "other_race_pct": 15.0924,
+    "metro_pct": 15.0119,
+    "nonmetro_pct": 14.5118,
+    "owner_with_mortgage_pct": 6.9898,
+    "owner_without_mortgage_pct": 13.4102,
+    "renter_pct": 27.1579,
+    "insured_pct": 12.4819,
+    "uninsured_pct": 43.371,
+    "poor_thousands": 50525.59,
     "universe_thousands": 338554.89,
-    "deep_50_pct": 5.4019,
-    "near_200_pct": 42.1327,
-    "fgt1_pct": 6.3391
+    "deep_50_pct": 5.6767,
+    "near_200_pct": 42.285,
+    "fgt1_pct": 6.5874
    },
    "fpl_100pct": {
     "name": "fpl_100pct",
@@ -14073,7 +14073,7 @@
     "poor_thousands": 41151.24,
     "universe_thousands": 324355.84,
     "deep_50_pct": 4.145,
-    "near_200_pct": 41.2738,
+    "near_200_pct": 41.2723,
     "fgt1_pct": 5.1113
    }
   },
@@ -14105,8 +14105,8 @@
     "poor_thousands": 37874.52,
     "universe_thousands": 325268.18,
     "deep_50_pct": 3.9229,
-    "near_200_pct": 38.6671,
-    "fgt1_pct": 4.7249
+    "near_200_pct": 38.6567,
+    "fgt1_pct": 4.7245
    }
   },
   "2020": {
@@ -14136,7 +14136,7 @@
     "uninsured_pct": 19.0034,
     "poor_thousands": 29340.97,
     "universe_thousands": 326195.44,
-    "deep_50_pct": 3.2125,
+    "deep_50_pct": 3.2114,
     "near_200_pct": 35.4834,
     "fgt1_pct": 3.6934
    }
@@ -14150,27 +14150,27 @@
     "tax_model": "taxsim",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 7.7898,
+    "all_pct": 7.7892,
     "child_pct": 5.1729,
-    "working_age_pct": 7.9238,
-    "older_adult_pct": 10.7368,
+    "working_age_pct": 7.923,
+    "older_adult_pct": 10.7355,
     "white_pct": 5.772,
     "black_pct": 11.0748,
-    "hispanic_pct": 11.1511,
+    "hispanic_pct": 11.1475,
     "asian_pct": 9.6341,
     "other_race_pct": 8.7869,
-    "metro_pct": 7.8998,
+    "metro_pct": 7.899,
     "nonmetro_pct": 7.1074,
     "owner_with_mortgage_pct": 3.5582,
-    "owner_without_mortgage_pct": 7.9185,
+    "owner_without_mortgage_pct": 7.916,
     "renter_pct": 13.4723,
-    "insured_pct": 6.9145,
+    "insured_pct": 6.9137,
     "uninsured_pct": 17.2522,
-    "poor_thousands": 25606.9,
+    "poor_thousands": 25604.66,
     "universe_thousands": 328721.88,
     "deep_50_pct": 2.888,
-    "near_200_pct": 33.9123,
-    "fgt1_pct": 3.3175
+    "near_200_pct": 33.9045,
+    "fgt1_pct": 3.3174
    },
    "spm_policyengine_tax": {
     "name": "spm_custom",
@@ -14212,27 +14212,27 @@
     "tax_model": "taxsim",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 12.3347,
-    "child_pct": 12.3347,
-    "working_age_pct": 11.814,
+    "all_pct": 12.334,
+    "child_pct": 12.3337,
+    "working_age_pct": 11.8131,
     "older_adult_pct": 14.1361,
     "white_pct": 9.1227,
     "black_pct": 17.1064,
-    "hispanic_pct": 19.2307,
+    "hispanic_pct": 19.2268,
     "asian_pct": 11.4741,
     "other_race_pct": 12.4292,
-    "metro_pct": 12.4185,
+    "metro_pct": 12.4176,
     "nonmetro_pct": 11.7354,
     "owner_with_mortgage_pct": 5.5706,
     "owner_without_mortgage_pct": 12.0123,
-    "renter_pct": 22.0564,
-    "insured_pct": 11.1348,
+    "renter_pct": 22.0539,
+    "insured_pct": 11.134,
     "uninsured_pct": 26.051,
-    "poor_thousands": 40782.55,
+    "poor_thousands": 40780.04,
     "universe_thousands": 330631.7,
     "deep_50_pct": 4.3745,
     "near_200_pct": 40.885,
-    "fgt1_pct": 5.2689
+    "fgt1_pct": 5.2688
    },
    "spm_policyengine_tax": {
     "name": "spm_custom",
@@ -14274,27 +14274,27 @@
     "tax_model": "taxsim",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 12.9079,
-    "child_pct": 13.7524,
-    "working_age_pct": 12.2524,
-    "older_adult_pct": 14.0874,
+    "all_pct": 12.8993,
+    "child_pct": 13.7401,
+    "working_age_pct": 12.2438,
+    "older_adult_pct": 14.0835,
     "white_pct": 8.8971,
-    "black_pct": 18.4674,
+    "black_pct": 18.3983,
     "hispanic_pct": 20.9158,
     "asian_pct": 13.3538,
     "other_race_pct": 13.6524,
-    "metro_pct": 13.0505,
+    "metro_pct": 13.0406,
     "nonmetro_pct": 11.9096,
     "owner_with_mortgage_pct": 5.8304,
-    "owner_without_mortgage_pct": 11.4741,
+    "owner_without_mortgage_pct": 11.443,
     "renter_pct": 23.8419,
-    "insured_pct": 11.7348,
-    "uninsured_pct": 26.0972,
-    "poor_thousands": 42903.64,
+    "insured_pct": 11.7288,
+    "uninsured_pct": 26.059,
+    "poor_thousands": 42874.94,
     "universe_thousands": 332382.49,
     "deep_50_pct": 4.3538,
-    "near_200_pct": 41.0985,
-    "fgt1_pct": 5.282
+    "near_200_pct": 41.096,
+    "fgt1_pct": 5.2819
    },
    "spm_policyengine_tax": {
     "name": "spm_custom",
@@ -14324,7 +14324,7 @@
     "universe_thousands": 332382.49,
     "deep_50_pct": 4.3534,
     "near_200_pct": 41.1365,
-    "fgt1_pct": 5.2853
+    "fgt1_pct": 5.2852
    }
   },
   "2024": {
@@ -14336,27 +14336,27 @@
     "tax_model": "taxsim",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 12.8896,
-    "child_pct": 13.3482,
-    "working_age_pct": 12.1239,
+    "all_pct": 12.895,
+    "child_pct": 13.362,
+    "working_age_pct": 12.1278,
     "older_adult_pct": 14.8763,
     "white_pct": 8.6576,
-    "black_pct": 20.5109,
+    "black_pct": 20.5537,
     "hispanic_pct": 20.262,
     "asian_pct": 12.1053,
     "other_race_pct": 13.6384,
-    "metro_pct": 13.0086,
+    "metro_pct": 13.0148,
     "nonmetro_pct": 12.1755,
-    "owner_with_mortgage_pct": 6.0253,
+    "owner_with_mortgage_pct": 6.0382,
     "owner_without_mortgage_pct": 11.6476,
     "renter_pct": 23.2102,
-    "insured_pct": 11.6903,
-    "uninsured_pct": 26.3067,
-    "poor_thousands": 43526.94,
+    "insured_pct": 11.6928,
+    "uninsured_pct": 26.3433,
+    "poor_thousands": 43544.98,
     "universe_thousands": 337689.64,
     "deep_50_pct": 4.1474,
-    "near_200_pct": 41.233,
-    "fgt1_pct": 5.1729
+    "near_200_pct": 41.2296,
+    "fgt1_pct": 5.1728
    },
    "spm_policyengine_tax": {
     "name": "spm_custom",
@@ -14416,7 +14416,7 @@
     "universe_thousands": 337689.64,
     "deep_50_pct": 3.8909,
     "near_200_pct": 41.8122,
-    "fgt1_pct": 5.1004
+    "fgt1_pct": 5.1003
    },
    "spm_policyengine_all": {
     "name": "spm_custom",
@@ -14446,7 +14446,7 @@
     "universe_thousands": 337689.64,
     "deep_50_pct": 3.8824,
     "near_200_pct": 41.7505,
-    "fgt1_pct": 5.0917
+    "fgt1_pct": 5.0915
    }
   },
   "2025": {
@@ -14458,27 +14458,27 @@
     "tax_model": "taxsim",
     "transfer_source": "reported_receipt",
     "threshold_multiplier": 1.0,
-    "all_pct": 13.0266,
+    "all_pct": 13.0244,
     "child_pct": 13.2278,
     "working_age_pct": 12.2007,
-    "older_adult_pct": 15.3533,
-    "white_pct": 9.2177,
+    "older_adult_pct": 15.3418,
+    "white_pct": 9.2138,
     "black_pct": 19.7073,
     "hispanic_pct": 19.82,
     "asian_pct": 12.4634,
     "other_race_pct": 12.6847,
-    "metro_pct": 13.2066,
+    "metro_pct": 13.204,
     "nonmetro_pct": 12.0605,
     "owner_with_mortgage_pct": 6.0095,
-    "owner_without_mortgage_pct": 11.8101,
+    "owner_without_mortgage_pct": 11.8021,
     "renter_pct": 23.7352,
-    "insured_pct": 11.87,
+    "insured_pct": 11.8676,
     "uninsured_pct": 26.2092,
-    "poor_thousands": 44102.09,
+    "poor_thousands": 44094.58,
     "universe_thousands": 338554.89,
     "deep_50_pct": 4.2103,
     "near_200_pct": 40.933,
-    "fgt1_pct": 5.2669
+    "fgt1_pct": 5.2666
    },
    "spm_policyengine_tax": {
     "name": "spm_custom",
@@ -14508,7 +14508,7 @@
     "universe_thousands": 338554.89,
     "deep_50_pct": 4.2148,
     "near_200_pct": 41.0255,
-    "fgt1_pct": 5.276
+    "fgt1_pct": 5.2759
    },
    "spm_policyengine_transfers": {
     "name": "spm_custom",
@@ -14568,7 +14568,7 @@
     "universe_thousands": 338554.89,
     "deep_50_pct": 4.0705,
     "near_200_pct": 41.511,
-    "fgt1_pct": 5.2088
+    "fgt1_pct": 5.2087
    }
   }
  },
@@ -42655,7 +42655,7 @@
    "name": "Alabama",
    "opm_pct": 15.16,
    "spm_pct": 14.35,
-   "hipm_pct": 16.57
+   "hipm_pct": 17.12
   },
   {
    "fips": 2,
@@ -42663,7 +42663,7 @@
    "name": "Alaska",
    "opm_pct": 9.86,
    "spm_pct": 10.39,
-   "hipm_pct": 15.34
+   "hipm_pct": 15.71
   },
   {
    "fips": 4,
@@ -42671,7 +42671,7 @@
    "name": "Arizona",
    "opm_pct": 10.62,
    "spm_pct": 13.69,
-   "hipm_pct": 15.78
+   "hipm_pct": 16.16
   },
   {
    "fips": 5,
@@ -42679,7 +42679,7 @@
    "name": "Arkansas",
    "opm_pct": 12.7,
    "spm_pct": 12.87,
-   "hipm_pct": 14.22
+   "hipm_pct": 14.57
   },
   {
    "fips": 6,
@@ -42687,7 +42687,7 @@
    "name": "California",
    "opm_pct": 10.77,
    "spm_pct": 17.97,
-   "hipm_pct": 19.18
+   "hipm_pct": 19.23
   },
   {
    "fips": 8,
@@ -42695,7 +42695,7 @@
    "name": "Colorado",
    "opm_pct": 8.5,
    "spm_pct": 10.99,
-   "hipm_pct": 12.75
+   "hipm_pct": 12.64
   },
   {
    "fips": 9,
@@ -42703,7 +42703,7 @@
    "name": "Connecticut",
    "opm_pct": 8.56,
    "spm_pct": 10.24,
-   "hipm_pct": 11.92
+   "hipm_pct": 11.69
   },
   {
    "fips": 10,
@@ -42711,7 +42711,7 @@
    "name": "Delaware",
    "opm_pct": 7.2,
    "spm_pct": 9.0,
-   "hipm_pct": 10.69
+   "hipm_pct": 11.58
   },
   {
    "fips": 11,
@@ -42719,7 +42719,7 @@
    "name": "District of Columbia",
    "opm_pct": 12.19,
    "spm_pct": 15.63,
-   "hipm_pct": 16.03
+   "hipm_pct": 16.11
   },
   {
    "fips": 12,
@@ -42727,7 +42727,7 @@
    "name": "Florida",
    "opm_pct": 11.31,
    "spm_pct": 16.51,
-   "hipm_pct": 18.51
+   "hipm_pct": 18.96
   },
   {
    "fips": 13,
@@ -42735,7 +42735,7 @@
    "name": "Georgia",
    "opm_pct": 12.34,
    "spm_pct": 14.09,
-   "hipm_pct": 16.97
+   "hipm_pct": 17.38
   },
   {
    "fips": 15,
@@ -42743,7 +42743,7 @@
    "name": "Hawaii",
    "opm_pct": 8.5,
    "spm_pct": 11.59,
-   "hipm_pct": 12.58
+   "hipm_pct": 12.45
   },
   {
    "fips": 16,
@@ -42751,7 +42751,7 @@
    "name": "Idaho",
    "opm_pct": 8.33,
    "spm_pct": 9.48,
-   "hipm_pct": 11.2
+   "hipm_pct": 11.57
   },
   {
    "fips": 17,
@@ -42759,7 +42759,7 @@
    "name": "Illinois",
    "opm_pct": 10.42,
    "spm_pct": 11.71,
-   "hipm_pct": 13.25
+   "hipm_pct": 13.51
   },
   {
    "fips": 18,
@@ -42767,7 +42767,7 @@
    "name": "Indiana",
    "opm_pct": 9.26,
    "spm_pct": 10.14,
-   "hipm_pct": 11.71
+   "hipm_pct": 12.01
   },
   {
    "fips": 19,
@@ -42775,7 +42775,7 @@
    "name": "Iowa",
    "opm_pct": 8.05,
    "spm_pct": 8.06,
-   "hipm_pct": 8.79
+   "hipm_pct": 9.04
   },
   {
    "fips": 20,
@@ -42783,7 +42783,7 @@
    "name": "Kansas",
    "opm_pct": 8.14,
    "spm_pct": 7.97,
-   "hipm_pct": 10.1
+   "hipm_pct": 10.76
   },
   {
    "fips": 21,
@@ -42791,7 +42791,7 @@
    "name": "Kentucky",
    "opm_pct": 13.73,
    "spm_pct": 12.92,
-   "hipm_pct": 14.25
+   "hipm_pct": 14.61
   },
   {
    "fips": 22,
@@ -42799,7 +42799,7 @@
    "name": "Louisiana",
    "opm_pct": 19.48,
    "spm_pct": 18.88,
-   "hipm_pct": 20.69
+   "hipm_pct": 20.91
   },
   {
    "fips": 23,
@@ -42807,7 +42807,7 @@
    "name": "Maine",
    "opm_pct": 7.51,
    "spm_pct": 6.72,
-   "hipm_pct": 7.51
+   "hipm_pct": 7.62
   },
   {
    "fips": 24,
@@ -42815,7 +42815,7 @@
    "name": "Maryland",
    "opm_pct": 7.24,
    "spm_pct": 11.14,
-   "hipm_pct": 11.62
+   "hipm_pct": 11.85
   },
   {
    "fips": 25,
@@ -42823,7 +42823,7 @@
    "name": "Massachusetts",
    "opm_pct": 9.04,
    "spm_pct": 12.27,
-   "hipm_pct": 12.39
+   "hipm_pct": 12.38
   },
   {
    "fips": 26,
@@ -42831,7 +42831,7 @@
    "name": "Michigan",
    "opm_pct": 11.47,
    "spm_pct": 10.55,
-   "hipm_pct": 11.28
+   "hipm_pct": 11.5
   },
   {
    "fips": 27,
@@ -42839,7 +42839,7 @@
    "name": "Minnesota",
    "opm_pct": 7.39,
    "spm_pct": 8.01,
-   "hipm_pct": 8.8
+   "hipm_pct": 8.9
   },
   {
    "fips": 28,
@@ -42847,7 +42847,7 @@
    "name": "Mississippi",
    "opm_pct": 17.5,
    "spm_pct": 16.45,
-   "hipm_pct": 19.78
+   "hipm_pct": 20.06
   },
   {
    "fips": 29,
@@ -42855,7 +42855,7 @@
    "name": "Missouri",
    "opm_pct": 9.26,
    "spm_pct": 9.51,
-   "hipm_pct": 11.26
+   "hipm_pct": 11.28
   },
   {
    "fips": 30,
@@ -42863,7 +42863,7 @@
    "name": "Montana",
    "opm_pct": 8.57,
    "spm_pct": 9.52,
-   "hipm_pct": 10.56
+   "hipm_pct": 11.32
   },
   {
    "fips": 31,
@@ -42871,7 +42871,7 @@
    "name": "Nebraska",
    "opm_pct": 7.29,
    "spm_pct": 7.51,
-   "hipm_pct": 9.34
+   "hipm_pct": 9.37
   },
   {
    "fips": 32,
@@ -42879,7 +42879,7 @@
    "name": "Nevada",
    "opm_pct": 11.85,
    "spm_pct": 15.25,
-   "hipm_pct": 17.66
+   "hipm_pct": 17.38
   },
   {
    "fips": 33,
@@ -42887,7 +42887,7 @@
    "name": "New Hampshire",
    "opm_pct": 5.37,
    "spm_pct": 7.96,
-   "hipm_pct": 8.01
+   "hipm_pct": 7.99
   },
   {
    "fips": 34,
@@ -42895,7 +42895,7 @@
    "name": "New Jersey",
    "opm_pct": 8.91,
    "spm_pct": 11.93,
-   "hipm_pct": 13.33
+   "hipm_pct": 13.37
   },
   {
    "fips": 35,
@@ -42903,7 +42903,7 @@
    "name": "New Mexico",
    "opm_pct": 15.93,
    "spm_pct": 13.31,
-   "hipm_pct": 16.01
+   "hipm_pct": 16.38
   },
   {
    "fips": 36,
@@ -42911,7 +42911,7 @@
    "name": "New York",
    "opm_pct": 10.87,
    "spm_pct": 14.97,
-   "hipm_pct": 15.81
+   "hipm_pct": 16.26
   },
   {
    "fips": 37,
@@ -42919,7 +42919,7 @@
    "name": "North Carolina",
    "opm_pct": 13.09,
    "spm_pct": 13.27,
-   "hipm_pct": 15.83
+   "hipm_pct": 16.06
   },
   {
    "fips": 38,
@@ -42927,7 +42927,7 @@
    "name": "North Dakota",
    "opm_pct": 8.5,
    "spm_pct": 8.8,
-   "hipm_pct": 9.83
+   "hipm_pct": 9.76
   },
   {
    "fips": 39,
@@ -42935,7 +42935,7 @@
    "name": "Ohio",
    "opm_pct": 10.76,
    "spm_pct": 9.83,
-   "hipm_pct": 10.52
+   "hipm_pct": 10.67
   },
   {
    "fips": 40,
@@ -42943,7 +42943,7 @@
    "name": "Oklahoma",
    "opm_pct": 12.5,
    "spm_pct": 11.29,
-   "hipm_pct": 13.45
+   "hipm_pct": 14.13
   },
   {
    "fips": 41,
@@ -42951,7 +42951,7 @@
    "name": "Oregon",
    "opm_pct": 9.23,
    "spm_pct": 11.15,
-   "hipm_pct": 11.56
+   "hipm_pct": 12.09
   },
   {
    "fips": 42,
@@ -42959,7 +42959,7 @@
    "name": "Pennsylvania",
    "opm_pct": 9.26,
    "spm_pct": 10.6,
-   "hipm_pct": 12.17
+   "hipm_pct": 11.99
   },
   {
    "fips": 44,
@@ -42967,7 +42967,7 @@
    "name": "Rhode Island",
    "opm_pct": 9.42,
    "spm_pct": 10.64,
-   "hipm_pct": 10.94
+   "hipm_pct": 10.95
   },
   {
    "fips": 45,
@@ -42975,7 +42975,7 @@
    "name": "South Carolina",
    "opm_pct": 10.99,
    "spm_pct": 11.32,
-   "hipm_pct": 13.19
+   "hipm_pct": 13.68
   },
   {
    "fips": 46,
@@ -42983,7 +42983,7 @@
    "name": "South Dakota",
    "opm_pct": 8.47,
    "spm_pct": 7.96,
-   "hipm_pct": 9.04
+   "hipm_pct": 9.58
   },
   {
    "fips": 47,
@@ -42991,7 +42991,7 @@
    "name": "Tennessee",
    "opm_pct": 10.6,
    "spm_pct": 11.28,
-   "hipm_pct": 13.13
+   "hipm_pct": 13.44
   },
   {
    "fips": 48,
@@ -42999,7 +42999,7 @@
    "name": "Texas",
    "opm_pct": 11.62,
    "spm_pct": 14.45,
-   "hipm_pct": 18.64
+   "hipm_pct": 18.69
   },
   {
    "fips": 49,
@@ -43007,7 +43007,7 @@
    "name": "Utah",
    "opm_pct": 6.84,
    "spm_pct": 9.82,
-   "hipm_pct": 11.08
+   "hipm_pct": 11.27
   },
   {
    "fips": 50,
@@ -43015,7 +43015,7 @@
    "name": "Vermont",
    "opm_pct": 7.27,
    "spm_pct": 9.26,
-   "hipm_pct": 9.58
+   "hipm_pct": 9.1
   },
   {
    "fips": 51,
@@ -43023,7 +43023,7 @@
    "name": "Virginia",
    "opm_pct": 8.74,
    "spm_pct": 11.0,
-   "hipm_pct": 12.09
+   "hipm_pct": 11.9
   },
   {
    "fips": 53,
@@ -43031,7 +43031,7 @@
    "name": "Washington",
    "opm_pct": 8.81,
    "spm_pct": 10.52,
-   "hipm_pct": 11.54
+   "hipm_pct": 11.56
   },
   {
    "fips": 54,
@@ -43039,7 +43039,7 @@
    "name": "West Virginia",
    "opm_pct": 13.47,
    "spm_pct": 12.1,
-   "hipm_pct": 13.72
+   "hipm_pct": 14.44
   },
   {
    "fips": 55,
@@ -43047,7 +43047,7 @@
    "name": "Wisconsin",
    "opm_pct": 8.8,
    "spm_pct": 7.85,
-   "hipm_pct": 9.24
+   "hipm_pct": 9.32
   },
   {
    "fips": 56,
@@ -43055,7 +43055,7 @@
    "name": "Wyoming",
    "opm_pct": 8.61,
    "spm_pct": 8.88,
-   "hipm_pct": 11.48
+   "hipm_pct": 11.76
   }
  ],
  "transfer_aggregates_billions": {
@@ -43104,7 +43104,7 @@
     "school_lunch": 10.94,
     "liheap": 2.71,
     "wic": 3.71,
-    "ssi": 40.66,
+    "ssi": 40.67,
     "tanf": 4.08,
     "eitc": 42.42,
     "actc": 24.2,

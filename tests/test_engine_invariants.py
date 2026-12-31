@@ -1386,6 +1386,42 @@ AUDIT_HOUSEHOLD_SEED = 20261212019
 AUDIT_HOUSEHOLD_CASES = 11
 
 
+@pytest.mark.parametrize(
+    "amounts, expected",
+    [
+        ((2.01, -0.51), 2),
+        ((-1860.86, 983.36), -878),
+        ((2.50, 0), 2),
+        ((3.50, 0), 4),
+        ((-2.50, 0), -2),
+        ((-3.50, 0), -4),
+        ((1.496, 0), 1),  # Preserve finer precision from external overlays.
+    ],
+)
+def test_unit_tax_rounding(amounts, expected):
+    # Two people in one SPM unit and a third in the same household.
+    df = _synthetic_households().query("PH_SEQ == 2")
+    tax = df[["PH_SEQ", "P_SEQ"]].assign(sttax=[*amounts, 0.51])
+    overlays = {"taxsim": tax, "policyengine_tax": tax.iloc[::-1]}
+    for frame in (df, df.iloc[[1, 0, 2]]):
+        packed = build_web_unit_bundle(frame, overlays=overlays)["cohabiting"]
+        for model, key in (
+            ("taxsim", "ts_sttax"),
+            ("policyengine", "pe_sttax"),
+        ):
+            assert packed[key] == [expected, 1]
+            spec = replace(PRESETS["spm"], tax_model=model)
+            for pooled, due in (
+                (False, [expected, expected, 1]),
+                (True, [expected + 1] * 3),
+            ):
+                measure = replace(spec, pool_household=pooled)
+                before = replace(measure, include_state_income_tax=False)
+                delta = compute_resources(frame, before, overlays=overlays)
+                delta -= compute_resources(frame, measure, overlays=overlays)
+                np.testing.assert_array_equal(delta, due)
+
+
 def test_seeded_python_rounding_and_household_conservation():
     rng = np.random.default_rng(AUDIT_HOUSEHOLD_SEED)
     fixture = _synthetic_households()

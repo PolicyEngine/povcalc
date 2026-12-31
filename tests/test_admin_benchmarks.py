@@ -730,25 +730,26 @@ def test_snapshots_match_their_pins():
         assert hashlib.sha256(data).hexdigest() == want, name
 
 
-WIZARD = REPO / "web" / "src" / "components" / "Wizard.jsx"
+VARIANTS = REPO / "web" / "src" / "lib" / "variantPresets.js"
 
 
 def test_aca_child_cap_copy_matches_the_code():
-    from povcalc.asec import ACA_CHILD_AGE_LIMIT, ACA_RATED_CHILDREN_CAP
+    rules = json.loads(
+        (REPO / "povcalc/data/hipm_benchmarks.json").read_text()
+    )["rules"]
+    cap = rules["max_rated_children"]
+    age = rules["child_rating_age"]
 
     words = {3: "three"}
     paper = " ".join(PAPER.read_text().split())
-    assert (
-        f"at most {words[ACA_RATED_CHILDREN_CAP]} children under "
-        f"{ACA_CHILD_AGE_LIMIT}" in paper
-    )
-    for path in (PAPER, APP, WIZARD):
+    assert f"at most {words[cap]} children under {age}" in paper
+    for path in (APP, VARIANTS):
         text = path.read_text()
         # The ACA cap, not the SPM reference family ("2-adult, 2-child").
         caps = set(re.findall(r"(\d+)-child (?=cap|rating|\(|<|&lt;)", text))
-        assert caps == {str(ACA_RATED_CHILDREN_CAP)}, (path.name, caps)
+        assert caps == {str(cap)}, (path.name, caps)
         ages = set(re.findall(r"\d+-child \(?`?(?:<|&lt;)(\d+)", text))
-        assert ages == {str(ACA_CHILD_AGE_LIMIT)}, (path.name, ages)
+        assert ages == {str(age)}, (path.name, ages)
 
 
 def test_live_check_tells_a_changed_file_from_a_changed_figure(

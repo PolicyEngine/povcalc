@@ -21,7 +21,6 @@ from .asec import (
     CORRECTED_SPM_EXTRACTS,
     FAMILY_CODE_COLUMNS,
     UNRECORDED_FAMILY_CODE,
-    _apply_aca_3child_cap,
     _id_values,
     _split_unit_ids,
     require_corrected_spm,
@@ -312,11 +311,6 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
     # Dynamic atomic unit aggregation for arbitrary partial pooling flags
     uid = _resolve_custom_unit_ids(df, spec)
     grp = df.groupby(uid, sort=False)
-    health = (
-        _apply_aca_3child_cap(df, uid)
-        .groupby(uid, sort=False)
-        .transform("sum")
-    )
     nper = grp["P_SEQ"].transform("count").to_numpy(dtype=np.int64)
     is_kid, head_age = _custom_unit_head_inputs(
         df, uid, spec.pool_related_subfamilies
@@ -384,8 +378,8 @@ def _unit_context(df: pd.DataFrame, spec: PovertyMeasure) -> Dict[str, object]:
         "moop": grp["person_moop_total"]
         .transform("sum")
         .to_numpy(dtype=np.float64),
-        "hin": health["hin"].to_numpy(),
-        "hib": health["hib"].to_numpy(),
+        "hin": grp["hipm_person_hin"].transform("sum").to_numpy(),
+        "hib": grp["hipm_person_hib"].transform("sum").to_numpy(),
         "prem": grp["hipm_person_prem"]
         .transform("sum")
         .to_numpy(dtype=np.float64),
@@ -455,9 +449,18 @@ def _align_and_sum_overlay(
                 f"Overlay column {col} has missing or non-finite values "
                 f"for {invalid} of {len(df)} people."
             )
-        rounded = np.round(
+        # A float sum can put an exact half dollar on the wrong side of
+        # the tie. Add whole cents for taxes, preserving finer inputs.
+        scale = 1
+        if col in TAX_OVERLAY_COLUMNS:
+            cents = np.rint(vals * 100)
+            if np.array_equal(cents / 100, vals):
+                vals = cents.astype(np.int64)
+                scale = 100
+        totals = (
             pd.Series(vals, index=df.index).groupby(source_id).transform("sum")
         )
+        rounded = np.round(totals / scale)
         if is_household:
             rounded = rounded.where(first_in_spm, 0.0)
             rounded = rounded.groupby(unit_id).transform("sum")
@@ -686,6 +689,21 @@ def _resolve_transfer_vectors(
     return cash_out, inkind_out
 
 
+def _scaled_health(amount, spec, year):
+    """Move rounded need and gross benefits together, to the nearest dollar."""
+    amount = np.round(amount)
+    base = spec.anchor_year
+    if base is None or base == year:
+        return amount
+    prices = load_hipm_benchmarks()["years"]
+    ratio = (
+        prices[str(base)]["aca_silver_40_monthly"]
+        / prices[str(year)]["aca_silver_40_monthly"]
+    )
+    scale = ratio * inflation_factor(spec.inflation_index, base, year)
+    return np.round(amount * scale)
+
+
 def compute_resources(
     df: pd.DataFrame,
     spec: PovertyMeasure,
@@ -767,10 +785,10 @@ def compute_resources(
     if spec.deduct_child_support_paid:
         total -= df["SPM_CHILDSUPPD"].to_numpy(dtype=np.float64)
 
-    # Health-insurance benefit (HIPM approximation: benchmark HIB minus actual premiums PHIP_VAL+PEMCPREM and capped non-premium MOOP)
+    # A base year leaves premiums and other costs in the year's own dollars.
     if spec.include_health_insurance_benefit:
         total += (
-            np.round(ctx["hib"])
+            _scaled_health(ctx["hib"], spec, year)
             - np.round(ctx["prem"])
             - np.round(ctx["nonprem_moop"])
         )
@@ -1013,8 +1031,7 @@ def _recap_housing_subsidy(df, spec, ctx, transfers):
     """Estimate the loss at the new cap, bounded by the fall in housing need.
 
     The public file does not tell us how much a higher cap would release. The
-    cap follows the reference year's own basket: a base year moves only the
-    threshold.
+    cap follows the reference year's own basket even with a base year.
     """
     benefit = transfers["housing"]
     if not np.any(benefit > 0):
@@ -1297,17 +1314,7 @@ def _threshold_parts(
     # --- Optional orthogonal Health Insurance Need (HIPM) ---
     with_need = None
     if spec.include_health_insurance_need:
-        cfg = load_hipm_benchmarks()
-        yr_cfg = cfg["years"][str(ref_year)]
-        if anc_yr is None:
-            h_scale = 1.0
-        else:
-            anc_cfg = cfg["years"][str(anc_yr)]
-            h_scale = (
-                float(anc_cfg["aca_silver_40_monthly"])
-                / float(yr_cfg["aca_silver_40_monthly"])
-            ) * factor
-        with_need = np.round(base + np.round(ctx["hin"]) * h_scale)
+        with_need = np.round(base + _scaled_health(ctx["hin"], spec, ref_year))
 
     return base, with_need, multiplier, meta
 

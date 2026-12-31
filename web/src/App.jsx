@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PolicyEngineShell } from "@policyengine/ui-kit/layout";
 import {
-  HEALTH_BASE_YEAR_REASON,
   PE_TAX_OVERLAY_YEARS,
   PE_TRANSFER_OVERLAY_YEARS,
   SPM_POOLING,
@@ -14,8 +13,6 @@ import {
   fplIncomeLimitOptions,
   generatePythonSnippetFromSpec,
   generateStataSnippetFromSpec,
-  healthBaseYearNotice,
-  isHealthInclusive,
   normalizeCeChoices,
   normalizeEquivalenceScale,
   overlayCoverageNotice,
@@ -23,7 +20,6 @@ import {
   usesAnyTax,
   requiresCohabitingUnit,
   snapGrossIncomeLimit,
-  withoutHealthBaseYear,
 } from "./engine/povEngine.js";
 import {
   DivergingBarChart,
@@ -55,7 +51,6 @@ import {
   CORRECTED_SPM_COLUMN_NOTE,
   CORRECTED_SPM_NOTE,
   SAMPLING_NOTE,
-  olderAdultHipmNote,
   spmComparison,
   spmName,
   thresholdsCorrected,
@@ -97,6 +92,7 @@ import {
   ANCHORED_SUBSIDIES,
   CE_SHARE_INFO,
   CPS_ONLY_VARIANTS,
+  HIPM_METHOD,
   HIPM_PREMIUMS,
   HOUSING_SUBSIDY_INFO,
   VARIANT_PRESETS,
@@ -107,13 +103,12 @@ import {
   withCeShare,
 } from "./lib/variantPresets.js";
 
-const BASE_YEAR_OFF_NOTICE = healthBaseYearNotice("povcalc turned off the base year");
 
 // `figures` changes whenever a data file does, which expires cached copies.
 // `asOf` is the latest day any of the figures were computed, so a release that
 // only corrects text in the data files leaves it alone. A paper-only revision
 // changes the paper links and neither of the others.
-const DATA_VERSION = { figures: "2026-12-26-v1", asOf: "2026-12-26", paperRevision: 4 };
+const DATA_VERSION = { figures: "2026-12-30-v1", asOf: "2026-12-30", paperRevision: 5 };
 // Shows the whole-household sharing unit. Setting this to false hides the
 // card, and a shared link asking for household pooling then opens the full
 // SPM sharing unit instead.
@@ -592,8 +587,7 @@ export default function App() {
   // needs no notice.
   const setSpecBulk = (updater, { choseUnit = false } = {}) => {
     const update = (prev) => {
-      // Adding health insurance turns off a base year.
-      const next = withoutHealthBaseYear(updater(prev));
+      const next = updater(prev);
       // The engine computes full SPM units for such a spec, so store the
       // whole SPM sharing unit, related subfamilies included, or the
       // exports would refuse it (#37).
@@ -606,10 +600,7 @@ export default function App() {
     // Say what else this change moved; the next one clears that.
     const widened =
       !choseUnit && next.pool_cohabiting_partners && !spec.pool_cohabiting_partners;
-    setChangeNotice([
-      spec.anchor_year !== null && isHealthInclusive(next) && BASE_YEAR_OFF_NOTICE,
-      widened && sharingUnitClickNotice(spec, next),
-    ].filter(Boolean).join(" ") || null);
+    setChangeNotice(widened ? sharingUnitClickNotice(spec, next) : null);
     setVariantSelect("");
     setActivePreset(null);
     setSpec(update);
@@ -1467,7 +1458,6 @@ export default function App() {
                   <input
                     type="checkbox"
                     checked={spec.anchor_year !== null}
-                    disabled={isHealthInclusive(spec)}
                     onChange={(e) =>
                       updateToggle("anchor_year", e.target.checked ? 2019 : null)
                     }
@@ -1475,9 +1465,6 @@ export default function App() {
                   Anchor to fixed base year
                   <InfoTip {...ANCHOR_INFO} />
                 </label>
-                {isHealthInclusive(spec) && (
-                  <p className="wiz-note">{HEALTH_BASE_YEAR_REASON}</p>
-                )}
               </div>
               {spec.anchor_year !== null && (
                 <>
@@ -1834,8 +1821,8 @@ export default function App() {
                   Health insurance benefit (resources)
                   <InfoTip
                     title="HIPM health insurance benefit"
-                    concept="Adds the value of coverage for insured individuals minus premiums and non-premium MOOP (capped for insured people)."
-                    method="povcalc's public-use HIPM approximation: HIB = full-year HIN for anyone insured at any time in the year (COV==1), $0 otherwise; subtracts reported premiums (PHIP_VAL) plus the Medicare Part B premiums simulated in the CPS ASEC (PEMCPREM) and PMED_VAL+POTC_VAL non-premium MOOP, in full for the uninsured and, for insured people, capped at $0 with Medicaid, CHIP, or other means-tested coverage (MCAID==1), else the CMS MA MOOP cap for 65+/Medicare or the statutory ACA OOP max. Census instead assigns zero value to unsubsidized coverage, gives part-year Medicaid enrollees part-year benefits, and caps premium spending."
+                    concept="Adds the value of coverage after premiums and other out-of-pocket medical costs."
+                    method={HIPM_METHOD}
                   />
                 </label>
                 <label className="check-row pov-label-tip">
@@ -1850,7 +1837,7 @@ export default function App() {
                   <InfoTip
                     title="HIPM health insurance need"
                     concept="Adds a basic health insurance benchmark to the poverty threshold."
-                    method={"povcalc's public-use HIPM approximation: 51-state ACA SLCSP (age-40 benchmarks adjusted to other ages by CMS's default curve or the MA or DC curve; per-person NY and VT rates in place of family tiers; federal 3-child <21 cap, applied to the NY and VT approximation too) for people under 65 without Medicare; CMS Medicare Part B + Part D base premiums for 65+/Medicare. Census uses rating-area benchmark plans and the average government contribution to Medicare plus a drug plan. The all-person poverty rate is within 0.20 pp of the rates in Census's HIPM working papers (2022–2024). The deep-poverty and below-200% lines and the threshold multiplier scale only the non-health part of the threshold and add the full need, as Census does for its poverty ratios. Census publishes no HIPM poverty gap; povcalc measures it as a share of the non-health part. " + HIPM_PREMIUMS}
+                    method={HIPM_METHOD}
                   />
                 </label>
               </Accordion>
@@ -2135,9 +2122,6 @@ export default function App() {
                 <TrendNotes
                   leads={dataset === "cps"
                     ? [
-                        ...(breakdown === "age" && sameSpec(spec, defaultSpecForPreset("hipm", refData))
-                          ? [olderAdultHipmNote(summary)]
-                          : []),
                         ...(trend.series.some((s) => s.measure === "spm") ? [CORRECTED_SPM_NOTE] : []),
                         SAMPLING_NOTE,
                       ]
@@ -2704,16 +2688,11 @@ export default function App() {
               from this table&apos;s.
               The 2023 refundable-credit row sums separate EITC and ACTC effects, while Census
               removes both credits together, so the count leaves it out.{" "}
-              <code>povcalc</code>&apos;s public-use HIPM approximation uses 51-state ACA SLCSP
-              benchmarks, CMS Medicare Part B/D/MA schedules, reported premiums (<code>PHIP_VAL</code>),
-              and the Medicare Part B premiums simulated in the CPS ASEC (<code>PEMCPREM</code>). It comes within
-              0.20 pp of the all-person rates in Census&apos;s
-              HIPM working papers across 2022–2024 (0.08–0.14 pp against the revised 2022–2024
-              series). Census links each of the 502 rating areas&apos; benchmark plans at the
-              lowest public-use geography (county where identified, else metro, else state).{" "}
-              {HIPM_PREMIUMS}
+              <code>povcalc</code>&apos;s public-use HIPM approximation follows the rules in
+              Census&apos;s papers and links benchmark silver plans by rating area. {HIPM_PREMIUMS}{" "}
+              For all people it comes close to Census&apos;s current rates, within about 0.09
+              percentage points for 2022–2024 and 0.23 for 2018–2024.
             </p>
-            <p className="chart-sub">{olderAdultHipmNote(summary)}</p>
             <p className="chart-sub">{CORRECTED_SPM_COLUMN_NOTE}</p>
             <div className="table-scroll">
               <table className="clean-table wide-table">
@@ -2764,9 +2743,15 @@ export default function App() {
                       ["2023 Table B-7: Housing Subsidies", "Census P60-283", -2.8, getMargM("2023", "Housing subsidies"), "m"],
                       ["2023 Table B-7: Medical OOP (MOOP)", "Census P60-283", 7.4, getMargM("2023", "Medical out-of-pocket"), "m"],
                       ["2025 Table 6: SNAP", "Census P60-290", -3.1, getMargM("2025", "SNAP"), "m"],
-                      ["2024 HIPM (All persons)*", "Census SEHSD-WP2025-14", 14.8, summary.presets["2024"].hipm.all_pct, "pct"],
-                      ["2023 HIPM (All persons)*", "Census SEHSD-WP-2024-24", 14.8, summary.presets["2023"].hipm.all_pct, "pct"],
-                      ["2022 HIPM (All persons)*", "Census SEHSD-WP2024-05", 14.0, summary.presets["2022"].hipm.all_pct, "pct"],
+                      ["2024 HIPM (All persons)*", "Census SEHSD-WP2025-14, Table 3", 14.8, summary.presets["2024"].hipm.all_pct, "pct"],
+                      ["2024 HIPM (Children <18)*", "Census SEHSD-WP2025-14, Table 3", 16.0, summary.presets["2024"].hipm.child_pct, "pct"],
+                      ["2024 HIPM (Older adults 65+)*", "Census SEHSD-WP2025-14, Table 3", 14.8, summary.presets["2024"].hipm.older_adult_pct, "pct"],
+                      ["2023 HIPM (All persons)*", "Census SEHSD-WP2024-24, Table 2", 14.8, summary.presets["2023"].hipm.all_pct, "pct"],
+                      ["2022 HIPM (All persons)*", "Census SEHSD-WP2024-24, Table 2", 14.3, summary.presets["2022"].hipm.all_pct, "pct"],
+                      ["2021 HIPM (All persons)*", "Census SEHSD-WP2025-14, Appendix Table 1", 9.6, summary.presets["2021"].hipm.all_pct, "pct"],
+                      ["2020 HIPM (All persons)*", "Census SEHSD-WP2025-14, Appendix Table 1", 11.6, summary.presets["2020"].hipm.all_pct, "pct"],
+                      ["2019 HIPM (All persons)*", "Census SEHSD-WP2025-14, Appendix Table 1", 14.2, summary.presets["2019"].hipm.all_pct, "pct"],
+                      ["2018 HIPM (All persons)*", "Census SEHSD-WP2025-14, Appendix Table 1", 15.5, summary.presets["2018"].hipm.all_pct, "pct"],
                     ];
                     return benchRows.map(([label, src, pub, calc, kind]) => {
                       if (calc == null) return null;
@@ -2803,21 +2788,15 @@ export default function App() {
               </table>
             </div>
             <p className="pov-pumf-note">
-              *<code>povcalc</code>&apos;s public-use HIPM approximation uses 51-jurisdiction
-              state-level ACA age-40 SLCSP benchmarks, adjusted to other ages by CMS&apos;s default curve or
-              the MA or DC curve, per-person NY and VT rates in place of their family tiers, the federal
-              3-child (&lt;21) rating cap (applied to the NY and VT approximation too), CMS Medicare Part B + Part D base premiums, reported
-              premiums (<code>PHIP_VAL</code>) plus the Medicare Part B premiums simulated in the CPS ASEC (<code>PEMCPREM</code>), the statutory ACA OOP maximum and the CMS
-              Medicare Advantage in-network OOP cap, and a $0 OOP cap for Medicaid, CHIP, and other
-              means-tested coverage. Key differences from Census&apos;s HIPM include state rather
-              than rating-area SLCSP geography; a Medicare need equal to the Part B standard
-              premium plus the Part D base premium, where Census uses the average government
-              contribution to Medicare plus a drug plan; a full-year benefit equal to need for
-              everyone insured at any time in the year, where Census assigns zero value to
-              unsubsidized coverage and part-year benefits for part-year Medicaid; and premiums
-              subtracted in full, where Census caps out-of-pocket premium spending. Agreement within 0.20 pp therefore compares
-              different methods. The 2018 SPM benchmark is the 12.8% in Census&apos;s corrected
-              P60-268; Census&apos;s 2023 HIPM paper revised 2022 HIPM to 14.3%. Applying
+              *Census uses its own insurance units and internal data. Its papers leave some
+              rules open, including how to count Medicare premiums. For Medicare alone we
+              count only the Part B premium and leave other medical costs uncapped. With
+              Medicaid, we cap premiums and other costs separately at 5% of household income.
+              We apply the federal 3-child (&lt;21) rating cap outside New York and Vermont.
+              For people with Medicaid for part of the year, our rate is well below
+              Census&apos;s (35.8% against 45.0% in 2024). Our premium tax credit also lifts
+              more people out of poverty than Census estimates.
+              The 2018 SPM benchmark is the 12.8% in Census&apos;s corrected P60-268. Applying
               BLS&apos;s 0.82-share formula to CE component means backed out of BLS&apos;s published
               tables reproduces its reference thresholds (2019 Revised–2025) to &lt;$0.0002; this
               checks the formula and does not replicate BLS from CE microdata. BLS’s corrected thresholds start

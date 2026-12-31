@@ -8,7 +8,12 @@ disability finding, it takes reported receipt as proof.
 import numpy as np
 import pandas as pd
 
-from .asec import PERSON_INCOME_COLUMNS, cannot_work, dependent_ancestors
+from .asec import (
+    PERSON_INCOME_COLUMNS,
+    cannot_work,
+    dependent_ancestors,
+    unlisted_survivor_income,
+)
 
 _DISABILITY = "PEDISDRS PEDISEAR PEDISEYE PEDISOUT PEDISPHY PEDISREM".split()
 CPS_HOUSEHOLD_COLUMNS = ("H_SEQ", "GESTFIPS", "GTCO", "HSUP_WGT")
@@ -109,6 +114,9 @@ def read_policy(system, year):
         "retirement_age": at("gov.ssa.social_security.minimum_retirement_age"),
         "dependent_age": at("gov.irs.dependent.ineligible_age.non_student"),
         "student_age": at("gov.irs.dependent.ineligible_age.student"),
+        "ssi_student_age": at(
+            "gov.ssa.ssi.income.exclusions.blind_or_disabled_working_student.age_limit"
+        ),
         "wic_child_age": at("gov.usda.wic.age_limit.child"),
         "shares": shares,
         "grants_off": {
@@ -171,11 +179,17 @@ def _income_and_expenses(p, shares, retirement_age, mode="tax"):
         + p[f"DST_VAL{i}"].mask(p[f"DST_SC{i}"].isin(range(1, 8)), 0)
         for i in (1, 2)
     )
-    income["survivor_benefits"] = p.SRVS_VAL - (
-        private + public + military + railroad + sur_estates
+    income["survivor_benefits"] = (
+        p.SUR_VAL1
+        + p.SUR_VAL2
+        - (private + public + military + railroad + sur_estates)
     )
     income["taxable_private_pension_income"] = (
-        paid("PEN", 1, 2, 8) + p.ANN_VAL + paid("DST", 7) + private
+        paid("PEN", 1, 2, 8)
+        + p.ANN_VAL
+        + paid("DST", 7)
+        + private
+        + unlisted_survivor_income(p)
     )
     income["taxable_public_pension_income"] = paid("PEN", 3, 4, 5) + public
     income["military_retirement_pay"] = paid("PEN", 6)
@@ -394,6 +408,7 @@ def build_tables(persons, households, policy, mode="tax"):
     person["is_parent_of_filer_or_spouse"] = parent
     person["is_grandparent_of_filer_or_spouse"] = grandparent
     person["is_full_time_college_student"] = (p.A_HSCOL == 2) & (p.A_FTPT == 1)
+    high_school = (p.A_HSCOL == 1) & (p.A_FTPT == 1)
     older = person.is_tax_unit_dependent & (p.A_AGE >= policy["dependent_age"])
     student_age = older & (p.A_AGE < policy["student_age"])
     # Preserve the model's K–12 imputation and extend it to older dependents
@@ -401,7 +416,7 @@ def build_tables(persons, households, policy, mode="tax"):
     person["is_full_time_student"] = (
         schoolchildren(p)
         | person.is_full_time_college_student
-        | (student_age & (p.A_HSCOL == 1) & (p.A_FTPT == 1))
+        | (student_age & high_school)
     )
     # Parents and grandparents can qualify as relatives at any age.
     enrolled = person.is_full_time_student | (p.A_FTPT == 2)
@@ -418,6 +433,14 @@ def build_tables(persons, households, policy, mode="tax"):
     person["receives_ssi"] = own
     person["is_ssi_aged_blind_disabled"] = own
     person["meets_ssi_disability_criteria"] = disability
+    # SSI counts high school for filers too. Keep the general student flag
+    # unchanged for the 2021 EITC. CPS doesn't establish blindness, so use
+    # the model's false default for is_blind. It stores eligibility as a float.
+    person["is_ssi_blind_or_disabled_working_student_exclusion_eligible"] = (
+        (person.get("is_blind", False) | disability)
+        & (person.age < policy["ssi_student_age"])
+        & (person.is_full_time_student | high_school)
+    ).astype(float)
     person["ssi_section_1619a_continuing_recipient"] = disability
     person["medicaid_enrolled"] = p.CAID == 1
 

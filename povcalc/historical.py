@@ -35,6 +35,7 @@ from .asec import (
     _sha256_file,
     dependent_ancestors,
     taxsim_dependent_ages,
+    unlisted_survivor_income,
 )
 from .reference import pe_parameter
 
@@ -852,6 +853,7 @@ def build_historical_taxsim_inputs(
             "pensions": paid("RET", 1, 2, 3, 4, 6, 7, 8)
             + other_ret
             + paid("SUR", 1, 2, 3, 4, 9, 10)
+            + unlisted_survivor_income(pp)
             + paid("DIS", 2, 3, 4, 5, 9, 10)
             - earned_dis
             + alimony
