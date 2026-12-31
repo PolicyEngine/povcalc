@@ -289,7 +289,7 @@ def test_each_web_table_adds_up_its_own_units_people(monkeypatch):
         ignore_index=True,
     )
     # Each person is one decimal place, and each amount has its own digit.
-    # So a sum shows who is in it, how often, and which amount it adds up.
+    # So a sum of one amount shows who is in it and how often.
     names = ["hin", "hib", "prem", "nonprem_moop"]
     monkeypatch.setattr(
         asec,

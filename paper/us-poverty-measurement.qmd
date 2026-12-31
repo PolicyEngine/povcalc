@@ -218,6 +218,9 @@ measure-specific field names in the core schema:
    metropolitan area, or else in the state, as Census does. Infants born after
    the reference year have no need.
 
+   For people with more than one kind of coverage, the rules below follow the
+   main one unless they say otherwise.
+
    *Benefit.* The benefit equals the need for Medicare, full-year Medicaid,
    employer, and veterans' coverage. It is half the need for people with
    Medicaid for part of the year. For people who buy coverage, it is the
@@ -1178,7 +1181,8 @@ Python package:
   area for another 38 percent. The rest get their state's most expensive benchmark,
   as in Census's method [@creamer2024hipm2022]. The file flags part-year
   coverage without its months. It also lacks Census's insurance units, so we
-  group people by SPM unit, tax unit and main coverage.
+  group people by SPM unit, tax unit and main coverage, separating people with
+  Medicare who also have Medicaid from others with Medicare.
 
   Census's papers leave some rules open. We follow the table Census reprints
   [@creamer2021hipm, Table A1] in two choices: we cap medical costs with

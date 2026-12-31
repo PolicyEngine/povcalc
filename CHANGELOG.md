@@ -27,6 +27,9 @@ published stay the same.
     average. We price it at the age in the year before the survey. New York and Vermont
     use their family tiers. The need covers average Medicare spending
     for people whose main coverage is Medicare, and leaves out newborns.
+  - **Main coverage:** For people with more than one kind of coverage, these
+    rules follow the main one. People whose main coverage is Medicare and who
+    also have Medicaid get the Medicaid cap below.
   - **Value of coverage:** Medicaid for part of the year counts for half a
     year. For people who buy coverage, it is the premium tax credit if their
     tax unit's income qualifies and nobody in the household has employer
