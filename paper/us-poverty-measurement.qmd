@@ -220,16 +220,17 @@ measure-specific field names in the core schema:
 
    *Benefit.* The benefit equals the need for Medicare, full-year Medicaid,
    employer, and veterans' coverage. It is half the need for people with
-   Medicaid for part of the year. People who buy coverage get the premium
-   tax credit if their income qualifies and nobody in the household has
-   employer coverage or TRICARE. Other people who buy coverage, and the
-   uninsured, get nothing.
+   Medicaid for part of the year. For people who buy coverage, it is the
+   premium tax credit if their tax unit's income qualifies and nobody in the
+   household has employer coverage or TRICARE. The credit is what their benchmark plans
+   cost beyond the share of income the law sets, so it can be zero. Other people who
+   buy coverage, and the uninsured, get nothing.
 
    *Premiums.* Reported premiums (`PHIP_VAL`) count up to the value of the
    coverage, or up to 5 percent of household income with Medicaid if that is
-   lower. For people with Medicare but not Medicaid, we count only the Part B
-   premium that the CPS ASEC simulates (`PEMCPREM`). For people with both, we
-   count the two together, under the Medicaid cap. For people who buy coverage,
+   lower. For people whose main coverage is Medicare, we count only the
+   Part B premium that the CPS ASEC simulates (`PEMCPREM`). If they also have
+   Medicaid, we add their reported premiums and apply the Medicaid cap. For people who buy coverage,
    the credit already leaves out what they pay.
 
    *Other medical costs.* These (`PMED_VAL + POTC_VAL`) count up to the
@@ -237,11 +238,14 @@ measure-specific field names in the core schema:
    coverage, the cap is the lower of that limit and the one the law sets by
    income, unless someone in the household has employer coverage or TRICARE. With
    Medicaid the cap is the lower of the plan's limit and 5 percent of household
-   income. With Medicare but not Medicaid, costs count in full.
+   income, including for people whose main coverage is Medicare and who also have
+   Medicaid. For other people whose main coverage is Medicare, costs count in
+   full.
 
    The caps on premiums and on other costs apply separately. Each covers the
-   people in a tax unit who share a type of coverage, and people with both
-   Medicare and Medicaid form their own group.
+   people in the same SPM unit and tax unit who share a main coverage. Among
+   people whose main coverage is Medicare, those who also have Medicaid form
+   their own group.
 5. **Modular thresholds, geography, scale, and inflation indexing.** Three
    threshold structures are supported: (a) Census's official 48-cell threshold
    matrix, which descends from Orshansky's 1963 food-based thresholds
@@ -1025,8 +1029,8 @@ IRS refundable credit outlays [@irs2024afr, p. 149]).
 
 1. **Tax models agree closely.** Across 2018–2025, the SPM rate for all people
    with NBER TAXSIM 35 taxes differs from the Census Tax Model's rate by
-   0.02–0.13 pp. Across 2021–2025, the PolicyEngine US rate differs from
-   Census's by at most about 0.07 pp and from TAXSIM's by 0.02–0.04 pp.
+   about 0.02–0.13 pp. Across 2021–2025, the PolicyEngine US rate differs from
+   Census's by at most about 0.07 pp and from TAXSIM's by about 0.02–0.04 pp.
    In 2022, PolicyEngine US puts the rate 0.02 pp below Census's and 0.04 pp
    above TAXSIM's. Both options count one-time state
    rebates in the year paid. They use Census's amounts for 2022 and TAXSIM's
@@ -1174,14 +1178,14 @@ Python package:
   area for another 38 percent. The rest get their state's most expensive benchmark,
   as in Census's method [@creamer2024hipm2022]. The file flags part-year
   coverage without its months. It also lacks Census's insurance units, so we
-  group people by tax unit and type of coverage.
+  group people by SPM unit, tax unit and main coverage.
 
   Census's papers leave some rules open. We follow the table Census reprints
   [@creamer2021hipm, Table A1] in two choices: we cap medical costs with
-  Medicaid at 5 percent of household income, and we leave them uncapped with
-  Medicare but not Medicaid. We infer a third. Census's text can be read as
-  deducting the premiums that people with Medicare report. For those without
-  Medicaid, we deduct only Part B, because that
+  Medicaid at 5 percent of household income, and we leave them uncapped for
+  people whose main coverage is Medicare and who don't have Medicaid. We infer a third. Census's text can be read as
+  deducting the premiums that people with Medicare report. For
+  people whose main coverage is Medicare and who don't have Medicaid, we deduct only Part B, because that
   comes closer to several counts in Census's own tables. Deducting both would raise the 2024 rate
   by about 0.18 pp, and the rate for older adults by about 0.80 pp.
 

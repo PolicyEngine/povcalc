@@ -28,9 +28,9 @@ published stay the same.
     use their family tiers. The need covers average Medicare spending
     for people whose main coverage is Medicare, and leaves out newborns.
   - **Value of coverage:** Medicaid for part of the year counts for half a
-    year. People who buy coverage get the premium tax credit if their income
-    qualifies and nobody in the household has employer coverage or TRICARE.
-    Otherwise they get nothing.
+    year. For people who buy coverage, it is the premium tax credit if their
+    tax unit's income qualifies and nobody in the household has employer
+    coverage or TRICARE. The credit can be zero. Otherwise they get nothing.
   - **Premiums and other costs:** Premiums count up to the value of the
     coverage. Other costs count up to the benchmark plan's limit, or a lower
     one for some people with low incomes. With Medicaid, each counts up to 5%

@@ -9,10 +9,10 @@ import zipfile
 import numpy as np
 import pandas as pd
 import pytest
-from test_povcalc import _synthetic_asec
+from test_povcalc import _synthetic_tables, _with_corrections
 
 from povcalc import asec, health
-from povcalc.asec import default_asec_zip_path
+from povcalc.asec import assemble_asec_microdata, default_asec_zip_path
 from povcalc.export import build_web_reference, build_web_unit_bundle
 from scripts.build_hipm_benchmarks import (
     BENCHMARKS,
@@ -278,30 +278,45 @@ def test_shared_expenses_and_separate_duals(prices):
 
 
 def test_each_web_table_adds_up_its_own_units_people(monkeypatch):
-    # Powers of two make every sum name the people in it.
+    persons, families, households = _synthetic_tables()
+    # Household 3 gets two eligible unrelated people: one in the first
+    # person's SPM unit and one in an SPM unit of their own.
+    extra = [persons.iloc[[-1]].assign(P_SEQ=n, PF_SEQ=n) for n in (2, 3)]
+    extra[1]["SPM_ID"] = 3002
+    persons = pd.concat([persons, *extra], ignore_index=True)
+    families = pd.concat(
+        [families, *(families.iloc[[-1]].assign(FFPOS=n) for n in (2, 3))],
+        ignore_index=True,
+    )
+    # Each person is one decimal place, and each amount has its own digit.
+    # So a sum shows who is in it, how often, and which amount it adds up.
     names = ["hin", "hib", "prem", "nonprem_moop"]
     monkeypatch.setattr(
         asec,
         "health_amounts",
         lambda frame, year: pd.DataFrame(
             {
-                name: 2.0 ** (np.arange(len(frame)) + 6 * i)
-                for i, name in enumerate(names)
+                name: digit * 10.0 ** frame["PERSON"].to_numpy()
+                for digit, name in enumerate(names, 1)
             },
             index=frame.index,
         ),
     )
-    bundle = build_web_unit_bundle(_synthetic_asec(), overlays={})
-    # A parent (1) shares an SPM unit and a family with a related subfamily
-    # (2 and 4). An unrelated child (16) is outside the official universe.
+    persons["PERSON"] = range(len(persons))
+    frame = _with_corrections(
+        assemble_asec_microdata(persons, families, households, 2025)
+    )
+    bundle = build_web_unit_bundle(frame, overlays={})
+    # People 0 to 2 are a parent and a related subfamily. Person 4 is an
+    # unrelated child outside the official universe.
     expected = {
-        "cohabiting": [7, 24, 32],
-        "related": [7, 8, 32],
-        "split_related": [1, 6, 8, 32],
+        "cohabiting": [111, 11000, 1100000, 10000000],
+        "related": [111, 1000, 100000, 1000000, 10000000],
+        "split_related": [1, 110, 1000, 100000, 1000000, 10000000],
     }
     for table, sums in expected.items():
-        for i, name in enumerate(["hin", "hib", "prem", "nonprem"]):
-            assert bundle[table][name] == [s * 64**i for s in sums]
+        for digit, name in enumerate(["hin", "hib", "prem", "nonprem"], 1):
+            assert bundle[table][name] == [digit * s for s in sums]
 
 
 def test_direct_buyers_share_one_contribution_in_proportion_to_need(prices):
